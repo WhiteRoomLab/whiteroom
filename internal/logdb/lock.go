@@ -10,7 +10,11 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
-// The locks are taken in the order lock/entry, lock/readers, lock/writer, everywhere.
+// The locks are taken in the order lock/entry, lock/readers, lock (the directory: the mark of a writer that waits for
+// lock/writer), lock/writer, everywhere.
+
+// waitMark is held exclusive by a writer that waits for lock/writer; readers then leave lock/writer alone.
+const waitMark = "lock"
 
 // lockPoll locks name in mode, and while another holds it, tries again after 10 ms, then less often up to every
 // maxDelay, until ctx ends.
@@ -32,6 +36,52 @@ func lockPoll(ctx context.Context, fsys vfs.FS, name string, mode vfs.LockMode, 
 	}
 }
 
+// pollWriter locks lock/writer exclusive as lockPoll does, holding waitMark meanwhile, which it takes at the first try
+// that can. The mark is not waited for: a writer that finds it held, or a reader that probes it, is tried again.
+func pollWriter(ctx context.Context, fsys vfs.FS) (func() error, error) {
+	var mark func() error
+	defer func() {
+		if mark != nil {
+			_ = mark()
+		}
+	}()
+	for {
+		if mark == nil {
+			m, err := fsys.Lock(waitMark, vfs.Exclusive)
+			switch {
+			case err == nil:
+				mark = m
+			case !errors.Is(err, vfs.ErrLocked):
+				return nil, err
+			}
+		}
+		unlock, err := fsys.Lock("lock/writer", vfs.Exclusive)
+		if !errors.Is(err, vfs.ErrLocked) {
+			return unlock, err
+		}
+		t := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+// probeWriter takes lock/writer shared, for a reader that reads to the end of the log. It fails with ErrLocked while a
+// writer runs or waits for lock/writer.
+func probeWriter(fsys vfs.FS) (func() error, error) {
+	mark, err := fsys.Lock(waitMark, vfs.Shared)
+	if err != nil {
+		return nil, err
+	}
+	if err := mark(); err != nil {
+		return nil, err
+	}
+	return fsys.Lock("lock/writer", vfs.Shared)
+}
+
 // acquireWriter takes the locks of the writer: lock/entry shared while it takes the others, lock/readers shared, and
 // lock/writer exclusive, which it waits for up to wait. It returns the function that releases them.
 func acquireWriter(fsys vfs.FS, wait time.Duration) (func() error, error) {
@@ -47,7 +97,7 @@ func acquireWriter(fsys vfs.FS, wait time.Duration) (func() error, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	writer, err := lockPoll(ctx, fsys, "lock/writer", vfs.Exclusive, 10*time.Millisecond)
+	writer, err := pollWriter(ctx, fsys)
 	if err != nil {
 		_ = readers()
 		if errors.Is(err, context.DeadlineExceeded) {

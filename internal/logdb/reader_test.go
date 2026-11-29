@@ -431,6 +431,165 @@ func TestWriterWaitsForProbe(t *testing.T) {
 	closeDB(t, reopen(t, fsys, Options{}))
 }
 
+// TestWriterWaitMark: while a writer waits for lock/writer, it holds the mark lock exclusive, and a reader does not
+// take lock/writer: it reads what head names, as when a writer runs. Open releases the mark whether it fails or not.
+func TestWriterWaitMark(t *testing.T) {
+	dir := t.TempDir()
+	fsys := osFS(t, dir)
+	db, err := Create(fsys, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	putKey(t, db, 1, "a", "1")
+	closeDB(t, db)
+	release := lockFile(t, fsys, "lock/writer", vfs.Shared) // a reader that reads again and again
+	type opened struct {
+		db  *DB
+		err error
+	}
+	done := make(chan opened, 1)
+	check := lockFile(t, fsys, "lock", vfs.Shared) // a reader that checks the mark: the writer's first tries fail
+	go func() {
+		db, err := Open(fsys, Options{WriterWait: 10 * time.Second})
+		done <- opened{db, err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	check()
+	for start := time.Now(); ; time.Sleep(time.Millisecond) {
+		unlock, err := fsys.Lock("lock", vfs.Shared)
+		if errors.Is(err, vfs.ErrLocked) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := unlock(); err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the writer does not hold the mark")
+		}
+	}
+	var ops []string
+	rd := openReader(t, stepFS{fsys, func(op string) { ops = append(ops, op) }}, Options{})
+	checkDump(t, rd, "1/a=1")
+	checkDump(t, rd, "1/a=1")
+	if !slices.Contains(ops, "lock lock") || slices.Contains(ops, "lock lock/writer") {
+		t.Errorf("the reader's operations: %v", ops)
+	}
+	start := time.Now()
+	release()
+	got := wait(t, done, "Open")
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	t.Cleanup(func() { _ = got.db.Close() })
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("Open took %v", d)
+	}
+	unlock, err := fsys.Lock("lock", vfs.Exclusive)
+	if err != nil {
+		t.Fatalf("the mark while the writer is open: %v", err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	putKey(t, got.db, 1, "b", "2")
+	checkDump(t, rd, "1/a=1\n1/b=2")
+	closeDB(t, got.db)
+	lockFile(t, fsys, "lock/writer", vfs.Shared)
+	if _, err := Open(fsys, Options{WriterWait: 50 * time.Millisecond}); err == nil ||
+		err.Error() != dir+": another process holds the writer lock" {
+		t.Errorf("Open while a reader holds lock/writer: %v", err)
+	}
+	unlock, err = fsys.Lock("lock", vfs.Exclusive)
+	if err != nil {
+		t.Fatalf("the mark after a failed Open: %v", err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// overlap is shared by the overlapFS of the readers that must hold lock/writer without a gap.
+type overlap struct {
+	taken atomic.Int64 // the holds that began
+	on    atomic.Bool
+}
+
+// overlapFS keeps each hold of lock/writer shared until another hold has begun, up to 50 ms, while o is on: readers
+// that read again and again hold it then without a gap, which no writer gets in.
+type overlapFS struct {
+	vfs.FS
+	o *overlap
+}
+
+func (f overlapFS) Lock(name string, mode vfs.LockMode) (func() error, error) {
+	unlock, err := f.FS.Lock(name, mode)
+	if err != nil || name != "lock/writer" || mode != vfs.Shared {
+		return unlock, err
+	}
+	mine := f.o.taken.Add(1)
+	return func() error {
+		for end := time.Now().Add(50 * time.Millisecond); f.o.on.Load() && f.o.taken.Load() == mine && time.Now().Before(end); {
+			time.Sleep(50 * time.Microsecond)
+		}
+		return unlock()
+	}, nil
+}
+
+// TestReadersDoNotStarveWriter: readers whose holds of lock/writer follow each other without a gap do not keep a writer
+// out: it holds the mark, and the readers, which see it, hold lock/writer no more.
+func TestReadersDoNotStarveWriter(t *testing.T) {
+	dir := t.TempDir()
+	fsys := osFS(t, dir)
+	db, err := Create(fsys, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	putKey(t, db, 1, "a", "1")
+	closeDB(t, db)
+	o := new(overlap)
+	var readers [2]*DB
+	for i := range readers {
+		readers[i] = openReader(t, overlapFS{osFS(t, dir), o}, Options{})
+	}
+	o.on.Store(true)
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	for _, rd := range readers {
+		wg.Go(func() {
+			for !stop.Load() {
+				if err := rd.View(context.Background(), func(*Tx) error { return nil }); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	stopReaders := func() {
+		o.on.Store(false)
+		stop.Store(true)
+		wg.Wait()
+	}
+	t.Cleanup(stopReaders)
+	for start := time.Now(); o.taken.Load() < 6; time.Sleep(time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the readers do not hold lock/writer")
+		}
+	}
+	start := time.Now()
+	db, err = Open(fsys, Options{WriterWait: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Open took %v", time.Since(start))
+	stopReaders()
+	putKey(t, db, 1, "b", "2")
+	checkDump(t, readers[0], "1/a=1\n1/b=2")
+	closeDB(t, db)
+}
+
 // TestReaderLocks checks the locks that a reader holds, and those that keep it out.
 func TestReaderLocks(t *testing.T) {
 	fsys, db := newSim(t, Options{})
@@ -858,6 +1017,10 @@ func TestReaderErrors(t *testing.T) {
 	if err := rd.View(ctx, func(*Tx) error { return nil }); !errors.Is(err, syscall.EIO) {
 		t.Errorf("View with a lock error: %v", err)
 	}
+	fsys.Inject(simfs.Fault{Match: on(simfs.OpLock, "lock"), Err: syscall.EIO, Times: 1})
+	if err := rd.View(ctx, func(*Tx) error { return nil }); !errors.Is(err, syscall.EIO) {
+		t.Errorf("View with a mark lock error: %v", err)
+	}
 	closeDB(t, db)
 	h, _ := frames(t, fsys, seg1)
 	appendRaw(t, fsys, seg1, commitFrame(h.salt, 3, 1, "c", "3"))
@@ -878,6 +1041,10 @@ func TestReaderErrors(t *testing.T) {
 	fsys.Inject(simfs.Fault{Match: on(simfs.OpLock, "lock/writer"), Err: syscall.EIO, Times: 1})
 	if _, err := OpenReader(fsys, Options{}); !errors.Is(err, syscall.EIO) {
 		t.Errorf("OpenReader with a lock error: %v", err)
+	}
+	fsys.Inject(simfs.Fault{Match: on(simfs.OpLock, "lock"), Err: syscall.EIO, Times: 1})
+	if _, err := OpenReader(fsys, Options{}); !errors.Is(err, syscall.EIO) {
+		t.Errorf("OpenReader with a mark lock error: %v", err)
 	}
 	late := openReader(t, fsys, Options{})
 	checkDump(t, late, "1/a=1\n1/b=2\n1/c=3")

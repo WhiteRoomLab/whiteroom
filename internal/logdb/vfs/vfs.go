@@ -49,7 +49,7 @@ type FS interface {
 	ReadDir(name string) ([]fs.DirEntry, error) // sorted by name
 	SyncDir(name string) error                  // opens name, syncs it and closes it
 	Sub(name string) (FS, error)                // as Root.OpenRoot; Name returns the joined path
-	// Lock locks the file name, which must exist, until unlock is called or the process ends. It never waits: if a
+	// Lock locks the file or directory name, which must exist, until unlock is called or the process ends. It never waits: if a
 	// lock that conflicts is held, even one of this process, it fails with ErrLocked.
 	Lock(name string, mode LockMode) (unlock func() error, err error)
 	Close() error
