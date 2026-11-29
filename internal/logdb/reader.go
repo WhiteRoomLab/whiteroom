@@ -76,13 +76,14 @@ func OpenReader(fsys vfs.FS, o Options) (*DB, error) {
 
 // load reads the state of the store as Open recovers it, without changing a file. If no writer runs, it reads the log
 // to its last valid record, holding lock/writer so that none starts meanwhile, and syncs what it has read, which a
-// writer that was killed may have left in the page cache only. If a writer runs, it reads only what head names.
+// writer that was killed may have left in the page cache only. If a writer runs or waits for lock/writer, it reads only
+// what head names.
 func (rd *reader) load(db *DB) error {
 	read := func(s segFile, off, end segOff) ([]byte, error) {
 		return readRange(db.fsys, s.name, off, end, true)
 	}
 	var r *recovery
-	unlock, err := db.fsys.Lock("lock/writer", vfs.Shared)
+	unlock, err := probeWriter(db.fsys)
 	switch {
 	case err == nil:
 		if r, err = decide(db.fsys, nil, read); err == nil {
@@ -123,12 +124,13 @@ func (rd *reader) refresh(ctx context.Context, db *DB) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
-	unlock, err := db.fsys.Lock("lock/writer", vfs.Shared)
+	unlock, err := probeWriter(db.fsys)
 	switch {
 	case err == nil:
 		// No writer runs, and none starts while the reader holds the lock.
 		return errors.Join(rd.toEnd(db), unlock())
 	case errors.Is(err, vfs.ErrLocked):
+		// A writer runs, or waits to open: read only what head names.
 		return rd.toHead(db)
 	}
 	return err

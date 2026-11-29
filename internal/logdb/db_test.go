@@ -844,12 +844,13 @@ func TestSecondWriter(t *testing.T) {
 
 func TestLockErrors(t *testing.T) {
 	fsys, db := newSim(t, Options{})
-	// The writer keeps lock/readers shared and lock/writer exclusive, and releases lock/entry.
+	// The writer keeps lock/readers shared and lock/writer exclusive, and releases lock/entry and the mark lock.
 	for _, c := range []struct {
 		name string
 		mode vfs.LockMode
 		held bool
 	}{
+		{"lock", vfs.Exclusive, false},
 		{"lock/entry", vfs.Exclusive, false},
 		{"lock/readers", vfs.Shared, false},
 		{"lock/readers", vfs.Exclusive, true},
