@@ -16,7 +16,7 @@
 - 内蔵HTTP/HTTPSサーバーを標準とし、必要に応じてNginx/Apache/Caddy等の背後でも動作させる。
 - **公開用と管理用を別プロセス・別Unixユーザー**で起動できるようにする。
   - 分け方（案。9.7）：3つのプロセスと、3つのUnixユーザーに分ける。(1) DBのデーモン（`whiteroom-db serve`。3.6）：データのディレクトリ（ディレクトリ0700・ファイル0600。3.4）を開く、ただ1つのプロセス。データのディレクトリは、デーモンのユーザーだけのもの。2つのソケット（`writer.sock` と `reader.sock`。ファイルのモード0660）と、書き手のロックのファイル（`writer.lock`。3.6の「接続」）を、ソケットのディレクトリに作る。そのディレクトリは、デーモンのユーザーが、先に作り、持つ（デーモンは作らない。グループは、管理用のユーザーのグループにして、管理用のユーザーが通れるようにする。9.4の「設定の例」）。(2) 管理用のサーバー（`whiteroom serve admin`。書くプロセス。ビルドもその中で動く）：デーモンのソケットで繋ぎ（書き手の接続は1つ、読み手の接続は要るだけ）、出力先（ディレクトリ0755・ファイル0644。4.3）と、画像のキャッシュと、管理のAPIの一時のファイルのディレクトリ（`tmp`。9.4）を書く。書き手として繋げるのは、デーモンの `writerUser` のユーザーだけなので、管理用のユーザーを `writerUser` にする（9.4）。(3) 公開用のサーバー（`whiteroom serve public`。9.5）：出力先だけを読み、保存先にも、デーモンにも繋がない。そのため、データのディレクトリは、デーモンのユーザーだけのもの、出力先は、管理用のユーザーが書き、公開用のユーザーが読めるものにする。管理用のユーザーの umask が 022 より厳しいと、出力先のモードが 0644・0755 より狭くなり（umaskの許す範囲で作る。4.3）、公開用のユーザーが読めない。管理用のサーバーが破られても、データのディレクトリと、過去の記録には、手が届かない（3.6の「デーモンが守る規則」。その限界も同じ所）。起動は、デーモンが先で、管理用のサーバーが後。止めるのは、逆の順（systemdのユニットは、まだ無い。6.12の262・269）。設定の例は9.4の「設定の例」。
-- `whiteroom init`、`whiteroom build`、`whiteroom rollback`、`whiteroom serve public`、`whiteroom serve admin`、`whiteroom backup`、`whiteroom doctor`、`whiteroom account` などのコマンドと、デーモンの実行ファイル `whiteroom-db` を設ける（コマンドを `whiteroom` のサブコマンドにすることと、デーモンを別の実行ファイルにすることは決定済み。9.1。名前と、作ったものは9.4）。`init` は、最初の管理者のアカウントも作る（案。7.3。作った。9.4）。
+- `whiteroom init`、`whiteroom build`、`whiteroom rollback`、`whiteroom serve public`、`whiteroom serve admin`、`whiteroom backup`、`whiteroom doctor`、`whiteroom recover`、`whiteroom account` などのコマンドと、デーモンの実行ファイル `whiteroom-db` を設ける（コマンドを `whiteroom` のサブコマンドにすることと、デーモンを別の実行ファイルにすることは決定済み。9.1。名前と、作ったものは9.4）。`init` は、最初の管理者のアカウントも作る（案。7.3。作った。9.4）。
 - Ubuntu、Debian、Fedora、NixOSなどへの配布形式を検討する。
 - 本番運用時にPHP、Node.js、外部DBサーバーなどを必須としない構成を目指す。
 
@@ -30,7 +30,7 @@
 
 ### 9.4 コマンド（案）
 
-コマンドは、2つの実行ファイルに分ける。`whiteroom`（`cmd/whiteroom`。cgoなしでビルドできる）は、サイトをビルドして公開する `whiteroom build`（4.3）と、公開中のリリースを配信する `whiteroom serve public`（内蔵サーバー。9.5）に、保存先（3.4）とアカウント（7.3）を扱うコマンド（`init`・`serve admin`・保存先からの `build`・`backup`・`doctor`・`account`）と、リリースを戻す `rollback`（4.4）を足したもの。管理用のサーバー（9.6）と管理のAPI（9.7）は、`whiteroom serve admin` が動かす。`whiteroom-db`（`cmd/whiteroom-db`）は、保存の層のデーモン（3.6）で、デーモンを動かす `serve`、データのディレクトリを作る `init`、圧縮と回収の `compact`・`gc`、何も変えずに確かめる `check`、読める鎖の切れ目と番号の飛びを認める `accept-break`、壊れた保存先を直す `repair`（3.6の「保守の口」）を持つ。データのディレクトリを開くのは、`whiteroom-db` だけで、`whiteroom` のコマンドは、データのディレクトリを知らず、デーモンのソケットのディレクトリ（`-db DIR`。設定の `db`）に、ソケットで繋ぐ（3.6の「接続」）。この節の規則は、「決定済み」と書いたもの（9.1）のほかは、どれも仮に決めたもの（案）。issue #109 の計画への答えで決めたこと（コマンドがデーモンを指す形・データのディレクトリを作る人・1つの設定ファイルを2つの実行ファイルで使うこと・一時のファイルの置き場所・起動の順）も、案（3.6）。
+コマンドは、2つの実行ファイルに分ける。`whiteroom`（`cmd/whiteroom`。cgoなしでビルドできる）は、サイトをビルドして公開する `whiteroom build`（4.3）と、公開中のリリースを配信する `whiteroom serve public`（内蔵サーバー。9.5）に、保存先（3.4）とアカウント（7.3）を扱うコマンド（`init`・`serve admin`・保存先からの `build`・`backup`・`doctor`・`recover`・`account`）と、リリースを戻す `rollback`（4.4）を足したもの。管理用のサーバー（9.6）と管理のAPI（9.7）は、`whiteroom serve admin` が動かす。`whiteroom-db`（`cmd/whiteroom-db`）は、保存の層のデーモン（3.6）で、デーモンを動かす `serve`、データのディレクトリを作る `init`、圧縮と回収の `compact`・`gc`、何も変えずに確かめる `check`、読める鎖の切れ目と番号の飛びを認める `accept-break`、壊れた保存先を直す `repair`（3.6の「保守の口」）を持つ。データのディレクトリを開くのは、`whiteroom-db` だけで、`whiteroom` のコマンドは、データのディレクトリを知らず、デーモンのソケットのディレクトリ（`-db DIR`。設定の `db`）に、ソケットで繋ぐ（3.6の「接続」）。この節の規則は、「決定済み」と書いたもの（9.1）のほかは、どれも仮に決めたもの（案）。issue #109 の計画への答えで決めたこと（コマンドがデーモンを指す形・データのディレクトリを作る人・1つの設定ファイルを2つの実行ファイルで使うこと・一時のファイルの置き場所・起動の順）も、案（3.6）。
 
 **名前とサブコマンド**
 
@@ -50,6 +50,7 @@
 | `whiteroom serve admin [フラグ] [SITE]` | 管理用のサーバー（9.6）と管理のAPI（9.7）を、デーモンの保存先から動かし、保存先からビルドして公開する（下記） |
 | `whiteroom backup [フラグ] DEST` | デーモンの保存先の写しを `DEST` に取る（下記） |
 | `whiteroom doctor [フラグ] [SITE]` | デーモンの保存先の問題を調べて示す。何も直さない（下記） |
+| `whiteroom recover [フラグ] -from DIR` | 修復が落としたオブジェクトと、無いか壊れた原本を、写しの上のデーモン（ソケットのディレクトリ `DIR`）から、ハッシュが同じものだけ戻す。サーバーを止めて動かす（下記） |
 | `whiteroom account reset [フラグ] LOGIN`・`whiteroom account delete [フラグ] ID` | サーバーを止めて動かす、アカウントの復旧（下記） |
 | `whiteroom help` | 使い方を示す（`whiteroom -h`・`-help`・`--help` も同じ） |
 
@@ -66,23 +67,23 @@
 | `whiteroom-db repair [フラグ]` | 壊れた保存先を、写しから戻さずに直す。`-apply` なしは、落とすものと失うものを示すだけで、何も変えない。`-apply -keep DIR` は、`logdb/` の写しを `DIR` に残してから直す。デーモンを止めて動かす |
 | `whiteroom-db help` | 使い方を示す（`whiteroom-db -h`・`-help`・`--help` も同じ） |
 
-ビルドを止めて再開するコマンド（4.4の「戻す操作」。管理のAPIにはある。9.7）は、まだ無い（6.12の108・240）。`whiteroom rollback` は、出力先の `current` を切り替えるだけで、ビルドを止めない（下記）。ビルドの後にNginxに設定を読み込み直させるコマンド（6.12の113）と、写しから戻すコマンド（`backup` の「戻す手順」。6.12の131・258）も、まだ無い。壊れた保存先を直すコマンド（`whiteroom-db repair`。下記）は、作った（#144。直さないもののうち、監査の鎖の問題は、#147 で作り、失ったオブジェクトと原本を指す行は、#149。6.12の290〜293）。ほかに作ったのは、ログイン履歴の古い記録を消す `whiteroom-db compact` と、読める鎖の切れ目と番号の飛びを認める `whiteroom-db accept-break`。形の版を移すコマンドは、まだ無い（#145）。デーモンを動かしたまま圧縮・回収するコマンドも無い（3.6の「保守の口」。6.12の133）。
+ビルドを止めて再開するコマンド（4.4の「戻す操作」。管理のAPIにはある。9.7）は、まだ無い（6.12の108・240）。`whiteroom rollback` は、出力先の `current` を切り替えるだけで、ビルドを止めない（下記）。ビルドの後にNginxに設定を読み込み直させるコマンド（6.12の113）と、写しそのものを戻すコマンド（`backup` の「戻す手順」。6.12の131・258）も、まだ無い。壊れた保存先を直すコマンド（`whiteroom-db repair`。下記）は、作った（#144。直さないもののうち、監査の鎖の問題は、#147 で作り、失ったオブジェクトと原本を指す行は、写しから戻す `whiteroom recover`（下記）を、#149 で作った。写しにも無いものは、6.12の294。6.12の290〜294）。ほかに作ったのは、ログイン履歴の古い記録を消す `whiteroom-db compact` と、読める鎖の切れ目と番号の飛びを認める `whiteroom-db accept-break`。形の版を移すコマンドは、まだ無い（#145）。デーモンを動かしたまま圧縮・回収するコマンドも無い（3.6の「保守の口」。6.12の133）。
 
 規則：
 
 - フラグ：Goの `flag` パッケージの書き方（`-out DIR`・`-out=DIR`。`--out` も同じ）で、引数（`SITE`・`OUT`）より前に書く。引数より後ろのものは、引数とみなす（引数が多すぎる誤り（`whiteroom build: too many arguments: give at most one SITE, after the flags`）になる）。`whiteroom-db` のサブコマンドは、引数を取らない（フラグだけ。書くと、`whiteroom-db init: unexpected argument "extra": the command takes flags only` と使い方を示して、2で終わる）。
 - 使い方：引数の無い `whiteroom` は、使い方を標準エラーに、`whiteroom help` は標準出力に示す。サブコマンドの `-h`（`whiteroom build -h`・`whiteroom serve admin -h`・`whiteroom account reset -h` など）は、そのサブコマンドの使い方とフラグを、標準エラーに示して、0で終わる。`whiteroom-db` も同じ（引数の無い `whiteroom-db` は、使い方を標準エラーに示して、2で終わる。`whiteroom-db help`・`-h`・`-help`・`--help` は標準出力に、`whiteroom-db serve -h` などは標準エラーに示して、0で終わる）。使い方の文は、各コマンドの `-h` が正で、この節は、その要点と、理由を書く。
 - 知らないもの：知らないコマンドには、`whiteroom: unknown command "x"` と `Run "whiteroom help" for usage.` を示す（`whiteroom-db` は、`whiteroom-db: unknown command "x"` と `Run "whiteroom-db help" for usage.`）。`whiteroom serve` の後ろには、`public` か `admin` を書く（`help`・`-h`・`-help`・`--help` には `whiteroom help` と同じ使い方を、ほかには `whiteroom serve: unknown server "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom serve` だけなら、使い方を標準エラーに示して、2で終わる）。`whiteroom account` の後ろには、`reset` か `delete` を書く（`help`・`-h`・`-help`・`--help` には、`account` の使い方を標準出力に示して、0で終わる。ほかには `whiteroom account: unknown subcommand "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom account` だけなら、使い方を標準エラーに示して、2で終わる）。
-- 設定ファイル：`-config FILE` を書いたコマンドだけが読む（下記の「設定ファイル」）。`whiteroom` で `-config` を取るのは、`init`・`build`・`serve admin`・`backup`・`doctor`・`account reset`・`account delete`。`rollback` と `serve public` は、設定ファイルを読まない。`whiteroom-db` は、7つのサブコマンドとも取る。
+- 設定ファイル：`-config FILE` を書いたコマンドだけが読む（下記の「設定ファイル」）。`whiteroom` で `-config` を取るのは、`init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`account reset`・`account delete`。`rollback` と `serve public` は、設定ファイルを読まない。`whiteroom-db` は、7つのサブコマンドとも取る。
 - パスの `..`：引数・フラグ・設定ファイルのパスの `..` は、OSと同じ順に解く（案）。`link` がシンボリックリンクなら、`link/..` は、`link` の指す先の親で、`link` のあるディレクトリではない。コマンドがパスを繋ぐとき（`SITE` の下の既定の出力先とキャッシュと一時のファイルのディレクトリ、設定ファイルのディレクトリからの相対パス、警告とエラーに示すパス）は、ディレクトリでないもの（シンボリックリンクなど）か、見られないものの後の `..` を、その前の要素と一緒に残し、ほかは文字の上で整える（`SITE` が `link/..` なら、出力先は `link/../out` で、結果の行もそう示す。`conf` がディレクトリなら、`conf/whiteroom.yaml` の `data: ../data` は `data`）。絶対パスにするとき（キャッシュのディレクトリ、`serve public` の出力先、出力先とキャッシュの比べ方（4.3））は、`..` があれば、シンボリックリンクを解いた絶対パスにする。デーモンが開くデータのディレクトリのパスの `..` がシンボリックリンクの後にあれば、それを解いた絶対パスで開く（エンジンは、ファイルの名前を文字の上で繋ぐため。エンジン（3.5）のエラーに示すパスも、その絶対パスから示す）。
 
 **終了コード**
 
 | コード | 意味 |
 | --- | --- |
-| `0` | 成功（使い方を求めた `whiteroom help`・`-h` も。問題を見つけなかった `whiteroom doctor` と `whiteroom-db check`。見せたか、直した `whiteroom-db repair`（直すものが無いときも）。止める合図（Ctrl-C・SIGTERM）で止めた `whiteroom serve public`・`whiteroom serve admin`・`whiteroom-db serve`） |
-| `1` | 失敗（サイトの問題、ビルドや配信のエラー、取り消したビルド、デーモンに届かない（2秒待つ）・デーモンが、30秒、何も送らない（長い要求も、デーモンの合図が、30秒、途切れたとき）・書き手の接続が別のプロセスのもの・書き手として繋げないユーザー、`whiteroom-db` がデータのディレクトリを開けない・作れない・別のプロセスが開いている・同期に失敗した後、マシンを再起動していない・データのディレクトリそのものに書けない（どちらも `serve`・`compact`・`gc`・`accept-break`・`repair -apply`。3.6の「同期の失敗」）・マシンの起動ごとのIDを読めない、待ち受けられない、`whiteroom doctor` と `whiteroom-db check` が問題を見つけたとき、と、確かめを動かせなかったとき、`whiteroom-db accept-break` が、切れ目を認められないとき（断る文を、標準エラーに）、`whiteroom-db repair` が、断ったか、直せなかったとき（`whiteroom-db repair: <文>` を、標準エラーに）。`check` と、`-apply` の無い `repair` は、同期に失敗した後の同じ起動の印を断るが、書けないデータのディレクトリは断らない） |
-| `2` | 使い方の誤り（引数の無い `whiteroom`・`whiteroom serve`・`whiteroom account`・`whiteroom-db`、知らないコマンド・サブコマンド・フラグ、多すぎる引数・足りない引数、範囲の外の値、データのディレクトリ（`whiteroom-db`）とソケットのディレクトリ（`whiteroom`・`whiteroom-db serve`）を決めていないこと、設定ファイルの問題と、設定ファイルを読めないこと、`whiteroom-db accept-break` の `-log` と `-record` の誤り（無い・値が正しくない）、`whiteroom-db repair` の `-apply` と `-keep` の、どちらか1つだけを書くこと、名前の見つからないユーザーとグループ、通らない `-url`、`-addr` と `-socket` の両方、loopback でない `-addr`、オリジンの無いソケット） |
+| `0` | 成功（使い方を求めた `whiteroom help`・`-h` も。問題を見つけなかった `whiteroom doctor` と `whiteroom-db check`。見せたか、直した `whiteroom-db repair`（直すものが無いときも）。何も失っていないか、失ったものを、残らず戻した `whiteroom recover`。止める合図（Ctrl-C・SIGTERM）で止めた `whiteroom serve public`・`whiteroom serve admin`・`whiteroom-db serve`） |
+| `1` | 失敗（サイトの問題、ビルドや配信のエラー、取り消したビルド、デーモンに届かない（2秒待つ）・デーモンが、30秒、何も送らない（長い要求も、デーモンの合図が、30秒、途切れたとき）・書き手の接続が別のプロセスのもの・書き手として繋げないユーザー、`whiteroom-db` がデータのディレクトリを開けない・作れない・別のプロセスが開いている・同期に失敗した後、マシンを再起動していない・データのディレクトリそのものに書けない（どちらも `serve`・`compact`・`gc`・`accept-break`・`repair -apply`。3.6の「同期の失敗」）・マシンの起動ごとのIDを読めない、待ち受けられない、`whiteroom doctor` と `whiteroom-db check` が問題を見つけたとき、と、確かめを動かせなかったとき、`whiteroom-db accept-break` が、切れ目を認められないとき（断る文を、標準エラーに）、`whiteroom-db repair` が、断ったか、直せなかったとき（`whiteroom-db repair: <文>` を、標準エラーに）、`whiteroom recover` が、戻せないものを残したとき（最後の行に、残る数）と、戻せなかったとき（写しの上のデーモンに届かない・保存先と写しが同じ・書き手が使用中。`whiteroom recover: <文>` を、標準エラーに）。`check` と、`-apply` の無い `repair` は、同期に失敗した後の同じ起動の印を断るが、書けないデータのディレクトリは断らない） |
+| `2` | 使い方の誤り（引数の無い `whiteroom`・`whiteroom serve`・`whiteroom account`・`whiteroom-db`、知らないコマンド・サブコマンド・フラグ、多すぎる引数・足りない引数、範囲の外の値、データのディレクトリ（`whiteroom-db`）とソケットのディレクトリ（`whiteroom`・`whiteroom-db serve`）を決めていないこと、設定ファイルの問題と、設定ファイルを読めないこと、`whiteroom-db accept-break` の `-log` と `-record` の誤り（無い・値が正しくない）、`whiteroom-db repair` の `-apply` と `-keep` の、どちらか1つだけを書くこと、`whiteroom recover` の `-from` が無いこと、名前の見つからないユーザーとグループ、通らない `-url`、`-addr` と `-socket` の両方、loopback でない `-addr`、オリジンの無いソケット） |
 
 - 使い方の誤りを2に、`-h` を0にするのは、Goの `flag` パッケージと同じ。
 - 標準出力と標準エラーの読む側が終わったとき（パイプの先のプロセスが終わったときなど）：止めるまで動く3つ（`whiteroom-db serve`・`whiteroom serve admin`・`whiteroom serve public`）は、書けなくても、動き続け（書けなかった頭は、次の合図に、また試す）、止める合図で、0で終わる（3.6の「頭の書き出し」。#130）。ほかのコマンドは、Goの既定のまま、ふつうの Unix のコマンドと同じに、SIGPIPE で終わる（`whiteroom doctor | head -n 1` など）。
@@ -93,7 +94,7 @@
 
 環境ごとに変える値（パス・待ち受け・サイトのURL・デーモンの上限など）を、1つのYAMLのファイルに集められる（案。環境ごとの値は6.12の68）。同じファイルを、`whiteroom` にも、`whiteroom-db` にも渡せる（下記）。
 
-- 読むのは、`-config FILE` を書いたコマンドだけ（`whiteroom` の `init`・`build`・`serve admin`・`backup`・`doctor`・`account reset`・`account delete` と、`whiteroom-db` の `serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair`）。既定の場所（`/etc` やホームのディレクトリなど）は無く、環境変数も読まない。`whiteroom serve public` と `whiteroom rollback` は、読まない（フラグと引数だけで足りる）。
+- 読むのは、`-config FILE` を書いたコマンドだけ（`whiteroom` の `init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`account reset`・`account delete` と、`whiteroom-db` の `serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair`）。既定の場所（`/etc` やホームのディレクトリなど）は無く、環境変数も読まない。`whiteroom serve public` と `whiteroom rollback` は、読まない（フラグと引数だけで足りる）。
 - 形：最上位は項目のマッピング。YAMLは、スキーマのファイル（6.6.8）と同じ読み手と範囲で読む（6.6.8の「YAMLの範囲（案）」。`null`・アンカー・複数行の値などは不可）。1MiBまで。`addr: 127.0.0.1:8081` は引用符なしで書ける。`[` で始まる値（`addr: "[::1]:8081"`）は、引用符で囲む。
 - 項目（どれも省ける。同じ意味のフラグ・引数があり、それが勝つ）：
 
@@ -142,7 +143,7 @@
 - 相対パス：設定ファイルの中のパス（`data`・`db`・`site`・`theme`・`out`・`cache`・`tmp`・`socket`）は、そのファイルのディレクトリからのもの（`conf/whiteroom.yaml` の `data: data` は、`conf/data`。`..` は、上記の「パスの `..`」）。絶対パスは、そのまま。`socket` の、`@` で始まる値も、そのまま（`serve admin` が断る。下記）。フラグと引数の相対パスは、作業ディレクトリからのもの。ソケットのパスは、Linuxで107バイトまでなので、`db` と `socket` は、短い絶対パスにする（3.6の「接続」）。
 - どのコマンドが、どの項目を使うか（`○` が使う）：
 
-| 項目 | `whiteroom init` | `build` | `serve admin` | `doctor` | `backup` | `account` | `whiteroom-db serve` | `whiteroom-db init`・`compact`・`gc`・`check`・`accept-break`・`repair` |
+| 項目 | `whiteroom init` | `build` | `serve admin` | `doctor` | `backup`・`recover` | `account` | `whiteroom-db serve` | `whiteroom-db init`・`compact`・`gc`・`check`・`accept-break`・`repair` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `data` | | | | | | | ○（必須） | ○（必須） |
 | `db` | ○（必須） | ○（あれば、保存先からビルドする） | ○（必須） | ○（必須） | ○（必須） | ○（必須） | ○（必須） | |
@@ -162,18 +163,18 @@
 **データのディレクトリと、ソケットのディレクトリと、開発者のファイル**
 
 - データのディレクトリ（保存先。3.4）は、デーモン `whiteroom-db` だけが開く。`-data DIR` か、設定ファイルの `data` で、`whiteroom-db` の4つのサブコマンドに、必ず決める（既定の場所は無い）。決めないと、使い方の誤り（2）になる（`whiteroom-db serve: no data directory: give -data DIR, or data in the config file`）。`whiteroom` のコマンドは、データのディレクトリを知らず、`-data` も `data` も、使わない。
-- ソケットのディレクトリ（デーモンが `writer.sock` と `reader.sock` と `writer.lock` を作る所。3.6の「接続」）は、`-db DIR` か、設定ファイルの `db` で、デーモン（作る所）と、デーモンに繋ぐ `whiteroom` のコマンド（繋ぐ所）に、必ず決める（既定の場所は無い）。決めないと、使い方の誤り（2）になる（`whiteroom serve admin: no database: give -db DIR, the directory of the sockets of whiteroom-db, or db in the config file`・`whiteroom-db serve: no socket directory: give -db DIR, or db in the config file`）。`init`・`serve admin`・`backup`・`doctor`・`account` は、決めた所に繋ぎ、`build` だけは、決めなければ、サイトのディレクトリからビルドする。デーモンは、このディレクトリを作らない（`whiteroom-db serve` の前に、作っておく。デーモンのユーザーが作り、繋ぐユーザーが、そこを通り、ソケットのファイルに書けるようにする。下記の「設定の例」）。デーモンを動かし直しても、このディレクトリと `writer.lock` は残す（作り直すと、書き手のロックが効かない。3.6の「接続」の「書き手のロック」）。
+- ソケットのディレクトリ（デーモンが `writer.sock` と `reader.sock` と `writer.lock` を作る所。3.6の「接続」）は、`-db DIR` か、設定ファイルの `db` で、デーモン（作る所）と、デーモンに繋ぐ `whiteroom` のコマンド（繋ぐ所）に、必ず決める（既定の場所は無い）。決めないと、使い方の誤り（2）になる（`whiteroom serve admin: no database: give -db DIR, the directory of the sockets of whiteroom-db, or db in the config file`・`whiteroom-db serve: no socket directory: give -db DIR, or db in the config file`）。`init`・`serve admin`・`backup`・`doctor`・`recover`・`account` は、決めた所に繋ぎ、`build` だけは、決めなければ、サイトのディレクトリからビルドする。デーモンは、このディレクトリを作らない（`whiteroom-db serve` の前に、作っておく。デーモンのユーザーが作り、繋ぐユーザーが、そこを通り、ソケットのファイルに書けるようにする。下記の「設定の例」）。デーモンを動かし直しても、このディレクトリと `writer.lock` は残す（作り直すと、書き手のロックが効かない。3.6の「接続」の「書き手のロック」）。
 - 保存先を作るのは、`whiteroom-db init`（データのディレクトリを作る）と、`whiteroom init`（動いているデーモンの保存先に、最初のコミットと、最初の管理者を入れる）の2つ。`whiteroom init` は、デーモンが先に動いていることが要る（下記の「`whiteroom init`」と「設定の例」）。
 - 開発者のファイル（スキーマのファイル `site/schema.yaml` とテーマ。6.6.8）は、保存先の外の、サイトのディレクトリ `SITE` と、`-theme`（か、設定ファイルの `theme`）から読む。`SITE` は、引数か、設定ファイルの `site`。テーマは、`-theme`、設定ファイルの `theme`、`SITE/theme` の順で決める。`serve admin` と `build` は、`SITE` の既定が `.`。`doctor` は、既定が無く、`SITE` が決まらないと、サイトを確かめない（問題にはせず、標準エラーに1行示す）。
 - 保存先を使うコマンド（`serve admin`・`build -db`・`doctor`）は、`SITE` から、スキーマのファイルとテーマだけを読む。`SITE` の文書（`entries/` など）は、読まない。読むのは、`init` が `SITE` を取り込むときだけで、取り込むのは、引数の `SITE` だけ（設定ファイルの `site` は取り込まない。取り込みは、設定でなく、そのときに頼むものなので）。
 
 **環境ごとの `url`**
 
-- `-url URL` か、設定ファイルの `url` は、サイトのURL（サイト設定の `url`。6.6.8）を、そのプロセスの中だけで置き換える（案）。決め方は、`-url`（空の文字列は、書かないのと同じ）、設定ファイルの `url`、上書きなし、の順。取るのは、`init`・`build`（`-db` のときも）・`serve admin`・`doctor`。`rollback`・`backup`・`account`・`serve public` は取らない（`-url` は知らないフラグ）。
+- `-url URL` か、設定ファイルの `url` は、サイトのURL（サイト設定の `url`。6.6.8）を、そのプロセスの中だけで置き換える（案）。決め方は、`-url`（空の文字列は、書かないのと同じ）、設定ファイルの `url`、上書きなし、の順。取るのは、`init`・`build`（`-db` のときも）・`serve admin`・`doctor`。`rollback`・`backup`・`recover`・`account`・`serve public` は取らない（`-url` は知らないフラグ）。
 - 確かめ：サイト設定の `url` と同じ規則（6.6.8）で確かめ、正規化はしない。通らなければ、2で終わり、標準エラーに1行だけ示す（使い方の文は示さず、値も入れない）：`whiteroom build: -url is not a valid site URL: must not end with "/"`・`whiteroom <コマンド>: url of the config file is not a valid site URL: <理由>`。ビルドは、出力先とキャッシュを作る前に、`serve admin` は、待ち受ける前に、確かめる。
 - 変わるもの：ビルドが書く絶対URL（`<head>` の正規URL・言語の対応・フィード・サイトマップ・OGP。6.8）、公開するパスの基点（`https://example.com/blog` のサイトなら `/blog`。6.6.8）、リダイレクトの行き先がサイトの中かどうかの判断（自分に戻るもの・ループ。6.6.6・6.6.8）、リリースの名前（4.3）。保存の操作（`serve admin` の API が保存する文書）の検証と、`doctor`・`init` の検証も、上書きしたURLで動く。
 - 変わらないもの：保存してある設定の文書。管理のAPIの `GET /api/settings` は、保存してある `url` を返し、`PUT /api/settings` は、書かれた `url` を保存する。サーバーは、上書きしたURLで、ビルドし続ける。文書の中に書いた絶対URL（リダイレクトの `to`、著者のリンクなど）も変わらない：本番のURLで書いたリダイレクトは、上書きの下では、サイトの外へのリダイレクトになる（ステージングのサイトから、本番へ転送する）。サイトのURLのパスについての警告（NginxとApacheの設定に書けないパス。6.6.6）の場所は、上書きしても、設定の文書の `/url`。
-- `doctor` と `init` は、`SITE` があるときだけ使う（`SITE` なしの `-url` は、使い方の誤り。設定ファイルの `url` は、`SITE` が決まらなければ見ない）。`backup`・`account` は、設定ファイルの `url` を、型と、空でないことだけ確かめる。
+- `doctor` と `init` は、`SITE` があるときだけ使う（`SITE` なしの `-url` は、使い方の誤り。設定ファイルの `url` は、`SITE` が決まらなければ見ない）。`backup`・`recover`・`account` は、設定ファイルの `url` を、型と、空でないことだけ確かめる。
 - 用途：同じ保存先（か、その写し）から、本番とステージングのサイトを作る（下記の「設定の例」）。同じ文書と同じ上書きなら、同じ名前のリリースができる（写しから戻した保存先でも）。上書きしたURLを、管理のAPIと管理画面で示すことは、まだ無い（6.12の256）。
 
 **パスワードの入力**
@@ -276,7 +277,7 @@ whiteroom-db accept-break [-config FILE] [-data DIR] -log LOG -record N
 whiteroom-db repair [-config FILE] [-data DIR] [-apply -keep DIR] [-truncate] [-drop-unreadable-records]
 ```
 
-DBのデーモン（3.6）の実行ファイル。データのディレクトリ（3.4）を開く、ただ1つのプロセスで、`whiteroom` の `init`・`serve admin`・`account` は書き手として、`build -db`・`backup`・`doctor` と、管理用のサーバーの読みは、読み手として、ソケットで繋ぐ。`serve` は、Linuxだけで動く（相手のUnixユーザーを、OSから受け取るため。6.12の283）。値の決め方は、`whiteroom` と同じ：フラグ、設定ファイルの項目、既定の順（上記の「設定ファイル」）。
+DBのデーモン（3.6）の実行ファイル。データのディレクトリ（3.4）を開く、ただ1つのプロセスで、`whiteroom` の `init`・`serve admin`・`recover`・`account` は書き手として（`recover` は、写しの上のデーモンには、読み手として）、`build -db`・`backup`・`doctor` と、管理用のサーバーの読みは、読み手として、ソケットで繋ぐ。`serve` は、Linuxだけで動く（相手のUnixユーザーを、OSから受け取るため。6.12の283）。値の決め方は、`whiteroom` と同じ：フラグ、設定ファイルの項目、既定の順（上記の「設定ファイル」）。
 
 `serve`：
 
@@ -299,7 +300,7 @@ DBのデーモン（3.6）の実行ファイル。データのディレクトリ
 規則：
 
 - 上限：値は、仮置き（3.6の「上限」。見直しは6.12の267）。枠・`Commit` の大きさ・オブジェクトと原本の大きさは、エンジンと文書の上限に結びついているので、フラグも、設定の項目も無い。既定は、フラグの説明にも書く。デーモンが相手に伝える（`Hello` の答え）上限は、枠・`Commit`・オブジェクトと原本・置いたオブジェクトの合計（`-max-staged`）・キーだけ（3.6）。範囲の外の値は、使い方の誤り（2）：フラグは `whiteroom-db serve: -commit-rate: must be an integer of 0 or more` と使い方、設定ファイルの項目は `FILE:行:列: /項目: 理由`（上記の「設定ファイル」）。
-- ユーザーとグループ（案）：`-writer-user` のユーザーだけが、書き手用のソケットに書き手として繋げる。デーモンは、繋いだ相手のユーザーを、OSから受け取って（Linuxの `SO_PEERCRED`）確かめる。別のユーザーが繋ぐと、`the user 1000 is not the writer of this daemon` で断る（`whiteroom init`・`account`・`serve admin` は、すぐにこの文で、1で終わる。読み手用のソケットは、相手のユーザーを見ず、`whiteroom doctor`・`backup` は動く）。ソケットのファイルのモードは0660で、`-writer-group`・`-reader-group` を書けば、そのグループにする（`chown`）。ソケットのディレクトリのモードと持ち主は、変えない。名前のユーザー・グループがシステムに無ければ、`whiteroom-db serve: -writer-user: unknown user "x"`（`unknown group "x"`）で、2で終わる。
+- ユーザーとグループ（案）：`-writer-user` のユーザーだけが、書き手用のソケットに書き手として繋げる。デーモンは、繋いだ相手のユーザーを、OSから受け取って（Linuxの `SO_PEERCRED`）確かめる。別のユーザーが繋ぐと、`the user 1000 is not the writer of this daemon` で断る（`whiteroom init`・`account`・`recover`・`serve admin` は、すぐにこの文で、1で終わる。読み手用のソケットは、相手のユーザーを見ず、`whiteroom doctor`・`backup` は動く）。ソケットのファイルのモードは0660で、`-writer-group`・`-reader-group` を書けば、そのグループにする（`chown`）。ソケットのディレクトリのモードと持ち主は、変えない。名前のユーザー・グループがシステムに無ければ、`whiteroom-db serve: -writer-user: unknown user "x"`（`unknown group "x"`）で、2で終わる。
 - 起動の順（失敗したら、そこで止め、開いたものを閉じて、1で終わる。フラグと設定ファイルの誤りは2）：フラグと設定ファイル → ソケットのディレクトリがあること（無ければ `whiteroom-db serve: DIR: the directory of the sockets does not exist; make it first, which serve does not`。ディレクトリでなければ `…: not a directory; the sockets are made in a directory that exists`）→ データのディレクトリを開く（始めに、マシンの起動ごとのID（Linux の boot ID）を読み、読めなければ、`whiteroom-db serve: cannot read the boot ID of the machine: …; whiteroom-db needs it to know whether the machine has restarted since a sync failed` で失敗する。`logdb/` と `files/` があることを確かめた後、同期に失敗した後の印 `data/stopped` を確かめる：印のIDが、いまのマシンのIDと同じなら（マシンを再起動していない）、`whiteroom-db serve: data: a sync failed at 2026-11-23T08:49:00Z (sync data/logdb/log/…: input/output error), and the machine has not restarted since; restart the machine before starting whiteroom-db on this directory again` で、印が読めなければ、`whiteroom-db serve: data/stopped: the mark of a failed sync has no boot ID that this program can read; restart the machine if it has not restarted since the sync failed, and then remove the mark` で、エンジンを開く前に、何も変えずに失敗し、ソケットのファイルも、`writer.lock` も作らない（3.6の「同期の失敗」）。印の後に、データのディレクトリそのものに、このユーザーが書けるかを確かめ（`access(2)` の `W_OK`。ファイルは作らない）、書けなければ、`whiteroom-db serve: data: whiteroom-db cannot write in the data directory (permission denied); it must be able to leave the mark of a failed sync there: give the directory to the user of the daemon` で、同じに、エンジンを開く前に、何も変えずに失敗する。前の起動の印は、エンジンを開いた後に消し、ログに1行書く（下記の「標準エラーに書くもの」）。エンジンの書くロック。別のプロセスが開いていれば、約2秒待って、`whiteroom-db serve: data/logdb: another process holds the writer lock` で失敗する。`logdb/` が無ければ `whiteroom-db serve: emptydir/logdb: missing directory`。保守が動いていれば、すぐに `maintenance is running`）。ロックを取った後に、`files/` の、途中で止まった原本の一時のファイルを消す（3.4の「原本」）→ 書き手のロックのファイル（`writer.lock`）を、無ければ作る（モード0660、グループは `-writer-group`。止めても消さない。ふつうのファイルでなければ、`whiteroom-db serve: DB/writer.lock: not a regular file; it is the lock of the writer` で、別のユーザーのファイルなら、`whiteroom-db serve: chmod DB/writer.lock: operation not permitted` で失敗する）→ ソケットを作る（古いソケットのファイルは、置き換える。ほかのプロセスが待ち受けていれば、失敗する。そのとき、この起動が作ったロックのファイルは消す）。
 - 起動の行：2つのソケットを作ったら、標準出力に1行（`serving the data directory DATA on the sockets in DB (writer: user N)`）。`DATA` と `DB` は、フラグか設定ファイルの値のまま、`N` は、書き手のユーザーの番号。管理用のサーバーと、ほかのコマンドは、この後で動かす（下記の「設定の例」）。
 - 標準エラーに書くもの（3.6の「頭の書き出し」）：(1) 鎖の頭の行（日時なし。7.4）：`audit head <ログ> <番号> sha256:<16進数>`。起動のとき（記録のあるログのすべて）、1分ごと（変わったものだけ）、止めるときに書く。標準エラーを journald などに残して、保存先の外の頭にする（`whiteroom doctor -heads` で照らす。下記。6.12の236）。保存先を作ったばかりで、記録が無いうちは、書かない。(2) ログの行（日時つき）：空きを読めない（`cannot read the free space (…)`）、同期に失敗して、書くのを止めた（`the store has stopped after a sync failed (…); writes are refused until the daemon is started again after a restart of the machine`）、頭を読めない・書けない（`cannot read the heads: …`・`cannot write a head: …`）、同期に失敗して止まったときに、印を残せなかった（`cannot leave the mark data/stopped (…); do not start the daemon on data again before the machine restarts`）、マシンを再起動した後の起動が、前の印を消した（`data: a sync failed at 2026-11-23T08:49:00Z (sync data/logdb/log/…: input/output error) before the machine restarted; the mark data/stopped is removed: check the store with whiteroom doctor`）、前の印を消せなかった（`cannot remove the mark data/stopped: …`）。行に、キーも、値も入らない。書けなくても（読む側の終わったパイプでも）、デーモンは止まらず、終了コードも変わらない（上記の「終了コード」）。
@@ -319,7 +320,7 @@ DBのデーモン（3.6）の実行ファイル。データのディレクトリ
   - 成功：標準出力に `accepted the break at record N of the audit log LOG in DATA; whiteroom doctor checks the log again from it`（`DATA` は、フラグか設定ファイルの値のまま）、終了コードは 0、標準エラーには何も書かない（前の起動の印を消したときの1行は除く）。残る跡は、表 `chains` の行と、デーモンのイベント（0x03）と、その印。そのあと、`whiteroom doctor` は、その記録から、鎖を確かめ直し、切れ目を、問題でなく、告げる：`whiteroom doctor: note: audit log "login": the break at record 6 was accepted at 2026-11-24T02:42:10Z; the log is checked again from that record`（下記の「例」）。飛びを認めたときは、標準出力に `accepted the gap of the records A to B before record N of the audit log LOG in DATA; whiteroom doctor checks the log again from record N`（1件なら `the gap of record A`）、ログの終わりの飛びは `accepted the gap of the records A to B at the end of the audit log LOG in DATA; whiteroom doctor checks that the log ends with record M`（M は、最後に読んだ記録で、飛びの前に、穴の行か認めた飛びの行があっても、その行の最後の記録ではない。記録が1つも無いログイン履歴は `checks that the log has no record`、記録が1つも無いアクティビティログは `whiteroom doctor goes on reporting that the log has no record until the writer adds its next record`）を書き、跡は、表 `chains` の飛びの行と、イベント 0x05 と、その印。`whiteroom doctor` は、飛びを、問題でなく、告げる：`whiteroom doctor: note: audit log "LOG": record A is missing, and the gap was accepted at TIME; the log is checked again from record N`（複数なら `the records A to B are missing`。ログの終わりは `; the log ends with record M`。TIME は、UTC、RFC 3339）。記録が、認めた後に書き換わると、認めたことにならず、`doctor` は、問題を示す（もう1度認められる）。
   - 断る：標準エラーに `whiteroom-db accept-break: <文>`、終了コード1、何も変えない。鎖の行が読めない、鎖の始まりより前の記録（`record N of the audit log LOG is not in the store: the records before record K were deleted`）、記録が無い（`record N of the audit log LOG is not in the store`。飛びの中の記録は、`…: it is in the gap of record A before record M; accept the gap with -record M`）、同じ番号の記録が2つ以上ある、修復が記した穴の次の記録（`record N comes after the records A to B that whiteroom-db repair dropped: there is no break to accept`。1つの記録の穴は、`the record A`）、認めた飛びの次の記録（`record N comes after the records A to B whose gap is accepted already`。1つの記録の飛びは、`the record A`。行が続くときは、続く行を、すべて言う：`record N comes after the record 3 and the record 4 that whiteroom-db repair dropped: there is no break to accept`）、番号が、前の記録より小さい記録（`record N does not follow record M in number: it is below that record, which is neither a break nor a gap that can be accepted`）、飛びで、記録の `prev` が、ハッシュの形でない（`record N does not follow record M in number, and its prev is not the hash of a record (sha256: and 64 lower case hexadecimal digits), so the gap before it cannot be accepted`）、飛びが、行にかぶさる（`the gap of the records A to B before record N would lie over ROW: no gap is accepted over a row that is there`。ログの終わりの飛びは、`the gap of … at the end of the audit log LOG would lie over ROW: …`。ROW は、`the hole of the records C to D`・`the accepted gap of record C` など）、K をまたぐ飛びで、K-1 のハッシュが、鎖の始まりのものでない（`record N comes after records before it that an earlier deletion left, the last of which, record K-1, does not have the hash that the chain start has of it: the gap before record N is not accepted`・`the gap of REC before record N is not accepted: record N does not have as its prev the hash that the chain start has of record K-1`・`the gap of REC before record N is not accepted: ROW does not have the hash that the chain start has of record K-1`。ログの終わりの飛びは、`the gap at the end of the audit log LOG …`）（この2つは、案。#147 のレビューへの答え（2026-11-25）で決めた）、切れ目の無い、最初に読む記録（`record 1 has no prev, as the first record of a log has none: there is no break to accept`・`record K has as its prev the hash that the chain start has of record K-1: there is no break to accept`）、K より前の記録が、まだある K（`record K comes after records before it that an earlier deletion left, which are still in the store: whiteroom-db compact drops them if they are what the deletion left; accept the break at record K then`）、前の記録に続く記録（`record N follows record N-1: there is no break to accept`）、認めてある（`the break at record N of the audit log LOG is already accepted`）、表の版が古い（`the store has the table schema S, and the first writer that connects through whiteroom-db serve (whiteroom serve admin, for one) upgrades it to T: accept the break then`。飛びは `accept the gap then`）。文と順は、3.6の「保守の口」（案。#147 の計画への答え（2026-11-25）で決めた）。記録として読めないイベントは、認められず、`whiteroom doctor` が、問題として示し続ける。修復（`whiteroom-db repair`）が、自分で作る穴は、記し、`whiteroom doctor` は、告げる（下記の `repair`）。修復の前からある飛びは、ここで認める。同じ番号の記録と、読めない鎖の行と、前の削除の残りで合わないものと、記せない穴と、行にかぶさる飛びと、K より前で終わる、ログの終わりの飛び（頭が K-1 で、行の無い飛びも）は、認めず、直さず、問題のまま残す（7.4の「問題のまま残すもの」。6.12の289・290）。
   - 使い方の誤り（2）：`-log` が無い（`whiteroom-db accept-break: no audit log: give -log login or -log activity`）、`login` でも `activity` でもない、`-record` が無い（`…: no record: give -record N, the number that whiteroom doctor reports`）、1より小さい（`…: the records are numbered from 1, not 0`）、数でない。`-log` と `-record` は、フラグだけで、設定ファイルの項目は無い。データのディレクトリを開いているプロセス・同期に失敗した後の印・書けないデータのディレクトリは、`compact`・`gc` と同じ（下記）。
-- `repair`（案。#144 の計画への答え（2026-11-25）で決めた。3.5の「保守モード」。3.6の「保守の口」の `repair`。7.4の「改ざんの検知」の「修復が記した穴」）：壊れたデータのディレクトリを、写しから戻さずに、読めるものを残して、直す。使うのは、`whiteroom-db check` か `whiteroom doctor` が、エンジンの傷を示すとき、か、デーモンが開けないとき。直すのは、エンジンのファイル（`logdb/`）だけで、`files/` と、表の行は、変えない。デーモンを止めて、サーバーの上で動かす（ソケットには出さない）。
+- `repair`（案。#144 の計画への答え（2026-11-25）で決めた。3.5の「保守モード」。3.6の「保守の口」の `repair`。7.4の「改ざんの検知」の「修復が記した穴」）：壊れたデータのディレクトリを、写しから戻さずに、読めるものを残して、直す。使うのは、`whiteroom-db check` か `whiteroom doctor` が、エンジンの傷を示すとき、か、デーモンが開けないとき。直すのは、エンジンのファイル（`logdb/`）だけで、`files/` と、表の行は、変えない（修復の後に、落としたオブジェクトと、無い原本を、写しから戻すのは、`whiteroom recover`。下記）。デーモンを止めて、サーバーの上で動かす（ソケットには出さない）。
   - 動き方は2つ：`-apply` なしは、見るだけ：落とすものと、失うものを、行で示して、何も変えない（ファイルも、印も、写しも）。書けないデータのディレクトリでも動き、前の起動の印は、消さずに、そのまま残し、同じ起動の印は、断る（`check` と同じ）。`-apply -keep DIR` は、直す：先に、`logdb/` の写しを `DIR` に取り、それから、直す。
   - フラグ：`-config FILE`・`-data DIR`（ほかの保守と同じ）、`-apply`（直す）、`-keep DIR`（直す前の `logdb/` の写しの置き場所。`-apply` に必須）、`-truncate`（傷より後の、読めるコミットを、落とす）、`-drop-unreadable-records`（記録として読めないイベントを、落とす）。`-apply` と `-keep` は、一緒に書く：どちらか1つだけは、使い方の誤り（`whiteroom-db repair: no copy of logdb/: give -keep DIR, the directory for it, with -apply`・`whiteroom-db repair: -keep is for -apply: give -apply too, or leave out -keep`。使い方を示して、2で終わる）。`-truncate` と `-drop-unreadable-records` は、`-apply` なしにも書け、そのときは、`-apply` でするとおりの行を示す。使い方の文（`whiteroom-db repair -h`）が正で、この節は、その要点と、理由。
   - 落とすもの：読めないレコード（`drop: engine:`）と、データが読めないか、ハッシュが合わないオブジェクト（`drop: object`）と、ほかの世代のセグメントと、使わないファイル（`remove:`）。残る状態は、傷の前の、最後のコミットのものか、チェックポイントのもの：チェックポイントが覆う傷は、`-truncate` が要らない。傷より後に、読めるコミットがあるときは、それらを落とす（`lose:`）のは、`-truncate` のときだけ：書かなければ、`the commits A to B come after the damage at FILE offset N (REASON): repair with -truncate to drop them, or restore the store from a copy` で断り（1。何も変えず、写しも取らない）、選びを、操作する人に返す（1つなら `the commit A comes`）。傷が、ログの末尾で、その後に、読めるコミットが無いときは、`-truncate` は、要らない。切り詰めの後は、落としたコミットの、イベントの番号が、書き手の次のコミットから、また使われる（3.5の「保守モード」）ので、修復の前の「イベント N」と、後の「イベント N」は、別のイベントを指すことがある。
@@ -345,7 +346,7 @@ DBのデーモン（3.6）の実行ファイル。データのディレクトリ
     最後の行は、`nothing to repair in DATA`、`N things to repair in DATA; whiteroom-db repair -apply -keep DIR repairs them`（1件なら `1 thing to repair in DATA; … repairs it`。計画に切り詰めがあるときは `-truncate` を、`-drop-unreadable-records` を書いたときは、それを、コマンドに足して示す：`-truncate` は、書かなくても、切り詰めが要れば足し、書いても、切り詰めが要らなければ足さない）、`-apply` の後は、`repaired DATA: generation G, sequence S`。数える「もの」は、読めないレコードと、オブジェクトと、切り詰め（1つ）と、`recover:` と、`remove:` と、（`-drop-unreadable-records` のときの）落とすイベント。残す穴（`hole:`）と、前からの飛び（`gap:`）と、残す読めないイベントは、数えない：`unreadable:` や `gap:` の行の後に、`nothing to repair` が来ることがある。
   - 終了コード：見せたか、直したとき（直すものが無いときも）は 0。断ったか、失敗したときは 1（分かっている行を、先に標準出力に示し、`whiteroom-db repair: <理由>` を、標準エラーに）。使い方の誤りは 2。断るもの：切り詰めが要るのに、`-truncate` が無い（`-apply` のとき。見るだけの動きは、`lose:` の行に `; only with -truncate` と示して、0で終わる）、残るコミットが1つも無い（`<DATA>/logdb: no commit can be kept, so a repair would leave an empty store: restore the store from a copy`。見るだけの動きでも、行を示した後に、断る）、穴を記す必要があるのに、表の版が8より古い（上記）、状態を作れない（ベースを覆うチェックポイントの無い保存先：`FILE: corrupt at offset N: REASON; the base of generation G cannot be read, and no checkpoint has its state: restore the store from a copy`）、鎖の行が読めないログに、穴が要る（`audit log "LOG": <理由>: the repair cannot tell which of its holes are recorded`）、デーモンの知る版より新しい表の版（`<DATA>/logdb: the store schema is of version N, newer than this program knows (10)`）、`-keep` の誤り（上記）。データのディレクトリを開いているプロセス・同期に失敗した後の印・書けないデータのディレクトリ（`-apply` のとき）は、`compact`・`gc` と同じ（下記）。
   - 失敗と、2回目：直している間に、同期か、ベースの終わりのレコードが失敗すると、`compact` と同じに、印を残す（写しは、取ってある）。ベースの終わりの後の、チェックポイント・消すことの失敗は、印を残さず、保存先は、直った状態で、使わないファイルが残る：もう1度、`repair -apply -keep NEWDIR` を動かすと、`remove:` の行で、それを消し、行も、イベントも、足さない（写しは、前の `DIR` に残り、`NEWDIR` は、新しいもの）。`head` が、無かった保存先で、`head` を作ることの失敗も、印を残さないが、`head` を作るまで、`Open` は、直す前と同じに、`head: missing file` で断る（前の世代のセグメントと、前のチェックポイントも、残る）：もう1度、`repair -apply -keep NEWDIR` を動かすと、`recover:` の行（`head` と、前のチェックポイント）と、`remove:` の行（前の世代のセグメント）で、`head` を作り、それらを消し、行も、イベントも、足さない。傷んで、中のセグメントを欠く、完全でない新しい世代（修復も圧縮も、自分では、そうは残さない）を、修復が消す途中で止まると、直す前の世代が、そのまま開くことがある（3.5の「失敗の扱い」）：もう1度、動かす。写しが失敗したときは、データのディレクトリは、変わらない（写しは消される）。
-  - 直した後：`whiteroom-db check` は、何も示さず、`whiteroom doctor` は、エンジンの傷と、修復が記した穴を、問題として示さない（穴は、標準エラーの、告げること）。示し続けるのは、修復が直さないもの：(1) 失ったオブジェクトと原本を指す、表の行（`index`・`history`・`original`。デーモンは、内容のモデルを知らず、`files/` は変えない。#149。#147 から分けた。6.12の291）。(2) 監査の鎖の問題：前からある飛びと、最初に読む記録の切れ目は、`whiteroom-db accept-break` が認めるまで（#147。6.12の289・290）。問題のまま残すと決めたもの（同じ番号の記録・読めない鎖の行・前の削除の残りで合わないもの・記せない穴・行にかぶさる飛び・K より前で終わる、ログの終わりの飛び。7.4の「問題のまま残すもの」）と、読めないイベントと、記録を1つも残さないアクティビティログ（アクティビティログの次の記録まで）。(3) 保存先の外の頭が指す、落とした記録（6.12の293）。ベースを覆うチェックポイントの無い保存先は、断る（写しから戻す。6.12の292）。
+  - 直した後：`whiteroom-db check` は、何も示さず、`whiteroom doctor` は、エンジンの傷と、修復が記した穴を、問題として示さない（穴は、標準エラーの、告げること）。示し続けるのは、修復が直さないもの：(1) 失ったオブジェクトと原本を指す、表の行（`index`・`history`・`original`。デーモンは、内容のモデルを知らず、`files/` は変えない）：`whiteroom recover` が、写しから戻す（下記。#149。6.12の291）。写しにも無いものは、示し続ける（6.12の294）。(2) 監査の鎖の問題：前からある飛びと、最初に読む記録の切れ目は、`whiteroom-db accept-break` が認めるまで（#147。6.12の289・290）。問題のまま残すと決めたもの（同じ番号の記録・読めない鎖の行・前の削除の残りで合わないもの・記せない穴・行にかぶさる飛び・K より前で終わる、ログの終わりの飛び。7.4の「問題のまま残すもの」）と、読めないイベントと、記録を1つも残さないアクティビティログ（アクティビティログの次の記録まで）。(3) 保存先の外の頭が指す、落とした記録（6.12の293）。ベースを覆うチェックポイントの無い保存先は、断る（写しから戻す。6.12の292）。
   - 元に戻す（案）：直したものを捨てて、直す前に戻すには、デーモンを止めて、データのディレクトリの `logdb/` を、別の名前に変え、写しの `DIR/logdb/` を、その場所に置く（モードを保つ：ディレクトリ0700・ファイル0600。持ち主は、デーモンのユーザー）。直した後に、デーモンが書いたものは、失う。この置き換えは、動かしていない（上記の「戻す手順」と同じ）。写しと `files/` を、1つのデータのディレクトリにして、`whiteroom-db check` を動かすと、傷を、もう1度示すことは、確かめた（下記の「例」）。
   - 費用：直す前の写しの時間と、読みと圧縮の時間は、データのディレクトリの大きさに比例する。部品の測り（3.6の「保守の口」の `repair`。2026-11-24。修復そのものは、測っていない）：冷えたとき、確かめる読み（`check` の読み）と圧縮は、352MiBで約1.2秒（0.48秒 + 0.74秒）、1,409MiBで約5.1秒（1.82秒 + 3.31秒）、2,817MiBで約12秒（4.57秒 + 7.46秒）で、ファイルごとの同期つきの写しは、0.88秒・3.38秒・21.97秒。メモリは、圧縮が、2.8GiBで約5.3〜6.9GB。
 - `compact` と `gc` と `accept-break` と `repair` は、デーモンを止めて、サーバーの上で動かす：履歴を消せる操作なので、ソケットには出さない（3.6の「保守の口」）。`check` と、`-apply` の無い `repair` も、デーモンが開いていないデータのディレクトリにだけ動かす（保守と同じロックを取るので、動いている間、デーモンは、すぐには始まれず、`Backup` は失敗する）。データのディレクトリを開いているプロセスがあれば、約2秒待って、何も変えずに、`whiteroom-db gc: data: the data directory is in use; stop whiteroom-db serve on it first`（`accept-break` なら `whiteroom-db accept-break: data: …`。`repair` なら `whiteroom-db repair: data: …`）で、1で終わる。待つ間も、保守が、エンジンのロックを持つので、動いているデーモンへの `whiteroom backup` は、その間、`whiteroom backup: the engine failed` で、1で終わる（2026-11-16に、動かして確かめた）。同期に失敗した後の印（3.6の「同期の失敗」）も、デーモンと同じに守る：マシンの起動ごとのIDを読めなければ、`whiteroom-db gc: cannot read the boot ID of the machine: …` で、マシンを再起動する前の印があれば、`whiteroom-db gc: data: a sync failed at …, and the machine has not restarted since; restart the machine before starting whiteroom-db on this directory again` で、何も変えずに、1で終わる。データのディレクトリそのものに書けなければ、`whiteroom-db gc: data: whiteroom-db cannot write in the data directory (permission denied); it must be able to leave the mark of a failed sync there: give the directory to the user of the daemon` で、同じに、1で終わる（`-apply` の無い `repair` は、書かないので、書けなくても動く）。マシンを再起動した後の印は、エンジンを開いた後に消し、標準エラーに `whiteroom-db gc: data: a sync failed at … before the machine restarted; the mark data/stopped is removed: check the store with whiteroom doctor`（`accept-break` なら、行の初めが `whiteroom-db accept-break:`、`repair -apply` なら `whiteroom-db repair:`。`-apply` の無い `repair` は、`check` と同じに、前の起動の印を、消さず、1行も書かない）と書いて、続ける。保守の中で、エンジンが `ErrFailed` で失敗したときは、印を残す。
@@ -409,15 +410,15 @@ whiteroom serve admin [-config FILE] [-db DIR] [-addr ADDR | -socket PATH] [-ori
 - 信頼するプロキシ：`-trusted-proxy` は省ける。ソケットから来た接続は、いつも、信頼するプロキシとして扱う（9.6）ので、ソケットのときに書くのは、`X-Forwarded-For` の中の、その先のプロキシだけ。TCPで、リバースプロキシの背後なら、そのプロキシのアドレス（同じマシンなら `127.0.0.1`）を書く。書かないと、すべてのクライアントが、プロキシの1つのアドレスとして数えられ、試行の制限とログイン履歴が、クライアントを区別できない（9.6の「設定の責務」）。コマンドは、待ち受けから、信頼するプロキシを足さない。フラグを書くと、設定ファイルの並びは使わない。すべてのアドレスを含む範囲（`0.0.0.0/0`）は、2で断る。
 - 警告：オリジンが `https` で、待ち受けがTCPで、信頼するプロキシが1つも無いと、起動のときに、標準エラーに1行示す（`whiteroom serve admin: warning: the origin is https, but no trusted proxy is given: behind a reverse proxy every client counts as the proxy; give its address with -trusted-proxy, or trustedProxies in the config file`）。ソケットのときは、示さない。
 - 一時のファイル（案。6.12の270）：管理のAPIは、メモリに乗らない本文と答え（256KiBを超えるもの）を、`-tmp` のディレクトリの一時のファイル（`.tmp-` と16進数16桁。モード0600）に置く（9.7の「上限」）：アップロードは、全部受け取ってから、保存先に渡し、原本の取得は、保存先から、先にこのディレクトリへ写してから、送る（遅いクライアントが、デーモンへの接続を持ち続けないため）。デーモンの `files/` には置かない（3.6の「原本」）。ディレクトリは、このサーバーだけが使う、管理用のユーザーだけが読み書きするディスクのもの（ほかのサーバーが同じディレクトリを使うと、起動のときに、その一時のファイルを消す）。無ければ、モード0700で作る（親は作らない：`whiteroom serve admin: mkdir DIR: no such file or directory`）。あるものは、モードを変えない（ディレクトリでなければ、`whiteroom serve admin: DIR: not a directory`）。起動のとき、前のプロセスが残した一時のファイルを消す（名前が `.tmp-` と小文字の16進数16桁のふつうのファイルだけ。ほかのファイルとディレクトリは、消さない）。止めても、ディレクトリは残る。既定の `SITE/tmp` は、サイトのディレクトリの読み込みも、ビルドも、画像のキャッシュの掃除も、見ない。`SITE` をGitで管理するなら、`tmp/` は、`out/`・`cache/` と同じく、無視するものになる。
-- 起動の順（失敗したら、そこで止め、開いたものを閉じて、1で終わる。フラグと設定ファイルの誤りは2）：フラグと設定ファイル → `SITE` のスキーマのファイルとテーマ → デーモン（書き手として繋ぐ。届かなければ、2秒待って、`whiteroom serve admin: DIR: cannot reach the daemon: dial unix DIR/writer.sock: connect: no such file or directory` で失敗する。書き手のロックか、書き手の接続が、別のプロセスのものなら（ほかのサーバーか、`whiteroom init`・`account` が動いていれば。デーモンが止まっていても）、同じ2秒の後、`whiteroom serve admin: DIR: another process is connected as the writer`。書き手のユーザーでなければ、すぐに `whiteroom serve admin: the user 1000 is not the writer of this daemon`。デーモンが、接続を受けて、30秒、何も答えなければ、`whiteroom serve admin: DIR: cannot reach the daemon: the daemon has sent nothing for 30s`）→ 一時のファイルのディレクトリ → 待ち受け → アカウント → `Publisher` → サーバー。デーモンが先に動いていること（下記の「設定の例」の起動の順）。
+- 起動の順（失敗したら、そこで止め、開いたものを閉じて、1で終わる。フラグと設定ファイルの誤りは2）：フラグと設定ファイル → `SITE` のスキーマのファイルとテーマ → デーモン（書き手として繋ぐ。届かなければ、2秒待って、`whiteroom serve admin: DIR: cannot reach the daemon: dial unix DIR/writer.sock: connect: no such file or directory` で失敗する。書き手のロックか、書き手の接続が、別のプロセスのものなら（ほかのサーバーか、`whiteroom init`・`account`・`recover` が動いていれば。デーモンが止まっていても）、同じ2秒の後、`whiteroom serve admin: DIR: another process is connected as the writer`。書き手のユーザーでなければ、すぐに `whiteroom serve admin: the user 1000 is not the writer of this daemon`。デーモンが、接続を受けて、30秒、何も答えなければ、`whiteroom serve admin: DIR: cannot reach the daemon: the daemon has sent nothing for 30s`）→ 一時のファイルのディレクトリ → 待ち受け → アカウント → `Publisher` → サーバー。デーモンが先に動いていること（下記の「設定の例」の起動の順）。
 - 起動の行：待ち受けを始めたら、標準出力に1行（`serving admin of the store of DB at ORIGIN (listening on ADDR)`。ソケットは `(listening on socket PATH)`）。`DB` は、フラグか設定ファイルの、ソケットのディレクトリのまま。`ORIGIN` は、サーバーが `Origin` ヘッダーと比べる形（ブラウザーが送る形にそろえたもの。9.6）で、書いた値と違うことがある（`-origin HTTPS://Admin.Example.COM/` は `https://admin.example.com`、`-addr 127.0.0.1:80` だけなら `http://127.0.0.1`）。`curl` などの `Origin` には、この行のものを書く。`ADDR` は実際に待ち受けたアドレス（ポート `0` は、決まった番号）。`PATH` は、フラグか設定ファイルの値のまま（設定ファイルの相対パスは、そのファイルのディレクトリからのもの）。
 - 起動のビルド：起動したら、保存先のいまの内容のビルドを始める（4.4）。ビルドの結果は、標準出力に書かない（管理のAPIの `GET /api/builds` で読む。9.7）。`whiteroom build -db` を、動いているサーバーの横で動かすときは、サーバーとは別の `-out` と `-cache` を渡す（6.12の104。下記の「保存先からの `whiteroom build`」）。
 - 標準エラーに書くもの：(1) 上記の警告。(2) エラーのログ（日時つきの行）：サーバーのエラー、信頼しない相手の `X-Forwarded-For`（9.6の「記録」）、`the record of <操作> was not written: …`、`cannot record login.suppressed: …`、`closing the store: …`、デーモンに届かない・30秒、答えない（`the daemon of the store cannot be reached: …`。1分に1行まで。下記）。鎖の頭の行は、書かない（デーモンが書く。上記の「`whiteroom-db`」）。書けなくても（読む側の終わったパイプでも）、サーバーは止まらない（上記の「終了コード」）。
 - デーモンが無い間：起動した後は、デーモンが止まっても、サーバーは止まらない。保存先を使う要求（ログインと、Cookieのあるセッションの確かめに、保存先を読むので、ログインを要する口のすべて。Cookieの無い要求は、保存先を読まずに、ふつうに401）は、デーモンに2秒届かなければ、503（`busy`。`Retry-After: 5`。9.6・9.7）で答え、ログに、1分に1行（`the daemon of the store cannot be reached: DIR: cannot reach the daemon: dial unix DIR/reader.sock: connect: no such file or directory`）。デーモンが、接続を受けて、30秒、答えなければ、期限が30秒より長い要求（アップロード・原本の取得・ログ。9.7）は、同じ503と、同じ行（`the daemon of the store cannot be reached: DIR: cannot reach the daemon: the daemon has sent nothing for 30s`）で終わる。期限が30秒の要求は、要求の期限が先に来て、503になる（行は無い。9.6）。ログの `Events` と、保存の `Commit` の答えも、デーモンの合図が30秒途切れれば、同じに切れる（ログの要求は、120秒の期限より先に、30秒で。保存は、期限が30秒の口なら、その期限が先。3.6の「接続」の「長い要求の合図」。9.7）。ログの `Events` は、自分の読みが返らなければ、デーモンの中のほかの要求が動いていても、合図が途切れて30秒で切れる（#138）。保存の `Commit` も、自分の書き込み（同期など）か、その `Commit` が待つ要求の呼び出しが返らなければ、デーモンの中のほかの要求が動いていても、合図が途切れて30秒で切れ、同じ503になる（期限が30秒の口では、その期限が先。3.6の「接続」の「長い要求の合図」。6.12の267。#140）。デーモンが戻れば、次の要求から、新しい接続で動く（サーバーの起動し直しは要らない。ログインしていたセッションは、そのまま使える。Cookieは、この503では消さない）。書き手の接続は、次の書き込みで張り直す（それまでの間は、別の書き手が繋げる。下記）。
 - 実行ファイルの入れ替え（案。#136）：プロトコルの版が変わるリリース（版3は #136）では、`whiteroom-db` と `whiteroom` を、一緒に入れ替え、管理用のサーバーを、新しい実行ファイルで起動し直す（3.4の「エンジンと設定」・3.6の「プロトコル」の「版と互換」）。止める順は、下記の「止める」と「設定の例」のとおり（管理用のサーバーと書くコマンドを止めてから、デーモンを止め、2つの実行ファイルを置き換え、デーモン、管理用のサーバーの順に起動する）。動いている古い `whiteroom serve admin` のまま、`whiteroom-db` だけを入れ替えると、デーモンが動き直した後の、サーバーの繋ぎ直しの `Hello` が、デーモンの版の断り（`protocol version 2, but the daemon speaks version 3`）になる：`store.ErrUnavailable` ではないので、保存先を使う要求（ログインを含む）は、サーバーを起動し直すまで、500（`internal`）で答える（503 ではない。コードから導いたことで、動かしては確かめていない）。版の違う組で動かしたコマンドは、`Hello` の断りで、1で終わり、`whiteroom serve admin` は、起動しない。
 - 止める：Ctrl-C（SIGINT）か SIGTERM で、次の順に止める：(1) HTTPのサーバー（待ち受けを閉じる。ソケットのファイルも、ここで消える。処理中のリクエストが終わるのを10秒まで待つ。終わらないものは、接続を閉じる）、(2) `Publisher`（動いているビルドは、取り消す）、(3) 1分ごとの仕事（数えたログインの失敗を、最後に書く。5秒まで）、(4) デーモンへの接続を閉じる。0で終わる。2回目のシグナルでは、待たずに、すぐに終わる。HTTPのサーバーか `Publisher` が、自分で失敗したときも、同じ順に止めて（処理中のリクエストも、同じに待つ）、エラーを示し、1で終わる。強制終了（SIGKILL・電源の断）では、最後の1分の、数えたログインの失敗を失い、ソケットのファイルが残る（次の起動が、古いものとして置き換える）。デーモンは、止めない：デーモンは、管理用のサーバーを止めた後で止める（下記の「設定の例」）。
-- 同じデーモンに繋ぐ、2つ目のサーバーは、書き手のロックで失敗する（上記）。`whiteroom init`・`whiteroom account reset`・`account delete` も、書き手として繋ぐので、サーバーが動いている間は動かない。`whiteroom backup`・`doctor`・`build -db` は、読み手なので、動いていてもよい。
-- デーモンを動かし直した後、サーバーの次の書き込みまでは、サーバーの書き手の接続が無いが、サーバーが書き手のロックを持つので、その間も、2つ目のサーバーと `whiteroom init`・`account` は断られる（3.6の「接続」の「書き手のロック」。#126）。直す前は、その間に動かした書き手が繋がった：2つ目のサーバーは起動して動き、先のサーバーは、書き込み（ログインも）に、2秒ずつ待って、500で答えた（2026-11-16と17に、1つのUnixユーザーで確かめた。2026-11-17のログインは、4.1秒で500）。先のサーバーと同じ設定で動かした2つ目も、一時のファイルのディレクトリを触る前に、書き手のロックで失敗する。書き手のロックを取らないプログラムは、ロックでは止まらない（デーモンが入れる書き手は1つで、保存先は壊れない。残る取り違えは、3.6の「答えが来ないとき」）。
+- 同じデーモンに繋ぐ、2つ目のサーバーは、書き手のロックで失敗する（上記）。`whiteroom init`・`whiteroom account reset`・`account delete`・`whiteroom recover` も、書き手として繋ぐので、サーバーが動いている間は動かない。`whiteroom backup`・`doctor`・`build -db` は、読み手なので、動いていてもよい。
+- デーモンを動かし直した後、サーバーの次の書き込みまでは、サーバーの書き手の接続が無いが、サーバーが書き手のロックを持つので、その間も、2つ目のサーバーと `whiteroom init`・`account`・`recover` は断られる（3.6の「接続」の「書き手のロック」。#126）。直す前は、その間に動かした書き手が繋がった：2つ目のサーバーは起動して動き、先のサーバーは、書き込み（ログインも）に、2秒ずつ待って、500で答えた（2026-11-16と17に、1つのUnixユーザーで確かめた。2026-11-17のログインは、4.1秒で500）。先のサーバーと同じ設定で動かした2つ目も、一時のファイルのディレクトリを触る前に、書き手のロックで失敗する。書き手のロックを取らないプログラムは、ロックでは止まらない（デーモンが入れる書き手は1つで、保存先は壊れない。残る取り違えは、3.6の「答えが来ないとき」）。
 - 1分ごとの仕事：数えただけで、まだ書いていないログインの失敗（7.4の `login.suppressed`。6.12の235）を書く（`FlushSuppressed`）。止めるときにも、1回行う。
 - 記録：書くプロセスとして、管理のAPIの操作（ログイン履歴とアクティビティログ。7.4）と、ビルドの結果を、保存先に足す。コマンド自身は、表の版が古い保存先に、書き手として繋いだときの更新の記録（`store.upgrade`。3.4）のほかは、足さない。
 - 秘密：コマンドは、パスワードもトークンも扱わない（標準入力は読まない）。セッションのトークンは、管理のAPIの `Set-Cookie` だけで渡り、招待と再設定のトークンは、管理のAPIの答えの本文だけにある（9.6・9.7）。標準エラーに書くのは、鎖の頭ではなく、日時つきのログだけ（上記）。
@@ -468,9 +469,9 @@ whiteroom backup [-config FILE] [-db DIR] DEST
 - 記録：保存先にも写しにも、記録（7.4の操作 `backup`）を足さない。読み手のプロセスは、保存先に書けないため（6.12の234）。残りの論点（世代・圧縮・暗号化・`Check` を動かさないこと・同じ `DEST` に、同時に書くプロセスがあるときの後始末）は6.12の258。
 - 写しの確かめ（案。#70 の計画への答え（2026-11-23）で決めた）：(1) まず、デーモンを動かさずに、`whiteroom-db check -data COPY`（上記）で、写しを、何も変えずに確かめる。(2) 続けて、もう1つのデーモンを、別のソケットのディレクトリで、写しの上で動かし（`whiteroom-db serve -data COPY -db OTHER`）、`whiteroom doctor -db OTHER -heads HEADS`（下記）で、表の行（索引・監査・文書が指す原本）と、鎖の頭を確かめる。この順にする理由：(2) のデーモンは、書き手として開くので、切れかけのログの末尾を切り、`head` を書き直し（3.5の「復旧」）、写しを、確かめる前に変えてしまう。最後のセグメントが欠けた写しと、最後のレコードが切れた写しは、デーモンが、1つ前のコミットまでで開け、`whiteroom doctor` は、`-heads` に、写しを取ったときの頭を渡さなければ、問題を示さない（2026-11-23に、動かして確かめた。下記の「例」）。`check` は、どちらも、デーモンが開く前に示し、写しを変えない。`check` が確かめないもの（表の行・表の版）は、上記の `check` の説明。`backup` は、写しを確かめない。写しから同じ名前のリリースをビルドできることは、テストが確かめる（`cmd/whiteroom` の `TestBackupBuildsSameRelease`。10章）。
 
-壊れたときの選び（案。#144 の計画への答え（2026-11-25）で決めた）：写しがあり、写しを取った後の書き込みを、失ってよいときは、写しから戻す（下記の「戻す手順」）。写しが無いか、写しの後の書き込みを残したいときは、`whiteroom-db repair`（上記）で、読めるものを残して直す。まず、`-apply` なしで、落とすものと、失うものを見る：`lose:` の行は、`-truncate` が失う、読めるコミットの数を示し、写しから戻すと失うものと、比べられる。`repair` が直さないもの（失ったオブジェクトと原本を指す行・前からある飛び・問題のまま残すと決めた鎖の問題など。前からある飛びは、`whiteroom-db accept-break` が認める）は、`whiteroom doctor` が示し続け、ベースを覆うチェックポイントの無い保存先は、`repair` が断るので、写しから戻す。
+壊れたときの選び（案。#144 の計画への答え（2026-11-25）で決めた）：写しがあり、写しを取った後の書き込みを、失ってよいときは、写しから戻す（下記の「戻す手順」）。写しが無いか、写しの後の書き込みを残したいときは、`whiteroom-db repair`（上記）で、読めるものを残して直す。まず、`-apply` なしで、落とすものと、失うものを見る：`lose:` の行は、`-truncate` が失う、読めるコミットの数を示し、写しから戻すと失うものと、比べられる。`repair` が直さないもののうち、失ったオブジェクトと原本を指す行は、修復の後に、写しがあれば、`whiteroom recover`（下記）で戻せる：写しを取った後の書き込みは、残り、戻すのは、失ったものだけで、写しにも無いものは、戻せず、`whiteroom doctor` が示し続ける（6.12の294）。ほかの、前からある飛び・問題のまま残すと決めた鎖の問題など（前からある飛びは、`whiteroom-db accept-break` が認める）は、`whiteroom doctor` が示し続け、ベースを覆うチェックポイントの無い保存先は、`repair` が断るので、写しから戻す。
 
-戻す手順（写しから戻すコマンドは無い。写しを、データのディレクトリの場所に置くこと。3.5の「移行・バックアップ・リストアの条件」）：
+戻す手順（写しそのものを戻すコマンドは無い。写しを、データのディレクトリの場所に置くこと。失ったオブジェクトと原本だけを戻すのは、`whiteroom recover`。3.5の「移行・バックアップ・リストアの条件」）：
 
 1. 管理用のサーバーを止める（`whiteroom serve admin` を、Ctrl-C か SIGTERM で止める）。続けて、デーモンを止める（`whiteroom-db serve` を、同じに止める。止めるときに、最後の頭が、標準エラーに書かれる）。動いているプロセスは、開いたときのデータのディレクトリのつもりで書き続けるため。
 2. 壊れたデータのディレクトリを、別の名前に変えて残し（`mv data data.old`）、写しを、その場所に置く（`cp -a backup1 data`。モードを保つ：ディレクトリ0700・ファイル0600。持ち主は、デーモンのユーザー（`logdb/` と `files/` だけでなく、データのディレクトリそのものも：書けなければ、デーモンは、`whiteroom-db cannot write in the data directory` で、起動しない）：別のUnixユーザーに分けた形では、デーモンのユーザーで写すか、root で持ち主を替える。動かしていない。6.12の262）。
@@ -494,7 +495,7 @@ whiteroom backup [-config FILE] [-db DIR] DEST
 whiteroom doctor [-config FILE] [-db DIR] [-heads FILE] [-theme DIR] [-url URL] [SITE]
 ```
 
-デーモン（ソケットのディレクトリ `DIR`）の保存先の問題を調べて、示す。何も直さない（壊れた保存先を直すのは、`whiteroom-db repair`。上記の「`whiteroom-db`」。#144）。
+デーモン（ソケットのディレクトリ `DIR`）の保存先の問題を調べて、示す。何も直さない（壊れた保存先を直すのは、`whiteroom-db repair`。上記の「`whiteroom-db`」。#144。失ったオブジェクトと原本を、写しから戻すのは、`whiteroom recover`。下記。#149）。
 
 | 引数・フラグ | 内容 | 省略したとき |
 | --- | --- | --- |
@@ -523,7 +524,49 @@ whiteroom doctor [-config FILE] [-db DIR] [-heads FILE] [-theme DIR] [-url URL] 
 - 終了コード：0（問題なし）、1（問題があるとき。確かめを動かせなかったとき）、2（使い方の誤り。`SITE` の無い `-theme`・`-url` も）。
 - `-heads`：保存先の外に書き出した頭を、デーモンの標準エラーのログ（頭の行のほかに、日時つきの行がある）と、`backup` の標準出力を、そのまま渡せる：`audit head ` を含む行だけを使い、ほかは読み飛ばす（`-` は標準入力。1行は1MiBまで）。ログイン履歴の古い記録を消した後は、鎖の始まりの1つ前の記録を指す頭は、始まりが持つハッシュと照らし、それより前の記録を指す頭は、記録が無いので、照らせず、数を告げる（上記の「告げること」。7.4）。頭として読めない行は、`heads` の問題で、頭が1つも読めなければ、それも `heads` の問題（`heads: FILE: no line with a head of an audit log`）。journald から、サービスの行だけを取り出す例は、まだ無い（6.12の262）。
 - 写しの確かめ：デーモンを動かす前に、`whiteroom-db check`（上記）で、何も変えずに確かめ、続けて、写しの上で、もう1つのデーモンを、別のソケットのディレクトリで動かし、そのディレクトリを渡す（上記の `backup` の「写しの確かめ」）。
-- 例は、下の「例」（写しの確かめ・頭との照らし合わせ・原本の欠けた保存先・古い記録を消した後の告げること・切れ目を認めること・壊れた保存先の修復）。
+- 例は、下の「例」（写しの確かめ・頭との照らし合わせ・原本の欠けた保存先・古い記録を消した後の告げること・切れ目を認めること・壊れた保存先の修復・失ったオブジェクトと原本の、写しからの復元）。
+
+**`whiteroom recover`**
+
+```text
+whiteroom recover [-config FILE] [-db DIR] -from DIR
+```
+
+修復（`whiteroom-db repair`。上記）が落としたオブジェクトと、無いか壊れた原本を、写しの上のデーモンから戻す（案。#149 の計画への答え（2026-11-30）で決めた。6.12の291）。修復は、読めないオブジェクトを、エンジンの状態から落とし、`files/` の原本は変えず、表の行（索引・履歴・リビジョン・メディアの文書）も直さない（デーモンは、内容のモデルを知らないため）ので、行が指すオブジェクトと原本が、無いままになり、`whiteroom doctor` が示し続ける（`SITE` を渡すと、サイトを確かめられず、まとめの行なしで1で終わる）。その種類の今の文書を読むこと（`Documents`）も、保存先からのビルドも、失敗する（`documents "term\x00trm_…": the object sha256:… is missing`。下記の「例」）。このコマンドは、保存先の側（`internal/store` の `Store.Recover`）で、内容のモデルを使って、その行を数え、`-from` の写しが、行が持つハッシュと同じハッシュのものを持っていれば、`-db` の保存先に戻す。戻すのは、ハッシュが同じものだけで、ほかは、何も書き換えない。
+
+| 引数・フラグ | 内容 | 省略したとき |
+| --- | --- | --- |
+| `-config FILE` | 設定ファイル（上記。`db` を使う。ほかの項目は、型と範囲を確かめるだけ） | 読まない |
+| `-db DIR` | 戻す保存先のデーモンの、ソケットのディレクトリ。書き手として繋ぐ | 設定ファイルの `db`（無ければ、使い方の誤り） |
+| `-from DIR` | 写しの上のデーモンの、ソケットのディレクトリ。読み手として繋ぐ | 必須（フラグだけ。設定ファイルには書けず、項目 `from` は、知らない項目として、2で断る） |
+
+引数は取らない（書くと、`whiteroom recover: unexpected argument "x": the command takes flags only` と使い方を示して、2で終わる）。使い方の文（`whiteroom recover -h`）が正で、この節は、その要点と、理由。
+
+- 動き：(1) 先に `-from` のデーモンに、読み手として繋ぐ。(2) `-db` のデーモンに、書き手として繋ぐ。(3) 保存先の行を読み、失ったものを数える。(4) 写しから、失ったものを読み、戻す。(5) 両方を閉じる。デーモンは、どちらも、動かしたままにする。`whiteroom serve admin` は、止める：書き手の接続を持つため（下記の「断るもの」）。
+- 数えるもの：オブジェクト：履歴のすべての版（消した印を除く）と、すべてのリビジョンと、文書のいまの行が指すオブジェクトのうち、保存先に無いもの（`whiteroom doctor` の `history` と `index` の `the object … is missing`）。原本：メディアの文書の、すべての版（いまの版と、前の版）が指す原本のうち、`files/` に無いか、名前のハッシュで、終わりまで読めないもの（`original`）。原本のハッシュは、メディアの文書のオブジェクトにあり、保存先が、そのオブジェクトを失っていれば、写しの、同じハッシュのオブジェクトから読む。読めない行・ハッシュの形でない値は、`Check` と同じに、飛ばす。
+- 戻すもの：オブジェクトは、写しが、同じ名前（ハッシュ）で持ち、そのデータの SHA-256 が、名前と同じものだけ。原本は、写しが、同じ名前で持ち、写しからの読みが、終わりで、名前のハッシュと合うものだけ（合わなければ、保存先は、書きかけの原本を、`files/` に残さない）。写しに無いもの・写しが別のデータを持つか、読めないもの・メディアのオブジェクトが読めず、原本のハッシュが分からないものは、戻さず、`lost:` の行で示す（エラーではない）。写しは、どの写しでもよく（修復の前に取った写しでも、後に取った写しでも）、写しごとに動かせる：前の写しに無かったものを、次の写しから戻せる。
+- 修復の前：保存先のエンジンが、まだ持っていて、読めないオブジェクト（修復の前の、傷んだデータ）は、戻さない（案。#149 の計画への答え（2026-11-30）で決めた）。エンジンが、状態にあるハッシュの `PutObject` を、何も書かずに通す（`internal/logdb` の `Tx.PutObject`）ので、書いても、読めないデータは、そのまま残るためで、`lost: object …: the store has it but cannot read it (…); whiteroom-db repair drops it, and then whiteroom recover restores it` と示し、先に `whiteroom-db repair` で落とし、その後に、もう1度動かす。それがメディアの文書なら、その原本のハッシュも分からず、`lost: the original of …` の行が足される。
+- 書く順と記録：原本を先に（`files/` に、一時のファイルを経て）、オブジェクトを後に書く。オブジェクトは、ハッシュの順に、写しから読みながら、64MiBまでずつ、1回の `Update` で書き（次の1つを足すと64MiBを超えるときは、そこまでで1回で、その1つは、写しから読み直して、次の `Update` の最初にする。1つで64MiBを超えるものは、それだけで1回。メディアの文書のオブジェクトも、同じ順に書く：原本のハッシュを得るために、先に1度読むが、データは持たず、ほかのオブジェクトと一緒に、ハッシュの順に、読み直して書く）、`Update` ごとに、記録 `store.recover`（7.4）を、同じコミットに足す：`detail` は、そのコミットで戻したオブジェクトの数（`objects`）と、最初のコミットだけ、戻した原本の数（`originals`）。ハッシュ・キー・データは、書かない。オブジェクトが無く、原本だけを戻したときは、`objects` が 0 の、記録だけの `Update` を1回。何も戻さないときは、何も書かない（2回目の実行は、何も書かない）。
+- 止まったとき：済んだコミットと原本は残り、もう1度動かせば、続きを戻す。原本を書いた後に、コミットが失敗すると、記録の無い原本が残る（次の実行の記録の `originals` に、その原本は入らない）。
+- 写しの用意：(1) `whiteroom backup`（上記）で、写しを取る。(2) 写しを、デーモンを動かす前に、`whiteroom-db check -data COPY` で、何も変えずに確かめる（上記の「写しの確かめ」）。(3) `whiteroom-db serve -data COPY -db OTHER` で、写しの上で、もう1つのデーモンを動かす（`OTHER` は、保存先のソケットのディレクトリと、別のディレクトリ。あらかじめ作る）。(4) `OTHER` を `-from` に渡す。写しの上のデーモンは、写しのファイルを変える（開くときに、切れかけの末尾を切り、閉じるときに、チェックポイントを書く）：写しを、何も変えずに読む道は、無いので、写しは、使い捨てにする（取り直せる）。`whiteroom-db repair -keep DIR` が残す、直す前の `logdb/` は、傷んでいるので、写しには使わない。写しのデーモンのユーザーと、ソケットの権限を、別のUnixユーザーに分けた形は、動かしていない（上記の「設定の例」と同じ）。
+- 出力（標準出力。キーも値も、オブジェクトと原本のデータも、出ない）：1つずつの行と、最後の行。`REFS` は、それを指す最初の行（オブジェクトは `history KIND ID version N`・`revisions ID`・`documents KIND ID`、原本は `media ID version N`）で、2つ以上あれば、`, and N more` が付く。順は、保存先が読めないオブジェクト、写しが渡せないメディアのオブジェクト（原本のハッシュを得るための、先の読みで）、原本（ハッシュの順）、原本が分からないもの。そのあとは、オブジェクトを、ハッシュの順に読みながら、写しが渡せないものを、読んだときに、戻したものを、そのコミットの後に、コミットごとに、ハッシュの順に示す：コミットより先の、ハッシュの大きいオブジェクトの、渡せない行が、そのコミットの、戻した行より、先に出ることがある。戻した原本の行は、戻したオブジェクトの行より前に出る。
+
+  | 行 | 意味 |
+  | --- | --- |
+  | `recovered: object HASH (REFS)` | 戻したオブジェクト |
+  | `recovered: original HASH (REFS)` | 戻した原本 |
+  | `lost: object HASH (REFS): the copy does not have it` | 写しにも無い |
+  | `lost: object HASH (REFS): the copy has other data for it: REASON`・`…: the copy cannot read it: REASON` | 写しが、別のデータを持つか、読めない（`REASON` は、写しのデーモンの、エラーの文で、写しのデータのディレクトリのパスを含むことがある） |
+  | `lost: object HASH (REFS): the store has it but cannot read it (REASON); whiteroom-db repair drops it, and then whiteroom recover restores it` | 修復の前の、読めないオブジェクト（上記） |
+  | `lost: original HASH (REFS): the copy does not have it` | 原本が、写しにも無い |
+  | `lost: original HASH (REFS): REASON` | 写しの原本が、名前と別のデータを持つか、読めない |
+  | `lost: the original of REFS: the object of the medium is lost, so the hash of the original is not known` | メディアのオブジェクトが、戻せず、原本のハッシュが分からない |
+
+- 最後の行と終了コード：何も失っていないとき `nothing to recover in DB`（0）。失ったものを、残らず戻したとき `recovered N objects and M originals in DB from FROM`（0。1つなら `1 object`・`1 original`）。残るものがあるとき `recovered N objects and M originals in DB from FROM; K things are still lost: whiteroom doctor reports them`（1。1つなら `1 thing is still lost`。戻せたものが無いときも、同じ形）。`DB` と `FROM` は、フラグか設定ファイルの値のまま。使い方の誤りは 2（`-from` が無い（`whiteroom recover: no copy: give -from DIR, the directory of the sockets of a daemon on a copy of the data directory`）・空・引数がある・知らないフラグ・ソケットのディレクトリ（`-db`）を決めていない・設定ファイルの問題）。
+- 断るもの（1。標準エラーに `whiteroom recover: <文>`。まとめの行は出ない。それまでの行は出ている）：`-from` のデーモンに届かない（約2秒待つ。`whiteroom recover: FROM: cannot reach the daemon: dial unix FROM/reader.sock: connect: no such file or directory`。写しに先に繋ぐので、`-db` の書き手のロックは取らず、保存先に何も書かない。両方に届かないときも、`-from` を言う）。`-db` の書き手が使用中（約2秒待って、`whiteroom recover: DB: another process is connected as the writer` と、`whiteroom recover: stop whiteroom serve admin on this store, and run the command again` の2行。この口は、管理のAPIには無いので、`whiteroom account` と違い、管理のAPIを勧めない）。`-db` に届かない・書き手のユーザーでない・デーモンが30秒、答えない（ほかのコマンドと同じ。上記）。`-from` と `-db` が、同じデータのディレクトリ（`whiteroom recover: the copy is the store itself: both are in the same data directory`。デーモンが `Hello` の答えで伝える、データのディレクトリの識別（デバイス番号と inode）を比べる。確かめの限りは、`backup` の `DEST` の場所と同じ（上記））。止める合図（Ctrl-C）：`whiteroom recover: interrupted`。
+- 管理のAPIには出さない（案。#149 の計画への答え（2026-11-30）で決めた。9.7の「作らなかったもの」）：ファイルシステムの上の写しと、もう1つのデーモンが要る、サーバーの上の保守のため。
+- 戻した後：`whiteroom doctor SITE`（上記）と、`whiteroom build -db`（上記）で確かめる。戻したものを指す行は、そのままなので、傷の前と同じ文書から、同じ名前のリリースができる（`cmd/whiteroom` の `TestRecover`。下記の「例」）。コマンドの記録 `store.recover` は、アクティビティログの記録なので、修復が記した穴が、ログの終わりの穴だったときは、この記録が、穴の次の記録になり、穴は、途中の穴になる（7.4の「修復が記した穴」）。`whiteroom doctor` の告げることは、その記録から確かめ直す、に変わる（下記の「例」）。
+- 費用：測っていない。行と原本の読みは、`whiteroom doctor` の `history`・`original` と同じ（上記）で、写しからの読み（オブジェクトと原本）と、書き込みが足される。メモリ：持つオブジェクトのデータは、次のコミットの分（64MiBまで。1つで64MiBを超えるものは、それ1つ）と、足せなかった1つ（コミットの後に、読み直す）と、写しの読みの先読み（`dbclient` の `PrefetchObjects`。1つのトランザクションで64MiBまで。3.6）だけで、メディアの文書のオブジェクトも、データを持ち続けない。写しの `View` は、コミットのたびに終え、残りを、新しい `View` で、続きから読む（保存先のコミットの間、写しの `View` を、開いたままにしない）ので、コミットごとに、先読みの分（64MiBまで）が、読み直される。デーモンの `-max-staged`（置いたオブジェクトの合計の上限。既定は268435446バイト。3.6の「上限」）が64MiBより小さいと、その上限を超えるコミットは、`the staged objects would be over N bytes` で失敗する（保存先は、デーモンの上限を、外に出さないので、コマンドは、いつも、64MiBで切る）：`-max-staged` を、67108864以上にして、もう1度動かす（済んだコミットは残る）。取り込み（`whiteroom init`）も、1回の `Update` で書くので、同じ上限に当たる（6.12の136）。
 
 **`whiteroom account`**
 
@@ -561,7 +604,7 @@ whiteroom account delete [-config FILE] [-db DIR] ID
 
 - 3つのプロセスと、Unixユーザー（9.2の分け方のとおり。ユーザーの名前は、例）：
   - デーモンのユーザー（例：`whiteroomdb`）：`whiteroom-db init`・`serve`・`compact`・`gc`・`check`・`accept-break`・`repair` を動かす。データのディレクトリ（ディレクトリ0700・ファイル0600。3.4）は、このユーザーだけのもので、`/var/lib/whiteroom-db` も、このユーザーのもの。ソケットのディレクトリ（例：`/run/whiteroom-db`）も、このユーザーが作る（デーモンは、作らない。`/run` は、起動のたびに空になるので、起動の手順（systemdのユニットは、まだ無い）が作る）：持ち主はデーモンのユーザー、グループは管理用のユーザーのグループ（例：`whiteroom`）、モードは0750（グループが、通れる）。デーモンを動かし直すときも、消さない（中の `writer.lock` を残す。3.6の「接続」）。デーモンが、ソケットのファイルのグループを替える（`chown`）には、デーモンのユーザーが、そのグループ（ここでは `whiteroom`）に入っている必要がある（root で動かすなら、要らない）。
-  - 管理用のユーザー（例：`whiteroom`）：`whiteroom init`・`serve admin`・`backup`・`doctor`・`account`・保存先からの `build` を動かす。デーモンの `writerUser` に、このユーザーを書く（書き手として繋げるのは、そのユーザーだけ。既定は、デーモン自身で、それでは、管理用のサーバーは繋げない）。`writerGroup` と `readerGroup` に、このユーザーのグループを書き、2つのソケットのファイル（モード0660）に、そのグループで繋げるようにする。出力先は、このユーザーが、umask 022 で書き（ディレクトリ0755・ファイル0644。4.3）、画像のキャッシュと、一時のファイルのディレクトリ（`tmp`）も、このユーザーのもの。
+  - 管理用のユーザー（例：`whiteroom`）：`whiteroom init`・`serve admin`・`backup`・`doctor`・`recover`・`account`・保存先からの `build` を動かす。デーモンの `writerUser` に、このユーザーを書く（書き手として繋げるのは、そのユーザーだけ。既定は、デーモン自身で、それでは、管理用のサーバーは繋げない）。`writerGroup` と `readerGroup` に、このユーザーのグループを書き、2つのソケットのファイル（モード0660）に、そのグループで繋げるようにする。出力先は、このユーザーが、umask 022 で書き（ディレクトリ0755・ファイル0644。4.3）、画像のキャッシュと、一時のファイルのディレクトリ（`tmp`）も、このユーザーのもの。
   - 公開用のユーザー（`whiteroom serve public` を動かすユーザーか、Nginx のユーザー）：出力先を読む。umask が 022 より厳しいと、出力先のモードが狭くなり、公開用のユーザーが読めない。公開用のサーバー（9.5）は、出力先だけを読み、保存先も、デーモンも開かない。
 - 設定ファイル（本番）。デーモンと、管理用のサーバーと、コマンドが、同じファイル（例：`/etc/whiteroom/whiteroom.yaml`。秘密を書かないので、3つのユーザーが読めるモード0644）を、`-config` で読む（上記の「設定ファイル」。それぞれ、自分の項目を使い、相手の項目は、型と範囲だけを確かめる）。`socket` は、管理用のユーザーだけが書けるディレクトリに置く：
 
@@ -974,6 +1017,86 @@ no problems found in /run/user/1000/whiteroom
 ```
 
 - 2つ目では、`doctor` の前に、デーモンを、直したデータのディレクトリで動かした。書き手が、続けてコミットすると、記録3の次の記録の `prev` が、失った記録のハッシュなので、この穴は、途中の穴になり、通り続ける（7.4の「修復が記した穴」。`internal/store` の `TestRepairHoleAtTheEnd`）。どちらの例も、`whiteroom-db check` は、直した後、何も示さなかった（デーモンを止めた後に確かめた）。
+
+修復が落としたオブジェクトと、無い原本を、写しから戻す（2026-11-30。実行ファイルを `go build` して動かした行で、パスと設定ファイルの名前は、例のものに替え、ハッシュは、先頭の4桁を残し（`audit head` の行の `sha256:…` は、上の例と同じに、全部を省き）、リリースの名前は、`…` と省いた。上の流れ（`whiteroom-db init`・`serve`・`whiteroom init` で、見本のサイトを取り込み、`whiteroom backup` で、写し `backup1` を取った。`whiteroom.yaml` と `copy.yaml` は、上と同じ形）で作ったデータのディレクトリの、デーモンを止めた後に、ログの最後のレコード（取り込みのコミット）の中の、用語の文書のオブジェクトの1バイトを書き換え、`files/` の原本を1つ消した。1バイトを書き換えた道具は、この例のための、捨てる道具で、リポジトリには無い）。傷は、チェックポイントが覆うレコードにあり、`check` の問題は、1つ。修復が落とすのは、読めないレコードと、ハッシュの合わないオブジェクト1つで（ほかのオブジェクトは残る）、取り込みの記録（アクティビティログの記録3）の穴を記す：
+
+```text
+$ whiteroom-db check -config whiteroom.yaml
+engine: data/logdb/checkpoint: the log does not have sequence 3 at data/logdb/log/0000000000000001-0000000000000001.log offset 1280
+1 problem found in data
+$ whiteroom-db repair -config whiteroom.yaml -apply -keep keep
+kept the files of data/logdb in keep/logdb
+drop: engine: data/logdb/log/0000000000000001-0000000000000001.log at offset 1280: bad record CRC (sequence 3, events 5 to 6)
+drop: object c6b1…: data/logdb/log/0000000000000001-0000000000000001.log at offset 15049: the data has the hash 95e0…
+hole: audit log "activity": record 3; recorded in the table chains
+repaired data: generation 2, sequence 3
+$ whiteroom-db check -config whiteroom.yaml
+no problems found in data
+```
+
+直した保存先の上で、デーモンを動かして（デーモンの行は、載せない）、`whiteroom doctor` と、保存先からのビルド（`whiteroom.yaml` に `db` があるので、保存先からビルドする）。`doctor` は、`site`（設定ファイルの `site`）があるので、サイトも確かめようとして、用語の文書を読めず、標準エラーの最後の行で終わり、まとめの行を示さない（1で終わる。上記の「確かめを動かせなかったとき」）。ビルドも、同じ文書で、1で終わり、出力先もキャッシュも、作らない：
+
+```text
+$ whiteroom doctor -config whiteroom.yaml
+index: the rows that the documents give cannot be computed: documents "term\x00trm_01JB9A00000000000000000001": the object sha256:c6b1… is missing
+history: history term trm_01JB9A00000000000000000001 version 36: the object sha256:c6b1… is missing
+original: sha256:43f8…: files/43/43f8…: not found (of the media med_01JBG3N6X5Z8C1E4G7J0K3N6Q9)
+whiteroom doctor: note: audit log "activity": record 3 was lost and dropped by whiteroom-db repair at 2026-11-29T17:24:50Z; the log ends with record 2
+whiteroom doctor: documents "term\x00trm_01JB9A00000000000000000001": the object sha256:c6b1… is missing
+$ whiteroom build -config whiteroom.yaml
+whiteroom build: documents "term\x00trm_01JB9A00000000000000000001": the object sha256:c6b1… is missing
+```
+
+写しは2つ：`backup2` は、修復の後に取った写し（傷んだ保存先の写しなので、失ったものを持たない）で、`backup1` は、傷の前に取った写し。それぞれ、写しの上で、別のソケットのディレクトリのデーモンを動かし（`copy2.yaml` と `copy.yaml` は、上の `copy.yaml` と同じ形で、`data` と `db` だけが違う。ビルドを確かめるために、`copy.yaml` には、`out: out-copy`・`cache: cache-copy`・`tmp: tmp-copy` を足した）、`whiteroom recover` を動かす。`backup2` からは、何も戻せず、残る数を言って、1で終わる（原本の行が、オブジェクトの行より先に出る）。`backup1` からは、戻せて、0で終わる。2回目は、何も書かない。戻した後の `doctor` は、何も示さない（記録3の穴の後に、`whiteroom recover` の記録 `store.recover` が、記録4として足されたので、記録4から、確かめ直す。戻す前は、`the log ends with record 2`）。ビルドは、写しの上のデーモンから（`copy.yaml` の、別の `out` と `cache` で）作ったリリースと、同じ名前のリリースを作る（名前は、`…` と省いた。ビルドの警告（5件）は、標準エラーに出る。上の例と同じなので、省いた。`doctor` の告げることの時刻は、UTC）：
+
+```text
+$ whiteroom backup -config whiteroom.yaml backup2
+backed up the store of /run/user/1000/whiteroom to backup2
+audit head activity 3 sha256:…
+$ whiteroom-db check -config copy2.yaml
+no problems found in backup2
+$ whiteroom-db serve -config copy2.yaml
+serving the data directory backup2 on the sockets in /run/user/1000/whiteroom-copy2 (writer: user 1000)
+$ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy2
+lost: original sha256:43f8… (media med_01JBG3N6X5Z8C1E4G7J0K3N6Q9 version 46): the copy does not have it
+lost: object sha256:c6b1… (history term trm_01JB9A00000000000000000001 version 36, and 1 more): the copy does not have it
+recovered 0 objects and 0 originals in /run/user/1000/whiteroom from /run/user/1000/whiteroom-copy2; 2 things are still lost: whiteroom doctor reports them
+$ whiteroom-db check -config copy.yaml
+no problems found in backup1
+$ whiteroom-db serve -config copy.yaml
+serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000)
+$ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy
+recovered: original sha256:43f8… (media med_01JBG3N6X5Z8C1E4G7J0K3N6Q9 version 46)
+recovered: object sha256:c6b1… (history term trm_01JB9A00000000000000000001 version 36, and 1 more)
+recovered 1 object and 1 original in /run/user/1000/whiteroom from /run/user/1000/whiteroom-copy
+$ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy
+nothing to recover in /run/user/1000/whiteroom
+$ whiteroom doctor -config whiteroom.yaml
+whiteroom doctor: note: audit log "activity": record 3 was lost and dropped by whiteroom-db repair at 2026-11-29T17:24:50Z; the log is checked again from record 4
+no problems found in /run/user/1000/whiteroom
+$ whiteroom build -config whiteroom.yaml
+published release … in out: 50 pages, 69 files, 5 warnings
+$ whiteroom build -config copy.yaml
+published release … in out-copy: 50 pages, 69 files, 5 warnings
+```
+
+断るもの：`-from` が無いと、使い方を示して、2で終わる（使い方の文は、省いた）。動いていないデーモンを `-from` に渡すと、約2秒待って、1で終わる。保存先そのものを `-from` に渡すと、すぐに、1で終わる。最後は、`whiteroom serve admin` が書き手として繋いでいる間で、約2秒待った後に、2行を示して、1で終わる：
+
+```text
+$ whiteroom recover -config whiteroom.yaml
+whiteroom recover: no copy: give -from DIR, the directory of the sockets of a daemon on a copy of the data directory
+Usage: whiteroom recover [flags] -from DIR
+…
+$ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-none
+whiteroom recover: /run/user/1000/whiteroom-none: cannot reach the daemon: dial unix /run/user/1000/whiteroom-none/reader.sock: connect: no such file or directory
+$ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom
+whiteroom recover: the copy is the store itself: both are in the same data directory
+$ whiteroom serve admin -config whiteroom.yaml -addr 127.0.0.1:0 -out out-admin -cache cache-admin
+serving admin of the store of /run/user/1000/whiteroom at http://127.0.0.1:40297 (listening on 127.0.0.1:40297)
+$ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy
+whiteroom recover: /run/user/1000/whiteroom: another process is connected as the writer
+whiteroom recover: stop whiteroom serve admin on this store, and run the command again
+```
 
 デーモンに届かないとき（2秒待って、1で終わる）と、保存先が新しくないとき：
 

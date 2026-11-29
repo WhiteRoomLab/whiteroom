@@ -27,7 +27,9 @@ whose data cannot be read or does not have their hash, the segments of the log o
 other generations and the temporary files; the rest is written as a new generation
 of the log, as "whiteroom-db compact" does. A row that names a dropped object stays,
 and so does the original of a medium that is missing: "whiteroom doctor" reports
-them, and the content model must fix them. Nothing in files/ is changed.
+them, and "whiteroom recover" restores them from a copy that "whiteroom backup" has
+made, those that the copy has with the same hash; what the copy lacks stays, and
+"whiteroom doctor" goes on reporting it. Nothing in files/ is changed.
 
 The commits that come after the first damage are correct, and a repair drops them
 only with -truncate: it refuses, and changes nothing, if it must drop them and

@@ -30,6 +30,8 @@ type Options struct {
 	FS vfs.FS
 	// Log are the options of the engine; nil: logdb.Options{Placement: logdb.Hybrid}.
 	Log *logdb.Options
+	// ObjectFiles puts every object in a file of its own, whatever Log says about the placement.
+	ObjectFiles bool
 	// Limits are the limits of the daemon; nil: no limit of commits per second and no check of the free space.
 	Limits *dbwire.Limits
 	Now    func() time.Time
@@ -48,6 +50,9 @@ func (o Options) server() dbserver.Options {
 	} else {
 		so.Log = logdb.Options{Placement: logdb.Hybrid}
 	}
+	if o.ObjectFiles {
+		so.Log.Placement = logdb.Files
+	}
 	if o.Limits != nil {
 		so.Limits = *o.Limits
 	} else {
@@ -62,6 +67,13 @@ func Init(dir string, o Options) error {
 		return dbserver.Create(o.FS, dir, o.server())
 	}
 	return dbserver.CreateDir(dir, o.server())
+}
+
+// Repair repairs the data directory dir as whiteroom-db repair -apply -keep keep does, and returns the number of things that it
+// has done. No daemon may have dir open.
+func Repair(ctx context.Context, dir, keep string, o Options) (things int, err error) {
+	rep, err := dbserver.Repair(ctx, dir, o.server(), dbserver.RepairOptions{Apply: true, Keep: keep})
+	return rep.Things(), err
 }
 
 // daemon is the server of a data directory, which the handles of Acquire share.

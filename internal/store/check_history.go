@@ -248,10 +248,11 @@ func (c *checker) compareRevisions(t *Tx) ([]objectRef, error) {
 	return refs, c.stopError()
 }
 
-// objectVerdict is what checkHistory finds of an object: why it is wrong, "" if it is not, and, for the object of a media
-// document, the hash of the original that the document refers to.
+// objectVerdict is what checkHistory finds of an object: why it is wrong, "" if it is not, whether the store does not have
+// it, and, for the object of a media document, the hash of the original that the document refers to.
 type objectVerdict struct {
 	problem  string
+	missing  bool
 	original string
 }
 
@@ -286,7 +287,7 @@ func (c *checker) readObjects(t *Tx, refs []objectRef) (earlierOf, error) {
 			v, ok := verdicts[r.hash]
 			if !ok {
 				var err error
-				if v, err = c.readObject(t, r); err != nil {
+				if v, err = readObject(t, r); err != nil {
 					return nil, err
 				}
 				verdicts[r.hash] = v
@@ -305,7 +306,7 @@ func (c *checker) readObjects(t *Tx, refs []objectRef) (earlierOf, error) {
 
 // readObject reads the object of r and checks its data against its hash. The error is that of the end of ctx or an
 // unreachable daemon.
-func (c *checker) readObject(t *Tx, r objectRef) (objectVerdict, error) {
+func readObject(t *Tx, r objectRef) (objectVerdict, error) {
 	hash := hashText(r.hash[:])
 	data, ok, err := t.b.object(hash)
 	switch {
@@ -314,7 +315,7 @@ func (c *checker) readObject(t *Tx, r objectRef) (objectVerdict, error) {
 	case err != nil:
 		return objectVerdict{problem: err.Error()}, nil
 	case !ok:
-		return objectVerdict{problem: "the object " + hash + " is missing"}, nil
+		return objectVerdict{problem: "the object " + hash + " is missing", missing: true}, nil
 	}
 	if err := verify(hash, data); err != nil {
 		return objectVerdict{problem: err.Error()}, nil

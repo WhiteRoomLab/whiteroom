@@ -128,6 +128,20 @@ func TestRun(t *testing.T) {
 		t.Errorf("the list of the commands has no whiteroom doctor:\n%s", usage)
 	}
 
+	code, stdout, recoverHelp := runCmd(t, "recover", "-h")
+	if code != 0 || stdout != "" || !strings.HasPrefix(recoverHelp, recoverUsage) {
+		t.Fatalf("whiteroom recover -h = %d, with stdout %q and stderr:\n%s\nwant 0, and the usage on stderr", code, stdout,
+			recoverHelp)
+	}
+	for _, name := range []string{"-config FILE", "-db DIR", "-from DIR"} {
+		if !strings.Contains(recoverHelp, "\n  "+name+"\n") {
+			t.Errorf("the usage of whiteroom recover has no flag %s:\n%s", name, recoverHelp)
+		}
+	}
+	if !strings.Contains(usage, "\n  whiteroom recover [flags] -from DIR\n") || !strings.Contains(usage, `"whiteroom recover -h"`) {
+		t.Errorf("the list of the commands has no whiteroom recover:\n%s", usage)
+	}
+
 	code, stdout, resetHelp := runCmd(t, "account", "reset", "-h")
 	if code != 0 || stdout != "" || !strings.HasPrefix(resetHelp, accountResetUsage) {
 		t.Fatalf("whiteroom account reset -h = %d, with stdout %q and stderr:\n%s\nwant 0, and the usage on stderr", code, stdout,
@@ -184,6 +198,7 @@ func TestRun(t *testing.T) {
 	rollbackErr := func(msg string) string { return "whiteroom rollback: " + msg + "\n" + rollbackHelp }
 	backupErr := func(msg string) string { return "whiteroom backup: " + msg + "\n" + backupHelp }
 	doctorErr := func(msg string) string { return "whiteroom doctor: " + msg + "\n" + doctorHelp }
+	recoverErr := func(msg string) string { return "whiteroom recover: " + msg + "\n" + recoverHelp }
 	resetErr := func(msg string) string { return "whiteroom account reset: " + msg + "\n" + resetHelp }
 	deleteErr := func(msg string) string { return "whiteroom account delete: " + msg + "\n" + deleteHelp }
 	memory := func(m string) string {
@@ -264,6 +279,14 @@ func TestRun(t *testing.T) {
 		{[]string{"doctor", "-heads"}, 2, "", "flag needs an argument: -heads\n" + doctorHelp},
 		{[]string{"doctor", "-config", missing}, 2, "", "whiteroom doctor: " + openErr.Error() + "\n"},
 		{[]string{"doctor", "-config", broken}, 2, "", broken + ":1:6: tab characters are not allowed; use spaces\n"},
+		{[]string{"recover"}, 2, "", recoverErr("no copy: give -from DIR, the directory of the sockets of a daemon on a copy of the data directory")},
+		{[]string{"recover", "-db", "d"}, 2, "", recoverErr("no copy: give -from DIR, the directory of the sockets of a daemon on a copy of the data directory")},
+		{[]string{"recover", "-from", "c"}, 2, "", recoverErr(errNoDB)},
+		{[]string{"recover", "-db", "d", "-from", "c", "x"}, 2, "", recoverErr("unexpected argument \"x\": the command takes flags only")},
+		{[]string{"recover", "-x"}, 2, "", "flag provided but not defined: -x\n" + recoverHelp},
+		{[]string{"recover", "-from"}, 2, "", "flag needs an argument: -from\n" + recoverHelp},
+		{[]string{"recover", "-from", "c", "-config", missing}, 2, "", "whiteroom recover: " + openErr.Error() + "\n"},
+		{[]string{"recover", "-from", "c", "-config", broken}, 2, "", broken + ":1:6: tab characters are not allowed; use spaces\n"},
 		{[]string{"account"}, 2, "", accountUsage},
 		{[]string{"account", "nope"}, 2, "", "whiteroom account: unknown subcommand \"nope\"\nRun \"whiteroom help\" for usage.\n"},
 		{[]string{"account", "-h"}, 0, accountUsage, ""},
@@ -295,6 +318,7 @@ func TestRun(t *testing.T) {
 		{[]string{"build", "-data", "d"}, 2, "", "flag provided but not defined: -data\n" + help},
 		{[]string{"backup", "-data", "d", "a"}, 2, "", "flag provided but not defined: -data\n" + backupHelp},
 		{[]string{"doctor", "-data", "d"}, 2, "", "flag provided but not defined: -data\n" + doctorHelp},
+		{[]string{"recover", "-data", "d", "-from", "c"}, 2, "", "flag provided but not defined: -data\n" + recoverHelp},
 		{[]string{"account", "reset", "-data", "d", "a"}, 2, "", "flag provided but not defined: -data\n" + resetHelp},
 		{[]string{"account", "delete", "-data", "d", "a"}, 2, "", "flag provided but not defined: -data\n" + deleteHelp},
 		// -db: a flag that has no value, and one that has an empty value, which is no database.
@@ -302,6 +326,7 @@ func TestRun(t *testing.T) {
 		{withAdmin("-db", ""), 2, "", initUsageErr(errNoDB)},
 		{[]string{"backup", "-db", "", "a"}, 2, "", backupErr(errNoDB)},
 		{[]string{"doctor", "-db", ""}, 2, "", doctorErr(errNoDB)},
+		{[]string{"recover", "-db", "", "-from", "c"}, 2, "", recoverErr(errNoDB)},
 		{[]string{"account", "reset", "-db", "", "a"}, 2, "", resetErr(errNoDB)},
 		{[]string{"account", "delete", "-db", "", "a"}, 2, "", deleteErr(errNoDB)},
 		{[]string{"serve"}, 2, "", usage},

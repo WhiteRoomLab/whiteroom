@@ -901,6 +901,8 @@ func TestNoDaemon(t *testing.T) {
 		{"account reset", []string{"account", "reset", "-db", dir, initLogin}, writer, false},
 		{"account delete", []string{"account", "delete", "-db", dir, "usr_x"}, writer, false},
 		{"backup", []string{"backup", "-db", dir, dest}, reader, false},
+		// The copy first: its reader, though -db has no daemon either.
+		{"recover", []string{"recover", "-db", dir, "-from", dir}, reader, false},
 		{"build", []string{"build", "-db", dir, "-theme", exampleTheme, "-out", out, "-cache", cache, sampleSite}, reader, false},
 		{"doctor", []string{"doctor", "-db", dir}, reader, true},
 	} {
