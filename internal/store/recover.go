@@ -57,11 +57,12 @@ var recoverBatch int64 = 64 << 20
 // is not known (UnknownOriginal).
 //
 // It tells, in this order: the unreadable objects; the objects of media documents that the copy cannot give; the originals,
-// by their hashes, restored or not, and the media versions whose original is unknown; then, for the other objects, those that
-// the copy cannot give, window by window, and those that each commit has restored. The originals are written first, and then
-// the objects, in Updates of at most recoverBatch bytes, each with a record store.recover; nothing is written if nothing is
-// restored. After an error Recover can be called again: what is restored stays, and the originals that are written before a
-// commit that fails have no record.
+// by their hashes, restored or not, and the media versions whose original is unknown; then the objects, in the order of their
+// hashes: each that the copy cannot give, when it is read, and those that a commit has restored, after it. The originals are
+// written first, and then the objects, in Updates of at most recoverBatch bytes, each with a record store.recover; nothing is
+// written if nothing is restored. It holds the data of the objects of the next Update only, besides what a read of the copy
+// reads ahead. After an error Recover can be called again: what is restored stays, and the originals that are written before
+// a commit that fails have no record.
 //
 // It fails for a store that is opened to read only, for a copy that is the store, and when ctx ends or a daemon cannot be
 // reached (ErrUnavailable).
@@ -110,7 +111,6 @@ func copyError(err error) error {
 	return fmt.Errorf("the copy cannot be read: %w", err)
 }
 
-// pointer is a row that points at an object.
 type pointer struct {
 	table string // "history", "documents" or "revisions"
 	kind  content.RefKind
@@ -128,16 +128,14 @@ func (p pointer) String() string {
 	return "revisions " + p.id
 }
 
-// lostObject is an object that rows point at.
 type lostObject struct {
 	hash    string
 	sum     [sha256.Size]byte
 	refs    []pointer
 	media   []mediaVersion // the versions of media documents among refs
 	detail  string         // why the store cannot read it
-	data    []byte         // what the copy has, when it has been read
-	have    bool
-	refused bool // the copy cannot give it: it is told as lost
+	data    []byte         // what the copy has, while the object is staged
+	refused bool           // the copy cannot give it: it is told as lost
 }
 
 func (w *lostObject) refNames() []string {
@@ -169,7 +167,6 @@ type lostSet struct {
 	originals  map[string][]mediaVersion
 }
 
-// recovery is a Recover.
 type recovery struct {
 	ctx      context.Context
 	s, from  *Store
@@ -325,36 +322,48 @@ func (ls *lostSet) learn(hash string, versions []mediaVersion) {
 	}
 }
 
-// readCopy reads the objects of ws from the copy in windows, keeps the data of those that have the hash that the rows have,
-// and tells the others as lost.
-func (r *recovery) readCopy(ws []*lostObject) error {
-	for len(ws) > 0 {
-		chunk := ws[:min(chunkSize, len(ws))]
-		ws = ws[len(chunk):]
-		if err := r.from.View(r.ctx, func(t *Tx) error { return r.readWindow(t, chunk) }); err != nil {
-			return copyError(err)
+// readCopy reads the objects of ws from the copy, a window at a time, each in a View of its own, and calls take with each
+// whose data has the hash that the rows have; it tells the others as lost. When take returns false, it has not taken the
+// object, and the View ends: readCopy returns how many objects of ws it is done with, which is fewer than all, and the caller
+// goes on from there in a new View, after it has done what take could not.
+func (r *recovery) readCopy(ws []*lostObject, take func(w *lostObject, data []byte) bool) (int, error) {
+	done := 0
+	for done < len(ws) {
+		chunk := ws[done:min(done+chunkSize, len(ws))]
+		var n int
+		err := r.from.View(r.ctx, func(t *Tx) (err error) {
+			n, err = r.readWindow(t, chunk, take)
+			return err
+		})
+		if err != nil {
+			return done, copyError(err)
+		}
+		done += n
+		if n < len(chunk) {
+			break
 		}
 	}
-	return nil
+	return done, nil
 }
 
-func (r *recovery) readWindow(t *Tx, ws []*lostObject) error {
+// readWindow is readCopy for the objects of one window. It returns how many it is done with.
+func (r *recovery) readWindow(t *Tx, ws []*lostObject, take func(w *lostObject, data []byte) bool) (int, error) {
 	if err := r.ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	hashes := make([]string, len(ws))
 	for i, w := range ws {
 		hashes[i] = w.hash
 	}
 	if err := t.b.preloadObjects(hashes); unchecked(err) {
-		return err
+		return 0, err
 	}
 	defer t.b.forget()
-	for _, w := range ws {
+	for i, w := range ws {
 		data, ok, err := t.b.object(w.hash)
 		switch {
 		case unchecked(err):
-			return err
+			return i, err
 		case err != nil:
 			r.refuse(w, OtherInCopy, "the copy cannot read it: "+err.Error())
 		case !ok:
@@ -362,16 +371,16 @@ func (r *recovery) readWindow(t *Tx, ws []*lostObject) error {
 		default:
 			if err := verify(w.hash, data); err != nil {
 				r.refuse(w, OtherInCopy, "the copy has other data for it: "+err.Error())
-				continue
+			} else if !take(w, data) {
+				return i, nil
 			}
-			w.data, w.have = data, true
 		}
 	}
-	return nil
+	return len(ws), nil
 }
 
 // readMedia reads the objects of the media documents that the store lacks, which tell the originals that their versions
-// point at.
+// point at, and drops their data: restoreObjects reads them again with the others.
 func (r *recovery) readMedia(ls *lostSet) error {
 	var media []*lostObject
 	for _, w := range ls.missing {
@@ -379,20 +388,15 @@ func (r *recovery) readMedia(ls *lostSet) error {
 			media = append(media, w)
 		}
 	}
-	if err := r.readCopy(media); err != nil {
-		return err
-	}
-	for _, w := range media {
-		if !w.have {
-			continue
-		}
-		if doc, err := checkData(content.RefMedia, w.media[0].id, w.data); err == nil {
+	_, err := r.readCopy(media, func(w *lostObject, data []byte) bool {
+		if doc, err := checkData(content.RefMedia, w.media[0].id, data); err == nil {
 			if m, ok := doc.(*content.Media); ok {
 				ls.learn(m.Hash, w.media)
 			}
 		}
-	}
-	return nil
+		return true
+	})
+	return err
 }
 
 // restoreOriginals restores the originals that the media documents point at and the store lacks or has with other data.
@@ -481,54 +485,42 @@ func (r *recovery) tellUnknown(ls *lostSet) {
 	}
 }
 
-// restoreObjects commits the objects that the store lacks and the copy has, those whose data readMedia has first.
+// restoreObjects commits the objects that the store lacks and the copy has, in the order of their hashes.
 func (r *recovery) restoreObjects(ls *lostSet) error {
-	var rest []*lostObject
+	var todo []*lostObject
 	for _, w := range ls.missing {
-		switch {
-		case w.refused:
-			continue
-		case !w.have:
-			rest = append(rest, w)
-		default:
-			if err := r.stage(w); err != nil {
+		if !w.refused {
+			todo = append(todo, w)
+		}
+	}
+	for len(todo) > 0 {
+		n, err := r.readCopy(todo, r.stage)
+		if err != nil {
+			return err
+		}
+		todo = todo[n:]
+		if len(todo) > 0 { // the next object does not fit
+			if err := r.commit(); err != nil {
 				return err
 			}
 		}
 	}
-	for len(rest) > 0 {
-		chunk := rest[:min(chunkSize, len(rest))]
-		rest = rest[len(chunk):]
-		if err := r.readCopy(chunk); err != nil {
-			return err
-		}
-		for _, w := range chunk {
-			if w.have {
-				if err := r.stage(w); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if len(r.batch) > 0 {
-		return r.commit()
-	}
-	if !r.recorded && r.res.Originals > 0 {
+	if len(r.batch) > 0 || (!r.recorded && r.res.Originals > 0) {
 		return r.commit()
 	}
 	return nil
 }
 
-// stage adds w to the objects of the next commit, which is made first if w would take it over recoverBatch.
-func (r *recovery) stage(w *lostObject) error {
-	if len(r.batch) > 0 && r.size+int64(len(w.data)) > recoverBatch {
-		if err := r.commit(); err != nil {
-			return err
-		}
+// stage adds w, which has data, to the objects of the next commit, unless it has objects and w would take it over
+// recoverBatch: stage returns false then, and w is read again after the commit.
+func (r *recovery) stage(w *lostObject, data []byte) bool {
+	if len(r.batch) > 0 && r.size+int64(len(data)) > recoverBatch {
+		return false
 	}
+	w.data = data
 	r.batch = append(r.batch, w)
-	r.size += int64(len(w.data))
-	return nil
+	r.size += int64(len(data))
+	return true
 }
 
 // commit writes the staged objects, and the record of them. The first commit has the number of the originals too.
@@ -555,7 +547,7 @@ func (r *recovery) commit() error {
 	r.res.Objects += len(batch)
 	for _, w := range batch {
 		r.tell(Lost{Hash: w.hash, Refs: w.refNames(), State: Recovered})
-		w.data, w.have = nil, false
+		w.data = nil
 	}
 	return nil
 }

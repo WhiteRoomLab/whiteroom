@@ -42,9 +42,10 @@ this: the copy is a data directory and a second daemon.
 An object that the storage engine of the store still has, and cannot read, is not
 restored, but told, with the advice to run whiteroom-db repair, which drops it: restore it
 after that. The originals are written first, and then the objects, in commits of at most
-64 MiB of objects, each with one record store.recover in the activity log, which has the
-number of the objects, and in the first the number of the originals, and no hash. If the
-command stops, what it has restored stays, and it can be run again.
+64 MiB of objects (a daemon whose -max-staged is lower refuses them: raise it), each with
+one record store.recover in the activity log, which has the number of the objects, and in
+the first the number of the originals, and no hash. If the command stops, what it has
+restored stays, and it can be run again.
 
 The standard output has a line for each thing, with no key or value of a row and no data of
 an object or of an original; REFS is the first row or media version that points at it,

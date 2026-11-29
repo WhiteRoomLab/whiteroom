@@ -379,14 +379,25 @@ func TestRecoverLost(t *testing.T) {
 			t.Errorf("the original %s is in files/ after the runs that could not restore it", hash)
 		}
 	}
-	err = filepath.WalkDir(filepath.Join(s.data, "files"), func(p string, d os.DirEntry, err error) error {
-		if err == nil && strings.HasPrefix(d.Name(), ".tmp-") {
-			t.Errorf("the file %s is left in files/", p)
+	// The daemon removes the file that it was writing when the request ends, which may be after the command has returned.
+	var left []string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		left = left[:0]
+		err = filepath.WalkDir(filepath.Join(s.data, "files"), func(p string, d os.DirEntry, err error) error {
+			if err == nil && strings.HasPrefix(d.Name(), ".tmp-") {
+				left = append(left, p)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
+		if len(left) == 0 || time.Now().After(deadline) {
+			break
+		}
+	}
+	for _, p := range left {
+		t.Errorf("the file %s is left in files/ 5 seconds after the runs", p)
 	}
 }
 

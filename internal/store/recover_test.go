@@ -604,9 +604,8 @@ func TestRecoverBatches(t *testing.T) {
 	if want := (RecoverResult{Objects: 4, Originals: 1}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	// The object of the medium, which is read first for its original, then the others in the order of their hashes.
-	want := []Lost{f.lost(f.origX, true, Recovered), f.lost(f.medium, false, Recovered)}
-	for _, th := range byHash(f.termNow, f.termBefore, f.revision) {
+	want := []Lost{f.lost(f.origX, true, Recovered)}
+	for _, th := range byHash(f.termNow, f.termBefore, f.revision, f.medium) {
 		want = append(want, f.lost(th, false, Recovered))
 	}
 	wantLost(t, "the batches", got, want...)
@@ -631,8 +630,7 @@ func TestRecoverBatches(t *testing.T) {
 func TestRecoverBatchBoundary(t *testing.T) {
 	defer func(n int64) { recoverBatch = n }(recoverBatch)
 	f := newRecoverFixture(t, nil)
-	// The object of the medium is read first, for its original, and the others follow in the order of their hashes.
-	order := append([]thing{f.medium}, byHash(f.termNow, f.termBefore, f.revision)...)
+	order := byHash(f.termNow, f.termBefore, f.revision, f.medium)
 	sizes := make([]int, len(order))
 	copied := f.reader(t)
 	for i, th := range order {
@@ -673,6 +671,203 @@ func TestRecoverBatchBoundary(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the commits of Recover have %v objects, want %v for the sizes %v and recoverBatch %d", got, want, sizes, recoverBatch)
+	}
+}
+
+// TestRecoverWindows checks that Recover commits the objects as it reads them, and does not read the objects of a window of the
+// copy, or all of them, before it commits: with a small recoverBatch, an object that the copy cannot give is told after the
+// commits of the objects that come before it, in the first window and across the end of a window.
+func TestRecoverWindows(t *testing.T) {
+	defer func(n int64) { recoverBatch = n }(recoverBatch)
+	f := &recoverFixture{dir: filepath.Join(t.TempDir(), "data")}
+	s, err := create(f.dir, repairOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fillChecked(t, s)
+	for i := range chunkSize + 20 {
+		repairPut(t, s, content.RefTerm, termID, jsonf(`{"schemaVersion": 1, "id": %q, "slug": "w%d", "parent": %q}`, termID, i, term2))
+	}
+	var hashes []string
+	view(t, s, func(tx *Tx) error {
+		versions, err := tx.History(content.RefTerm, termID)
+		for _, v := range versions {
+			hashes = append(hashes, v.Hash)
+		}
+		return err
+	})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.copy = repairCopy(t, f.dir)
+	slices.Sort(hashes)
+	if len(hashes) <= chunkSize+1 {
+		t.Fatalf("the term has %d objects, want more than a window of %d", len(hashes), chunkSize)
+	}
+	sizes := make([]int64, len(hashes))
+	var total int64
+	copied, err := openLogReader(f.copy, repairOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view(t, copied, func(tx *Tx) error {
+		for i, h := range hashes {
+			data, ok, err := tx.b.object(h)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("the copy does not have the object %s", h)
+			}
+			sizes[i] = int64(len(data))
+			total += sizes[i]
+		}
+		return nil
+	})
+	if err := copied.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hashes {
+		loseObject(t, f.dir, h)
+	}
+	// What the copy cannot read: one of the first window, its last, the first of the second, and the last of all.
+	refused := map[int]bool{5: true, chunkSize - 1: true, chunkSize: true, len(hashes) - 1: true}
+	for i := range refused {
+		loseObject(t, f.copy, hashes[i])
+	}
+	recoverBatch = 7 * total / int64(len(hashes))
+
+	type told struct {
+		hash  string
+		state RecoverState
+	}
+	var want []told
+	var commits, staged []int
+	var size int64
+	flush := func() {
+		for _, i := range staged {
+			want = append(want, told{hashes[i], Recovered})
+		}
+		commits = append(commits, len(staged))
+		staged, size = nil, 0
+	}
+	for i, h := range hashes {
+		if refused[i] {
+			want = append(want, told{h, OtherInCopy})
+			continue
+		}
+		if len(staged) > 0 && size+sizes[i] > recoverBatch {
+			flush()
+		}
+		staged, size = append(staged, i), size+sizes[i]
+	}
+	flush()
+	if len(commits) < 10 {
+		t.Fatalf("the objects make %d commits, want a window with many", len(commits))
+	}
+
+	s, from, _ := f.repairedStore(t, len(hashes))
+	res, got := recoverOf(t, s, from)
+	if wantRes := (RecoverResult{Objects: len(hashes) - len(refused), Left: len(refused)}); res != wantRes {
+		t.Errorf("Recover() = %+v, want %+v", res, wantRes)
+	}
+	var gotTold []told
+	for _, l := range got {
+		gotTold = append(gotTold, told{l.Hash, l.State})
+	}
+	if !slices.Equal(gotTold, want) {
+		for i := range min(len(gotTold), len(want)) {
+			if gotTold[i] != want[i] {
+				t.Errorf("Recover told %v at %d, want %v: the objects are not committed as they are read", gotTold[i], i, want[i])
+				break
+			}
+		}
+		t.Errorf("Recover told %d things, want %d", len(gotTold), len(want))
+	}
+	records := recordsOfRecover(t, s)
+	if len(records) != len(commits) {
+		t.Fatalf("the activity log has %d records store.recover, want %d", len(records), len(commits))
+	}
+	for i, r := range records {
+		if i == 0 {
+			wantRecord(t, r, commits[i], "0")
+		} else {
+			wantRecord(t, r, commits[i], "")
+		}
+	}
+	// The objects that the copy cannot give are what is left.
+	if res, got := recoverOf(t, s, from); res != (RecoverResult{Left: len(refused)}) || len(got) != len(refused) {
+		t.Errorf("the second Recover = %+v, told %d things, want the %d that the copy cannot give", res, len(got), len(refused))
+	}
+}
+
+// TestRecoverUnreadableMedium checks that a medium whose object the store has and cannot read is told with its object, as a
+// medium whose original is not known.
+func TestRecoverUnreadableMedium(t *testing.T) {
+	f := newRecoverFixture(t, nil)
+	changeObject(t, f.dir, f.medium.hash)
+	s, err := open(f.dir, repairOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	res, got := recoverOf(t, s, f.reader(t))
+	if want := (RecoverResult{Left: 2}); res != want {
+		t.Errorf("Recover() = %+v, want %+v", res, want)
+	}
+	wantLost(t, "an unreadable object of a medium", got, f.lost(f.medium, false, Unreadable),
+		Lost{Original: true, Refs: f.origX.refs, State: UnknownOriginal})
+}
+
+// TestRecoverNothingLost checks that a copy that cannot be read is an error when the store has lost nothing too.
+func TestRecoverNothingLost(t *testing.T) {
+	f := newRecoverFixture(t, nil)
+	s, err := open(f.dir, repairOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	from := f.reader(t)
+	if res, got := recoverOf(t, s, from); res != (RecoverResult{}) || len(got) != 0 {
+		t.Fatalf("Recover() of a store that has lost nothing = %+v, told %+v, want nothing", res, got)
+	}
+	if err := from.Close(); err != nil {
+		t.Fatal(err)
+	}
+	res, got, err := tryRecover(t.Context(), s, from)
+	if !errors.Is(err, dbclient.ErrClosed) || !strings.Contains(err.Error(), "the copy cannot be read") || res != (RecoverResult{}) || len(got) != 0 {
+		t.Errorf("Recover() from a copy that is closed = %+v, told %+v, %v, want the error of the copy that cannot be read", res, got, err)
+	}
+}
+
+// TestRecoverStagedLimit checks that a daemon whose limit of the staged objects is smaller than a commit of Recover fails the
+// commit with its error, restores nothing, and that a daemon with the usual limit restores everything after it.
+func TestRecoverStagedLimit(t *testing.T) {
+	f := newRecoverFixture(t, nil)
+	loseObject(t, f.dir, f.termNow.hash)
+	loseObject(t, f.dir, f.revision.hash)
+	f.repair(t, 2)
+	o := repairOptions()
+	o.limits = &dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1, Staged: 20}
+	s, err := open(f.dir, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := f.reader(t)
+	res, got, err := tryRecover(t.Context(), s, from)
+	if err == nil || !strings.Contains(err.Error(), "the staged objects would be over 20 bytes") || res != (RecoverResult{}) || len(got) != 0 {
+		t.Errorf("Recover() with a limit of 20 staged bytes = %+v, told %+v, %v, want the error of the limit and nothing restored", res, got, err)
+	}
+	if records := recordsOfRecover(t, s); len(records) != 0 {
+		t.Errorf("the activity log has %d records store.recover after the failure, want none", len(records))
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, _, _ = mendedOpen(t, f.dir, 0)
+	if res, _ := recoverOf(t, s, from); res != (RecoverResult{Objects: 2}) {
+		t.Errorf("Recover() with the usual limit = %+v, want the two objects restored", res)
 	}
 }
 
