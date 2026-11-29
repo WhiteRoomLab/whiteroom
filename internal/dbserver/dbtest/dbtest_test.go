@@ -2,7 +2,9 @@ package dbtest
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -371,5 +373,68 @@ func TestHungDaemon(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Acquire of the directory has not returned after the daemon has closed")
+	}
+}
+
+// TestObjectFilesRepair: an object is in a file of its own with ObjectFiles and not without it, and Repair drops the object
+// whose file is gone, once.
+func TestObjectFilesRepair(t *testing.T) {
+	for _, files := range []bool{true, false} {
+		t.Run(map[bool]string{true: "ObjectFiles", false: "default"}[files], func(t *testing.T) {
+			noLeaks(t)
+			o := options()
+			o.ObjectFiles = files
+			dir := filepath.Join(t.TempDir(), "data")
+			if err := Init(dir, o); err != nil {
+				t.Fatal(err)
+			}
+			h, err := Acquire(dir, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := dbclient.Open(context.Background(), h.Dialer(), dbwire.RoleWriter, dbclient.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			commit(t, c, "k")
+			data := []byte("a small object")
+			sum := sha256.Sum256(data)
+			if err := c.Update(context.Background(), func(tx *dbclient.Tx) error {
+				if err := tx.PutObject(sum, data); err != nil {
+					return err
+				}
+				if err := tx.Put(2, []byte("o"), sum[:]); err != nil {
+					return err
+				}
+				return tx.AppendEvent([]byte(`{"e":2}`))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Release(); err != nil {
+				t.Fatal(err)
+			}
+			name := hex.EncodeToString(sum[:])
+			file := filepath.Join(dir, "logdb", "objects", name[:2], name)
+			_, err = os.Stat(file)
+			if files != (err == nil) {
+				t.Fatalf("the file of the object: %v, with ObjectFiles %v", err, files)
+			}
+			if !files {
+				return
+			}
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			keeps := t.TempDir()
+			if things, err := Repair(context.Background(), dir, filepath.Join(keeps, "first"), o); err != nil || things != 1 {
+				t.Errorf("Repair of a data directory that lacks the file of an object = %d, %v, want 1", things, err)
+			}
+			if things, err := Repair(context.Background(), dir, filepath.Join(keeps, "second"), o); err != nil || things != 0 {
+				t.Errorf("the second Repair = %d, %v, want 0", things, err)
+			}
+		})
 	}
 }

@@ -256,6 +256,8 @@ func TestUsage(t *testing.T) {
 		"the state of the checkpoint, which covers the damage before it", "It drops what cannot be read",
 		"the objects whose data cannot be read or does not have their hash", "Nothing in files/ is changed",
 		"A row that names a dropped object stays", "the original of a medium that is missing",
+		`"whiteroom recover" restores them from a copy that "whiteroom backup" has made, those that the copy has with the same hash`,
+		`what the copy lacks stays, and "whiteroom doctor" goes on reporting it`,
 		"drops them only with -truncate: it refuses, and changes nothing, if it must drop them and -truncate is not given",
 		"refuses a store that it would leave without a commit: restore that store from a copy",
 		"records each hole, in the same generation, in the table chains and with an event of the daemon",

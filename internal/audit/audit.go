@@ -100,6 +100,10 @@ const (
 	StoreUpgrade Action = "store.upgrade"
 	StoreWrite   Action = "store.write"
 	Backup       Action = "backup"
+
+	// StoreRecover is the restoration of lost objects and originals from a copy; its detail has the number of the objects
+	// that the commit restored, and in the first commit, that of the originals.
+	StoreRecover Action = "store.recover"
 )
 
 // logOf is the log of each action: the only place that tells it.
@@ -122,7 +126,7 @@ var logOf = map[Action]Log{
 	AccountDisable: ActivityLog, AccountEnable: ActivityLog, AccountDelete: ActivityLog,
 	Build: ActivityLog, BuildRebuild: ActivityLog, BuildResume: ActivityLog, ReleaseRollback: ActivityLog,
 	StoreCreate: ActivityLog, StoreUpgrade: ActivityLog, StoreWrite: ActivityLog, Backup: ActivityLog,
-	AccessDenied: ActivityLog, OperationsExpire: ActivityLog,
+	StoreRecover: ActivityLog, AccessDenied: ActivityLog, OperationsExpire: ActivityLog,
 }
 
 // System is the actor of what the system does, such as the build and the store itself.

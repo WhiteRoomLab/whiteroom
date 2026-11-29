@@ -32,6 +32,9 @@ const usage = `Usage:
   whiteroom doctor [flags] [SITE]
         look for what is wrong in the store of the daemon, and in what it
         publishes if SITE is given, without changing anything
+  whiteroom recover [flags] -from DIR
+        recover the objects and the originals that the store has lost, from a
+        daemon on a copy of the data directory
   whiteroom account reset [flags] LOGIN
         set a new password for the account with the login name LOGIN, for an
         administrator who cannot log in; read from the standard input
@@ -44,9 +47,9 @@ const usage = `Usage:
         the site from it into the output directory
 
 Run "whiteroom init -h", "whiteroom build -h", "whiteroom rollback -h",
-"whiteroom backup -h", "whiteroom doctor -h", "whiteroom account reset -h",
-"whiteroom account delete -h", "whiteroom serve public -h" or
-"whiteroom serve admin -h" for the flags.
+"whiteroom backup -h", "whiteroom doctor -h", "whiteroom recover -h",
+"whiteroom account reset -h", "whiteroom account delete -h",
+"whiteroom serve public -h" or "whiteroom serve admin -h" for the flags.
 `
 
 func main() {
@@ -102,6 +105,8 @@ func run(ctx context.Context, args []string, e env) int {
 		return runBackup(ctx, args[1:], e)
 	case "doctor":
 		return runDoctor(ctx, args[1:], e)
+	case "recover":
+		return runRecover(ctx, args[1:], e)
 	case "account":
 		return runAccount(ctx, args[1:], e)
 	case "serve":

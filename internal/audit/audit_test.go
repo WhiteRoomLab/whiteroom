@@ -432,7 +432,7 @@ func TestActions(t *testing.T) {
 		AccountCreateFirst, AccountInvite, AccountSetPassword, AccountReset, AccountChangePassword, AccountUpdate,
 		AccountDisable, AccountEnable, AccountDelete,
 		Build, BuildRebuild, BuildResume, ReleaseRollback, AccessDenied, OperationsExpire, StoreCreate, StoreUpgrade,
-		StoreWrite, Backup,
+		StoreWrite, Backup, StoreRecover,
 	}
 	names := map[Action]string{
 		Login: "login", LoginFailure: "login.failure", LoginSuppressed: "login.suppressed", Logout: "logout",
@@ -455,7 +455,7 @@ func TestActions(t *testing.T) {
 		AccountDisable: "account.disable", AccountEnable: "account.enable", AccountDelete: "account.delete",
 		Build: "build", BuildRebuild: "build.rebuild", BuildResume: "build.resume", ReleaseRollback: "release.rollback",
 		StoreCreate: "store.create", StoreUpgrade: "store.upgrade", StoreWrite: "store.write", Backup: "backup",
-		AccessDenied: "access.denied", OperationsExpire: "operations.expire",
+		StoreRecover: "store.recover", AccessDenied: "access.denied", OperationsExpire: "operations.expire",
 	}
 	if len(logOf) != len(login)+len(activity) || len(names) != len(logOf) {
 		t.Errorf("the table of actions has %d, the lists %d and %d, the names %d", len(logOf), len(login), len(activity),

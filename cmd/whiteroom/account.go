@@ -161,12 +161,17 @@ func openAccounts(ctx context.Context, e env, db string) (*store.Store, *account
 }
 
 // adviseOnLock tells on w, if err is that of a store that another process is connected to as its writer, to stop the server
-// that it is, and what the admin API does instead.
+// that it is, and what the admin API does instead, unless api is "": a command that the admin API does not do.
 func adviseOnLock(w io.Writer, command string, err error, api string) {
-	if strings.HasSuffix(err.Error(), ": another process is connected as the writer") {
-		printf(w, "%s: stop whiteroom serve admin on this store, and run the command again; if another "+
-			"administrator can log in, the admin API does without that: %s\n", command, api)
+	if !strings.HasSuffix(err.Error(), ": another process is connected as the writer") {
+		return
 	}
+	if api == "" {
+		printf(w, "%s: stop whiteroom serve admin on this store, and run the command again\n", command)
+		return
+	}
+	printf(w, "%s: stop whiteroom serve admin on this store, and run the command again; if another "+
+		"administrator can log in, the admin API does without that: %s\n", command, api)
 }
 
 // accountReset runs whiteroom account reset with args, those after reset.

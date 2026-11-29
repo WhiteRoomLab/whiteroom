@@ -50,7 +50,9 @@ audit log were lost and dropped by whiteroom-db repair (a hole), and that a brea
 the chain of an audit log, or a gap in it, was accepted (whiteroom-db accept-break).
 
 The store is read through the daemon as a reader: nothing is written in it, nothing
-is repaired, and a whiteroom serve admin may run on it. The command does not look
+is repaired, and a whiteroom serve admin may run on it. An object that whiteroom-db
+repair has dropped, and an original that is missing, are restored from a copy by
+whiteroom recover. The command does not look
 at drafts, at the templates of the pages and the images (what a build does after
 the checks), and at the accounts and the sessions; to check those, build with -db
 into other -out and -cache directories. The engine area shows its first problem
