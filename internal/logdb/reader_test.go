@@ -448,10 +448,13 @@ func TestWriterWaitMark(t *testing.T) {
 		err error
 	}
 	done := make(chan opened, 1)
+	check := lockFile(t, fsys, "lock", vfs.Shared) // a reader that checks the mark: the writer's first tries fail
 	go func() {
 		db, err := Open(fsys, Options{WriterWait: 10 * time.Second})
 		done <- opened{db, err}
 	}()
+	time.Sleep(50 * time.Millisecond)
+	check()
 	for start := time.Now(); ; time.Sleep(time.Millisecond) {
 		unlock, err := fsys.Lock("lock", vfs.Shared)
 		if errors.Is(err, vfs.ErrLocked) {
