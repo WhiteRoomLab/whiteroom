@@ -35,6 +35,10 @@ const usage = `Usage:
   whiteroom recover [flags] -from DIR
         recover the objects and the originals that the store has lost, from a
         daemon on a copy of the data directory
+  whiteroom accept-loss [flags]
+        accept what the store has lost and no copy has: go back to the newest
+        whole versions, delete what has none, and mark what is lost; without
+        -apply, only show it, as a reader
   whiteroom account reset [flags] LOGIN
         set a new password for the account with the login name LOGIN, for an
         administrator who cannot log in; read from the standard input
@@ -48,8 +52,9 @@ const usage = `Usage:
 
 Run "whiteroom init -h", "whiteroom build -h", "whiteroom rollback -h",
 "whiteroom backup -h", "whiteroom doctor -h", "whiteroom recover -h",
-"whiteroom account reset -h", "whiteroom account delete -h",
-"whiteroom serve public -h" or "whiteroom serve admin -h" for the flags.
+"whiteroom accept-loss -h", "whiteroom account reset -h",
+"whiteroom account delete -h", "whiteroom serve public -h" or
+"whiteroom serve admin -h" for the flags.
 `
 
 func main() {
@@ -107,6 +112,8 @@ func run(ctx context.Context, args []string, e env) int {
 		return runDoctor(ctx, args[1:], e)
 	case "recover":
 		return runRecover(ctx, args[1:], e)
+	case "accept-loss":
+		return runAcceptLoss(ctx, args[1:], e)
 	case "account":
 		return runAccount(ctx, args[1:], e)
 	case "serve":

@@ -115,8 +115,8 @@ func historyDamages() []historyDamage {
 		return historyDamage{name, false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			vs := versionsOf(t, s, content.RefTerm, term4)
 			return func(b backendTx) error { return b.setCurrent(content.RefTerm, term4, vs[n].Seq) },
-				problems(Problem{AreaHistory, "documents term " + term4,
-					fmt.Sprintf("it is version %d, but the last version of its history is %d", vs[n].Seq, vs[2].Seq)})
+				problems(Problem{Area: AreaHistory, Target: "documents term " + term4,
+					Detail: fmt.Sprintf("it is version %d, but the last version of its history is %d", vs[n].Seq, vs[2].Seq)})
 		}}
 	}
 	return []historyDamage{
@@ -131,7 +131,7 @@ func historyDamages() []historyDamage {
 			}
 			row := appendVersion(vs[2].Seq, d[:], "2000-01-01T00:00:00.000000000Z", vs[2].SavedBy)
 			return rawPut(tableDocuments, docKey(content.RefTerm, term4), row),
-				problems(Problem{AreaHistory, "documents term " + term4, fmt.Sprintf("it differs from the version %d of its history", vs[2].Seq)})
+				problems(Problem{Area: AreaHistory, Target: "documents term " + term4, Detail: fmt.Sprintf("it differs from the version %d of its history", vs[2].Seq)})
 		}},
 		{"a row of a document whose last version is a deletion", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			vs := versionsOf(t, s, content.RefMedia, medium2)
@@ -140,14 +140,14 @@ func historyDamages() []historyDamage {
 				t.Fatalf("the last version of %s = %+v, want a deletion", medium2, last)
 			}
 			return func(b backendTx) error { return b.setCurrent(content.RefMedia, medium2, vs[0].Seq) },
-				problems(Problem{AreaHistory, "documents media " + medium2,
-					fmt.Sprintf("the row is there, but the last version of its history, %d, is a deletion", last.Seq)})
+				problems(Problem{Area: AreaHistory, Target: "documents media " + medium2,
+					Detail: fmt.Sprintf("the row is there, but the last version of its history, %d, is a deletion", last.Seq)})
 		}},
 		{"no row of a document that is not deleted", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			vs := versionsOf(t, s, content.RefTerm, term3)
 			return func(b backendTx) error { return b.deleteCurrent(content.RefTerm, term3) },
-				problems(Problem{AreaHistory, "documents term " + term3,
-					fmt.Sprintf("the row is missing; the last version of its history is %d", vs[len(vs)-1].Seq)})
+				problems(Problem{Area: AreaHistory, Target: "documents term " + term3,
+					Detail: fmt.Sprintf("the row is missing; the last version of its history is %d", vs[len(vs)-1].Seq)})
 		}},
 		{"a row of a document that has no history", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return func(b backendTx) error {
@@ -160,12 +160,12 @@ func historyDamages() []historyDamage {
 					}
 					return b.(*logTx).tx.Put(tableDocuments, docKey(content.RefTerm, lostTerm), row)
 				},
-				problems(Problem{AreaHistory, "documents term " + lostTerm, "the document has no version in its history"})
+				problems(Problem{Area: AreaHistory, Target: "documents term " + lostTerm, Detail: "the document has no version in its history"})
 		}},
 		{"a version that is not the last, whose object is missing", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			change, first := addUnreadVersion(content.RefTerm, term2, docJSON(content.RefTerm, term2))
 			return change, func() []Problem {
-				return []Problem{{AreaHistory, versionTarget(content.RefTerm, term2, first()), missingObject(term2)}}
+				return []Problem{{Area: AreaHistory, Target: versionTarget(content.RefTerm, term2, first()), Detail: missingObject(term2)}}
 			}
 		}},
 		{"the last version, which its row does not name, and whose object is missing", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
@@ -176,26 +176,26 @@ func historyDamages() []historyDamage {
 					return err
 				}, func() []Problem {
 					return []Problem{
-						{AreaHistory, "documents term " + term4,
-							fmt.Sprintf("it is version %d, but the last version of its history is %d", vs[2].Seq, last)},
-						{AreaHistory, versionTarget(content.RefTerm, term4, last), missingObject(term4)},
+						{Area: AreaHistory, Target: "documents term " + term4,
+							Detail: fmt.Sprintf("it is version %d, but the last version of its history is %d", vs[2].Seq, last)},
+						{Area: AreaHistory, Target: versionTarget(content.RefTerm, term4, last), Detail: missingObject(term4)},
 					}
 				}
 		}},
 		{"a revision that is not the last of an entry without a document, whose object is missing", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return addUnreadRevision(missingEntry, revisionX),
-				problems(Problem{AreaHistory, "revisions " + revisionX, missingObject(revisionX)})
+				problems(Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: missingObject(revisionX)})
 		}},
 		{"the last revision of an entry without a document, whose object is missing", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return func(b backendTx) error {
 					_, err := b.addRevision(revisionX, missingEntry, noObject(revisionX), at, userID)
 					return err
 				},
-				problems(Problem{AreaHistory, "revisions " + revisionX, missingObject(revisionX)})
+				problems(Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: missingObject(revisionX)})
 		}},
 		{"a revision that is not the last of an entry, whose object is missing", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return addUnreadRevision(page3, revisionX),
-				problems(Problem{AreaHistory, "revisions " + revisionX, missingObject(revisionX)})
+				problems(Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: missingObject(revisionX)})
 		}},
 		// The index finds this one too, and stops at it.
 		{"the last revision of an entry that has a document, whose object is missing", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
@@ -203,7 +203,7 @@ func historyDamages() []historyDamage {
 					_, err := b.addRevision(revisionX, entryID, noObject(revisionX), at, userID)
 					return err
 				},
-				problems(Problem{AreaHistory, "revisions " + revisionX, missingObject(revisionX)})
+				problems(Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: missingObject(revisionX)})
 		}},
 		{"the current version of a document, whose object is missing", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			var seq int64
@@ -213,17 +213,17 @@ func historyDamages() []historyDamage {
 					}
 					return b.setCurrent(content.RefTerm, term2, seq)
 				}, func() []Problem {
-					return []Problem{{AreaHistory, versionTarget(content.RefTerm, term2, seq), missingObject(term2)}}
+					return []Problem{{Area: AreaHistory, Target: versionTarget(content.RefTerm, term2, seq), Detail: missingObject(term2)}}
 				}
 		}},
 		{"a row of entryRevisions that names a missing revision", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableEntryRevisions, entryKey(missingEntry, 77), []byte(revisionX)),
-				problems(Problem{AreaHistory, "entryRevisions " + missingEntry + " revision 77", "the revision " + revisionX + " is missing"})
+				problems(Problem{Area: AreaHistory, Target: "entryRevisions " + missingEntry + " revision 77", Detail: "the revision " + revisionX + " is missing"})
 		}},
 		{"a row of entryRevisions that names a revision of another entry", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableEntryRevisions, entryKey(missingEntry, 78), []byte(revisionID)),
-				problems(Problem{AreaHistory, "entryRevisions " + missingEntry + " revision 78",
-					"the revision " + revisionID + " is of the entry " + entryID})
+				problems(Problem{Area: AreaHistory, Target: "entryRevisions " + missingEntry + " revision 78",
+					Detail: "the revision " + revisionID + " is of the entry " + entryID})
 		}},
 		{"a revision that its entry does not list", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			data := revJSON("unlisted")
@@ -241,15 +241,15 @@ func historyDamages() []historyDamage {
 					}
 					return b.(*logTx).tx.Put(tableRevisions, []byte(revisionX), appendRevision(seq, missingEntry, d, at, userID))
 				},
-				problems(Problem{AreaHistory, "revisions " + revisionX, "the entry " + missingEntry + " does not list it in entryRevisions"})
+				problems(Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: "the entry " + missingEntry + " does not list it in entryRevisions"})
 		}},
 		{"a row of documents that does not decode", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableDocuments, docKey(content.RefTerm, term2), []byte{0xff}),
-				problems(Problem{AreaHistory, "documents term " + term2, "the row cannot be decoded"})
+				problems(Problem{Area: AreaHistory, Target: "documents term " + term2, Detail: "the row cannot be decoded"})
 		}},
 		{"a row of history that does not decode", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableHistory, historyKey(content.RefTerm, lostTerm, 5), []byte{0xff}),
-				problems(Problem{AreaHistory, versionTarget(content.RefTerm, lostTerm, 5), "the row cannot be decoded"})
+				problems(Problem{Area: AreaHistory, Target: versionTarget(content.RefTerm, lostTerm, 5), Detail: "the row cannot be decoded"})
 		}},
 		{"a key of documents that does not decode", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableDocuments, []byte("garbage"), []byte{1}),
@@ -261,7 +261,7 @@ func historyDamages() []historyDamage {
 		}},
 		{"a row of revisions that does not decode", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableRevisions, []byte("rev_bad"), []byte{0xff}),
-				problems(Problem{AreaHistory, "revisions rev_bad", "the row cannot be decoded"})
+				problems(Problem{Area: AreaHistory, Target: "revisions rev_bad", Detail: "the row cannot be decoded"})
 		}},
 		{"a key of entryRevisions that does not decode", false, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return rawPut(tableEntryRevisions, []byte("short"), []byte(revisionX)),
@@ -345,7 +345,7 @@ func TestCheckHistoryChangedObjects(t *testing.T) {
 		corrupt := corruptObjects(t, s)
 		var want []Problem
 		for _, o := range objects {
-			want = append(want, Problem{AreaHistory, o.target, "object " + o.hash + ": the data has the hash " + sum(corrupt(o.data))})
+			want = append(want, Problem{Area: AreaHistory, Target: o.target, Detail: "object " + o.hash + ": the data has the hash " + sum(corrupt(o.data))})
 		}
 		wantProblems(t, "versions and revisions with other data", historyProblems(findProblems(t, s)), want...)
 	})
@@ -366,12 +366,12 @@ func TestCheckHistoryOrder(t *testing.T) {
 			rawPut(tableDocuments, docKey(content.RefMedia, medium9), []byte{0xff}),
 			rawPut(tableEntryRevisions, entryKey(missingEntry, 77), []byte(revisionY+"x"))))
 		wantProblems(t, "problems of every part", historyProblems(findProblems(t, s)),
-			Problem{AreaHistory, "documents term " + term4,
-				fmt.Sprintf("it is version %d, but the last version of its history is %d", term4Versions[0].Seq, term4Versions[2].Seq)},
-			Problem{AreaHistory, "documents media " + medium9, "the row cannot be decoded"},
-			Problem{AreaHistory, "entryRevisions " + missingEntry + " revision 77", "the revision " + revisionY + "x is missing"},
-			Problem{AreaHistory, versionTarget(content.RefTerm, term2, first()), missingObject(term2)},
-			Problem{AreaHistory, "revisions " + revisionX, missingObject(revisionX)})
+			Problem{Area: AreaHistory, Target: "documents term " + term4,
+				Detail: fmt.Sprintf("it is version %d, but the last version of its history is %d", term4Versions[0].Seq, term4Versions[2].Seq)},
+			Problem{Area: AreaHistory, Target: "documents media " + medium9, Detail: "the row cannot be decoded"},
+			Problem{Area: AreaHistory, Target: "entryRevisions " + missingEntry + " revision 77", Detail: "the revision " + revisionY + "x is missing"},
+			Problem{Area: AreaHistory, Target: versionTarget(content.RefTerm, term2, first()), Detail: missingObject(term2)},
+			Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: missingObject(revisionX)})
 	})
 }
 
@@ -405,8 +405,8 @@ func TestCheckOlderOriginals(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				f := newOriginalsFixture(t)
 				tt.change(t, f)
-				wantProblems(t, tt.name, findProblems(t, f.s), Problem{AreaOriginal, f.hash("old"),
-					fmt.Sprintf("%s (only of earlier versions: media %s version %d)", tt.reason(f), medium3, earlier(t, f, medium3, 0))})
+				wantProblems(t, tt.name, findProblems(t, f.s), Problem{Area: AreaOriginal, Target: f.hash("old"),
+					Detail: fmt.Sprintf("%s (only of earlier versions: media %s version %d)", tt.reason(f), medium3, earlier(t, f, medium3, 0))})
 			})
 		}
 	})
@@ -422,9 +422,9 @@ func TestCheckOlderOriginals(t *testing.T) {
 			}
 		}
 		wantProblems(t, "two originals", findProblems(t, f.s),
-			Problem{AreaOriginal, f.hash("a"), fmt.Sprintf("%s: not found (of the media %s, and of earlier versions: media %s version %d)",
+			Problem{Area: AreaOriginal, Target: f.hash("a"), Detail: fmt.Sprintf("%s: not found (of the media %s, and of earlier versions: media %s version %d)",
 				originalName(f.hash("a")), mediaID, medium2, earlier(t, f, medium2, 0))},
-			Problem{AreaOriginal, f.hash("old"), fmt.Sprintf("%s: not found (of the media %s, and of earlier versions: media %s version %d)",
+			Problem{Area: AreaOriginal, Target: f.hash("old"), Detail: fmt.Sprintf("%s: not found (of the media %s, and of earlier versions: media %s version %d)",
 				originalName(f.hash("old")), medium2, medium3, earlier(t, f, medium3, 0))})
 	})
 
@@ -439,8 +439,8 @@ func TestCheckOlderOriginals(t *testing.T) {
 		if err := os.Remove(f.path("stray")); err != nil {
 			t.Fatal(err)
 		}
-		wantProblems(t, "a deleted medium without its original", findProblems(t, f.s), Problem{AreaOriginal, f.hash("stray"),
-			fmt.Sprintf("%s: not found (only of earlier versions: media %s version %d)", originalName(f.hash("stray")), medium5,
+		wantProblems(t, "a deleted medium without its original", findProblems(t, f.s), Problem{Area: AreaOriginal, Target: f.hash("stray"),
+			Detail: fmt.Sprintf("%s: not found (only of earlier versions: media %s version %d)", originalName(f.hash("stray")), medium5,
 				earlier(t, f, medium5, 0))})
 	})
 

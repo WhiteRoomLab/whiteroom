@@ -367,6 +367,28 @@ func TestOriginalLimit(t *testing.T) {
 	})
 }
 
+// TestOversized checks that a file that the daemon finds too large is a lost original only if it has more than
+// content.MaxMediaBytes: a daemon of a lower limit refuses an original that may be whole.
+func TestOversized(t *testing.T) {
+	name := "files/ab/" + strings.Repeat("ab", 32)
+	for _, tt := range []struct {
+		err  error
+		want bool
+	}{
+		{&dbwire.RemoteError{Code: dbwire.CodeFailed, Msg: fmt.Sprintf("%s: too large: %d bytes (max %d)", name, content.MaxMediaBytes+1, content.MaxMediaBytes)}, true},
+		{&dbwire.RemoteError{Code: dbwire.CodeFailed, Msg: fmt.Sprintf("%s: too large: 99999999999999999999 bytes (max %d)", name, content.MaxMediaBytes)}, true},
+		{fmt.Errorf("open: %w", &dbwire.RemoteError{Code: dbwire.CodeFailed, Msg: name + ": too large: 2048 bytes (max 1024)"}), false},
+		{&dbwire.RemoteError{Code: dbwire.CodeFailed, Msg: fmt.Sprintf("%s: too large: %d bytes (max %d)", name, content.MaxMediaBytes, 1024)}, false},
+		{&dbwire.RemoteError{Code: dbwire.CodeLimit, Msg: fmt.Sprintf("%s: too large: %d bytes (max %d)", name, content.MaxMediaBytes+1, content.MaxMediaBytes)}, false},
+		{&dbwire.RemoteError{Code: dbwire.CodeFailed, Msg: name + ": must be a regular file"}, false},
+		{fmt.Errorf("%s: too large: %d bytes (max %d)", name, content.MaxMediaBytes+1, content.MaxMediaBytes), false},
+	} {
+		if got := oversized(tt.err); got != tt.want {
+			t.Errorf("oversized(%v) = %v, want %v", tt.err, got, tt.want)
+		}
+	}
+}
+
 // TestDamagedOriginal checks that reading an original whose file has changed fails at its end, and that PutOriginal
 // repairs it.
 func TestDamagedOriginal(t *testing.T) {

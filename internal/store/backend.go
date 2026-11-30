@@ -20,8 +20,8 @@ type backend interface {
 }
 
 // indexTable is a table that the store keeps beside those of the documents (index.go): the summaries of the current
-// documents and the references between them, which are derived from the documents, and the operations, the accounts and
-// the sessions, which are records.
+// documents and the references between them, which are derived from the documents, and the operations, the accounts, the
+// sessions and the marks of the lost objects and originals, which are records.
 type indexTable int
 
 const (
@@ -30,6 +30,7 @@ const (
 	indexOperations
 	indexAccounts
 	indexSessions
+	indexLost
 	numIndexTables
 )
 

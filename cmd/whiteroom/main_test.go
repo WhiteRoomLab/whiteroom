@@ -142,6 +142,23 @@ func TestRun(t *testing.T) {
 		t.Errorf("the list of the commands has no whiteroom recover:\n%s", usage)
 	}
 
+	code, stdout, acceptHelp := runCmd(t, "accept-loss", "-h")
+	if code != 0 || stdout != "" || !strings.HasPrefix(acceptHelp, acceptLossUsage) {
+		t.Fatalf("whiteroom accept-loss -h = %d, with stdout %q and stderr:\n%s\nwant 0, and the usage on stderr", code, stdout,
+			acceptHelp)
+	}
+	for _, name := range []string{"-all-originals-lost", "-apply", "-config FILE", "-db DIR"} {
+		if !strings.Contains(acceptHelp, "\n  "+name+"\n") {
+			t.Errorf("the usage of whiteroom accept-loss has no flag %s:\n%s", name, acceptHelp)
+		}
+	}
+	if strings.Contains(acceptHelp, "\n  -from") {
+		t.Errorf("the usage of whiteroom accept-loss has the flag -from:\n%s", acceptHelp)
+	}
+	if !strings.Contains(usage, "\n  whiteroom accept-loss [flags]\n") || !strings.Contains(usage, `"whiteroom accept-loss -h"`) {
+		t.Errorf("the list of the commands has no whiteroom accept-loss:\n%s", usage)
+	}
+
 	code, stdout, resetHelp := runCmd(t, "account", "reset", "-h")
 	if code != 0 || stdout != "" || !strings.HasPrefix(resetHelp, accountResetUsage) {
 		t.Fatalf("whiteroom account reset -h = %d, with stdout %q and stderr:\n%s\nwant 0, and the usage on stderr", code, stdout,
@@ -199,6 +216,7 @@ func TestRun(t *testing.T) {
 	backupErr := func(msg string) string { return "whiteroom backup: " + msg + "\n" + backupHelp }
 	doctorErr := func(msg string) string { return "whiteroom doctor: " + msg + "\n" + doctorHelp }
 	recoverErr := func(msg string) string { return "whiteroom recover: " + msg + "\n" + recoverHelp }
+	acceptErr := func(msg string) string { return "whiteroom accept-loss: " + msg + "\n" + acceptHelp }
 	resetErr := func(msg string) string { return "whiteroom account reset: " + msg + "\n" + resetHelp }
 	deleteErr := func(msg string) string { return "whiteroom account delete: " + msg + "\n" + deleteHelp }
 	memory := func(m string) string {
@@ -287,6 +305,12 @@ func TestRun(t *testing.T) {
 		{[]string{"recover", "-from"}, 2, "", "flag needs an argument: -from\n" + recoverHelp},
 		{[]string{"recover", "-from", "c", "-config", missing}, 2, "", "whiteroom recover: " + openErr.Error() + "\n"},
 		{[]string{"recover", "-from", "c", "-config", broken}, 2, "", broken + ":1:6: tab characters are not allowed; use spaces\n"},
+		{[]string{"accept-loss"}, 2, "", acceptErr(errNoDB)},
+		{[]string{"accept-loss", "-db", "d", "x"}, 2, "", acceptErr("unexpected argument \"x\": the command takes flags only")},
+		{[]string{"accept-loss", "-x"}, 2, "", "flag provided but not defined: -x\n" + acceptHelp},
+		{[]string{"accept-loss", "-from", "c", "-db", "d"}, 2, "", "flag provided but not defined: -from\n" + acceptHelp},
+		{[]string{"accept-loss", "-config", missing}, 2, "", "whiteroom accept-loss: " + openErr.Error() + "\n"},
+		{[]string{"accept-loss", "-config", broken}, 2, "", broken + ":1:6: tab characters are not allowed; use spaces\n"},
 		{[]string{"account"}, 2, "", accountUsage},
 		{[]string{"account", "nope"}, 2, "", "whiteroom account: unknown subcommand \"nope\"\nRun \"whiteroom help\" for usage.\n"},
 		{[]string{"account", "-h"}, 0, accountUsage, ""},
@@ -319,6 +343,7 @@ func TestRun(t *testing.T) {
 		{[]string{"backup", "-data", "d", "a"}, 2, "", "flag provided but not defined: -data\n" + backupHelp},
 		{[]string{"doctor", "-data", "d"}, 2, "", "flag provided but not defined: -data\n" + doctorHelp},
 		{[]string{"recover", "-data", "d", "-from", "c"}, 2, "", "flag provided but not defined: -data\n" + recoverHelp},
+		{[]string{"accept-loss", "-data", "d"}, 2, "", "flag provided but not defined: -data\n" + acceptHelp},
 		{[]string{"account", "reset", "-data", "d", "a"}, 2, "", "flag provided but not defined: -data\n" + resetHelp},
 		{[]string{"account", "delete", "-data", "d", "a"}, 2, "", "flag provided but not defined: -data\n" + deleteHelp},
 		// -db: a flag that has no value, and one that has an empty value, which is no database.
@@ -327,6 +352,7 @@ func TestRun(t *testing.T) {
 		{[]string{"backup", "-db", "", "a"}, 2, "", backupErr(errNoDB)},
 		{[]string{"doctor", "-db", ""}, 2, "", doctorErr(errNoDB)},
 		{[]string{"recover", "-db", "", "-from", "c"}, 2, "", recoverErr(errNoDB)},
+		{[]string{"accept-loss", "-db", ""}, 2, "", acceptErr(errNoDB)},
 		{[]string{"account", "reset", "-db", "", "a"}, 2, "", resetErr(errNoDB)},
 		{[]string{"account", "delete", "-db", "", "a"}, 2, "", deleteErr(errNoDB)},
 		{[]string{"serve"}, 2, "", usage},

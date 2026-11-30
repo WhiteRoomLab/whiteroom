@@ -142,7 +142,7 @@ func (t *Tx) Put(kind content.RefKind, id string, data []byte, by string) (Versi
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return Version{}, err
 	}
-	if err := t.b.addObject(hash, data); err != nil {
+	if err := t.addObject(hash, data); err != nil {
 		return Version{}, err
 	}
 	v, err := t.addVersion(kind, id, hash, by)
@@ -155,7 +155,20 @@ func (t *Tx) Put(kind content.RefKind, id string, data []byte, by string) (Versi
 	if err := t.indexDocument(kind, id, doc, data); err != nil {
 		return Version{}, err
 	}
+	if m, ok := doc.(*content.Media); ok && m.Hash != "" {
+		if err := t.unmarkIfLost(true, m.Hash); err != nil {
+			return Version{}, err
+		}
+	}
 	return v, nil
+}
+
+// addObject saves the object hash, with data, and removes its mark in the table lost: the store has it again.
+func (t *Tx) addObject(hash string, data []byte) error {
+	if err := t.b.addObject(hash, data); err != nil {
+		return err
+	}
+	return t.unmarkIfLost(false, hash)
 }
 
 // Delete deletes the document of kind with id by the user by: it saves a version that marks the deletion, and returns

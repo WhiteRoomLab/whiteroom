@@ -104,6 +104,14 @@ const (
 	// StoreRecover is the restoration of lost objects and originals from a copy; its detail has the number of the objects
 	// that the commit restored, and in the first commit, that of the originals.
 	StoreRecover Action = "store.recover"
+
+	// StoreRevert is a document that whiteroom accept-loss has saved again with an earlier version, deleted, or given a copy
+	// of a revision, because what it needs is lost and no copy has it.
+	StoreRevert Action = "store.revert"
+
+	// StoreAcceptLoss is the marks of lost objects and originals that whiteroom accept-loss writes or removes in a commit;
+	// its detail has the numbers of the objects and the originals that it marks and of the marks that it removes.
+	StoreAcceptLoss Action = "store.acceptLoss"
 )
 
 // logOf is the log of each action: the only place that tells it.
@@ -126,7 +134,8 @@ var logOf = map[Action]Log{
 	AccountDisable: ActivityLog, AccountEnable: ActivityLog, AccountDelete: ActivityLog,
 	Build: ActivityLog, BuildRebuild: ActivityLog, BuildResume: ActivityLog, ReleaseRollback: ActivityLog,
 	StoreCreate: ActivityLog, StoreUpgrade: ActivityLog, StoreWrite: ActivityLog, Backup: ActivityLog,
-	StoreRecover: ActivityLog, AccessDenied: ActivityLog, OperationsExpire: ActivityLog,
+	StoreRecover: ActivityLog, StoreRevert: ActivityLog, StoreAcceptLoss: ActivityLog, AccessDenied: ActivityLog,
+	OperationsExpire: ActivityLog,
 }
 
 // System is the actor of what the system does, such as the build and the store itself.

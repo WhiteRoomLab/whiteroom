@@ -27,6 +27,9 @@ type Problem struct {
 	Area   string
 	Target string
 	Detail string
+	// Accepted says that the problem is a loss that whiteroom accept-loss has accepted, which a row of the table lost marks:
+	// the caller tells it, and does not count it as a problem.
+	Accepted bool
 }
 
 var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
@@ -56,11 +59,16 @@ var errStop = errors.New("stop")
 //   - the originals that the media documents refer to, which are read to their ends, once for each hash, against it: those
 //     of the current documents, and those that only an earlier version of a medium refers to.
 //
+// A loss that the table lost marks (whiteroom accept-loss has accepted it) is a Problem with Accepted set: an object that
+// the store lacks, once for each hash, with the first row that points at it, and an original that is missing or has other
+// data than its name. An object that the store has and cannot read is never accepted.
+//
 // It does not look at the tables of the operations, the accounts and the sessions, which are records that no document
-// gives, and not at an original that no document refers to. An area that cannot go on, as when the engine cannot read an
-// object, gives one problem, and Check goes on to the next area. A store of the table schema 1 has no index: that is the
-// one problem of its index. Check works in a store that is opened by its writer, and in one that is opened to read only,
-// which may be written at the same time: a store that is right gives no problem to either.
+// gives, and reads the table lost for its marks only; and not at an original that no document refers to. An area that
+// cannot go on, as when the engine cannot read an object, gives one problem, and Check goes on to the next area. A store
+// of the table schema 1 has no index: that is the one problem of its index. Check works in a store that is opened by its
+// writer, and in one that is opened to read only, which may be written at the same time: a store that is right gives no
+// problem to either.
 //
 // The error of Check is that of ctx, context.Canceled or context.DeadlineExceeded, or one that wraps ErrUnavailable:
 // the daemon cannot be reached, so the check cannot be made, and nothing is known to be wrong. What else goes wrong is a
@@ -79,11 +87,11 @@ func (s *Store) Check(ctx context.Context, found func(Problem) bool) error {
 	if err != nil || c.stopped {
 		return err
 	}
-	earlier, err := c.checkHistory(s)
+	earlier, marks, err := c.checkHistory(s)
 	if err != nil || c.stopped {
 		return err
 	}
-	return c.checkOriginals(s, media, mediaErr, earlier)
+	return c.checkOriginals(s, media, mediaErr, earlier, marks)
 }
 
 // checker is a Check: the problems go to found, and stopped is set when it has returned false.
@@ -281,7 +289,7 @@ func docLabel(kind content.RefKind, id string) string {
 
 // checkOriginals reads each original that media, the current media documents, and earlier, their other versions, refer to,
 // in the order of the hashes, to its end. mediaErr is why media is not known, if it is not.
-func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlier earlierOf) error {
+func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlier earlierOf, marks lostMarks) error {
 	if mediaErr != nil && !c.report(Problem{Area: AreaOriginal,
 		Detail: "the media documents cannot be read: " + mediaErr.Error()}) {
 		return nil
@@ -301,7 +309,7 @@ func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlie
 		if unchecked(err) {
 			return err
 		}
-		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash,
+		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash) && lostOriginal(err),
 			Detail: fmt.Sprintf("%s (%s)", err, referrers(media[hash], earlier[hash]))}) {
 			return nil
 		}

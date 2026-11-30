@@ -213,29 +213,29 @@ func indexDamages() []struct {
 		want   Problem
 	}{
 		{"a missing summary", dropSummary(content.RefTerm, termID),
-			Problem{AreaIndex, "summaries term " + termID, missing}},
+			Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: missing}},
 		{"a missing summary of the settings", dropSummary(SettingsKind, ""),
-			Problem{AreaIndex, "summaries settings", missing}},
+			Problem{Area: AreaIndex, Target: "summaries settings", Detail: missing}},
 		{"a changed summary", func(b backendTx) error {
 			return b.indexPut(indexSummaries, docKey(content.RefTerm, termID), []byte("{}"))
-		}, Problem{AreaIndex, "summaries term " + termID, differs}},
+		}, Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: differs}},
 		{"an extra summary", func(b backendTx) error {
 			return b.indexPut(indexSummaries, docKey(content.RefMedia, medium2), []byte("{}"))
-		}, Problem{AreaIndex, "summaries media " + medium2, extra}},
+		}, Problem{Area: AreaIndex, Target: "summaries media " + medium2, Detail: extra}},
 		{"a missing reference", func(b backendTx) error {
 			return b.indexDelete(indexReferences, refKey(mediaID, content.RefAuthor, authorID, RoleDocument))
-		}, Problem{AreaIndex, "references author " + authorID + " -> " + mediaID + " (document)", missing}},
+		}, Problem{Area: AreaIndex, Target: "references author " + authorID + " -> " + mediaID + " (document)", Detail: missing}},
 		{"an extra reference", func(b backendTx) error {
 			return b.indexPut(indexReferences, refKey(formID, content.RefAuthor, authorID, RoleDocument), nil)
-		}, Problem{AreaIndex, "references author " + authorID + " -> " + formID + " (document)", extra}},
+		}, Problem{Area: AreaIndex, Target: "references author " + authorID + " -> " + formID + " (document)", Detail: extra}},
 		{"an extra reference of the settings", func(b backendTx) error {
 			return b.indexPut(indexReferences, refKey(formID, SettingsKind, "", RoleDocument), nil)
-		}, Problem{AreaIndex, "references settings -> " + formID + " (document)", extra}},
+		}, Problem{Area: AreaIndex, Target: "references settings -> " + formID + " (document)", Detail: extra}},
 		{"a key that the index cannot have", func(b backendTx) error {
 			return b.indexPut(indexReferences, []byte("garbage"), nil)
-		}, Problem{AreaIndex, `references "garbage"`, extra}},
+		}, Problem{Area: AreaIndex, Target: `references "garbage"`, Detail: extra}},
 		{"a last number below the largest", func(b backendTx) error { return b.setLastNumber(1) },
-			Problem{AreaIndex, "last number", "it is 1, but the largest number of the entries is 8"}},
+			Problem{Area: AreaIndex, Target: "last number", Detail: "it is 1, but the largest number of the entries is 8"}},
 	}
 }
 
@@ -297,7 +297,7 @@ func TestCheckIndex(t *testing.T) {
 			fillChecked(t, s)
 			rawUpdate(t, s, func(tx *logdb.Tx) error { return tx.Put(tableMeta, []byte(metaNumbers), []byte{0x80}) })
 			wantProblems(t, "the last number", findProblems(t, s),
-				Problem{AreaIndex, "last number", `meta "numbers": invalid value`})
+				Problem{Area: AreaIndex, Target: "last number", Detail: `meta "numbers": invalid value`})
 		})
 	})
 
@@ -312,7 +312,7 @@ func TestCheckIndex(t *testing.T) {
 				return b.indexPut(indexSummaries, docKey(content.RefEntry, otherEntry), []byte("{}"))
 			})
 			wantProblems(t, "a row of an entry of a later schema", findProblems(t, s),
-				Problem{AreaIndex, "summaries entry " + otherEntry, "the row is not given by any document"})
+				Problem{Area: AreaIndex, Target: "summaries entry " + otherEntry, Detail: "the row is not given by any document"})
 		})
 	})
 }
@@ -353,7 +353,7 @@ func TestCheckNoIndex(t *testing.T) {
 		}
 		hash := sum([]byte("x"))
 		wantProblems(t, "a store of the schema 1 without an original", findProblems(t, s), noIndex,
-			Problem{AreaOriginal, hash, originalName(hash) + ": not found (of the media " + mediaID + ")"})
+			Problem{Area: AreaOriginal, Target: hash, Detail: originalName(hash) + ": not found (of the media " + mediaID + ")"})
 
 		// A reader of the store as an older program left it.
 		if err := s.Close(); err != nil {
@@ -366,7 +366,7 @@ func TestCheckNoIndex(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = r.Close() })
 		wantProblems(t, "the reader of a store of the schema 1", findProblems(t, r), noIndex,
-			Problem{AreaOriginal, hash, originalName(hash) + ": not found (of the media " + mediaID + ")"})
+			Problem{Area: AreaOriginal, Target: hash, Detail: originalName(hash) + ": not found (of the media " + mediaID + ")"})
 	})
 }
 
@@ -471,7 +471,7 @@ func TestCheckOriginals(t *testing.T) {
 			tt.change(t, f, f.path("a"), f.data["a"])
 			// Two media refer to it, and it is one problem.
 			wantProblems(t, tt.name, findProblems(t, f.s),
-				Problem{AreaOriginal, f.hash("a"), tt.reason(f) + of})
+				Problem{Area: AreaOriginal, Target: f.hash("a"), Detail: tt.reason(f) + of})
 		})
 	}
 
@@ -483,8 +483,8 @@ func TestCheckOriginals(t *testing.T) {
 			}
 		}
 		want := []Problem{
-			{AreaOriginal, f.hash("a"), originalName(f.hash("a")) + ": not found (of the media " + mediaID + ", " + medium2 + ")"},
-			{AreaOriginal, f.hash("b"), originalName(f.hash("b")) + ": not found (of the media " + medium3 + ")"},
+			{Area: AreaOriginal, Target: f.hash("a"), Detail: originalName(f.hash("a")) + ": not found (of the media " + mediaID + ", " + medium2 + ")"},
+			{Area: AreaOriginal, Target: f.hash("b"), Detail: originalName(f.hash("b")) + ": not found (of the media " + medium3 + ")"},
 		}
 		slices.SortFunc(want, func(a, b Problem) int { return strings.Compare(a.Target, b.Target) })
 		wantProblems(t, "two missing originals", findProblems(t, f.s), want...)
@@ -579,9 +579,9 @@ func TestCheckStages(t *testing.T) {
 		}
 		damage(t, s, changes(dropSummary(content.RefTerm, termID),
 			rawPut(tableEntryRevisions, entryKey(missingEntry, 77), []byte(revisionX))))
-		index := Problem{AreaIndex, "summaries term " + termID, "the row is missing"}
-		history := Problem{AreaHistory, "entryRevisions " + missingEntry + " revision 77", "the revision " + revisionX + " is missing"}
-		original := Problem{AreaOriginal, hash, originalName(hash) + ": not found (of the media " + mediaID + ")"}
+		index := Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: "the row is missing"}
+		history := Problem{Area: AreaHistory, Target: "entryRevisions " + missingEntry + " revision 77", Detail: "the revision " + revisionX + " is missing"}
+		original := Problem{Area: AreaOriginal, Target: hash, Detail: originalName(hash) + ": not found (of the media " + mediaID + ")"}
 		wantProblems(t, "an index, a history and an original", findProblems(t, s), index, history, original)
 
 		flipByte(t, logFS(t, s), firstSegment, 0)
@@ -880,7 +880,7 @@ func TestDropIndexRow(t *testing.T) {
 			t.Fatalf("DropIndexRow() = %v", err)
 		}
 		wantProblems(t, "a store without the summary of a term", findProblems(t, s),
-			Problem{AreaIndex, "summaries term " + termID, "the row is missing"})
+			Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: "the row is missing"})
 		delete(before.rows[indexSummaries], string(docKey(content.RefTerm, termID)))
 		after := readIndexState(t, s)
 		if problem := diffIndex(after.rows, before.rows); problem != "" || after.number != before.number {
@@ -902,8 +902,8 @@ func TestDropIndexRow(t *testing.T) {
 			t.Fatalf("DropIndexRow() of the settings = %v", err)
 		}
 		wantProblems(t, "a store without two summaries", findProblems(t, s),
-			Problem{AreaIndex, "summaries term " + termID, "the row is missing"},
-			Problem{AreaIndex, "summaries settings", "the row is missing"})
+			Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: "the row is missing"},
+			Problem{Area: AreaIndex, Target: "summaries settings", Detail: "the row is missing"})
 	})
 
 	t.Run("the record", func(t *testing.T) {

@@ -199,6 +199,7 @@ func (p *pulseFixture) fill() {
 	}
 	_ = w.conn.Close()
 	p.waitSessions(0)
+	p.pulses.Store(0) // a commit that is slow, as under load, pulses too: the tests count the pulses of their own requests
 }
 
 // quiet waits until the files of the engine have had no read, write or sync for a while.
