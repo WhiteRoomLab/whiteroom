@@ -192,7 +192,7 @@ func recoverLines(t *testing.T, what, stdout, summary string) []string {
 func checkLines(t *testing.T, what string, lines, patterns []string) {
 	t.Helper()
 	if len(lines) != len(patterns) {
-		t.Errorf("%s: whiteroom recover printed %d lines of things, want %d:\n%s", what, len(lines), len(patterns), strings.Join(lines, "\n"))
+		t.Errorf("%s: the command printed %d lines of things, want %d:\n%s", what, len(lines), len(patterns), strings.Join(lines, "\n"))
 		return
 	}
 	for i, p := range patterns {

@@ -34,6 +34,11 @@ is a copy. The copy that whiteroom-db repair -keep has made is damaged, so it ca
 serve for this. Any copy will do, and the command may be run again with another, which
 restores what it has.
 
+What no copy has can be accepted with whiteroom accept-loss, which marks it as lost and mends
+the documents that need it. The command does not tell what is marked, and does not count it
+for the exit code, if the copy does not have it; if the copy has it, the command puts it back,
+as for any other, and removes the mark.
+
 The command connects to the daemon of the copy as a reader, and then to the daemon of
 -db as the writer of the store, so it fails while a whiteroom serve admin is connected as
 the writer: stop that first, and leave the daemons running. The admin API does not do

@@ -1071,11 +1071,12 @@ func injectChains(t *testing.T, data string, rows []dbtest.Row, events ...[]byte
 }
 
 // TestDoctorUsageNotes checks that the usage of whiteroom doctor lists the notes, among them the holes that whiteroom-db repair
-// recorded and the breaks and the gaps that whiteroom-db accept-break accepted.
+// recorded, the loss that whiteroom accept-loss accepted, and the breaks and the gaps that whiteroom-db accept-break accepted.
 func TestDoctorUsageNotes(t *testing.T) {
 	words := strings.Join(strings.Fields(doctorUsageText(t)), " ")
 	for _, text := range []string{"that the oldest records of the login history have been deleted (whiteroom-db compact)",
 		"that records of an audit log were lost and dropped by whiteroom-db repair (a hole)",
+		"that objects and originals that rows point at are lost, which whiteroom accept-loss has accepted (the number of each)",
 		"and that a break of the chain of an audit log, or a gap in it, was accepted (whiteroom-db accept-break)"} {
 		if !strings.Contains(words, text) {
 			t.Errorf("the usage of whiteroom doctor does not say %q", text)
@@ -1242,4 +1243,77 @@ func TestDoctorNotes(t *testing.T) {
 		code, stdout, stderr := doctorOn(t, s.database(), "", s.site)
 		checkClean(t, "no notes", s.db, code, stdout, stderr, false)
 	})
+}
+
+// TestDoctorAcceptedLoss checks the loss that whiteroom accept-loss has accepted: before it, an object and an original that
+// are lost are problems, and there is no note of it; after it, they are no problem, they are not counted for the limit, and a
+// note on stderr counts them, after the notes of the audit logs, whether or not there is a problem that is none.
+func TestDoctorAcceptedLoss(t *testing.T) {
+	s := newRecoverSite(t)
+	object, original, _ := s.lostEarlier(t)
+
+	code, stdout, stderr := doctorOn(t, s.database(), "", s.site)
+	problems, last := doctorLines(t, stdout)
+	if code != 1 || len(problems) < 2 || !strings.Contains(stdout, object) || !strings.Contains(stdout, original) ||
+		strings.Contains(stderr, "accept-loss") || strings.Contains(last, "no problems") {
+		t.Fatalf("whiteroom doctor before whiteroom accept-loss = %d, with stdout:\n%s\nand stderr %q, want 1, the object and the original as problems, "+
+			"and no note of accepted loss", code, stdout, stderr)
+	}
+	if code, stdout, stderr := s.acceptLoss(t, true); code != 0 || stderr != "" || !strings.HasSuffix(stdout, "accepted 2 things in "+s.db+"\n") {
+		t.Fatalf("whiteroom accept-loss -apply = %d, with stderr:\n%s\nand stdout:\n%s", code, stderr, stdout)
+	}
+
+	code, stdout, stderr = doctorOn(t, s.database(), "", s.site)
+	if want := acceptedNote(1, 1); code != 0 || stderr != want || stdout != "no problems found in "+s.db+"\n" {
+		t.Errorf("whiteroom doctor after the loss was accepted = %d, with stdout %q and stderr %q, want 0, no problem and %q", code, stdout, stderr, want)
+	}
+	// Without SITE: the note of the loss is before the note that the published documents are not checked.
+	code, stdout, stderr = doctorOn(t, s.database(), "")
+	checkClean(t, "without SITE", s.db, code, stdout, "", false)
+	if got := notesOf(t, stderr); len(got) != 2 || got[0] != strings.TrimPrefix(strings.TrimSuffix(acceptedNote(1, 1), "\n"), noteLine) ||
+		!strings.HasPrefix(got[1], "no SITE") {
+		t.Errorf("the notes without SITE are\n%s\nwant the note of the loss, and then that of the missing SITE", strings.Join(got, "\n"))
+	}
+
+	// The accepted loss is not counted for the limit: with the limit 1, the one problem that is found is that.
+	ids := entryIDs(t, s.data)
+	var out, errOut bytes.Buffer
+	if code := doctor(t.Context(), []string{"-db", s.db, s.site}, testEnv(strings.NewReader(""), &out, &errOut), 1); code != 0 ||
+		out.String() != "no problems found in "+s.db+"\n" || errOut.String() != acceptedNote(1, 1) {
+		t.Errorf("whiteroom doctor with the limit 1 = %d, with stdout %q and stderr %q, want 0, no problem and the note", code, out.String(), errOut.String())
+	}
+	dropEntryRows(t, s.data, ids[0])
+	code, stdout, stderr = doctorOn(t, s.database(), "", s.site)
+	checkProblems(t, "a problem and the accepted loss", s.db, code, stdout, "", false, "index")
+	if stderr != acceptedNote(1, 1) {
+		t.Errorf("whiteroom doctor with a problem printed %q on stderr, want the note of the loss: %q", stderr, acceptedNote(1, 1))
+	}
+
+	// The note of the loss comes after those of the audit logs: here a break of the activity log that was accepted.
+	r, err := storetest.OpenReader(s.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, err := r.AuditHeads(t.Context())
+	if err := errors.Join(err, r.Close()); err != nil {
+		t.Fatal(err)
+	}
+	var activity audit.Head
+	for _, h := range heads {
+		if h.Log == audit.ActivityLog {
+			activity = h
+		}
+	}
+	injectChains(t, s.data, []dbtest.Row{{Table: dbwire.TableChains, Key: dbwire.ChainBreakKey(dbwire.LogActivity, activity.N),
+		Value: dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: activity.Hash, At: injectedTime})}},
+		dbwire.AppendAccepted(nil, dbwire.Accepted{Log: dbwire.LogActivity, N: activity.N, Hash: activity.Hash}), dbwire.AppendMark(nil, injectedTime))
+	_, _, stderr = doctorOn(t, s.database(), "", s.site)
+	want := []string{
+		fmt.Sprintf(`audit log "activity": the break at record %d was accepted at %s; the log is checked again from that record`,
+			activity.N, injectedTime.Format(time.RFC3339)),
+		strings.TrimPrefix(strings.TrimSuffix(acceptedNote(1, 1), "\n"), noteLine),
+	}
+	if got := notesOf(t, stderr); !slices.Equal(got, want) {
+		t.Errorf("the notes are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 }

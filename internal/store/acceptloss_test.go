@@ -579,9 +579,14 @@ func TestAcceptLossEntries(t *testing.T) {
 		if want := (AcceptLossResult{Deleted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
-		// The draft would be saved again, but the entry has no revision to show: it is deleted for what is lost first.
+		// The draft would be saved again, but the entry has no revision to show: it is deleted for that, not for the published revision.
 		wantLosses(t, "a published revision", true, got,
-			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryE, Lost: "publishedRevision", LostSeq: h[1].Seq, LostRef: r1})
+			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryE, Lost: "latestRevision", LostSeq: h[1].Seq, LostRef: r1})
+		records := revertRecords(t, s)
+		if len(records) != 1 {
+			t.Fatalf("the activity log has %d records store.revert, want 1", len(records))
+		}
+		wantRevert(t, records[0], content.RefEntry, lossEntryE, asAudit(h[1]), audit.Version{Seq: got[0].Seq}, "", map[string]string{"lost": "latestRevision"})
 		wantMended(t, s, f.dir, sum(data1))
 		wantQuiet(t, s)
 	})

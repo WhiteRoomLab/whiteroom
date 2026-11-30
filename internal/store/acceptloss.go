@@ -451,13 +451,9 @@ func (a *acceptance) fix(t *Tx, cur Version, why lossReason, last string) (*docF
 		if ok {
 			f.steps = append(f.steps, st)
 		} else {
-			// No revision can be read, so the entry has nothing to show: it is deleted, as one that has lost its version.
-			base := Loss{Kind: cur.Kind, ID: cur.ID, Lost: lostLatest, LostSeq: cur.Seq, LostRef: last}
-			if len(f.steps) > 0 {
-				base = f.steps[0].loss
-			}
-			base.Action, base.From = LossDelete, 0
-			f.steps = []lossStep{{loss: base, by: cur.SavedBy}}
+			// No revision can be read, so the entry has nothing to show: it is deleted for that, whatever else it lacks.
+			loss := Loss{Action: LossDelete, Kind: cur.Kind, ID: cur.ID, Lost: lostLatest, LostSeq: cur.Seq, LostRef: last}
+			f.steps = []lossStep{{loss: loss, by: cur.SavedBy}}
 		}
 	}
 	for _, st := range f.steps {

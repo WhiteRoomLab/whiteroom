@@ -46,20 +46,22 @@ usage error.
 What is no problem but worth knowing goes to the standard error as a line that
 starts with "whiteroom doctor: note:", and is not counted: that the oldest records
 of the login history have been deleted (whiteroom-db compact), that records of an
-audit log were lost and dropped by whiteroom-db repair (a hole), and that a break of
-the chain of an audit log, or a gap in it, was accepted (whiteroom-db accept-break).
+audit log were lost and dropped by whiteroom-db repair (a hole), that objects and
+originals that rows point at are lost, which whiteroom accept-loss has accepted (the
+number of each), and that a break of the chain of an audit log, or a gap in it, was
+accepted (whiteroom-db accept-break).
 
 The store is read through the daemon as a reader: nothing is written in it, nothing
 is repaired, and a whiteroom serve admin may run on it. An object that whiteroom-db
 repair has dropped, and an original that is missing, are restored from a copy by
-whiteroom recover. The command does not look
-at drafts, at the templates of the pages and the images (what a build does after
-the checks), and at the accounts and the sessions; to check those, build with -db
-into other -out and -cache directories. The engine area shows its first problem
-only: whiteroom-db check shows them all, on a data directory that no daemon has
-open. To check a copy that whiteroom backup has made, run whiteroom-db check on
-it, then a whiteroom-db serve on it with another directory of sockets, and give
-that directory.
+whiteroom recover; what no copy has is a problem until whiteroom accept-loss accepts
+it, and then a note. The command does not look at drafts, at the templates of the
+pages and the images (what a build does after the checks), and at the accounts and
+the sessions; to check those, build with -db into other -out and -cache
+directories. The engine area shows its first problem only: whiteroom-db check shows
+them all, on a data directory that no daemon has open. To check a copy that
+whiteroom backup has made, run whiteroom-db check on it, then a whiteroom-db serve
+on it with another directory of sockets, and give that directory.
 
 With SITE, or site in the config file, the published documents are checked as a
 build from the store checks them: from SITE it reads only the schema file
@@ -185,7 +187,20 @@ func doctor(ctx context.Context, args []string, e env, limit int) int {
 		return rep.finish(db)
 	}
 	defer func() { _ = st.Close() }()
-	if err := st.Check(ctx, func(pr store.Problem) bool { return rep.add(pr.String()) }); err != nil {
+	// What whiteroom accept-loss has accepted is no problem: it is counted, and told as a note.
+	var acceptedObjects, acceptedOriginals int
+	err = st.Check(ctx, func(pr store.Problem) bool {
+		switch {
+		case !pr.Accepted:
+			return rep.add(pr.String())
+		case pr.Area == store.AreaOriginal:
+			acceptedOriginals++
+		default:
+			acceptedObjects++
+		}
+		return true
+	})
+	if err != nil {
 		return fail(err)
 	}
 	if !rep.full() {
@@ -195,6 +210,10 @@ func doctor(ctx context.Context, args []string, e env, limit int) int {
 				return fail(err)
 			}
 			rep.add("audit: " + err.Error())
+		}
+		if acceptedObjects+acceptedOriginals > 0 {
+			note(fmt.Sprintf("%s and %s that rows point at are lost, and whiteroom accept-loss has accepted the loss",
+				count(acceptedObjects, "object"), count(acceptedOriginals, "original")))
 		}
 	}
 	for _, line := range headProblems {
