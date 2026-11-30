@@ -63,7 +63,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 
 ## パッケージの置き場所
 
-- パッケージは `internal/` の下に置く。コマンドは2つで、`whiteroom` は `cmd/whiteroom`（`init`・`build`・`rollback`・`serve public`・`serve admin`・`backup`・`doctor`・`recover`・`account` で、構想書の 9.4）、DB のデーモン `whiteroom-db` は `cmd/whiteroom-db`（`serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair` で、構想書の 3.6 と 9.4）。`whiteroom` は、エンジン（`internal/logdb`）なしでビルドできる（`go list -deps ./cmd/whiteroom` に、`internal/logdb` も `internal/dbserver` も出ない。`internal/logdb/vfs` は出てよい）。役割は、それぞれのパッケージの doc コメントにある。主なものと、その構想書の節は、次のとおり。
+- パッケージは `internal/` の下に置く。コマンドは2つで、`whiteroom` は `cmd/whiteroom`（`init`・`build`・`rollback`・`serve public`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account` で、構想書の 9.4）、DB のデーモン `whiteroom-db` は `cmd/whiteroom-db`（`serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair` で、構想書の 3.6 と 9.4）。`whiteroom` は、エンジン（`internal/logdb`）なしでビルドできる（`go list -deps ./cmd/whiteroom` に、`internal/logdb` も `internal/dbserver` も出ない。`internal/logdb/vfs` は出てよい）。役割は、それぞれのパッケージの doc コメントにある。主なものと、その構想書の節は、次のとおり。
 - コンテンツモデルと検証は `internal/content`（6.1〜6.7・6.9。保存の操作とアカウントの操作が作る ID の `IDSource` も）。テーマ（5.4）の設定ファイルと翻訳ファイルの型・読み込み・検証も、コンテンツの検証が使うので、ここに置く（テーマのディレクトリを読み、テンプレートを実行するのは `internal/theme`）。
 - 文中装飾とブロックの HTML と、見た目の CSS は `internal/render`（6.5・6.8）、`html`・`legacy` ブロックのサニタイズは `internal/sanitize`（6.5.4）、公開する画像と派生ファイルは `internal/imaging`（6.6.2）。
 - 静的ビルドとリリースは `internal/build`（4.3・4.4）、サイトのディレクトリは `internal/sitedir`（4.3）、公開用の内蔵サーバーは `internal/serve`（9.5）、ビルドと保存の操作が同じコードで確かめる、エンティティをまたぐ検証とパスの計画は `internal/siteplan`（6.7・6.6.8）。
@@ -75,7 +75,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 - WordPress からの取り込みは `internal/wpimport`（6.10.5。段階を呼ぶ順と回数は、6.10.5 の「流れ」）。メディアの変換（`Media`）は、原本を、サイトのディレクトリの `files/` に書く（ほかの変換は、Go の値を返すだけ。6.10.5 の「メディア」）。
 - パッケージの依存の向き（どのパッケージを import してよいか）は、`.golangci.yml` の depguard の規則が正で、`golangci-lint run` が確かめる。向きは規則を直して変え、理由は、規則の `desc` に書く（違反の報告に出る）。
 - 作るファイルか、原本を調べた結果が変わる変更をしたら、`internal/imaging/imaging.go` の `processingVersion` を上げる（キャッシュのキーとページの `?v=` に入るので、上げないと、キャッシュの古いファイルが使われる）。
-- エンジンのファイルの形を変えるときは `internal/logdb/format.go` の `formatVersion` を、自作の層の表を変えるとき（索引の行が依る `content.SchemaVersion` と要約の項目、アカウントとセッションの行の JSON、監査の記録の JSON（`internal/audit`。7.4）、頭の表、印と、削除・認めた切れ目・穴・認めた飛びのイベント（0x02〜0x05）、鎖の始まりと、認めた切れ目と、穴と、認めた飛びの表 `chains` の行を変えるときも）は `internal/dbwire/tables.go` の `dbwire.TableVersion` を上げる（表の更新は `internal/store/logbackend.go` に書く）。デーモンと保存先が話すプロトコルの版は `internal/dbwire/frame.go` の `dbwire.Version` で、`main` ブランチに入った版のバイトの並びは書き換えず、変えるときは新しい版にする。`main` ブランチに入った版の形と表は書き換えない（その版で書いたファイルを、後の版でも読むため。更新の仕方は、構想書の 3.4 の「表の版」・3.5 の「移行・バックアップ・リストアの条件」・3.6・7.3 の「保存」）。
+- エンジンのファイルの形を変えるときは `internal/logdb/format.go` の `formatVersion` を、自作の層の表を変えるとき（索引の行が依る `content.SchemaVersion` と要約の項目、アカウントとセッションの行の JSON、監査の記録の JSON（`internal/audit`。7.4）、頭の表、印と、削除・認めた切れ目・穴・認めた飛びのイベント（0x02〜0x05）、鎖の始まりと、認めた切れ目と、穴と、認めた飛びの表 `chains` の行と、失った印の表 `lost` の行を変えるときも）は `internal/dbwire/tables.go` の `dbwire.TableVersion` を上げる（表の更新は `internal/store/logbackend.go` に書く）。デーモンと保存先が話すプロトコルの版は `internal/dbwire/frame.go` の `dbwire.Version` で、`main` ブランチに入った版のバイトの並びは書き換えず、変えるときは新しい版にする。`main` ブランチに入った版の形と表は書き換えない（その版で書いたファイルを、後の版でも読むため。更新の仕方は、構想書の 3.4 の「表の版」・3.5 の「移行・バックアップ・リストアの条件」・3.6・7.3 の「保存」）。
 - 取り込みの ID の作り方を変えるときは `internal/wpimport/id.go` の `idVersion`（文字列の最後の数）を上げる（取り込み直した ID が、本文のブロックの ID も、変わるので、構想書の 6.10.5 の ID の規則も合わせる）。
 
 ## 生成するファイル
