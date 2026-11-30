@@ -3,6 +3,7 @@ package dbclient_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -742,7 +743,7 @@ func TestLimits(t *testing.T) {
 			return tx.AppendEvent([]byte(`{"e":1}`))
 		}))
 		if errs[0] != nil || errs[1] != nil || errs[2] == nil || !strings.HasPrefix(errs[2].Error(), "the transaction is too large: ") ||
-			!strings.HasSuffix(errs[2].Error(), "bytes (max 3000)") {
+			!strings.HasSuffix(errs[2].Error(), "bytes (max 3000)") || !errors.Is(errs[2], dbclient.ErrTooLarge) {
 			t.Errorf("the errors of the Puts: %v", errs)
 		}
 		if got := rows(t, w, 2, ""); len(got) != 2 {

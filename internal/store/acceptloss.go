@@ -12,6 +12,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 )
 
 // LossAction is what AcceptLoss does for a Loss.
@@ -122,9 +123,12 @@ var (
 //
 // It tells what it does to told, in the order of the kinds and IDs of the documents, an entry's LossRevert or LossDelete
 // before its LossCopyRevision, then the LossMarks, and the LossLeave of the settings document last, and writes it in
-// Updates of at most recoverBatch bytes of the data of the versions and the revisions that it saves, each document with a
-// record store.revert (one for an entry's LossRevert and LossCopyRevision), and then in Updates of at most markBatch rows
-// of the table lost, each with a record store.acceptLoss, and tells each Loss after its commit, with Seq and Revision.
+// Updates of at most recoverBatch bytes of the data of the versions and the revisions that it saves, each document counting
+// fixOverhead more, and of at most fixBatch documents (the first of an Update is always in it), each document with a record
+// store.revert (one for an entry's LossRevert and LossCopyRevision), and then in Updates of at most markBatch rows of the
+// table lost, each with a record store.acceptLoss, and tells each Loss after its commit, with Seq and Revision. An Update of
+// several documents that the daemon refuses as too large (dbclient.ErrTooLarge) is written as two, of the first half of the
+// documents and of the rest, and so on; one document that is too large ends AcceptLoss with that error.
 // After an error AcceptLoss can be called again: what it has written stays, and the rest is looked at again.
 //
 // Without Apply, AcceptLoss only reads, and works in a store that is opened to read only. It fails with Apply for one that is,
@@ -626,7 +630,8 @@ func (a *acceptance) copyOf(t *Tx, cur Version, last string) (lossStep, bool, er
 
 // apply writes the documents in the order that plan has found them, in commits of at most recoverBatch bytes of data, each
 // document counting fixOverhead more, and at most fixBatch documents, and tells what each commit has done. The first document
-// of a commit is always in it.
+// of a commit is always in it. A commit that the daemon refuses as too large is written as two, of the first half of its
+// documents and then the rest, as often as it takes: fixOverhead is a guess at the rows of a document, which may be more.
 func (a *acceptance) apply() error {
 	var batch []*docFix
 	var size int64
@@ -659,6 +664,13 @@ func (a *acceptance) commit(batch []*docFix) error {
 		}
 		return nil
 	})
+	if errors.Is(err, dbclient.ErrTooLarge) && len(batch) > 1 {
+		half := len(batch) / 2
+		if err := a.commit(batch[:half]); err != nil {
+			return err
+		}
+		return a.commit(batch[half:])
+	}
 	if err != nil {
 		return err
 	}

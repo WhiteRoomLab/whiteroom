@@ -281,13 +281,19 @@ func (t *Tx) checkWrite(table uint32, key []byte) error {
 	return nil
 }
 
+// tooLargeError has the sentence that internal/dbserver/limits.go looks for, and matches ErrTooLarge: do not change the text.
+type tooLargeError struct{ text string }
+
+func (e *tooLargeError) Error() string        { return e.text }
+func (e *tooLargeError) Is(target error) bool { return target == ErrTooLarge }
+
 func (t *Tx) addOp(o dbwire.Op) error {
 	size := t.size + o.Size()
 	switch {
 	case size > t.commitMax:
-		return fmt.Errorf("the transaction is too large: %d bytes (max %d)", size, t.commitMax)
+		return &tooLargeError{fmt.Sprintf("the transaction is too large: %d bytes (max %d)", size, t.commitMax)}
 	case len(t.ops) >= maxOps:
-		return fmt.Errorf("the transaction has too many ops: more than %d", maxOps)
+		return &tooLargeError{fmt.Sprintf("the transaction has too many ops: more than %d", maxOps)}
 	}
 	t.ops = append(t.ops, o)
 	t.size = size

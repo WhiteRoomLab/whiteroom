@@ -37,7 +37,7 @@ const usage = `Usage:
         daemon on a copy of the data directory
   whiteroom accept-loss [flags]
         accept what the store has lost and no copy has: go back to the newest
-        whole versions, delete what has none, and mark the rest; without
+        whole versions, delete what has none, and mark what is lost; without
         -apply, only show it, as a reader
   whiteroom account reset [flags] LOGIN
         set a new password for the account with the login name LOGIN, for an

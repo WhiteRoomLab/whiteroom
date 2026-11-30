@@ -14,6 +14,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -1519,17 +1520,8 @@ func TestAcceptLossCommitSize(t *testing.T) {
 				loseObject(t, f.dir, h)
 			}
 			s := smallCommitStore(t, f, n, limit)
-			events := len(allEvents(t, s))
 
-			// The commit of all the documents is too large for the daemon, which no run can change: nothing is written.
-			fixBatch, markBatch = n, 20
-			if res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, nil); err == nil ||
-				!strings.Contains(err.Error(), "the transaction is too large") || res != (AcceptLossResult{}) || len(allEvents(t, s)) != events {
-				t.Fatalf("AcceptLoss() with a commit of %d documents = %+v, %v, with %d events (%d before), want the error of a commit that is too large",
-					n, res, err, len(allEvents(t, s)), events)
-			}
-
-			fixBatch = 4
+			fixBatch, markBatch = 4, 20
 			res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, nil)
 			want := AcceptLossResult{Deleted: n, Objects: n}
 			if kind == "reversions" {
@@ -1555,6 +1547,178 @@ func TestAcceptLossCommitSize(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lostTerms is the fixture of terms whose current version is lost, in the order of their IDs, each saved a first time before
+// if earlier says so (it is saved again then, and deleted if not). It returns the IDs and the hashes of the lost objects.
+func lostTerms(t *testing.T, earlier ...bool) (f *recoverFixture, ids, lost []string) {
+	t.Helper()
+	f = newRecoverFixture(t, func(t *testing.T, s *Store) {
+		for i, first := range earlier {
+			id := fmt.Sprintf("trm_01JE00000000000000000%05d", 100+i)
+			if first {
+				putBy(t, s, content.RefTerm, id, lossTermJSON(id, fmt.Sprintf("first-%d", i)), userID)
+			}
+			data := lossTermJSON(id, fmt.Sprintf("bulk-%d", i))
+			putBy(t, s, content.RefTerm, id, data, userID)
+			ids = append(ids, id)
+			lost = append(lost, sum(data))
+		}
+	})
+	for _, h := range lost {
+		loseObject(t, f.dir, h)
+	}
+	return f, ids, lost
+}
+
+// TestAcceptLossCommitSplit checks that a commit that the daemon refuses as too large is written as two, as often as it takes,
+// when the guess of fixOverhead is too small for the rows of the documents: the documents are written in the order of the
+// documents, each with its record, and told after the commit that has it; that one document that is too large ends
+// AcceptLoss with that error, after what was written before it; and that another error does not split the commit.
+func TestAcceptLossCommitSplit(t *testing.T) {
+	const n, limit = 40, 8192
+	defaultFix, defaultMark, defaultOverhead := fixBatch, markBatch, fixOverhead
+	defer func() { fixBatch, markBatch, fixOverhead = defaultFix, defaultMark, defaultOverhead }()
+
+	for _, kind := range []string{"deletions", "reversions"} {
+		t.Run(kind, func(t *testing.T) {
+			f, ids, lost := lostTerms(t, slices.Repeat([]bool{kind == "reversions"}, n)...)
+			s := smallCommitStore(t, f, n, limit)
+
+			// The guess is one commit of all the documents, with no bytes counted for their rows. The daemon takes a commit of
+			// 5 documents (a document has between 820 and 1638 bytes), not of 10: 40, 20 and 10 documents are refused.
+			fixBatch, markBatch, fixOverhead = n, 20, 0
+			var told []string
+			res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, func(l Loss) {
+				if l.Action != LossMark {
+					told = append(told, fmt.Sprintf("%s:%d", l.ID, len(commitsOfRevert(t, s))))
+				}
+			})
+			want := AcceptLossResult{Deleted: n, Objects: n}
+			if kind == "reversions" {
+				want = AcceptLossResult{Reverted: n, Objects: n}
+			}
+			if err != nil || res != want {
+				t.Fatalf("AcceptLoss() with a commit of %d documents that is too large = %+v, %v, want %+v", n, res, err, want)
+			}
+			var wantTold []string
+			for i, id := range ids {
+				wantTold = append(wantTold, fmt.Sprintf("%s:%d", id, (i/5+1)*5))
+			}
+			if !slices.Equal(told, wantTold) {
+				t.Errorf("AcceptLoss told %q, want %q", told, wantTold)
+			}
+			commits := commitsOfRevert(t, s)
+			if len(commits) != n || !slices.IsSorted(commits) || len(slices.Compact(slices.Clone(commits))) != n/5 {
+				t.Errorf("the %d records store.revert are in the commits %v, want %d commits of 5 records", len(commits), commits, n/5)
+			}
+			records := revertRecords(t, s)
+			if len(records) != n {
+				t.Fatalf("the activity log has %d records store.revert, want %d", len(records), n)
+			}
+			for i, r := range records {
+				if r.Target.ID != ids[i] || r.Detail["lost"] != LostVersion {
+					t.Errorf("the record %d store.revert is %+v, want the one of %s", i, r, ids[i])
+				}
+			}
+			if records := acceptRecords(t, s); len(records) != n/20 {
+				t.Errorf("the activity log has %d records store.acceptLoss, want %d", len(records), n/20)
+			}
+			wantMended(t, s, f.dir, lost...)
+			wantQuiet(t, s)
+		})
+	}
+
+	t.Run("revisions", func(t *testing.T) {
+		// The commits of copies of revisions go through AddRevision, which adds the rows of the revision and of the entry.
+		const entries = 12
+		fixBatch, markBatch, fixOverhead = entries, 20, 0
+		var ids, lost []string
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			for i := range entries {
+				id := fmt.Sprintf("ent_01JE00000000000000000%05d", 100+i)
+				putBy(t, s, content.RefEntry, id, lossDraft(id, 200+i), userID)
+				addRevisionBy(t, s, id, lossRevID(2000+2*i), lossRev(2000+2*i), userID)
+				addRevisionBy(t, s, id, lossRevID(2001+2*i), lossRev(2001+2*i), userID)
+				ids = append(ids, id)
+				lost = append(lost, sum(lossRev(2001+2*i)))
+			}
+		})
+		for _, h := range lost {
+			loseObject(t, f.dir, h)
+		}
+		s := smallCommitStore(t, f, entries, limit)
+
+		var copied []Loss
+		res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, func(l Loss) {
+			if l.Action == LossCopyRevision {
+				copied = append(copied, l)
+			}
+		})
+		if want := (AcceptLossResult{Copied: entries, Objects: entries}); err != nil || res != want {
+			t.Fatalf("AcceptLoss() with a commit of %d entries that is too large = %+v, %v, want %+v", entries, res, err, want)
+		}
+		for i, l := range copied {
+			if l.ID != ids[i] || l.FromRevision != lossRevID(2000+2*i) || l.Revision == "" {
+				t.Errorf("AcceptLoss told the copy %+v at %d, want the one of %s, of the revision %s, with the revision that it has added",
+					l, i, ids[i], lossRevID(2000+2*i))
+			}
+		}
+		commits := commitsOfRevert(t, s)
+		if len(commits) != entries || len(slices.Compact(slices.Clone(commits))) < 2 {
+			t.Errorf("the %d records store.revert are in the commits %v, want them split", len(commits), commits)
+		}
+		wantMended(t, s, f.dir, lost...)
+		wantQuiet(t, s)
+	})
+
+	t.Run("a document that is too large", func(t *testing.T) {
+		// A daemon that takes 1000 bytes in a commit takes the deletion of the first term, and not the reversion of the second.
+		f, ids, _ := lostTerms(t, false, true)
+		s := smallCommitStore(t, f, 2, 1000)
+		events := len(allEvents(t, s))
+
+		fixBatch, markBatch, fixOverhead = 2, 20, 0
+		res, got, err := tryLoss(t, s, AcceptLossOptions{Apply: true})
+		if !errors.Is(err, dbclient.ErrTooLarge) || !strings.HasPrefix(err.Error(), "the transaction is too large: ") || !strings.HasSuffix(err.Error(), "bytes (max 1000)") {
+			t.Fatalf("AcceptLoss() = %+v, %+v, %v, want the error of a commit that is too large (dbclient.ErrTooLarge)", res, got, err)
+		}
+		// The first document was written and told, and the second, which is too large by itself, and the marks, were not.
+		if want := (AcceptLossResult{Deleted: 1}); res != want || len(docLosses(got)) != 1 || got[0].ID != ids[0] || got[0].Action != LossDelete {
+			t.Errorf("AcceptLoss() = %+v, told %+v, want only the deletion of %s", res, got, ids[0])
+		}
+		if records := revertRecords(t, s); len(records) != 1 || records[0].Target.ID != ids[0] || len(acceptRecords(t, s)) != 0 || len(allEvents(t, s)) <= events {
+			t.Errorf("the activity log has %d records store.revert and %d records store.acceptLoss, want the one of %s and none", len(records), len(acceptRecords(t, s)), ids[0])
+		}
+	})
+
+	t.Run("another error", func(t *testing.T) {
+		fixBatch, markBatch, fixOverhead = defaultFix, defaultMark, defaultOverhead
+		f, ids, lost := lostTerms(t, false, false, false, false)
+		s := f.lossStore(t, len(lost))
+		events := len(allEvents(t, s))
+		failed := errors.New("the commit fails")
+		s.hook = func(point string) error {
+			if point == "commit" {
+				s.hook = nil
+				return failed
+			}
+			return nil
+		}
+
+		// An error that the size does not explain does not split the commit: nothing is written.
+		res, got, err := tryLoss(t, s, AcceptLossOptions{Apply: true})
+		if !errors.Is(err, failed) || res != (AcceptLossResult{}) || len(got) != 0 || len(allEvents(t, s)) != events {
+			t.Fatalf("AcceptLoss() = %+v, told %+v, %v, with %d events (%d before), want the error of the commit and nothing written", res, got, err,
+				len(allEvents(t, s)), events)
+		}
+		if res, got := docsOf(t, s, true); res != (AcceptLossResult{Deleted: len(ids)}) || len(got) != len(ids) {
+			t.Errorf("the next AcceptLoss = %+v, told %+v, want the %d documents deleted", res, got, len(ids))
+		}
+		if commits := commitsOfRevert(t, s); len(commits) != len(ids) || slices.Max(commits) != slices.Min(commits) {
+			t.Errorf("the records store.revert are in the commits %v, want %d records in one", commits, len(ids))
+		}
+	})
 }
 
 // TestAcceptLossWhole checks the versions that are saved again: that an earlier version that names the same lost revision

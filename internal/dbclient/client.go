@@ -32,6 +32,9 @@ var (
 	// that a closing daemon refuses, and of a reader that a daemon at its limit of readers refuses.
 	ErrUnavailable = errors.New("cannot reach the daemon")
 	ErrClosed      = errors.New("the client is closed")
+	// ErrTooLarge is matched (errors.Is) by the error of a Put, Delete or AppendEvent that would give the transaction more
+	// bytes of ops than the daemon takes in a Commit, or more ops than it takes. The transaction goes on without that op.
+	ErrTooLarge = errors.New("the transaction is too large")
 
 	errEnded = errors.New("the transaction has ended")
 )

@@ -37,10 +37,10 @@ the store. With -apply, it does it:
   - An entry whose last revision is lost gets a copy of its newest revision that can be
     read, as a new revision, by the user who saved that revision (copy). An entry that has
     no revision that can be read is deleted.
-  - Every object that the store lacks, and every original that it lacks or has with other
-    data than its name says, is marked as lost in the table lost (mark). An earlier version
-    that is lost, an earlier revision, and an original that only an earlier version needs
-    are not mended, but marked.
+  - Every object that the store lacks, and every original that it lacks, has with other
+    data than its name says, or has too large, is marked as lost in the table lost (mark).
+    An earlier version that is lost, an earlier revision, and an original that only an
+    earlier version needs are not mended, but marked.
 
 A document that is mended has a record store.revert in the activity log, and the marks have
 a record store.acceptLoss for each commit, with the number of the objects, of the originals
