@@ -65,7 +65,7 @@ func TestTables(t *testing.T) {
 	if AppendOnly(math.MaxUint32) {
 		t.Error("the table 2^32-1 is append only")
 	}
-	if TableVersion != 10 || TableMeta != 1 || MetaSchema != "schema" || TableHistory != 3 || TableRevisions != 4 ||
+	if TableVersion != 11 || TableMeta != 1 || MetaSchema != "schema" || TableHistory != 3 || TableRevisions != 4 ||
 		TableEntryRevisions != 5 || TableHeads != 11 || TableChains != 12 || MaxHeadKey != 64 || MaxHeadLine != 255 {
 		t.Error("a fact about the tables is not the one of the plan")
 	}

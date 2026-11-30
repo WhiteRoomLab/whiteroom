@@ -676,7 +676,7 @@ func TestDocumentsFirstProblem(t *testing.T) {
 
 // problemOf is the problem of the row key of table, a row that is missing or differs.
 func problemOf(table indexTable, key []byte, detail string) Problem {
-	return Problem{AreaIndex, rowName(table, key), detail}
+	return Problem{Area: AreaIndex, Target: rowName(table, key), Detail: detail}
 }
 
 // TestCheckChunks checks that Check of 300 entries, which it reads in two chunks, reports the problems of the rows in the
@@ -716,7 +716,7 @@ func TestCheckChunks(t *testing.T) {
 		problemOf(indexSummaries, summary(256), missing),
 		problemOf(indexSummaries, summary(260), differs),
 		problemOf(indexSummaries, summary(299), missing),
-		{AreaIndex, rowName(indexSummaries, extra), "the row is not given by any document"},
+		{Area: AreaIndex, Target: rowName(indexSummaries, extra), Detail: "the row is not given by any document"},
 	}
 	wantProblems(t, "the damaged rows", findProblems(t, s), want...)
 	for n := 1; n <= len(want); n++ {
@@ -754,7 +754,7 @@ func TestCheckChunks(t *testing.T) {
 		problemOf(indexSummaries, summary(3), missing), problemOf(indexReferences, published, missing),
 		problemOf(indexSummaries, summary(255), missing), problemOf(indexSummaries, summary(256), missing),
 		problemOf(indexSummaries, summary(260), differs), Problem{Area: AreaIndex, Detail: cannot},
-		Problem{AreaHistory, "entryRevisions " + aheadEntry(270) + " revision 999", "the revision " + broken + " is missing"})
+		Problem{Area: AreaHistory, Target: "entryRevisions " + aheadEntry(270) + " revision 999", Detail: "the revision " + broken + " is missing"})
 }
 
 // TestCheckChangedObjectInAChunk checks that Check of a store in which a document has other data than its hash compares

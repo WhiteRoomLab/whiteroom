@@ -51,41 +51,51 @@ type revisionInfo struct {
 }
 
 // checkHistory compares the tables of the versions and the revisions with each other and with their objects in one View,
-// and returns the versions of the media documents that no row of documents names. An error that is not the end of ctx or
-// an unreachable daemon is one problem of the history, as in checkIndex, and no versions are known then.
-func (c *checker) checkHistory(s *Store) (earlierOf, error) {
+// and returns the versions of the media documents that no row of documents names, and the marks of the lost objects and
+// originals. An error that is not the end of ctx or an unreachable daemon is one problem of the history, as in
+// checkIndex, and no versions and no marks are known then.
+func (c *checker) checkHistory(s *Store) (earlierOf, lostMarks, error) {
 	var earlier earlierOf
+	var marks lostMarks
 	err := s.View(c.ctx, func(t *Tx) (err error) {
-		earlier, err = c.compareHistory(t)
+		earlier, marks, err = c.compareHistory(t)
 		return err
 	})
 	switch {
 	case c.stopped:
-		return nil, nil
+		return nil, lostMarks{}, nil
 	case unchecked(err):
-		return nil, err
+		return nil, lostMarks{}, err
 	case err != nil:
 		c.report(Problem{Area: AreaHistory, Detail: err.Error()})
-		return nil, nil
+		return nil, lostMarks{}, nil
 	}
-	return earlier, nil
+	return earlier, marks, nil
 }
 
 // compareHistory makes the checks of the history area in t, and returns errStop if found has returned false.
-func (c *checker) compareHistory(t *Tx) (earlierOf, error) {
+func (c *checker) compareHistory(t *Tx) (earlierOf, lostMarks, error) {
+	marks, err := t.lostMarks()
+	if err != nil {
+		return nil, lostMarks{}, err
+	}
 	rows, err := c.currentRows(t)
 	if err != nil {
-		return nil, err
+		return nil, lostMarks{}, err
 	}
 	refs, err := c.compareVersions(t, rows)
 	if err != nil {
-		return nil, err
+		return nil, lostMarks{}, err
 	}
 	more, err := c.compareRevisions(t)
 	if err != nil {
-		return nil, err
+		return nil, lostMarks{}, err
 	}
-	return c.readObjects(t, append(refs, more...))
+	earlier, err := c.readObjects(t, append(refs, more...), marks)
+	if err != nil {
+		return nil, lostMarks{}, err
+	}
+	return earlier, marks, nil
 }
 
 // currentRows reads the rows of documents, which compareVersions compares with the last versions of the histories.
@@ -257,10 +267,12 @@ type objectVerdict struct {
 }
 
 // readObjects reads the objects of refs, in windows, each object once, and reports a problem for each ref whose object
-// is missing or has other data than its hash. It returns the versions of the media documents that no row names, by the
-// hash of their originals.
-func (c *checker) readObjects(t *Tx, refs []objectRef) (earlierOf, error) {
+// is missing or has other data than its hash. An object that is missing and that marks has is reported once, with the first
+// ref that has it, as Accepted. It returns the versions of the media documents that no row names, by the hash of their
+// originals.
+func (c *checker) readObjects(t *Tx, refs []objectRef, marks lostMarks) (earlierOf, error) {
 	verdicts := map[[sha256.Size]byte]objectVerdict{}
+	accepted := map[[sha256.Size]byte]struct{}{}
 	earlier := earlierOf{}
 	for len(refs) > 0 {
 		if err := c.ctx.Err(); err != nil {
@@ -292,8 +304,17 @@ func (c *checker) readObjects(t *Tx, refs []objectRef) (earlierOf, error) {
 				}
 				verdicts[r.hash] = v
 			}
-			if v.problem != "" && !c.report(Problem{Area: AreaHistory, Target: r.target(), Detail: v.problem}) {
-				return nil, errStop
+			if v.problem != "" {
+				p := Problem{Area: AreaHistory, Target: r.target(), Detail: v.problem}
+				skip := false
+				if v.missing && marks.has(false, r.hash) {
+					_, skip = accepted[r.hash]
+					accepted[r.hash] = struct{}{}
+					p.Accepted = true
+				}
+				if !skip && !c.report(p) {
+					return nil, errStop
+				}
 			}
 			if r.kind == content.RefMedia && !r.current && v.original != "" {
 				earlier[v.original] = append(earlier[v.original], mediaVersion{r.id, r.seq})

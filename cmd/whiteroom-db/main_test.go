@@ -261,7 +261,7 @@ func TestUsage(t *testing.T) {
 		"drops them only with -truncate: it refuses, and changes nothing, if it must drop them and -truncate is not given",
 		"refuses a store that it would leave without a commit: restore that store from a copy",
 		"records each hole, in the same generation, in the table chains and with an event of the daemon",
-		"A store of the table schema 8 or 9 gets the schema 10 for that; one of an older schema is refused",
+		"A store of the table schema 8 to 10 gets the schema 11 for that; one of an older schema is refused",
 		"A gap that is no hole of this repair is told in a \"gap:\" line, and stays what it was",
 		`until an operator who has looked into it accepts it with "whiteroom-db accept-break"`, "A gap that was accepted so is recorded already",
 		"A gap that accept-break would refuse (one among the login records that a deletion left",

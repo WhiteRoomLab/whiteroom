@@ -953,8 +953,8 @@ func TestCommitSchemaRule(t *testing.T) {
 	refuse("the delete of a row that is not there", "the commit would leave the store without its schema version",
 		del(dbwire.TableMeta, dbwire.MetaSchema))
 	refuse("a version over the one that the daemon knows",
-		"the commit would set the schema version 11, newer than this daemon knows (10)", row(version(11)))
-	refuse("a version far over", "the commit would set the schema version 1000000, newer than this daemon knows (10)",
+		"the commit would set the schema version 12, newer than this daemon knows (11)", row(version(12)))
+	refuse("a version far over", "the commit would set the schema version 1000000, newer than this daemon knows (11)",
 		row(version(1_000_000)))
 	refuse("0", "the commit would leave an invalid schema version", row(version(0)))
 	refuse("bytes that are not a uvarint", "the commit would leave an invalid schema version", row([]byte{0x80}))
@@ -962,14 +962,14 @@ func TestCommitSchemaRule(t *testing.T) {
 	refuse("a uvarint and a byte", "the commit would leave an invalid schema version", row(append(version(7), 0)))
 	refuse("a uvarint that is too long", "the commit would leave an invalid schema version",
 		row([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01}))
-	refuse("the text of a version", "the commit would set the schema version 55, newer than this daemon knows (10)",
+	refuse("the text of a version", "the commit would set the schema version 55, newer than this daemon knows (11)",
 		row([]byte("7"))) // the byte 0x37 is the uvarint 55
 	refuse("the last of two puts", "the commit would leave an invalid schema version", row(version(7)), row(version(0)))
 	if f.dump().Seq != 0 {
 		t.Fatal("a refusal has committed")
 	}
 
-	// A version from 1 to 10 is a first commit that works; the store is then of that version.
+	// A version from 1 to 11 is a first commit that works; the store is then of that version.
 	accept("version 6", row(version(6)))
 	refuse("a delete of the row", "the commit would leave the store without its schema version",
 		del(dbwire.TableMeta, dbwire.MetaSchema))
@@ -977,16 +977,16 @@ func TestCommitSchemaRule(t *testing.T) {
 	refuse("a lower version in two puts", "the commit would lower the schema version from 6 to 1", row(version(7)),
 		row(version(1)))
 	refuse("a version over the one that the daemon knows",
-		"the commit would set the schema version 11, newer than this daemon knows (10)", row(version(11)))
+		"the commit would set the schema version 12, newer than this daemon knows (11)", row(version(12)))
 	refuse("an invalid row", "the commit would leave an invalid schema version", row([]byte{0xff}))
 	accept("the same version", row(version(6)))
 	accept("a commit that does not touch the row", put(2, "a", "1"))
-	accept("the version that the daemon knows", row(version(10)))
-	refuse("a lower version", "the commit would lower the schema version from 10 to 6", row(version(6)))
-	refuse("the version before it", "the commit would lower the schema version from 10 to 9", row(version(9)))
+	accept("the version that the daemon knows", row(version(11)))
+	refuse("a lower version", "the commit would lower the schema version from 11 to 6", row(version(6)))
+	refuse("the version before it", "the commit would lower the schema version from 11 to 10", row(version(10)))
 	accept("a commit that does not touch the row", put(2, "b", "2"))
 	// A delete and a put of the row in one commit leaves it.
-	accept("a delete and a put", del(dbwire.TableMeta, dbwire.MetaSchema), row(version(10)))
+	accept("a delete and a put", del(dbwire.TableMeta, dbwire.MetaSchema), row(version(11)))
 	if f.dump().Seq != 6 {
 		t.Errorf("the store has the sequence number %d, want 6", f.dump().Seq)
 	}

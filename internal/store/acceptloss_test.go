@@ -126,6 +126,25 @@ func lossOf(t *testing.T, s *Store, apply bool) (AcceptLossResult, []Loss) {
 	return res, got
 }
 
+// docResult is res without the counts of the marks, which the tests of the documents do not look at.
+func docResult(res AcceptLossResult) AcceptLossResult {
+	res.Objects, res.Originals, res.Unmarked = 0, 0, 0
+	return res
+}
+
+// docLosses is got without the LossMarks.
+func docLosses(got []Loss) []Loss {
+	return slices.DeleteFunc(slices.Clone(got), func(l Loss) bool { return l.Action == LossMark })
+}
+
+// docsOf is lossOf for the documents only: the Loss that it returns are those of the documents, and the result has no counts
+// of marks.
+func docsOf(t *testing.T, s *Store, apply bool) (AcceptLossResult, []Loss) {
+	t.Helper()
+	res, got := lossOf(t, s, apply)
+	return docResult(res), docLosses(got)
+}
+
 // sameLoss reports whether g is w, but for the version and the revision that Apply adds.
 func sameLoss(g, w Loss) bool {
 	g.Seq, g.Revision, w.Seq, w.Revision = 0, "", 0, ""
@@ -156,16 +175,25 @@ func wantLosses(t *testing.T, what string, apply bool, got []Loss, want ...Loss)
 	}
 }
 
-// wantMended checks that whiteroom doctor finds no problem of the index, and only rows of the history and originals that
-// need an object or an original that is lost.
-func wantMended(t *testing.T, s *Store, dir string, lost ...string) {
+// wantMended checks that every thing that is lost is marked, and that Check finds no problem that is not accepted, and, for
+// each thing that is lost, one problem of the history or of the originals, which is accepted.
+func wantMended(t *testing.T, s *Store, _ string, lost ...string) {
 	t.Helper()
-	problems, _ := doctorOf(t, s, dir, nil)
-	for _, p := range problems {
-		named := slices.ContainsFunc(lost, func(h string) bool { return strings.Contains(p, h) })
-		if !named || !strings.HasPrefix(p, "history: ") && !strings.HasPrefix(p, "original: ") {
-			t.Errorf("whiteroom doctor finds %q after AcceptLoss, want only the rows that point at what is lost (%q)", p, lost)
+	objects, originals := marksOf(t, s)
+	for _, h := range lost {
+		if !slices.Contains(objects, h) && !slices.Contains(originals, h) {
+			t.Errorf("%s is lost, and not marked: the marks are %q and %q", h, objects, originals)
 		}
+	}
+	problems := checkAll(t, s)
+	for _, p := range problems {
+		if !p.Accepted {
+			t.Errorf("Check finds %s after AcceptLoss, which is not accepted", p)
+		}
+	}
+	wantAccepted(t, "after AcceptLoss", problems, lost...)
+	if err := s.VerifyAudit(t.Context(), nil); err != nil {
+		t.Errorf("VerifyAudit() after AcceptLoss = %v", err)
 	}
 }
 
@@ -243,7 +271,7 @@ func TestAcceptLossTerms(t *testing.T) {
 		{Action: LossDelete, Kind: content.RefTerm, ID: lossTerm2, Lost: "version", LostSeq: h2[0].Seq},
 		{Action: LossDelete, Kind: content.RefTerm, ID: lossTerm3, Lost: "version", LostSeq: h3[3].Seq},
 	}
-	res, got := lossOf(t, s, false)
+	res, got := docsOf(t, s, false)
 	if wantRes := (AcceptLossResult{Reverted: 1, Deleted: 2}); res != wantRes {
 		t.Errorf("AcceptLoss() = %+v, want %+v", res, wantRes)
 	}
@@ -252,7 +280,7 @@ func TestAcceptLossTerms(t *testing.T) {
 		t.Errorf("AcceptLoss without Apply wrote events: %d, was %d", len(allEvents(t, s)), before)
 	}
 
-	res, got = lossOf(t, s, true)
+	res, got = docsOf(t, s, true)
 	if wantRes := (AcceptLossResult{Reverted: 1, Deleted: 2}); res != wantRes {
 		t.Errorf("AcceptLoss(Apply) = %+v, want %+v", res, wantRes)
 	}
@@ -307,7 +335,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(state))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, page3)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -341,7 +369,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(data1))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, lossEntryA)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -381,7 +409,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(data1))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, lossEntryB)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -403,7 +431,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(data1))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, lossEntryG)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 1, Copied: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -421,7 +449,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(lastData))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, pageID)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Copied: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -475,16 +503,16 @@ func TestAcceptLossEntries(t *testing.T) {
 		s := f.lossStore(t, 2)
 		h := historyOf(t, s, content.RefEntry, lossEntryC)
 		events := len(rawEvents(t, s))
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 1, Copied: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "a state and a revision", true, got,
 			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryC, Lost: "version", LostSeq: h[1].Seq, From: h[0].Seq},
 			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: lossEntryC, Lost: "latestRevision", LostRef: r1, FromRevision: r0})
-		// One commit, with one record for the entry.
-		if n := len(rawEvents(t, s)) - events; n != 1 {
-			t.Errorf("AcceptLoss wrote %d events, want the one record of the entry", n)
+		// One commit, with one record for the entry, and one for the marks.
+		if n := len(rawEvents(t, s)) - events; n != 2 {
+			t.Errorf("AcceptLoss wrote %d events, want the one record of the entry and that of the marks", n)
 		}
 		records := revertRecords(t, s)
 		if len(records) != 1 {
@@ -515,7 +543,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(data1))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, lossEntryD)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Deleted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -547,7 +575,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(data1))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, lossEntryE)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Deleted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -567,7 +595,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		loseObject(t, f.dir, sum(state))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, content.RefEntry, lossEntryF)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Deleted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -595,7 +623,7 @@ func TestAcceptLossMedia(t *testing.T) {
 		loseOriginal(t, f.dir, sum(lonely))
 		s := f.lossStore(t, 1)
 		h1, h3, h5 := historyOf(t, s, content.RefMedia, mediaID), historyOf(t, s, content.RefMedia, medium3), historyOf(t, s, content.RefMedia, lossMedia)
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 2, Deleted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -627,7 +655,7 @@ func TestAcceptLossMedia(t *testing.T) {
 		loseOriginal(t, f.dir, sum([]byte("new original")))
 		s := openStore(t, f.dir)
 		h3 := historyOf(t, s, content.RefMedia, medium3)
-		_, got := lossOf(t, s, true)
+		_, got := docsOf(t, s, true)
 		wantLosses(t, "a medium", true, got,
 			Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: "original", LostSeq: h3[2].Seq, LostRef: sum(newer), From: h3[0].Seq})
 		wantMended(t, s, f.dir, sum(newer), sum([]byte("new original")))
@@ -644,7 +672,7 @@ func TestAcceptLossSettings(t *testing.T) {
 		loseObject(t, f.dir, sum(v2))
 		s := f.lossStore(t, 1)
 		h := historyOf(t, s, SettingsKind, "")
-		res, got := lossOf(t, s, true)
+		res, got := docsOf(t, s, true)
 		if want := (AcceptLossResult{Reverted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
@@ -672,16 +700,26 @@ func TestAcceptLossSettings(t *testing.T) {
 		leave := Loss{Action: LossLeave, Kind: SettingsKind, Lost: "version", LostSeq: h[0].Seq, Detail: noEarlierVersion}
 		terms := historyOf(t, s, content.RefTerm, termID)
 		revert := Loss{Action: LossRevert, Kind: content.RefTerm, ID: termID, Lost: "version", LostSeq: terms[4].Seq, From: terms[3].Seq}
+		// The term's lost object is marked, and the object of the settings, which is left, is not.
+		mark := Loss{Action: LossMark, Hash: f.termNow.hash, Refs: f.termNow.refs}
 		for _, apply := range []bool{false, true} {
 			res, got := lossOf(t, s, apply)
-			if want := (AcceptLossResult{Reverted: 1, Left: 1}); res != want {
+			if want := (AcceptLossResult{Reverted: 1, Left: 1, Objects: 1}); res != want {
 				t.Errorf("AcceptLoss(Apply: %v) = %+v, want %+v", apply, res, want)
 			}
-			// The settings document is left, and told last, after the term that is mended.
-			wantLosses(t, "the only version", apply, got, revert, leave)
+			// The settings document is left, and told last, after the term that is mended and its mark.
+			wantLosses(t, "the only version", apply, got, revert, mark, leave)
 			if !apply && len(allEvents(t, s)) != events {
 				t.Errorf("AcceptLoss without Apply wrote events")
 			}
+		}
+		if objects, originals := marksOf(t, s); !slices.Equal(objects, []string{f.termNow.hash}) || len(originals) != 0 {
+			t.Errorf("the marks are %q and %q, want only the object of the term", objects, originals)
+		}
+		problems := checkAll(t, s)
+		wantAccepted(t, "the settings that are left", problems, f.termNow.hash)
+		if !slices.ContainsFunc(problems, func(p Problem) bool { return strings.Contains(p.String(), sum(v1)) }) {
+			t.Errorf("Check finds %q, want the problem of the object of the settings, which is not accepted", problemTexts(problems))
 		}
 		view(t, s, func(tx *Tx) error {
 			if _, err := tx.Document(SettingsKind, ""); err == nil {
@@ -697,8 +735,37 @@ func TestAcceptLossSettings(t *testing.T) {
 	})
 }
 
+// acceptRecords returns the records store.acceptLoss of the activity log of s.
+func acceptRecords(t *testing.T, s *Store) []audit.Record {
+	t.Helper()
+	return readFiltered(t, s, audit.Filter{Action: string(audit.StoreAcceptLoss)})
+}
+
+// wantAcceptRecord checks that r is the changed store.acceptLoss of the system, with no target, and the numbers.
+func wantAcceptRecord(t *testing.T, r audit.Record, objects, originals, unmarked int) {
+	t.Helper()
+	want := map[string]string{"objects": fmt.Sprint(objects), "originals": fmt.Sprint(originals), "unmarked": fmt.Sprint(unmarked)}
+	if r.Log != audit.ActivityLog || r.Actor != audit.System || r.Action != audit.StoreAcceptLoss || !r.Changed ||
+		r.Target != (audit.Target{}) || r.Before != (audit.Version{}) || r.After != (audit.Version{}) || r.Revision != "" ||
+		!maps.Equal(r.Detail, want) {
+		t.Errorf("the record is %+v, want the system's changed store.acceptLoss with no target and the detail %v", r, want)
+	}
+}
+
+// markLoss returns the LossMarks of the objects, in the order of their hashes, and then of the originals.
+func markLoss(objects, originals []thing) []Loss {
+	var marks []Loss
+	for _, th := range byHash(objects...) {
+		marks = append(marks, Loss{Action: LossMark, Hash: th.hash, Refs: th.refs})
+	}
+	for _, th := range byHash(originals...) {
+		marks = append(marks, Loss{Action: LossMark, Original: true, Hash: th.hash, Refs: th.refs})
+	}
+	return marks
+}
+
 // TestAcceptLossNotCurrent checks that what only an earlier version, an earlier revision or an original of an earlier version
-// needs is not told, and nothing is written for it.
+// needs is marked, and that no document is written for it.
 func TestAcceptLossNotCurrent(t *testing.T) {
 	mid, midData := lossRevID(11), lossRev(11)
 	f := newRecoverFixture(t, func(t *testing.T, s *Store) {
@@ -709,22 +776,39 @@ func TestAcceptLossNotCurrent(t *testing.T) {
 	loseObject(t, f.dir, sum(midData))
 	loseOriginal(t, f.dir, f.origOld.hash)
 	s := f.lossStore(t, 2)
+	midRev := thing{sum(midData), []string{"revisions " + mid}}
+	want := markLoss([]thing{f.termBefore, midRev}, []thing{f.origOld})
+	wantResult := AcceptLossResult{Objects: 2, Originals: 1}
+	term, terms, revs := documentOf(t, s, content.RefTerm, termID), historyOf(t, s, content.RefTerm, termID), revisionsOf(t, s, pageID)
 	events := len(allEvents(t, s))
-	for _, apply := range []bool{false, true} {
-		if res, got := lossOf(t, s, apply); res != (AcceptLossResult{}) || len(got) != 0 || len(allEvents(t, s)) != events {
-			t.Errorf("AcceptLoss(Apply: %v) = %+v, told %+v, with %d events (%d before), want nothing and no write", apply, res, got,
-				len(allEvents(t, s)), events)
+
+	res, got := lossOf(t, s, false)
+	if res != wantResult || len(allEvents(t, s)) != events {
+		t.Errorf("AcceptLoss() = %+v, with %d events (%d before), want %+v and no write", res, len(allEvents(t, s)), events, wantResult)
+	}
+	wantLosses(t, "without Apply", false, got, want...)
+	for _, p := range checkAll(t, s) {
+		if p.Accepted {
+			t.Errorf("Check finds %s, accepted, before the marks are written", p)
 		}
 	}
-	problems, _ := doctorOf(t, s, f.dir, nil)
-	if len(problems) != 3 {
-		t.Errorf("whiteroom doctor finds %q, want the three rows that are left", problems)
+
+	res, got = lossOf(t, s, true)
+	if res != wantResult {
+		t.Errorf("AcceptLoss(Apply) = %+v, want %+v", res, wantResult)
 	}
-	for _, p := range problems {
-		if strings.HasPrefix(p, "index: ") {
-			t.Errorf("whiteroom doctor finds %q, want no problem of the index", p)
-		}
+	wantLosses(t, "with Apply", true, got, want...)
+	if d := documentOf(t, s, content.RefTerm, termID); d.Seq != term.Seq || d.Hash != term.Hash || len(historyOf(t, s, content.RefTerm, termID)) != len(terms) ||
+		len(revisionsOf(t, s, pageID)) != len(revs) || len(revertRecords(t, s)) != 0 {
+		t.Errorf("AcceptLoss has written a document, a version, a revision or a record store.revert")
 	}
+	records := acceptRecords(t, s)
+	if len(records) != 1 {
+		t.Fatalf("the activity log has %d records store.acceptLoss, want 1", len(records))
+	}
+	wantAcceptRecord(t, records[0], 2, 1, 0)
+	wantMended(t, s, f.dir, f.termBefore.hash, sum(midData), f.origOld.hash)
+	wantQuiet(t, s)
 }
 
 func TestAcceptLossUnreadable(t *testing.T) {
@@ -805,7 +889,7 @@ func TestAcceptLossDryRun(t *testing.T) {
 	s := f.lossStore(t, len(lost))
 	events := len(allEvents(t, s))
 	res, dry := lossOf(t, s, false)
-	if want := (AcceptLossResult{Reverted: 3, Copied: 2}); res != want {
+	if want := (AcceptLossResult{Reverted: 3, Copied: 2, Objects: 5}); res != want {
 		t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 	}
 	if len(allEvents(t, s)) != events {
@@ -816,9 +900,10 @@ func TestAcceptLossDryRun(t *testing.T) {
 			t.Errorf("AcceptLoss without Apply told %+v at %d, want no version and no revision", l, i)
 		}
 	}
-	// In the order of the kinds and IDs: the entries with their revert and copy, the medium, and the term.
+	// In the order of the kinds and IDs: the entries with their revert and copy, the medium, and the term; then the marks of
+	// the objects, in the order of their hashes.
 	var order []string
-	for _, l := range dry {
+	for _, l := range docLosses(dry) {
 		order = append(order, fmt.Sprintf("%d %s %s", l.Action, l.Kind, l.ID))
 	}
 	want := []string{
@@ -830,14 +915,48 @@ func TestAcceptLossDryRun(t *testing.T) {
 	if !slices.Equal(order, want) {
 		t.Errorf("AcceptLoss tells %q, want %q", order, want)
 	}
+	wantMarkHashes(t, dry, lost, nil)
+	if i := slices.IndexFunc(dry, func(l Loss) bool { return l.Action == LossMark }); i != len(dry)-5 {
+		t.Errorf("AcceptLoss tells the marks from %d of %d things, want the last 5", i, len(dry))
+	}
 
 	res, applied := lossOf(t, s, true)
-	if want := (AcceptLossResult{Reverted: 3, Copied: 2}); res != want {
+	if want := (AcceptLossResult{Reverted: 3, Copied: 2, Objects: 5}); res != want {
 		t.Errorf("AcceptLoss(Apply) = %+v, want %+v", res, want)
 	}
 	wantLosses(t, "with Apply", true, applied, dry...)
 	wantMended(t, s, f.dir, lost...)
 	wantQuiet(t, s)
+}
+
+// wantMarkHashes checks that the LossMarks of got name the objects, in the order of their hashes, and then the originals, in
+// the same order, each with what points at it.
+func wantMarkHashes(t *testing.T, got []Loss, objects, originals []string) {
+	t.Helper()
+	var hashes []string
+	var wantOriginal []bool
+	for _, h := range slices.Sorted(slices.Values(objects)) {
+		hashes, wantOriginal = append(hashes, h), append(wantOriginal, false)
+	}
+	for _, h := range slices.Sorted(slices.Values(originals)) {
+		hashes, wantOriginal = append(hashes, h), append(wantOriginal, true)
+	}
+	var marks []Loss
+	for _, l := range got {
+		if l.Action == LossMark {
+			marks = append(marks, l)
+		}
+	}
+	if len(marks) != len(hashes) {
+		t.Errorf("AcceptLoss told %d marks, want %d: %+v", len(marks), len(hashes), marks)
+		return
+	}
+	for i, l := range marks {
+		if l.Hash != hashes[i] || l.Original != wantOriginal[i] || len(l.Refs) == 0 || l.Detail != "" || l.Kind != "" || l.ID != "" {
+			t.Errorf("AcceptLoss told the mark %+v at %d, want the %s %s with what points at it", l, i,
+				map[bool]string{false: "object", true: "original"}[wantOriginal[i]], hashes[i])
+		}
+	}
 }
 
 // commitsOfRevert returns the commit of each record store.revert, in the order of the records.
@@ -860,7 +979,7 @@ func TestAcceptLossBatches(t *testing.T) {
 	t.Run("one commit", func(t *testing.T) {
 		f, lost := lossMixed(t)
 		s := f.lossStore(t, len(lost))
-		_, got := lossOf(t, s, true)
+		_, got := docsOf(t, s, true)
 		if len(got) != 5 {
 			t.Fatalf("AcceptLoss told %d things, want 5", len(got))
 		}
@@ -875,12 +994,17 @@ func TestAcceptLossBatches(t *testing.T) {
 		f, lost := lossMixed(t)
 		s := f.lossStore(t, len(lost))
 		var told []string
+		marks := 0
 		res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, func(l Loss) {
+			if l.Action == LossMark {
+				marks++
+				return
+			}
 			// A commit is told after it is made.
 			told = append(told, fmt.Sprintf("%s %s:%d", l.Kind, l.ID, len(commitsOfRevert(t, s))))
 		})
-		if err != nil || res != (AcceptLossResult{Reverted: 3, Copied: 2}) {
-			t.Fatalf("AcceptLoss() = %+v, %v", res, err)
+		if err != nil || res != (AcceptLossResult{Reverted: 3, Copied: 2, Objects: 5}) || marks != 5 {
+			t.Fatalf("AcceptLoss() = %+v, %v, with %d marks told", res, err, marks)
 		}
 		commits := commitsOfRevert(t, s)
 		if len(commits) != 4 || !slices.IsSorted(commits) || len(slices.Compact(slices.Clone(commits))) != 4 {
@@ -895,6 +1019,35 @@ func TestAcceptLossBatches(t *testing.T) {
 		}
 		if !slices.Equal(told, want) {
 			t.Errorf("AcceptLoss told %q, want %q", told, want)
+		}
+		wantMended(t, s, f.dir, lost...)
+		wantQuiet(t, s)
+	})
+
+	t.Run("the marks in commits of at most markBatch rows", func(t *testing.T) {
+		defer func(n int) { markBatch = n }(markBatch)
+		markBatch = 2
+		f, lost := lossMixed(t)
+		s := f.lossStore(t, len(lost))
+		var told []int
+		res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, func(l Loss) {
+			if l.Action == LossMark {
+				// A mark is told after its commit.
+				told = append(told, len(acceptRecords(t, s)))
+			}
+		})
+		if err != nil || res != (AcceptLossResult{Reverted: 3, Copied: 2, Objects: 5}) {
+			t.Fatalf("AcceptLoss() = %+v, %v", res, err)
+		}
+		if want := []int{1, 1, 2, 2, 3}; !slices.Equal(told, want) {
+			t.Errorf("the marks are told after %v records store.acceptLoss, want %v", told, want)
+		}
+		records := acceptRecords(t, s)
+		if len(records) != 3 {
+			t.Fatalf("the activity log has %d records store.acceptLoss, want 3", len(records))
+		}
+		for i, objects := range []int{2, 2, 1} {
+			wantAcceptRecord(t, records[i], objects, 0, 0)
 		}
 		wantMended(t, s, f.dir, lost...)
 		wantQuiet(t, s)
@@ -918,7 +1071,7 @@ func TestAcceptLossBatches(t *testing.T) {
 		})
 		limit += int64(len(lossDraft(lossEntryC, 63)))
 		recoverBatch = limit
-		_, got := lossOf(t, s, true)
+		_, got := docsOf(t, s, true)
 		if len(got) != 5 {
 			t.Fatalf("AcceptLoss told %d things, want 5", len(got))
 		}
@@ -948,9 +1101,15 @@ func TestAcceptLossChanged(t *testing.T) {
 	if d := documentOf(t, s, content.RefTerm, lossTerm); sum(d.Data) != sum(changed) {
 		t.Errorf("the term is %+v, want the version that was saved in between", d.Version)
 	}
-	if records := revertRecords(t, s); len(records) != 3 {
-		t.Errorf("the activity log has %d records store.revert, want the 3 of the documents that were mended", len(records))
+	if records := revertRecords(t, s); len(records) != 3 || len(acceptRecords(t, s)) != 0 {
+		t.Errorf("the activity log has %d records store.revert and %d store.acceptLoss, want the 3 of the documents that were mended, and none of marks",
+			len(records), len(acceptRecords(t, s)))
 	}
+	// The next one has no document to mend, and marks the five objects, the term's too, which is an earlier version now.
+	if res, got := lossOf(t, s, true); res != (AcceptLossResult{Objects: 5}) || len(docLosses(got)) != 0 {
+		t.Errorf("the next AcceptLoss = %+v, told %+v, want only the five marks", res, got)
+	}
+	wantMended(t, s, f.dir, lost...)
 	wantQuiet(t, s)
 }
 
@@ -996,7 +1155,7 @@ func TestAcceptLossRefusals(t *testing.T) {
 		t.Errorf("the refusals wrote events: %d, was %d", len(allEvents(t, s)), events)
 	}
 	// Nothing was mended by the refusals.
-	if res, _ := lossOf(t, s, true); res != (AcceptLossResult{Reverted: 3, Copied: 2}) {
+	if res, _ := lossOf(t, s, true); res != (AcceptLossResult{Reverted: 3, Copied: 2, Objects: 5}) {
 		t.Errorf("AcceptLoss() after the refusals = %+v, want everything mended", res)
 	}
 }
@@ -1037,5 +1196,11 @@ func TestAcceptLossConnectionEnds(t *testing.T) {
 	want := map[string]int{pageID: 1, lossEntryC: 1, mediaID: 1, lossTerm: 1}
 	if !maps.Equal(targets, want) {
 		t.Errorf("the records store.revert are %v, want one for each of %v", targets, want)
+	}
+	// The five marks are in one commit, whichever of the runs has made it.
+	if records := acceptRecords(t, s); len(records) != 1 {
+		t.Errorf("the activity log has %d records store.acceptLoss, want 1", len(records))
+	} else {
+		wantAcceptRecord(t, records[0], 5, 0, 0)
 	}
 }

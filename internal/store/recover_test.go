@@ -216,16 +216,23 @@ func recordsOfRecover(t *testing.T, s *Store) []audit.Record {
 	return readFiltered(t, s, audit.Filter{Action: string(audit.StoreRecover)})
 }
 
-// wantRecord checks that the record r is the system's store.recover with the detail, and no target.
+// wantRecord checks that the record r is the system's store.recover with the detail, and no target, which is changed if it
+// has objects.
 func wantRecord(t *testing.T, r audit.Record, objects int, originals string) {
+	t.Helper()
+	wantChangedRecord(t, r, objects, originals, objects > 0)
+}
+
+// wantChangedRecord checks what wantRecord does, with changed for a commit that writes something besides the record.
+func wantChangedRecord(t *testing.T, r audit.Record, objects int, originals string, changed bool) {
 	t.Helper()
 	want := map[string]string{"objects": fmt.Sprint(objects)}
 	if originals != "" {
 		want["originals"] = originals
 	}
 	if r.Log != audit.ActivityLog || r.Actor != audit.System || r.Action != audit.StoreRecover || r.Target != (audit.Target{}) ||
-		!maps.Equal(r.Detail, want) {
-		t.Errorf("the record is %+v, want the system's store.recover with the detail %v", r, want)
+		r.Changed != changed || !maps.Equal(r.Detail, want) {
+		t.Errorf("the record is %+v, want the system's store.recover with the detail %v and changed %t", r, want, changed)
 	}
 }
 

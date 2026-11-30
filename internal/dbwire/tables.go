@@ -11,7 +11,7 @@ import (
 )
 
 // TableVersion is the table schema that this protocol version works with.
-const TableVersion = 10
+const TableVersion = 11
 
 // The tables of internal/store that the daemon acts on without reading rows.
 const (

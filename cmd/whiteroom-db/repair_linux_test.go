@@ -277,8 +277,8 @@ func TestRepair(t *testing.T) {
 	}
 }
 
-// TestRepairRaisesSchema checks that a repair that records holes in a store of the table schema 8 or 9 raises it to the
-// schema 10, tells so, and that a store of the schema 10 is left as it is.
+// TestRepairRaisesSchema checks that a repair that records holes in a store of the table schema 8, 9 or 10 raises it to the
+// schema 11, tells so, and that a store of the schema 11 is left as it is.
 func TestRepairRaisesSchema(t *testing.T) {
 	schemaOf := func(t *testing.T, data string) uint64 {
 		t.Helper()
@@ -295,7 +295,7 @@ func TestRepairRaisesSchema(t *testing.T) {
 		}
 		return version
 	}
-	for _, from := range []uint64{8, 9, 10} {
+	for _, from := range []uint64{8, 9, 10, 11} {
 		t.Run(fmt.Sprintf("schema %d", from), func(t *testing.T) {
 			d := newDirs(t)
 			repairStoreOf(t, d.data, 4, from)

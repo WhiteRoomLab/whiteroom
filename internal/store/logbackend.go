@@ -49,6 +49,9 @@ import (
 //	                    (8 bytes, big-endian) -> the gap that whiteroom-db accept-break accepted, with the value of a hole.
 //	                    Only the maintenance of the daemon writes them, and a store of a schema before 8 has none (of a
 //	                    schema before 9, no hole, and of a schema before 10, no gap)
+//	lost (13)           0x00 (an object) or 0x01 (an original), then a SHA-256 (32 bytes) -> the time of saving of the
+//	                    transaction that marked it lost, as whiteroom accept-loss accepts it (lost.go); a store of a
+//	                    schema before 11 has none
 //
 // A version is its seq in a uvarint, then the SHA-256 of its JSON (no bytes for a deletion), saved_at and the ID of the
 // user, each after its length in a uvarint. A revision is its seq in a uvarint, then the entry ID after its length, the
@@ -64,10 +67,10 @@ import (
 // of records and the acceptance of a break (dbwire.DeletedKind, dbwire.AcceptedKind), which the reads skip too. The
 // schema 9 adds the holes of the table chains and the event of the daemon for a hole (dbwire.HoleKind), which the reads
 // skip as well. The schema 10 adds the accepted gaps of the table chains and the event of the daemon for one
-// (dbwire.GapKind), which the reads skip too; no data moves. Open sets the schema 10 in a store of the schema 1 to 9
-// together with the record store.upgrade (the first of the activity log, with its head, for one of the schema 1 to 5) and
-// the rows of heads of the logs that have a head; one of the schema 2 to 9 gets nothing else and has no document read, and
-// the index of one of the schema 1 is built as before.
+// (dbwire.GapKind), which the reads skip too; no data moves. The schema 11 adds the table lost; no data moves. Open sets
+// the schema 11 in a store of the schema 1 to 10 together with the record store.upgrade (the first of the activity log,
+// with its head, for one of the schema 1 to 5) and the rows of heads of the logs that have a head; one of the schema 2 to
+// 10 gets nothing else and has no document read, and the index of one of the schema 1 is built as before.
 const logSchemaVersion = dbwire.TableVersion
 
 // indexSchema is the first schema that has the index tables, auditSchema the first that has the audit log, and
@@ -96,17 +99,20 @@ const (
 	tableChains = dbwire.TableChains
 )
 
+// tableLost is not known to the daemon: it keeps no rows of it that it reads.
+const tableLost uint32 = 13
+
 var tableNames = map[uint32]string{
 	tableMeta: "meta", tableDocuments: "documents", tableHistory: "history", tableRevisions: "revisions",
 	tableEntryRevisions: "entryRevisions", tableSummaries: "summaries", tableReferences: "references",
 	tableOperations: "operations", tableAccounts: "accounts", tableSessions: "sessions", tableHeads: "heads",
-	tableChains: "chains",
+	tableChains: "chains", tableLost: "lost",
 }
 
 // indexTableIDs are the tables of the engine that keep the index tables.
 var indexTableIDs = [numIndexTables]uint32{
 	indexSummaries: tableSummaries, indexReferences: tableReferences, indexOperations: tableOperations,
-	indexAccounts: tableAccounts, indexSessions: tableSessions,
+	indexAccounts: tableAccounts, indexSessions: tableSessions, indexLost: tableLost,
 }
 
 // The keys of meta.
@@ -176,8 +182,8 @@ func checkSchema(ctx context.Context, c *dbclient.Client, name string) error {
 }
 
 // upgradeLog brings the store of c, which its writer has just opened, to the schema logSchemaVersion in one Update, so
-// that a failure leaves the store as it was. A store of the schema 1 gets its index, the schema 10 and the record
-// store.upgrade. One of the schema 2 to 9 has the index of the schema 10 already: it gets only the schema 10, the record
+// that a failure leaves the store as it was. A store of the schema 1 gets its index, the schema 11 and the record
+// store.upgrade. One of the schema 2 to 10 has the index of the schema 11 already: it gets only the schema 11, the record
 // and the rows of heads, and no document, revision or object is read, so a damaged one does not stop Open, and only the
 // reads that use it fail. name is that of the daemon in errors, and the record has the time of now.
 func upgradeLog(ctx context.Context, c *dbclient.Client, name string, now func() time.Time) error {
@@ -200,7 +206,7 @@ func upgradeLog(ctx context.Context, c *dbclient.Client, name string, now func()
 		if err := tx.Put(tableMeta, schemaKey, binary.AppendUvarint(nil, logSchemaVersion)); err != nil {
 			return err
 		}
-		// The index of the schema 2 to 9 is that of the schema 10, and making it again would read every document.
+		// The index of the schema 2 to 10 is that of the schema 11, and making it again would read every document.
 		if version < indexSchema {
 			if err := (&Tx{b: &logTx{tx: tx}}).run(func(t *Tx) error { return t.RebuildIndex() }); err != nil {
 				return err

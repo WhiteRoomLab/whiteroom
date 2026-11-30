@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,6 +22,7 @@ const (
 	LossDelete                         // deletes the document
 	LossCopyRevision                   // adds a copy of a revision that can be read to the entry, as its last revision
 	LossLeave                          // does nothing: Detail says what is wrong
+	LossMark                           // marks the object or the original lost, in the table lost: Original, Hash and Refs name it
 )
 
 // The values of Loss.Lost.
@@ -48,7 +50,7 @@ type Loss struct {
 	Seq      int64  // with Apply: the version that LossRevert and LossDelete have added
 	Revision string // with Apply: the revision that LossCopyRevision has added
 
-	// A LossLeave of an object that the store has in its state and cannot read.
+	// A LossLeave of an object that the store has in its state and cannot read, and a LossMark.
 	Original bool
 	Hash     string
 	Refs     []string // as those of Lost of Recover
@@ -63,10 +65,15 @@ type AcceptLossOptions struct {
 }
 
 // AcceptLossResult counts what AcceptLoss has done, or would do without Apply: the documents saved again with an earlier
-// version, the documents deleted, the revisions added, and the things left.
+// version, the documents deleted, the revisions added, the things left, the objects and the originals marked lost, and the
+// marks removed of what the store has again.
 type AcceptLossResult struct {
 	Reverted, Deleted, Copied, Left int
+	Objects, Originals, Unmarked    int
 }
+
+// markBatch is the most rows of the table lost, to add or to remove, that one Update of AcceptLoss writes.
+var markBatch = 65536
 
 const noEarlierVersion = "no earlier version can be read: restore the store from a copy"
 
@@ -80,15 +87,22 @@ const noEarlierVersion = "no earlier version can be read: restore the store from
 //   - An entry whose last revision is lost, and which is not deleted, gets a copy of the newest revision that can be read,
 //     as a new revision (LossCopyRevision), by the user who saved the revision; an entry that has none is deleted.
 //
-// What is lost is only what the current documents need: an earlier version, an earlier revision and an original that only
-// an earlier version needs are not told. If the store has an object in its state that it cannot read, which whiteroom-db
+// Only what the current documents need is mended: an earlier version, an earlier revision and an original that only an
+// earlier version needs are not touched. If the store has an object in its state that it cannot read, which whiteroom-db
 // repair drops, AcceptLoss looks at nothing else: it tells each such object as a LossLeave, and writes nothing, with Apply too.
 //
+// Then it marks every object that the store lacks and every original that is missing or has other data than its name, in
+// the table lost (LossMark, objects first, each in the order of the hashes), so that Check tells them as accepted
+// (Problem.Accepted), and Recover restores them from a copy that has them and removes their marks. It does not mark the
+// object of a document that it leaves (a LossLeave of the settings document): Check goes on to report it. It removes
+// the mark of an object or an original that the store has again and reads, which it counts as Unmarked and does not tell.
+//
 // It tells what it does to told, in the order of the kinds and IDs of the documents, an entry's LossRevert or LossDelete
-// before its LossCopyRevision, and the LossLeave of the settings document last, and writes it in Updates of at most
-// recoverBatch bytes of the data of the versions and the revisions that it saves, each document with a record store.revert
-// (one for an entry's LossRevert and LossCopyRevision), and tells each Loss after its commit, with Seq and Revision. After
-// an error AcceptLoss can be called again: the documents that it has mended stay, and the others are looked at again.
+// before its LossCopyRevision, then the LossMarks, and the LossLeave of the settings document last, and writes it in
+// Updates of at most recoverBatch bytes of the data of the versions and the revisions that it saves, each document with a
+// record store.revert (one for an entry's LossRevert and LossCopyRevision), and then in Updates of at most markBatch rows
+// of the table lost, each with a record store.acceptLoss, and tells each Loss after its commit, with Seq and Revision.
+// After an error AcceptLoss can be called again: what it has written stays, and the rest is looked at again.
 //
 // It fails for a store that is opened to read only, and when ctx ends or a daemon cannot be reached (ErrUnavailable).
 func (s *Store) AcceptLoss(ctx context.Context, o AcceptLossOptions, told func(Loss)) (AcceptLossResult, error) {
@@ -141,15 +155,17 @@ type acceptance struct {
 	told func(Loss)
 	res  AcceptLossResult
 
-	ls       *lostSet
-	missing  map[string]struct{}     // the hashes of the objects that the store lacks
-	lostRevs map[string]struct{}     // the revisions whose objects it lacks
-	lostOrig map[string]struct{}     // the hashes of the originals that it lacks or has damaged
-	origOf   map[mediaVersion]string // the hash of the original of each version of a medium whose object is read
-	rows     []Version               // the current versions, in the order of the documents
-	lostLast map[string]string       // the last revision of an entry, if its object is lost, by the entry
-	entryWhy map[string]lossReason   // what the entries that are not lost themselves lack
-	fixes    []*docFix
+	ls        *lostSet
+	staleOrig []string                // the originals that the store reads, which the table lost marks, in the order of their hashes
+	ops       []markOp                // the rows of the table lost to write, marks first
+	missing   map[string]struct{}     // the hashes of the objects that the store lacks
+	lostRevs  map[string]struct{}     // the revisions whose objects it lacks
+	lostOrig  map[string]struct{}     // the hashes of the originals that it lacks or has damaged
+	origOf    map[mediaVersion]string // the hash of the original of each version of a medium whose object is read
+	rows      []Version               // the current versions, in the order of the documents
+	lostLast  map[string]string       // the last revision of an entry, if its object is lost, by the entry
+	entryWhy  map[string]lossReason   // what the entries that are not lost themselves lack
+	fixes     []*docFix
 }
 
 func (a *acceptance) run() error {
@@ -168,6 +184,7 @@ func (a *acceptance) run() error {
 	if err := a.plan(); err != nil {
 		return err
 	}
+	a.decideMarks()
 	if !a.o.Apply {
 		for _, f := range a.fixes {
 			for _, st := range f.steps {
@@ -176,10 +193,20 @@ func (a *acceptance) run() error {
 				}
 			}
 		}
+		for _, op := range a.ops {
+			if op.unmark {
+				a.res.Unmarked++
+			} else {
+				a.tell(op.loss)
+			}
+		}
 		a.tellLeft()
 		return nil
 	}
 	if err := a.apply(); err != nil {
+		return err
+	}
+	if err := a.applyMarks(); err != nil {
 		return err
 	}
 	a.tellLeft()
@@ -196,6 +223,12 @@ func (a *acceptance) tell(l Loss) {
 		a.res.Copied++
 	case LossLeave:
 		a.res.Left++
+	case LossMark:
+		if l.Original {
+			a.res.Originals++
+		} else {
+			a.res.Objects++
+		}
 	}
 	if a.told != nil {
 		a.told(l)
@@ -283,6 +316,9 @@ func (a *acceptance) verifyOriginals() error {
 		}
 		err := a.s.verifyOriginal(a.ctx, hash)
 		if err == nil {
+			if a.ls.marks.hasHash(true, hash) {
+				a.staleOrig = append(a.staleOrig, hash)
+			}
 			continue
 		}
 		if unchecked(err) {
@@ -611,7 +647,7 @@ func (a *acceptance) write(t *Tx, f *docFix) error {
 				return err
 			}
 			st.loss.Seq, after = v.Seq, audit.Version{Seq: v.Seq}
-		case LossCopyRevision, LossLeave:
+		case LossCopyRevision, LossLeave, LossMark:
 		}
 	}
 	first := f.steps[0].loss
@@ -621,11 +657,100 @@ func (a *acceptance) write(t *Tx, f *docFix) error {
 		detail["from"] = strconv.FormatInt(first.From, 10)
 	case LossCopyRevision:
 		detail["from"] = first.FromRevision
-	case LossDelete, LossLeave:
+	case LossDelete, LossLeave, LossMark:
 	}
 	return t.Record(audit.Record{
 		Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreRevert, Changed: true,
 		Target: audit.Target{Kind: string(f.cur.Kind), ID: f.cur.ID},
 		Before: audit.Version{Seq: f.cur.Seq, Hash: f.cur.Hash}, After: after, Revision: revision, Detail: detail,
 	})
+}
+
+// markOp is a row of the table lost that AcceptLoss writes: the mark of a lost object or original, or the removal of the mark
+// of one that the store has again.
+type markOp struct {
+	unmark   bool
+	original bool
+	sum      [sha256.Size]byte
+	loss     Loss // the LossMark that a mark tells
+}
+
+// decideMarks finds the rows of lost to write: the marks of the objects that the store lacks and of the originals that it
+// lacks or has damaged, and are not marked yet, and then the removal of the marks of what it has again. The hash of an
+// object that a document that is left needs, which Check goes on to report, is not marked.
+func (a *acceptance) decideMarks() {
+	left := map[string]struct{}{}
+	for _, f := range a.fixes {
+		if f.steps[0].loss.Action == LossLeave {
+			left[f.cur.Hash] = struct{}{}
+		}
+	}
+	for _, w := range a.ls.missing {
+		if _, ok := left[w.hash]; ok || w.marked {
+			continue
+		}
+		a.ops = append(a.ops, markOp{sum: w.sum, loss: Loss{Action: LossMark, Hash: w.hash, Refs: w.refNames()}})
+	}
+	for _, hash := range slices.Sorted(maps.Keys(a.lostOrig)) {
+		sum, err := digest(hash)
+		if err != nil || a.ls.marks.has(true, sum) {
+			continue
+		}
+		a.ops = append(a.ops, markOp{original: true, sum: sum,
+			loss: Loss{Action: LossMark, Original: true, Hash: hash, Refs: mediaRefs(a.ls.originals[hash])}})
+	}
+	for _, sum := range a.ls.stale {
+		a.ops = append(a.ops, markOp{unmark: true, sum: sum})
+	}
+	for _, hash := range a.staleOrig {
+		if sum, err := digest(hash); err == nil {
+			a.ops = append(a.ops, markOp{unmark: true, original: true, sum: sum})
+		}
+	}
+}
+
+// applyMarks writes the rows of lost in Updates of at most markBatch rows, and tells the marks after their commit.
+func (a *acceptance) applyMarks() error {
+	for len(a.ops) > 0 {
+		ops := a.ops[:min(markBatch, len(a.ops))]
+		a.ops = a.ops[len(ops):]
+		var objects, originals, unmarked int
+		err := a.s.Update(a.ctx, func(t *Tx) error {
+			objects, originals, unmarked = 0, 0, 0
+			for _, op := range ops {
+				var err error
+				switch {
+				case op.unmark:
+					err = t.unmarkLost(op.original, op.sum)
+					unmarked++
+				case op.original:
+					err = t.markLost(true, op.sum)
+					originals++
+				default:
+					err = t.markLost(false, op.sum)
+					objects++
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return t.Record(audit.Record{
+				Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreAcceptLoss, Changed: true,
+				Detail: map[string]string{
+					"objects": strconv.Itoa(objects), "originals": strconv.Itoa(originals), "unmarked": strconv.Itoa(unmarked),
+				},
+			})
+		})
+		if err != nil {
+			return err
+		}
+		for _, op := range ops {
+			if op.unmark {
+				a.res.Unmarked++
+			} else {
+				a.tell(op.loss)
+			}
+		}
+	}
+	return nil
 }

@@ -42,7 +42,7 @@ repair that drops events that were audit records leaves a hole in a log: the rec
 A to B are lost. It records each hole, in the same generation, in the table chains
 and with an event of the daemon, so that "whiteroom doctor" checks the log again
 from the record after the hole, and tells the hole in a note. A store of the table
-schema 8 or 9 gets the schema 10 for that; one of an older schema is refused if a hole
+schema 8 to 10 gets the schema 11 for that; one of an older schema is refused if a hole
 is to be recorded in it. A gap that is no hole of this repair is told in a "gap:"
 line, and stays what it was: "whiteroom doctor" goes on reporting it until an
 operator who has looked into it accepts it with "whiteroom-db accept-break". A gap

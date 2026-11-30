@@ -64,6 +64,9 @@ var recoverBatch int64 = 64 << 20
 // reads ahead. After an error Recover can be called again: what is restored stays, and the originals that are written before
 // a commit that fails have no record.
 //
+// What the table lost marks, which whiteroom accept-loss has accepted as lost, is restored in the same way, and the commit
+// that restores it removes its mark; what the copy cannot give of it is not told and not counted (Left).
+//
 // It fails for a store that is opened to read only, for a copy that is the store, and when ctx ends or a daemon cannot be
 // reached (ErrUnavailable).
 func (s *Store) Recover(ctx context.Context, from *Store, told func(Lost)) (RecoverResult, error) {
@@ -135,7 +138,8 @@ type lostObject struct {
 	media   []mediaVersion // the versions of media documents among refs
 	detail  string         // why the store cannot read it
 	data    []byte         // what the copy has, while the object is staged
-	refused bool           // the copy cannot give it: it is told as lost
+	refused bool           // the copy cannot give it: it is told as lost, unless it is marked
+	marked  bool           // the table lost marks it, and the store lacks it
 }
 
 func (w *lostObject) refNames() []string {
@@ -165,6 +169,8 @@ type lostSet struct {
 	missing    []*lostObject // the store does not have them, in the order of the hashes
 	unreadable []*lostObject // the store has them in its state and cannot read them
 	originals  map[string][]mediaVersion
+	marks      lostMarks
+	stale      [][sha256.Size]byte // the objects that the table lost marks and the store has and reads
 }
 
 type recovery struct {
@@ -174,7 +180,8 @@ type recovery struct {
 	res      RecoverResult
 	batch    []*lostObject
 	size     int64
-	recorded bool // the record of the first commit, which has the number of the originals, is written
+	recorded bool                // the record of the first commit, which has the number of the originals, is written
+	unmark   [][sha256.Size]byte // the originals that are restored and marked: the first commit removes their marks
 }
 
 func (r *recovery) tell(l Lost) {
@@ -186,9 +193,12 @@ func (r *recovery) tell(l Lost) {
 	}
 }
 
-// refuse tells that the copy cannot give w, which is not restored.
+// refuse tells that the copy cannot give w, which is not restored, unless the table lost marks it.
 func (r *recovery) refuse(w *lostObject, state RecoverState, detail string) {
 	w.refused = true
+	if w.marked {
+		return
+	}
 	r.tell(Lost{Hash: w.hash, Refs: w.refNames(), State: state, Detail: detail})
 }
 
@@ -223,11 +233,15 @@ func (r *recovery) walk() (*lostSet, error) {
 
 // walkLost is the walk of the store in t, which Recover and AcceptLoss make in a View.
 func walkLost(ctx context.Context, t *Tx) (*lostSet, error) {
+	marks, err := t.lostMarks()
+	if err != nil {
+		return nil, err
+	}
 	wants, err := pointedAt(t)
 	if err != nil {
 		return nil, err
 	}
-	return classify(ctx, t, wants)
+	return classify(ctx, t, wants, marks)
 }
 
 // pointedAt returns the objects that the versions, the revisions and the current rows of t point at, in the order of their
@@ -279,9 +293,10 @@ func pointedAt(t *Tx) ([]*lostObject, error) {
 }
 
 // classify reads the objects of wants in windows, as Check does, and sorts them: those that the store lacks and those that
-// it cannot read. It finds the originals that the media documents of the objects that it reads point at.
-func classify(ctx context.Context, t *Tx, wants []*lostObject) (*lostSet, error) {
-	ls := &lostSet{originals: map[string][]mediaVersion{}}
+// it cannot read. It finds the originals that the media documents of the objects that it reads point at, and the marks of
+// the objects that it reads.
+func classify(ctx context.Context, t *Tx, wants []*lostObject, marks lostMarks) (*lostSet, error) {
+	ls := &lostSet{originals: map[string][]mediaVersion{}, marks: marks}
 	for len(wants) > 0 {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -306,12 +321,16 @@ func classify(ctx context.Context, t *Tx, wants []*lostObject) (*lostSet, error)
 			case err != nil:
 				return nil, err
 			case v.missing:
+				w.marked = marks.has(false, w.sum)
 				ls.missing = append(ls.missing, w)
 			case v.problem != "":
 				w.detail = v.problem
 				ls.unreadable = append(ls.unreadable, w)
 			default:
 				ls.learn(v.original, w.media)
+				if marks.has(false, w.sum) {
+					ls.stale = append(ls.stale, w.sum)
+				}
 			}
 		}
 		t.b.forget()
@@ -405,6 +424,7 @@ func (r *recovery) readMedia(ls *lostSet) error {
 }
 
 // restoreOriginals restores the originals that the media documents point at and the store lacks or has with other data.
+// What the table lost marks and the copy cannot give is not told.
 func (r *recovery) restoreOriginals(ls *lostSet) error {
 	for _, hash := range slices.Sorted(maps.Keys(ls.originals)) {
 		if err := r.ctx.Err(); err != nil {
@@ -417,7 +437,7 @@ func (r *recovery) restoreOriginals(ls *lostSet) error {
 		if unchecked(err) {
 			return err
 		}
-		if err := r.restoreOriginal(hash, mediaRefs(ls.originals[hash])); err != nil {
+		if err := r.restoreOriginal(hash, mediaRefs(ls.originals[hash]), ls.marks); err != nil {
 			return err
 		}
 	}
@@ -440,8 +460,12 @@ func (f *failedReader) Read(p []byte) (int, error) {
 
 // restoreOriginal puts the original with hash from the copy. The copy checks the data against the hash at its end, where
 // the request of PutOriginal does not end if it fails, and the daemon drops the file that it was writing.
-func (r *recovery) restoreOriginal(hash string, refs []string) error {
+func (r *recovery) restoreOriginal(hash string, refs []string, marks lostMarks) error {
+	marked := marks.hasHash(true, hash)
 	lost := func(state RecoverState, detail string) {
+		if marked && state != Recovered {
+			return
+		}
 		r.tell(Lost{Original: true, Hash: hash, Refs: refs, State: state, Detail: detail})
 	}
 	f, err := r.from.OpenOriginal(r.ctx, hash)
@@ -470,6 +494,13 @@ func (r *recovery) restoreOriginal(hash string, refs []string) error {
 		return fmt.Errorf("original %s: the copy gave the data of %s", hash, o.Hash)
 	}
 	r.res.Originals++
+	if marked {
+		sum, err := digest(hash)
+		if err != nil {
+			return err
+		}
+		r.unmark = append(r.unmark, sum)
+	}
 	lost(Recovered, "")
 	return nil
 }
@@ -481,7 +512,7 @@ func (r *recovery) tellUnknown(ls *lostSet) {
 		versions = append(versions, w.media...)
 	}
 	for _, w := range ls.missing {
-		if w.refused {
+		if w.refused && !w.marked {
 			versions = append(versions, w.media...)
 		}
 	}
@@ -536,13 +567,26 @@ func (r *recovery) commit() error {
 	if !r.recorded {
 		detail["originals"] = strconv.Itoa(r.res.Originals)
 	}
+	changed := len(batch) > 0 || !r.recorded && len(r.unmark) > 0
 	err := r.s.Update(r.ctx, func(t *Tx) error {
 		for _, w := range batch {
 			if err := t.b.addObject(w.hash, w.data); err != nil {
 				return err
 			}
+			if w.marked {
+				if err := t.unmarkLost(false, w.sum); err != nil {
+					return err
+				}
+			}
 		}
-		return t.Record(audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreRecover, Detail: detail})
+		if !r.recorded {
+			for _, sum := range r.unmark {
+				if err := t.unmarkLost(true, sum); err != nil {
+					return err
+				}
+			}
+		}
+		return t.Record(audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreRecover, Changed: changed, Detail: detail})
 	})
 	if err != nil {
 		return err
