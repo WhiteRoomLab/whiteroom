@@ -214,15 +214,20 @@ func (r *recovery) run() error {
 // documents point at.
 func (r *recovery) walk() (*lostSet, error) {
 	var ls *lostSet
-	err := r.s.View(r.ctx, func(t *Tx) error {
-		wants, err := pointedAt(t)
-		if err != nil {
-			return err
-		}
-		ls, err = classify(r.ctx, t, wants)
+	err := r.s.View(r.ctx, func(t *Tx) (err error) {
+		ls, err = walkLost(r.ctx, t)
 		return err
 	})
 	return ls, err
+}
+
+// walkLost is the walk of the store in t, which Recover and AcceptLoss make in a View.
+func walkLost(ctx context.Context, t *Tx) (*lostSet, error) {
+	wants, err := pointedAt(t)
+	if err != nil {
+		return nil, err
+	}
+	return classify(ctx, t, wants)
 }
 
 // pointedAt returns the objects that the versions, the revisions and the current rows of t point at, in the order of their
