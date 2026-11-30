@@ -199,7 +199,7 @@ func headProblem(fsys vfs.FS) (*Problem, error) {
 	if err != nil {
 		return nil, entryError(p, err, false)
 	}
-	_, err = readHead(f, p)
+	_, _, err = readHead(f, p)
 	_ = f.Close()
 	var ve *VersionError
 	switch {
@@ -353,7 +353,7 @@ func (s *Salvager) Apply(ctx context.Context, r RepairOptions) (RepairResult, er
 	}
 	res.Dropped = len(s.plan.Objects)
 	c := db.newCompaction(s.st, Rewrite{Event: r.Rewrite.Event, Object: func(h [32]byte) bool { return !lost[h] }})
-	c.events, c.puts, c.added = s.keptEvents, puts, added
+	c.events, c.puts, c.added, c.files = s.keptEvents, puts, added, true
 	n, err := db.removeOthers(s.st.gen)
 	res.Removed.Segments = n
 	if err != nil {
@@ -442,22 +442,22 @@ func (s *Salvager) openHead() (headWriter, error) {
 	p := path.Join(s.fsys.Name(), "head")
 	f, err := s.fsys.OpenFile("head", os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return headWriter{bad: true}, nil
+		return headWriter{both: true}, nil
 	}
 	if err != nil {
 		return headWriter{}, entryError(p, err, false)
 	}
 	h := headWriter{f: f}
-	slot, err := readHead(f, p)
+	slot, older, err := readHead(f, p)
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
-		h.bad = true
+		h.both = true
 	case err != nil:
 		_ = f.Close()
 		return headWriter{}, err
 	default:
-		h.counter = slot.counter + 1
+		h.counter, h.both = slot.counter+1, older
 	}
 	return h, nil
 }
@@ -561,7 +561,8 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 }
 
 // verifyObjects finds the objects of the kept state whose data cannot be read or does not have its hash. An object of a
-// version that is not read, and a file that this process may not read, are no damage: they stop it.
+// version that is not read, and a file that this process may not read, are no damage: they stop it. Nor is a file of the
+// previous version that Verify reports: it is kept, and Apply writes it again.
 func (s *Salvager) verifyObjects(ctx context.Context) error {
 	var err error
 	st := s.st

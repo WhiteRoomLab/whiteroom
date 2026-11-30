@@ -131,31 +131,38 @@ func (db *DB) readObject(gen genNum, hash [32]byte, loc objLoc) ([]byte, error) 
 
 // readObjectFile reads the file of the object hash, which must have a valid header and size bytes after it.
 func (db *DB) readObjectFile(hash [32]byte, size int64) ([]byte, error) {
+	data, _, err := db.readObjectFileVersion(hash, size)
+	return data, err
+}
+
+// readObjectFileVersion is readObjectFile that also returns the version in the header.
+func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, error) {
 	name := objName(hash)
 	p := path.Join(db.fsys.Name(), name)
 	info, err := lstatEntry(db.fsys, name, false)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if want := fromInt64(size) + objHeaderSize; fromInt64(info.Size()) != want {
-		return nil, corruptFile(p, fmt.Sprintf("has %d bytes, want %d", info.Size(), want))
+		return nil, 0, corruptFile(p, fmt.Sprintf("has %d bytes, want %d", info.Size(), want))
 	}
 	if info.Size() > math.MaxInt {
-		return nil, fmt.Errorf("%s: too large to read", p)
+		return nil, 0, fmt.Errorf("%s: too large to read", p)
 	}
 	f, err := db.fsys.Open(name)
 	if err != nil {
-		return nil, entryError(p, err, false)
+		return nil, 0, entryError(p, err, false)
 	}
 	defer func() { _ = f.Close() }()
 	b := make([]byte, info.Size())
 	if err := readAt(f, b, 0, p); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if _, err := parseObjHeader(p, b); err != nil {
-		return nil, err
+	v, err := parseObjHeader(p, b)
+	if err != nil {
+		return nil, 0, err
 	}
-	return b[objHeaderSize:], nil
+	return b[objHeaderSize:], v, nil
 }
 
 // objectFileVersion returns the format version in the header of the file of the object hash.

@@ -324,16 +324,23 @@ func parseHeadSlot(path string, b []byte, i int) (headSlot, error) {
 	return s, nil
 }
 
-// parseHead returns the valid slot with the larger counter of the file head at path, whose content is b. A slot of a
-// version that this program does not read makes it fail, whatever the other slot holds.
-func parseHead(path string, b []byte) (headSlot, error) {
+// parseHead returns the valid slot with the larger counter of the file head at path, whose content is b, and whether
+// a slot that has the magic of head is of the version before this program's. A slot of a version that this program does
+// not read makes it fail, whatever the other slot holds.
+func parseHead(path string, b []byte) (headSlot, bool, error) {
+	older := false
 	for i := 0; i < min(len(b), headSize); i += headSlotSize {
 		if err := unreadable(path, b[i:], headMagic); err != nil {
-			return headSlot{}, err
+			return headSlot{}, false, err
+		}
+		if s := b[i:]; len(s) >= 12 && string(s[:8]) == headMagic {
+			if v := binary.LittleEndian.Uint32(s[8:]); v != 0 && v != currentVersion() {
+				older = true
+			}
 		}
 	}
 	if len(b) != headSize {
-		return headSlot{}, corruptFile(path, fmt.Sprintf("has %d bytes, want %d", len(b), headSize))
+		return headSlot{}, older, corruptFile(path, fmt.Sprintf("has %d bytes, want %d", len(b), headSize))
 	}
 	var slots []headSlot
 	for i := range 2 {
@@ -343,13 +350,13 @@ func parseHead(path string, b []byte) (headSlot, error) {
 	}
 	switch len(slots) {
 	case 0:
-		return headSlot{}, corruptFile(path, "no valid slot")
+		return headSlot{}, older, corruptFile(path, "no valid slot")
 	case 2:
 		if slots[0].counter < slots[1].counter {
-			return slots[1], nil
+			return slots[1], older, nil
 		}
 	}
-	return slots[0], nil
+	return slots[0], older, nil
 }
 
 func appendObjHeader(dst []byte, version uint32) []byte {

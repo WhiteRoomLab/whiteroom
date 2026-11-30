@@ -177,13 +177,22 @@ func FuzzHead(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		eachProgram(func() {
 			for _, c := range [][]byte{b, signed(signed(b, 0), headSlotSize)} {
-				s, err := parseHead(headPath, c)
+				s, older, err := parseHead(headPath, c)
 				if err != nil {
 					checkRefusal(t, err, headPath)
 					continue
 				}
 				if len(c) != headSize {
 					t.Fatalf("accepted %d bytes", len(c))
+				}
+				want := false
+				for i := range 2 {
+					slot := c[i*headSlotSize:]
+					v := binary.LittleEndian.Uint32(slot[8:])
+					want = want || string(slot[:8]) == headMagic && inWindow(currentVersion(), v) && v != currentVersion()
+				}
+				if older != want {
+					t.Fatalf("reports %v for a slot of the version before the program's, want %v", older, want)
 				}
 				if !inWindow(currentVersion(), s.version) {
 					t.Fatalf("accepted the version %d in the program of %d", s.version, currentVersion())

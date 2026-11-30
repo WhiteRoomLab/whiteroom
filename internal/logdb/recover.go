@@ -652,15 +652,15 @@ func (r *recovery) openFiles(fsys vfs.FS) error {
 	if r.head.f, err = fsys.OpenFile("head", os.O_RDWR, 0); err != nil {
 		return err
 	}
-	s, err := readHead(r.head.f, path.Join(fsys.Name(), "head"))
+	s, older, err := readHead(r.head.f, path.Join(fsys.Name(), "head"))
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
-		r.head.bad = true // head is only for the readers: it is written again
+		r.head.both = true // head is only for the readers: it is written again
 	case err != nil:
 		return err
 	default:
-		r.head.counter = s.counter + 1
+		r.head.counter, r.head.both = s.counter+1, older
 	}
 	return nil
 }

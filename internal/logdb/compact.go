@@ -25,11 +25,13 @@ type Rewrite struct {
 var baseBytes = 4 << 20
 
 // compact writes the state, as r changes it, as the base of a new generation, goes on in that generation, and removes
-// the old one. Before the base-end it writes again, as this program's version, the files of the objects that it keeps
-// that are of the previous version. The caller holds sem, and no other process uses the store. A crash at any point
-// leaves the old generation, with the new one incomplete, or the new one complete, which Open then takes. An error
-// before the base-end is written leaves the store in the old generation and usable, unless a sync failed; from its
-// WriteAt on, an error stops the store, as a failed sync does: whether the new generation is complete is then not known.
+// the old one. If the first segment of the old generation is not of this program's version, as it is not in the first
+// compaction after an upgrade, it writes again, before the base-end, the files of the objects that it keeps that are of
+// the previous version; else it touches no file of an object. The caller holds sem, and no other process uses the
+// store. A crash at any point leaves the old generation, with the new one incomplete, or the new one complete, which
+// Open then takes. An error before the base-end is written leaves the store in the old generation and usable, unless a
+// sync failed; from its WriteAt on, an error stops the store, as a failed sync does: whether the new generation is
+// complete is then not known.
 func (db *DB) compact(ctx context.Context, r Rewrite) error {
 	switch {
 	case db.closed.Load():
@@ -44,10 +46,16 @@ func (db *DB) compact(ctx context.Context, r Rewrite) error {
 	if old.seq == 0 {
 		return nil // nothing to keep, and no checkpoint of it
 	}
+	// The first segment is read before anything is written: readLog fails the same way if it is refused.
+	base, err := db.baseVersion(old.gen)
+	if err != nil {
+		return err
+	}
 	if _, err := db.removeOthers(old.gen); err != nil {
 		return err
 	}
 	c := db.newCompaction(old, r)
+	c.files = base != currentVersion()
 	if err := c.commit(ctx); err != nil {
 		return err
 	}
@@ -107,6 +115,10 @@ type compaction struct {
 	part uint64
 	ops  []op // of the next base record
 	size int
+
+	// files is whether to write again the files of the objects of the previous version: a compaction of a generation
+	// whose first segment is of this version has none, and a repair always looks.
+	files bool
 
 	// A repair's. events gives the events that the old state keeps, if they are not in its log; puts, in the order of
 	// their tables and keys, and added, with their numbers and sequence number, go in the base besides what the old
@@ -205,9 +217,9 @@ func (c *compaction) tableIDs() []uint32 {
 
 // addObjects adds the objects that c.r keeps: those in records with their data, which it reads from the old segments
 // and checks, so that a damaged byte does not get a valid CRC in the new generation; those in files with their size.
-// A file of the previous version, whose data has its hash, is written again as this program's version, and the
-// directories that this changes are synced once. Any other file stays as it is, whatever is wrong with it: Verify and a
-// repair report it.
+// If c.files, a file of the previous version, whose data has its hash, is written again as this program's version, and
+// the directories that this changes are synced once. Any other file stays as it is, whatever is wrong with it: Verify
+// reports it, and a repair writes it again if it can.
 func (c *compaction) addObjects(ctx context.Context) error {
 	var err error
 	var dirs []string // in ascending order, as the hashes are
@@ -227,7 +239,7 @@ func (c *compaction) addObjects(ctx context.Context) error {
 				return false
 			}
 			p = op{code: opInline, hash: hash, value: data}
-		} else {
+		} else if c.files {
 			if err = ctx.Err(); err != nil {
 				return false
 			}

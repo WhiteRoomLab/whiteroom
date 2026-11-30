@@ -378,16 +378,16 @@ func TestHead(t *testing.T) {
 	older, newer := s, s
 	older.counter, older.end, older.seq = 5, 0x0500, 0x0606
 	newer.counter = 6
-	if got, err := parseHead(headPath, headBytes(newer, older)); err != nil || got != newer {
+	if got, _, err := parseHead(headPath, headBytes(newer, older)); err != nil || got != newer {
 		t.Errorf("newer in slot 0: %+v, %v", got, err)
 	}
 	newer.counter, older.counter = 7, 6
-	if got, err := parseHead(headPath, headBytes(older, newer)); err != nil || got != newer {
+	if got, _, err := parseHead(headPath, headBytes(older, newer)); err != nil || got != newer {
 		t.Errorf("newer in slot 1: %+v, %v", got, err)
 	}
 	h := headBytes(older, newer)
 	eachChange(h[64:], func(i int, c []byte) {
-		got, err := parseHead(headPath, append(h[:64:64], c...))
+		got, _, err := parseHead(headPath, append(h[:64:64], c...))
 		if i >= 8 && i < 12 && refusedVersion(currentVersion(), binary.LittleEndian.Uint32(c[8:])) {
 			checkVersion(t, err, headPath, binary.LittleEndian.Uint32(c[8:]))
 		} else if err != nil || got != older {
@@ -395,7 +395,7 @@ func TestHead(t *testing.T) {
 		}
 	})
 	eachChange(h[:64], func(i int, c []byte) {
-		got, err := parseHead(headPath, append(slices.Clone(c), h[64:]...))
+		got, _, err := parseHead(headPath, append(slices.Clone(c), h[64:]...))
 		if i >= 8 && i < 12 && refusedVersion(currentVersion(), binary.LittleEndian.Uint32(c[8:])) {
 			checkVersion(t, err, headPath, binary.LittleEndian.Uint32(c[8:]))
 		} else if err != nil || got != newer {
@@ -403,15 +403,15 @@ func TestHead(t *testing.T) {
 		}
 	})
 
-	_, err := parseHead(headPath, make([]byte, 128))
+	_, _, err := parseHead(headPath, make([]byte, 128))
 	checkCorrupt(t, err, headPath, -1, "no valid slot")
 	for _, n := range []int{0, 1, 64, 127, 129, 256} {
-		_, err := parseHead(headPath, make([]byte, n))
+		_, _, err := parseHead(headPath, make([]byte, n))
 		checkCorrupt(t, err, headPath, -1, fmt.Sprintf("has %d bytes, want 128", n))
 	}
 	h = headBytes(older, newer)
 	for n := range len(h) {
-		_, err := parseHead(headPath, h[:n])
+		_, _, err := parseHead(headPath, h[:n])
 		checkCorrupt(t, err, headPath, -1, fmt.Sprintf("has %d bytes, want 128", n))
 	}
 
@@ -441,7 +441,7 @@ func TestHead(t *testing.T) {
 	checkCorrupt(t, err, headPath, -1, "nonzero reserved bytes")
 
 	created := headSlot{version: 1, counter: 0, gen: 1, seg: 1, end: 64}
-	if got, err := parseHead(headPath, append(appendHeadSlot(nil, created), make([]byte, 64)...)); err != nil || got != created {
+	if got, _, err := parseHead(headPath, append(appendHeadSlot(nil, created), make([]byte, 64)...)); err != nil || got != created {
 		t.Errorf("only slot 0: %+v, %v", got, err)
 	}
 }
@@ -611,7 +611,7 @@ func TestNewerVersion(t *testing.T) {
 			return err
 		}},
 		{headPath, slices.Concat(slot, slot), func(b []byte) error {
-			_, err := parseHead(headPath, b)
+			_, _, err := parseHead(headPath, b)
 			return err
 		}},
 	} {
@@ -725,7 +725,7 @@ func TestVersionWindow(t *testing.T) {
 						h := signed(signed(versioned(versioned(headBytes(s0, s1), 0, v0), headSlotSize, v1), 0), headSlotSize)
 						name := fmt.Sprintf("head versions %d and %d, counters %v", v0, v1, counters)
 						t.Run(name, func(t *testing.T) {
-							got, err := parseHead(headPath, h)
+							got, older, err := parseHead(headPath, h)
 							switch {
 							case refusedVersion(prog, v0):
 								checkVersionText(t, err, headPath, prog, v0)
@@ -744,9 +744,14 @@ func TestVersionWindow(t *testing.T) {
 									t.Fatalf("slot %d is taken: %+v, %v", i, got, err)
 								}
 							}
+							// It says whether a slot has the version before the program's.
+							before := func(v uint32) bool { return inWindow(prog, v) && v != prog }
+							if want := before(v0) || before(v1); !refusedVersion(prog, v0) && !refusedVersion(prog, v1) && older != want {
+								t.Errorf("parseHead reports %v, want %v", older, want)
+							}
 							for _, n := range []int{0, 11, 12, 64, 75, 76, 127, 129} {
 								c := append(slices.Clone(h), 0)[:n]
-								_, err := parseHead(headPath, c)
+								_, _, err := parseHead(headPath, c)
 								switch {
 								case n >= 12 && refusedVersion(prog, v0):
 									checkVersionText(t, err, headPath, prog, v0)

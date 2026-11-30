@@ -121,7 +121,7 @@ func (in *Inspection) checkHead(st *state) (*Problem, bool) {
 	f, err := in.fsys.Open("head")
 	var h headSlot
 	if err == nil {
-		h, err = readHead(f, p)
+		h, _, err = readHead(f, p)
 		_ = f.Close()
 	}
 	if err != nil {

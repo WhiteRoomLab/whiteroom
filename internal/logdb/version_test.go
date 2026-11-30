@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -862,4 +864,198 @@ func TestDowngrade(t *testing.T) {
 			t.Errorf("the state of the copy:\n%s\nwant\n%s", got, want)
 		}
 	})
+}
+
+// headSlots returns the two slots of head in fsys, which must both be valid.
+func headSlots(t *testing.T, fsys vfs.FS) [2]headSlot {
+	t.Helper()
+	b := fileData(t, fsys, "head")
+	var slots [2]headSlot
+	for i := range slots {
+		s, err := parseHeadSlot(headPath, b[i*headSlotSize:][:headSlotSize], i)
+		if err != nil {
+			t.Fatalf("slot %d of head: %v", i, err)
+		}
+		slots[i] = s
+	}
+	return slots
+}
+
+// TestHeadBothSlots: a writer that finds a slot of head of the previous version writes both slots at once, of its own
+// version, with the counters that go on: Open alone leaves a head that the program of version 3 reads, also after a
+// crash that keeps what Open has written, and a head that a crash tears is written again by the next Open.
+func TestHeadBothSlots(t *testing.T) {
+	ctx := context.Background()
+	o := fuzzOptions
+	v1, db := newSim(t, o)
+	for i := 1; i <= 8; i++ {
+		change(t, db, i)
+	}
+	closeDB(t, db)
+	before := headSlots(t, v1)
+	last := max(before[0].counter, before[1].counter)
+	withFormatVersion(t, 2)
+
+	t.Run("Open", func(t *testing.T) {
+		store := copyFS(v1)
+		db := reopen(t, store, o)
+		after := headSlots(t, store)
+		if after[0].version != 2 || after[1].version != 2 {
+			t.Errorf("head has the versions %d and %d after Open", after[0].version, after[1].version)
+		}
+		if got := max(after[0].counter, after[1].counter) - min(after[0].counter, after[1].counter); got != 1 ||
+			min(after[0].counter, after[1].counter) != last+1 {
+			t.Errorf("the counters %d and %d after the counters %d and %d", after[0].counter, after[1].counter, before[0].counter, before[1].counter)
+		}
+		if after[0].seq != before[0].seq || after[1].seq != before[0].seq {
+			t.Errorf("head names the sequences %d and %d, want %d", after[0].seq, after[1].seq, before[0].seq)
+		}
+		// The next writes are one slot each, in turn, from the next counter on.
+		change(t, db, 21)
+		next := headSlots(t, store)
+		if c := max(after[0].counter, after[1].counter) + 1; max(next[0].counter, next[1].counter) != c || next[0].version != 2 || next[1].version != 2 {
+			t.Errorf("after the first Update head has the counters %d and %d, want the largest %d", next[0].counter, next[1].counter, c)
+		}
+	})
+
+	t.Run("a slot of version 1 after a slot of version 2", func(t *testing.T) {
+		store := copyFS(v1)
+		// A writer that only opens the store of version 1 writes both slots; stamp one back.
+		closeDB(t, reopen(t, store, o))
+		b := fileData(t, store, "head")
+		setFile(t, store, "head", signed(versioned(b, headSlotSize, 1), headSlotSize))
+		if hv := headVersions(t, store); hv != [2]uint32{2, 1} {
+			t.Fatalf("head has the versions %v", hv)
+		}
+		stamped := headSlots(t, store)
+		db := reopen(t, store, o)
+		after := headSlots(t, store)
+		if after[0].version != 2 || after[1].version != 2 || min(after[0].counter, after[1].counter) <= max(stamped[0].counter, stamped[1].counter) {
+			t.Errorf("head has the versions %d and %d and the counters %d and %d after the counters %d and %d", after[0].version,
+				after[1].version, after[0].counter, after[1].counter, stamped[0].counter, stamped[1].counter)
+		}
+		closeDB(t, db)
+	})
+
+	// The writer is killed right after Open, with what it wrote to head kept or lost, whole or torn.
+	t.Run("a writer that is killed after Open", func(t *testing.T) {
+		store := copyFS(v1)
+		reopen(t, store, o)
+		pending := store.Pending()
+		if len(pendingOn(store, "head")) == 0 {
+			t.Fatalf("Open has written no head: %v", pending)
+		}
+		for _, cm := range crashModels(pending, 16) {
+			t.Run(cm.Name, func(t *testing.T) {
+				crashed := store.Crash(cm)
+				if cm.Name == "keep-all" {
+					if hv := headVersions(t, crashed); hv != [2]uint32{2, 2} {
+						t.Errorf("head has the versions %v after a crash that keeps it", hv)
+					}
+				}
+				maintain(t, crashed, o, func(m *Maintenance) error { return m.Compact(ctx, Rewrite{}) })
+				checkFilesVersion(t, crashed, 2)
+				checkOpensAtVersion3(t, crashed, o)
+			})
+		}
+	})
+}
+
+// tornFile writes in steps of step bytes, and calls after when each is written.
+type tornFile struct {
+	vfs.File
+	step  int
+	after func()
+	fail  error // the first WriteAt fails with it
+}
+
+func (f *tornFile) WriteAt(b []byte, off int64) (int, error) {
+	if f.fail != nil {
+		err := f.fail
+		f.fail = nil
+		return 0, err
+	}
+	for i := 0; i < len(b); i += f.step {
+		if _, err := f.File.WriteAt(b[i:min(i+f.step, len(b))], off+int64(i)); err != nil {
+			return i, err
+		}
+		f.after()
+	}
+	return len(b), nil
+}
+
+// TestHeadBothSlotsReaders: a reader that reads head after each part of the write of both slots finds a valid slot that
+// names the same state, and does not fall back to the old slot once it has seen a new one; a write that fails is done again
+// with the same counters.
+func TestHeadBothSlotsReaders(t *testing.T) {
+	v1, db := newSim(t, fuzzOptions)
+	for i := 1; i <= 8; i++ {
+		change(t, db, i)
+	}
+	closeDB(t, db)
+	withFormatVersion(t, 2)
+	p := path.Join(simDir, "head")
+	for _, single := range []int{0, 1} { // writes of one slot before, which leave a slot of each version
+		for _, step := range []int{1, 7, 16, 63, 64, 65, 128} {
+			t.Run(fmt.Sprintf("%d single writes, steps of %d bytes", single, step), func(t *testing.T) {
+				store := copyFS(v1)
+				f, err := store.OpenFile("head", os.O_RDWR, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = f.Close() }()
+				slot, older, err := readHead(f, p)
+				if err != nil || !older {
+					t.Fatalf("head: %v, %v", err, older)
+				}
+				st := &state{gen: slot.gen, seg: slot.seg, end: slot.end, seq: slot.seq, lastCRC: slot.crc}
+				w := &headWriter{f: f, counter: slot.counter + 1}
+				for range single {
+					if err := w.write(st); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, older, err = readHead(f, p); err != nil || !older {
+					t.Fatalf("head has no slot of the version 1 after %d single writes: %v", single, err)
+				}
+				first, err := readHeadAgain(f, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.both = true
+				// The slot that is written first may be the newer one: the reader may fall back to the other one, which names the
+				// same state; once it has seen a new slot it never does.
+				reads, seenNew := 0, false
+				check := func() {
+					reads++
+					s, err := readHeadAgain(f, p)
+					if err != nil || s.counter+1 < first.counter || s.counter > first.counter+2 || s.gen != slot.gen || s.seq != slot.seq ||
+						seenNew && s.counter <= first.counter {
+						t.Fatalf("after %d bytes the reader has %+v, %v; the counter was %d", reads*step, s, err, first.counter)
+					}
+					seenNew = seenNew || s.counter > first.counter
+				}
+				w.f = &tornFile{File: f, step: step, after: check, fail: io.ErrClosedPipe}
+				if err := w.write(st); !errors.Is(err, io.ErrClosedPipe) || !w.both {
+					t.Fatalf("the write that fails returned %v, both is %v", err, w.both)
+				}
+				counter := w.counter
+				if err := w.write(st); err != nil {
+					t.Fatal(err)
+				}
+				if w.both || w.counter != counter+2 {
+					t.Errorf("after the write both is %v and the counter %d, want false and %d", w.both, w.counter, counter+2)
+				}
+				if hv := headVersions(t, store); hv != [2]uint32{2, 2} {
+					t.Errorf("head has the versions %v", hv)
+				}
+				if s := headSlots(t, store); min(s[0].counter, s[1].counter) != counter || max(s[0].counter, s[1].counter) != counter+1 {
+					t.Errorf("the counters %d and %d, want %d and %d", s[0].counter, s[1].counter, counter, counter+1)
+				}
+				if reads != (128+step-1)/step {
+					t.Errorf("the reader read %d times", reads)
+				}
+			})
+		}
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
@@ -83,6 +84,17 @@ func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*seg
 	}
 	s.f = f
 	return s, nil
+}
+
+// baseVersion returns the version of the first segment of the generation gen, which the compaction or Create that made
+// the generation wrote after it had written, as that version, every file of an object that it could read.
+func (db *DB) baseVersion(gen genNum) (uint32, error) {
+	b, err := db.handles.readPrefix(gen, 1, segHeaderSize)
+	if err != nil {
+		return 0, err
+	}
+	h, err := parseSegHeader(path.Join(db.fsys.Name(), segName(gen, 1)), b, gen, 1)
+	return h.version, err
 }
 
 // tempSegmentPrefix starts the name of the temporary file of replaceSegment, which is in the directory of the store:

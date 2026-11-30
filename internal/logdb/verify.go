@@ -102,15 +102,26 @@ func (db *DB) verifyEach(ctx context.Context, found func(Problem, error) bool) e
 	return db.verifyObjects(ctx, st, found)
 }
 
-// verifyObjects reads every object of st, whose data must have its hash.
+// verifyObjects reads every object of st, whose data must have its hash. A file of an object that is older than the
+// first segment of the generation is a problem too, with data that has its hash: the compaction that made the
+// generation has left it, and a repair writes it again. If that segment cannot be read, there is no such problem: the
+// log has reported its own.
 func (db *DB) verifyObjects(ctx context.Context, st *state, found func(Problem, error) bool) error {
 	var err error
+	base, berr := db.baseVersion(st.gen)
 	st.objects.Ascend("", func(k string, loc objLoc) bool {
 		if err = ctx.Err(); err != nil {
 			return false
 		}
 		hash := [32]byte([]byte(k))
-		data, rerr := db.readObject(st.gen, hash, loc)
+		var data []byte
+		var rerr error
+		var version uint32
+		if loc.placement != placeInline {
+			data, version, rerr = db.readObjectFileVersion(hash, loc.size)
+		} else {
+			data, rerr = db.readObject(st.gen, hash, loc)
+		}
 		if errors.Is(rerr, errClosed) {
 			err = rerr
 			return false
@@ -123,6 +134,11 @@ func (db *DB) verifyObjects(ctx context.Context, st *state, found func(Problem, 
 			reason := fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
 			p, off := db.objectPlace(st.gen, hash, loc)
 			return found(Problem{Path: p, Offset: off, Reason: reason}, errors.New(reason))
+		}
+		if berr == nil && loc.placement != placeInline && version < base {
+			p, _ := db.objectPlace(st.gen, hash, loc)
+			reason := fmt.Sprintf("format version %d, older than the first segment of its generation (%d): a repair writes it again", version, base)
+			return found(Problem{Path: p, Offset: -1, Reason: reason}, &CorruptError{Path: p, Offset: -1, Reason: reason})
 		}
 		return true
 	})
