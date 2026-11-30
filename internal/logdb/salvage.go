@@ -69,7 +69,8 @@ type Truncation struct {
 	FirstEvent, LastEvent uint64  // the events from the damage on, or 0
 }
 
-// RepairPlan is what a repair keeps and drops. Recovery is what Open would change or not use, as Inspect says it.
+// RepairPlan is what a repair keeps and drops. Recovery is what Open would change or not use, as Inspect says it, and
+// the files of objects that are older than the first segment of the kept generation, which Apply writes again.
 type RepairPlan struct {
 	Generation, Seq uint64
 	NextEvent       uint64 // the number after the last event of the kept state: the events from it on are of commits that are dropped
@@ -315,7 +316,10 @@ type RepairResult struct {
 // not have and the temporary files. A crash, or an error before the end of the base, leaves the store as it was; after
 // it, repaired. It writes head again if it was missing or damaged, and the hooks of a compaction fire. As Compact's, the
 // error of a sync and of writing the end of the base wraps ErrFailed; any other error after the end of the base leaves
-// the repaired store with files that CollectGarbage or the next repair removes.
+// the repaired store with files that CollectGarbage or the next repair removes. The files of the objects are those that
+// the plan keeps, which Salvage has read whole: if one cannot be written again (an error of the OS, which a second
+// repair may not meet), Apply fails before the end of the base, and a generation whose first segment is of the version
+// V has no object file older than V.
 //
 // If the plan has a Truncation and r.Truncate is not set, Apply changes nothing, and fails with an error that wraps
 // ErrTruncation. Once it has begun to write it cannot be called again, and the Salvager must not be used.
@@ -561,17 +565,27 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 }
 
 // verifyObjects finds the objects of the kept state whose data cannot be read or does not have its hash. An object of a
-// version that is not read, and a file that this process may not read, are no damage: they stop it. Nor is a file of the
-// previous version that Verify reports: it is kept, and Apply writes it again.
+// version that is not read, and a file that this process may not read, are no damage: they stop it. A file of the
+// version before whose data has its hash is kept, and is a problem of Recovery if it is older than the first segment of
+// the kept generation, as in Verify: Apply writes it again, and a repair that finds nothing else to do still has this to
+// do. If that segment cannot be read, there is no such problem.
 func (s *Salvager) verifyObjects(ctx context.Context) error {
 	var err error
 	st := s.st
+	base, berr := s.db.baseVersion(st.gen)
 	st.objects.Ascend("", func(k string, loc objLoc) bool {
 		if err = ctx.Err(); err != nil {
 			return false
 		}
 		hash := [32]byte([]byte(k))
-		data, rerr := s.db.readObject(st.gen, hash, loc)
+		var data []byte
+		var rerr error
+		var version uint32
+		if loc.placement != placeInline {
+			data, version, rerr = s.db.readObjectFileVersion(hash, loc.size)
+		} else {
+			data, rerr = s.db.readObject(st.gen, hash, loc)
+		}
 		var ve *VersionError
 		if errors.As(rerr, &ve) || errors.Is(rerr, fs.ErrPermission) || errors.Is(rerr, context.Canceled) ||
 			errors.Is(rerr, context.DeadlineExceeded) {
@@ -584,6 +598,8 @@ func (s *Salvager) verifyObjects(ctx context.Context) error {
 		} else if got := sha256.Sum256(data); got != hash {
 			reason := fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
 			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: hash, Problem: Problem{Path: p, Offset: off, Reason: reason}})
+		} else if berr == nil && loc.placement != placeInline && version < base {
+			s.plan.Recovery = append(s.plan.Recovery, Problem{Path: p, Offset: -1, Reason: leftReason(version, base)})
 		}
 		return true
 	})

@@ -37,6 +37,9 @@ func TestSafeText(t *testing.T) {
 		{"a damaged file", ce, ce.Error()},
 		{"a damaged file that something wraps", fmt.Errorf("%s: %w", secret, ce), ce.Error()},
 		{"a file of a newer format", ve, ve.Error()},
+		{"a file of an object that a repair drops", &logdb.CorruptError{Path: "data/logdb/objects/ab/" + strings.Repeat("ab", 32), Offset: -1,
+			Reason: objectText + "; a repair drops it"}, "data/logdb/objects/ab/" + strings.Repeat("ab", 32) + ": corrupt: " + objectText +
+			"; a repair drops it"},
 		{"a sync that failed", fmt.Errorf("%w: %w", logdb.ErrFailed, pe), pe.Error()},
 		{"a sync that failed, with a cause that is not known", fmt.Errorf("%w: %w", logdb.ErrFailed, errors.New(secret)), "the engine failed"},
 		{"the sentence of an object that has not its hash", errors.New(objectText), objectText},

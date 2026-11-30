@@ -66,11 +66,15 @@ func (m *Maintenance) Update(ctx context.Context, f func(*Tx) error) error {
 
 // Compact writes the state, as r changes it, as the base of a new generation, goes on in it, and removes the old one.
 // If the first segment of the old generation is of the previous version, as it is in the first compaction after an
-// upgrade, it also writes again each file of an object that is of the previous version and whose data has its hash, as
-// this program's version, so that every file of the store is of this version once Compact and Close have returned; it
-// leaves any other file of an object as it is, and touches none if that segment is of this version. A crash leaves the
-// old generation or the new one, never a mix. It waits for a CollectGarbage that runs until ctx ends. An error before
-// the new generation is complete leaves the store in the old one, and usable unless a sync has failed.
+// upgrade, it also writes again each file of an object that is of the previous version, as this program's version, so
+// that every file of the store is of this version once Compact and Close have returned; a generation whose first
+// segment is of the version V has no object file older than V. A file that it cannot write again (it is missing, or
+// cannot be read, or is damaged, or is of a version that is not read, or its data does not have its hash) fails
+// Compact, leaving the old generation, whose first segment is of the previous version still, and the store usable; a
+// repair drops what is damaged. It touches no file of an object if that segment is of this version. A store that has
+// no commit has no generation to make: Compact replaces its first segment if that is of the previous version. A crash
+// leaves the old generation or the new one, never a mix. It waits for a CollectGarbage that runs until ctx ends. An
+// error before the new generation is complete leaves the store in the old one, and usable unless a sync has failed.
 func (m *Maintenance) Compact(ctx context.Context, r Rewrite) error {
 	db := m.db
 	if err := db.turn(ctx); err != nil {

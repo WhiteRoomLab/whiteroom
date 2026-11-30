@@ -3,8 +3,10 @@ package logdb
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -159,6 +161,7 @@ func TestCompactPreviousVersion(t *testing.T) {
 		t.Fatalf("the store has the files of objects %v", files)
 	}
 	target := files[len(files)/2]
+	targetData := objectBodies(v1)[target]
 	cut := func(size func(n int) int) func(t *testing.T, store *simfs.FS) {
 		return func(t *testing.T, store *simfs.FS) {
 			b := fileData(t, store, target)
@@ -172,12 +175,12 @@ func TestCompactPreviousVersion(t *testing.T) {
 			setFile(t, store, target, b)
 		}
 	}
-	// nthOpen fails the n-th Open of the target, once.
-	nthOpen := func(n int) func(t *testing.T, store *simfs.FS) {
+	// nth fails the n-th operation of kind on the target with err, once.
+	nth := func(kind simfs.OpKind, n int, err error) func(t *testing.T, store *simfs.FS) {
 		return func(t *testing.T, store *simfs.FS) {
 			count := 0
-			store.Inject(simfs.Fault{Err: syscall.EIO, Times: 1, Match: func(op simfs.Op) bool {
-				if op.Kind != simfs.OpOpen || op.Path != target {
+			store.Inject(simfs.Fault{Err: err, Times: 1, Match: func(op simfs.Op) bool {
+				if op.Kind != kind || op.Path != target {
 					return false
 				}
 				count++
@@ -185,20 +188,58 @@ func TestCompactPreviousVersion(t *testing.T) {
 			}})
 		}
 	}
+	// corrupt wants damage of the target, which a repair drops.
+	corrupt := func(reason string) func(t *testing.T, err error) {
+		return func(t *testing.T, err error) {
+			var ce *CorruptError
+			if !errors.As(err, &ce) || ce.Path != simPath(target) || ce.Offset != -1 || !strings.Contains(ce.Reason, reason) ||
+				!strings.HasSuffix(ce.Reason, "; a repair drops it") {
+				t.Errorf("Compact returned %v, want damage of %s (%s) that a repair drops", err, target, reason)
+			}
+		}
+	}
+	osError := func(want error) func(t *testing.T, err error) {
+		return func(t *testing.T, err error) {
+			var pe *fs.PathError
+			if !errors.As(err, &pe) || !errors.Is(err, want) {
+				t.Errorf("Compact returned %v, want an error of the OS: %v", err, want)
+			}
+		}
+	}
+	// A file that the pass cannot write again fails the compaction before its base-end: the old generation stays, whose
+	// first segment is of version 1, so that the next compaction looks again. What is damaged is dropped by a repair,
+	// after which the compaction passes; an error that goes away does not need one.
+	const (
+		drops = iota // Salvage plans to drop the file, and a repair makes the compaction pass
+		again        // the error has gone: the next Compact passes
+		stays        // a program that reads the version of the file would pass
+	)
 	for _, c := range []struct {
 		name   string
 		damage func(t *testing.T, store *simfs.FS)
-		whole  bool // the file is whole, and a repair writes it again
+		check  func(t *testing.T, err error)
+		fix    int
 	}{
-		{"a damaged byte in the data", flip(func(n int) int { return n - 1 }), false},
-		{"a damaged byte in the header", flip(func(int) int { return 0 }), false},
-		{"a file a byte too short", cut(func(n int) int { return n - 1 }), false},
-		{"a file that has no whole header", cut(func(int) int { return 10 }), false},
+		{"a damaged byte in the data", flip(func(n int) int { return n - 1 }), corrupt("the data has the hash"), drops},
+		{"a damaged byte in the header", flip(func(int) int { return 0 }), corrupt("not an object of whiteroom's log"), drops},
+		{"a file a byte too short", cut(func(n int) int { return n - 1 }), corrupt("bytes, want"), drops},
+		{"a file that has no whole header", cut(func(int) int { return 10 }), corrupt("short file"), drops},
 		{"a file a byte too long", func(t *testing.T, store *simfs.FS) {
 			setFile(t, store, target, append(fileData(t, store, target), 0))
-		}, false},
-		{"a version that the program does not read", func(t *testing.T, store *simfs.FS) { stampVersion(t, store, target, 3) }, false},
-		{"a missing file", func(t *testing.T, store *simfs.FS) { removeFile(t, store, target) }, false},
+		}, corrupt("bytes, want"), drops},
+		{"a version that the program does not read", func(t *testing.T, store *simfs.FS) { stampVersion(t, store, target, 3) },
+			func(t *testing.T, err error) {
+				var ve *VersionError
+				if !errors.As(err, &ve) || ve.Version != 3 || ve.Known != 2 || !strings.HasSuffix(ve.Path, target) {
+					t.Errorf("Compact returned %v, want a VersionError of the version 3 for %s", err, target)
+				}
+			}, stays},
+		{"a missing file", func(t *testing.T, store *simfs.FS) { removeFile(t, store, target) },
+			func(t *testing.T, err error) {
+				if err == nil || err.Error() != simPath(target)+": missing file" {
+					t.Errorf("Compact returned %v, want the sentence of a missing file for %s", err, target)
+				}
+			}, drops},
 		{"a directory", func(t *testing.T, store *simfs.FS) {
 			removeFile(t, store, target)
 			if err := store.Mkdir(target, 0o700); err != nil {
@@ -207,35 +248,89 @@ func TestCompactPreviousVersion(t *testing.T) {
 			if err := store.SyncDir(path.Dir(target)); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
-		{"a header that cannot be read", nthOpen(1), true},
-		{"data that cannot be read", nthOpen(2), true},
+		}, corrupt("must be a regular file"), drops},
+		{"a file that cannot be looked up", nth(simfs.OpLstat, 1, syscall.EIO), osError(syscall.EIO), again},
+		{"a header that cannot be read", nth(simfs.OpRead, 1, syscall.EIO), osError(syscall.EIO), again},
+		{"data that cannot be read", nth(simfs.OpRead, 2, syscall.EIO), osError(syscall.EIO), again},
+		{"a file that cannot be opened", nth(simfs.OpOpen, 1, syscall.EACCES), osError(fs.ErrPermission), again},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			store := copyFS(v1)
 			c.damage(t, store)
 			before := fileMap(store)
-			compactStore(t, store, o)
-			after := fileMap(store)
-			if got, ok := after[target]; got != before[target] || ok != hasKey(before, target) {
-				t.Errorf("%s changed: %d bytes, then %d", target, len(before[target]), len(got))
-			}
-			for name, v := range engineVersions(store) {
-				if name != target && v != 2 {
-					t.Errorf("%s has the version %d, want 2", name, v)
+			maintain(t, store, o, func(m *Maintenance) error {
+				want := dump(t, m.db)
+				err := m.Compact(ctx, Rewrite{})
+				if err == nil {
+					t.Fatal("Compact succeeded")
 				}
-			}
-			if c.whole {
-				checkRepairsLeftFile(t, store, o, target)
+				c.check(t, err)
+				checkSendable(t, err, targetData)
+				if gen := m.db.cur.Load().gen; gen != 1 {
+					t.Errorf("the store is in the generation %d", gen)
+				}
+				if v := fileVersion(t, store, logNames(t, store)[0]); v != 1 {
+					t.Errorf("the first segment has the version %d", v)
+				}
+				if after := fileMap(store); after[target] != before[target] || hasKey(after, target) != hasKey(before, target) {
+					t.Errorf("%s changed", target)
+				}
+				if got := dump(t, m.db); got != want {
+					t.Errorf("the state after the failed Compact:\n%s\nwant\n%s", got, want)
+				}
+				if err := m.Update(ctx, probe.run); err != nil {
+					t.Fatalf("the Update after the failed Compact: %v", err)
+				}
+				if c.fix != again {
+					return nil
+				}
+				return m.Compact(ctx, Rewrite{})
+			})
+			switch c.fix {
+			case again:
+				checkFilesVersion(t, store, 2)
+				if problems := verifyProblems(t, reopen(t, store, o)); len(problems) != 0 {
+					t.Errorf("Verify finds %v", problems)
+				}
+				return
+			case stays:
 				return
 			}
-			db := reopen(t, store, o)
-			if problems := verifyProblems(t, db); len(problems) != 1 || problems[0].Path != simPath(target) ||
-				strings.Contains(problems[0].Reason, "a repair writes it again") {
-				t.Errorf("Verify finds %d problems: %v", len(problems), problems)
+			got := salvage(t, copyFS(store), o)
+			if len(got.plan.Objects) != 1 || got.plan.Objects[0].Problem.Path != simPath(target) {
+				t.Fatalf("Salvage drops %+v, want %s", got.plan.Objects, target)
 			}
+			if r := repair(t, store, o, RepairOptions{}); r.err != nil || r.res.Dropped != 1 {
+				t.Fatalf("Apply: %v, %+v", r.err, r.res)
+			}
+			compactStore(t, store, o)
+			checkFilesVersion(t, store, 2)
+			checkProblems(t, store, inspect(t, store, o))
 		})
 	}
+
+	// Where the first segment is of the version of the program, the pass does not run, and a file that is damaged is no
+	// reason to fail: Verify reports it, and a repair drops it.
+	t.Run("a damaged file where the first segment is of this version", func(t *testing.T) {
+		store := copyFS(v1)
+		compactStore(t, store, o)
+		flip(func(n int) int { return n - 1 })(t, store)
+		compactStore(t, store, o)
+		db := reopen(t, store, o)
+		if problems := verifyProblems(t, db); len(problems) != 1 || problems[0].Path != simPath(target) {
+			t.Errorf("Verify finds %v", problems)
+		}
+	})
+
+	// A version that is not read is no damage: Salvage refuses the store, and a repair does not drop the file.
+	t.Run("a version that the program does not read in a repair", func(t *testing.T) {
+		store := copyFS(v1)
+		stampVersion(t, store, target, 3)
+		var ve *VersionError
+		if _, err := trySalvage(t, store, o); !errors.As(err, &ve) || ve.Version != 3 {
+			t.Errorf("Salvage: %v", err)
+		}
+	})
 
 	// The first segment of the generation is of the version of the program: no file of an object is looked at, and what
 	// an earlier pass has left is a problem that a repair clears.
@@ -300,7 +395,8 @@ func TestCompactPreviousVersion(t *testing.T) {
 		}
 	})
 
-	// A first segment that the compaction cannot read fails it before it writes a file, with the error of the log.
+	// A first segment that the compaction cannot read fails it before it writes a file, with the error of the log. One of
+	// a version that is not read stops Open, which reads its header, before that.
 	t.Run("a first segment that is refused", func(t *testing.T) {
 		first := logNames(t, v1)[0]
 		for _, c := range []struct {
@@ -308,16 +404,27 @@ func TestCompactPreviousVersion(t *testing.T) {
 			store   *simfs.FS
 			program uint32
 			damage  func(t *testing.T, store *simfs.FS)
+			opens   bool // Open succeeds, and the compaction fails
 		}{
-			{"version 0", v1, 2, func(t *testing.T, store *simfs.FS) { stampVersion(t, store, first, 0) }},
-			{"a version that is not read", v1, 2, func(t *testing.T, store *simfs.FS) { stampVersion(t, store, first, 3) }},
-			{"a damaged header", v1, 2, func(t *testing.T, store *simfs.FS) { flipByte(t, store, first, 20) }},
-			{"version 1 with the program of version 3", mixed, 3, func(*testing.T, *simfs.FS) {}},
+			{"version 0", v1, 2, func(t *testing.T, store *simfs.FS) { stampVersion(t, store, first, 0) }, true},
+			{"a version that is not read", v1, 2, func(t *testing.T, store *simfs.FS) { stampVersion(t, store, first, 3) }, false},
+			{"a damaged header", v1, 2, func(t *testing.T, store *simfs.FS) { flipByte(t, store, first, 20) }, true},
+			{"version 1 with the program of version 3", mixed, 3, func(*testing.T, *simfs.FS) {}, false},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				store := copyFS(c.store)
 				c.damage(t, store)
 				atVersion(c.program, func() {
+					if !c.opens {
+						before := fileMap(store)
+						var ve *VersionError
+						err := Maintain(ctx, store, o, func(*Maintenance) error { return nil })
+						if !errors.As(err, &ve) || !strings.HasSuffix(ve.Path, first) {
+							t.Errorf("Maintain returned %v, want a VersionError for %s", err, first)
+						}
+						checkFilesUnchanged(t, store, before)
+						return
+					}
 					maintain(t, store, o, func(m *Maintenance) error {
 						before := fileMap(store)
 						logErr := m.Events(ctx, func(Event) bool { return true })
@@ -336,29 +443,43 @@ func TestCompactPreviousVersion(t *testing.T) {
 		}
 	})
 
+	// The pass fails the compaction for a file of version 1 that the program of version 3 does not read, and so does
+	// Salvage: only the strict pass of version 2, which writes a file again or fails, keeps such a file from a generation
+	// of version 2. A compaction of the program of version 2 that left it would lock the store.
 	t.Run("a file of version 1 with the program of version 3", func(t *testing.T) {
 		store := copyFS(v1)
 		compactStore(t, store, o)
 		stampVersion(t, store, target, 1)
 		before := fileMap(store)
 		atVersion(3, func() {
-			compactStore(t, store, o)
+			maintain(t, store, o, func(m *Maintenance) error {
+				var ve *VersionError
+				err := m.Compact(ctx, Rewrite{})
+				if !errors.As(err, &ve) || ve.Version != 1 || ve.Known != 3 || !strings.HasSuffix(ve.Path, target) {
+					t.Errorf("Compact returned %v, want a VersionError of the version 1 for %s", err, target)
+				}
+				if gen := m.db.cur.Load().gen; gen != 2 {
+					t.Errorf("the store is in the generation %d", gen)
+				}
+				return nil
+			})
 			if after := fileMap(store); after[target] != before[target] {
 				t.Errorf("%s changed", target)
 			}
+			// The files before it, in the order of the pass, have been written again as version 3.
 			for name, v := range engineVersions(store) {
-				if want := map[bool]uint32{true: 1, false: 3}[name == target]; v != want {
-					t.Errorf("%s has the version %d, want %d", name, v, want)
+				if strings.HasPrefix(name, "objects/") && (v == 1) != (name == target) {
+					t.Errorf("%s has the version %d", name, v)
 				}
 			}
-			if hv := headVersions(t, store); hv != [2]uint32{3, 3} {
-				t.Errorf("head has the versions %v", hv)
+			var ve *VersionError
+			if _, err := trySalvage(t, store, o); !errors.As(err, &ve) || ve.Version != 1 {
+				t.Errorf("Salvage: %v", err)
 			}
 			db, err := Open(store, o)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var ve *VersionError
 			if err := db.Verify(ctx); !errors.As(err, &ve) || ve.Version != 1 || ve.Known != 3 || !strings.HasSuffix(ve.Path, target) {
 				t.Errorf("Verify: %v", err)
 			}
@@ -408,9 +529,10 @@ func verifyProblems(t *testing.T, db *DB) []Problem {
 	return problems
 }
 
-// checkRepairsLeftFile checks, in the store, a file of an object of the version 1 that Compact has left, though it is
-// whole, in a generation of the version 2: it is the one problem of Verify, of Check and of VerifyEach, a *CorruptError
-// that names both versions and the repair; Salvage keeps the object; a repair writes the file again, and nothing is left.
+// checkRepairsLeftFile checks, in the store, a file of an object of the version 1 that a compaction has left, though it
+// is whole, in a generation of the version 2: it is the one problem of Verify, of Check and of VerifyEach, a
+// *CorruptError that names both versions and the repair; Salvage keeps the object, and has the same problem in its
+// Recovery, which is all that it plans; a repair writes the file again, and nothing is left.
 func checkRepairsLeftFile(t *testing.T, store *simfs.FS, o Options, target string) {
 	t.Helper()
 	ctx := context.Background()
@@ -427,17 +549,39 @@ func checkRepairsLeftFile(t *testing.T, store *simfs.FS, o Options, target strin
 	}
 	closeDB(t, db)
 	checkProblems(t, store, inspect(t, store, o), wantProblem{target, -1, reason})
-	if got := salvage(t, copyFS(store), o); !got.plan.Empty() || len(got.plan.Recovery) != 0 {
-		t.Errorf("Salvage plans %+v", got.plan)
+	before := fileMap(store)
+	if got := salvage(t, copyFS(store), o); !got.plan.Empty() || !slices.Equal(got.plan.Recovery, []Problem{{simPath(target), -1, reason}}) {
+		t.Errorf("Salvage plans %+v, want the problem %q of %s in its Recovery only", got.plan, reason, target)
 	}
+	checkFilesUnchanged(t, store, before)
 	if r := repair(t, store, o, RepairOptions{}); r.err != nil || r.res.Dropped != 0 {
 		t.Fatalf("Apply: %v, %+v", r.err, r.res)
 	}
 	checkFilesVersion(t, store, 2)
 	checkProblems(t, store, inspect(t, store, o))
+	if got := salvage(t, copyFS(store), o); !got.plan.Empty() || len(got.plan.Recovery) != 0 {
+		t.Errorf("after the repair, Salvage plans %+v", got.plan)
+	}
 	db = reopen(t, store, o)
 	if problems := verifyProblems(t, db); len(problems) != 0 {
 		t.Errorf("after the repair, VerifyEach finds %v", problems)
+	}
+}
+
+// checkSendable checks that the daemon sends the text of err, the error of a compaction, as it is (the rules of
+// dbserver's safeText): an error of the OS, damage or a version, or the sentence of a missing file, and that no data of
+// the file that it names is in it.
+func checkSendable(t *testing.T, err error, data string) {
+	t.Helper()
+	var pe *fs.PathError
+	var ce *CorruptError
+	var ve *VersionError
+	missing := regexp.MustCompile(`^[^\x00-\x1f"]*/(log|objects|lock)/[^\x00-\x1f"]*: missing file$`)
+	if !errors.As(err, &pe) && !errors.As(err, &ce) && !errors.As(err, &ve) && !missing.MatchString(err.Error()) {
+		t.Errorf("the daemon would not send %q", err)
+	}
+	if strings.Contains(err.Error(), data[:16]) {
+		t.Errorf("%q holds data of the file", err)
 	}
 }
 
@@ -544,4 +688,53 @@ func checkOpensAtVersion3(t *testing.T, store *simfs.FS, o Options) {
 		}
 		closeDB(t, db)
 	})
+}
+
+// TestRepairWritesFileAgain: an error of the OS while a repair writes a file again, which Salvage has read whole, fails
+// Apply before the end of the base: the generation that was kept stays, the store opens in it, and a second repair, with
+// no fault, writes every file again.
+func TestRepairWritesFileAgain(t *testing.T) {
+	o := fuzzOptions
+	v1, _, want1, _ := previousVersionStores(t, o)
+	withFormatVersion(t, 2)
+	files := slices.Sorted(maps.Keys(objectBodies(v1)))
+	target := files[len(files)/2]
+	for _, c := range []struct {
+		name string
+		n    int // the read of the target that fails: Salvage makes the first
+	}{{"the header", 2}, {"the data", 3}} {
+		t.Run(c.name, func(t *testing.T) {
+			store := copyFS(v1)
+			count := 0
+			store.Inject(simfs.Fault{Err: syscall.EIO, Times: 1, Match: func(op simfs.Op) bool {
+				if op.Kind != simfs.OpRead || op.Path != target {
+					return false
+				}
+				count++
+				return count == c.n
+			}})
+			before := fileMap(store)
+			r := repair(t, store, o, RepairOptions{})
+			var pe *fs.PathError
+			if !errors.As(r.err, &pe) || !errors.Is(r.err, syscall.EIO) || !r.plan.Empty() {
+				t.Fatalf("Apply: %v, plan %+v, want an error of the OS and nothing to drop", r.err, r.plan)
+			}
+			if after := fileMap(store); after[target] != before[target] {
+				t.Errorf("%s changed", target)
+			}
+			db := reopen(t, store, o)
+			if got := db.Recovery(); got.Generation != 1 {
+				t.Errorf("the store opens in %+v, want the generation 1", got)
+			}
+			if got := stateOf(t, db); got != want1 {
+				t.Errorf("the state:\n%s\nwant\n%s", got, want1)
+			}
+			closeDB(t, db)
+			if r := repair(t, store, o, RepairOptions{}); r.err != nil || r.res.Dropped != 0 {
+				t.Fatalf("the second Apply: %v, %+v", r.err, r.res)
+			}
+			checkFilesVersion(t, store, 2)
+			checkProblems(t, store, inspect(t, store, o))
+		})
+	}
 }

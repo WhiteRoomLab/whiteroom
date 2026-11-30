@@ -3,6 +3,7 @@ package dbserver
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -660,6 +661,83 @@ func TestRepairRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.auditView().checkChains(t)
+}
+
+// TestRepairPreviousVersionFile: a file of an object of the previous format version in a generation whose first segment is
+// of this version, which a compaction of an earlier program left, is damage that nothing in the store shows: the repair
+// lists it, so that it has something to do, and -apply takes the copy and writes the file again, and the store verifies.
+// Without Apply nothing changes. The test must not run in parallel with another that opens a store: it raises the
+// format version of the engine, and restores it after the fixture has closed the server.
+func TestRepairPreviousVersionFile(t *testing.T) {
+	t.Cleanup(logdb.SetFormatVersion(2))
+	f := newFixture(t, func(o *Options) { o.Log.CheckpointBytes = -1 })
+	data := []byte(strings.Repeat("an object that is stored in a file ", 12))
+	hash := sha256.Sum256(data)
+	f.update(func(tx *logdb.Tx) {
+		if _, err := tx.PutObject(data); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := f.srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("logdb/objects/%x/%x", hash[:1], hash)
+	version := func() uint32 {
+		t.Helper()
+		file, err := f.fs.OpenFile(name, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = file.Close() }()
+		var b [4]byte
+		if _, err := file.ReadAt(b[:], 8); err != nil {
+			t.Fatal(err)
+		}
+		return binary.LittleEndian.Uint32(b[:])
+	}
+	if v := version(); v != 2 {
+		t.Fatalf("the file of the object has the version %d, want 2", v)
+	}
+	file, err := f.fs.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt(binary.LittleEndian.AppendUint32(nil, 1), 8); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(file.Sync(), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	s := &auditStore{fixture: f}
+	before := worldFiles(f.fs)
+	counted := f.fs.Counted()
+
+	shown, keep, err := s.repair(RepairOptions{})
+	if err != nil || shown.Things() != 1 || len(shown.Plan.Recovery) != 1 || !shown.Plan.Empty() || shown.Applied {
+		t.Fatalf("Repair() = %+v, %v, want the one file as the one thing to do", shown, err)
+	}
+	if p := shown.Plan.Recovery[0]; p.Path != "data/"+name || p.Offset != -1 ||
+		p.Reason != "format version 1, older than the first segment of its generation (2): a repair writes it again" {
+		t.Errorf("the problem is %+v", p)
+	}
+	if n := f.fs.Counted(); n != counted || !maps.Equal(worldFiles(f.fs), before) || keep.Counted() != 0 || version() != 1 {
+		t.Errorf("Repair() without Apply changed something")
+	}
+
+	rep, keep := s.apply(RepairOptions{})
+	if !rep.Applied || rep.Kept == "" || rep.Things() != 1 || keep.Counted() == 0 {
+		t.Errorf("Repair(Apply) = %+v, want the copy taken and the file written again", rep)
+	}
+	if v := version(); v != 2 {
+		t.Errorf("after the repair the file has the version %d, want 2", v)
+	}
+	if again, _, err := s.repair(RepairOptions{}); err != nil || again.Things() != 0 {
+		t.Errorf("the second repair = %+v, %v, want nothing to repair", again, err)
+	}
+	f.open()
+	if err := f.db().Verify(t.Context()); err != nil {
+		t.Errorf("Verify after the repair: %v", err)
+	}
 }
 
 // forged makes the next commit with an activity record that dbwire.ReadRecordID refuses but that chains: the record that comes

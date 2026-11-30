@@ -124,6 +124,17 @@ func upgradeScenarios() []upgradeScenario {
 			steps: steps,
 		}, true},
 		{scenario{name: "empty-last", setup: emptyLastStore, steps: steps}, true},
+		{scenario{
+			name: "no-commit-compact",
+			setup: func(t *testing.T, o Options) (*simfs.FS, *model) {
+				fsys, m := newBase(t, o)
+				checkUpgradeBase(t, fsys, 1, false)
+				return fsys, m
+			},
+			// Compact replaces the segment of a store that has no commit, and the Updates after it find it replaced.
+			steps: []step{openStep(), {name: "compact", kind: stepCompact}, updateStep("first", upgradeFirst),
+				updateStep("second", upgradeSecond), closeStep()},
+		}, true},
 	}
 }
 
@@ -257,6 +268,12 @@ func TestCrashUpgradeStep(t *testing.T) {
 						if err := checkReader(fsys.Crash(cm), got); err != nil {
 							fail("%v\nrecovery: %+v", err, db.Recovery())
 						}
+						if c.sc.name == "no-commit-compact" {
+							// The first segment is the old one or the new one, whole: the replacement is a rename.
+							if first := logNames(t, crashed)[0]; fileVersion(t, crashed, first) != 1 && fileVersion(t, crashed, first) != 2 {
+								fail("the first segment has the version %d", fileVersion(t, crashed, first))
+							}
+						}
 						if err := checkContinues(db, crashed, c.o, got); err != nil {
 							fail("%v\nrecovery: %+v", err, db.Recovery())
 						}
@@ -284,11 +301,11 @@ func upgradeFaults(c *cleanRun, op simfs.Op) []namedFault {
 }
 
 // upgradeStops reports whether the fault f at op, an operation of the run of the scenario sc, stops the store. It is
-// stopsStore, except that the sync of the directory of the store in an Update is that of the version step, which stops
-// the store: the other ones are those of checkpoints.
+// stopsStore, except that the sync of the directory of the store in an Update or a Compact is that of the version step,
+// which stops the store: the other ones are those of checkpoints.
 func upgradeStops(sc *scenario, c *cleanRun, op simfs.Op, f namedFault) bool {
 	kind := sc.steps[c.stepOf(op.N)].kind
-	if op.Kind == simfs.OpSyncDir && op.Path == "." && kind == stepUpdate {
+	if op.Kind == simfs.OpSyncDir && op.Path == "." && (kind == stepUpdate || kind == stepCompact) {
 		return true
 	}
 	return stopsStore(c, op, f) && kind != stepOpen
@@ -353,8 +370,8 @@ func TestUpgradeStepFailures(t *testing.T) {
 			continue
 		}
 		for i := range p.cases {
-			if p.cases[i].sc.replaces {
-				bases = append(bases, &p.cases[i])
+			if c := &p.cases[i]; c.sc.replaces && c.sc.name != "no-commit-compact" {
+				bases = append(bases, c)
 			}
 		}
 	}

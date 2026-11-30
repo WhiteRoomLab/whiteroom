@@ -87,7 +87,8 @@ func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*seg
 }
 
 // baseVersion returns the version of the first segment of the generation gen, which the compaction or Create that made
-// the generation wrote after it had written, as that version, every file of an object that it could read.
+// the generation wrote after it had written every file of an object that it keeps as that version, or failed: no file of
+// an object of the generation is older than this.
 func (db *DB) baseVersion(gen genNum) (uint32, error) {
 	b, err := db.handles.readPrefix(gen, 1, segHeaderSize)
 	if err != nil {

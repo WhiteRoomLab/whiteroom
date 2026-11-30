@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -750,8 +751,10 @@ func TestTooOldVersion(t *testing.T) {
 	}{
 		{"the last segment", segments[len(segments)-1], false, refuse(segments[len(segments)-1], all...)},
 		{"the first segment", segments[0], true, refuse(segments[0], all...)},
-		// Open does not read the segments before that of the checkpoint: Check and Salvage do.
-		{"a segment before the checkpoint's", segments[0], false, refuse(segments[0], "Salvage")},
+		// Open reads the header of segment 1, which bounds the versions of the rest, but not the other segments before
+		// that of the checkpoint: Check and Salvage do.
+		{"the first segment before the checkpoint's", segments[0], false, refuse(segments[0], all...)},
+		{"a segment before the checkpoint's", segments[1], false, refuse(segments[1], "Salvage")},
 		{"the checkpoint", "checkpoint", false, refuse("checkpoint", all...)},
 		// Neither a reader that no writer runs beside nor Backup reads head.
 		{"head", "head", false, refuse("head", "Open", "OpenReader beside a writer", "Salvage")},
@@ -1057,5 +1060,404 @@ func TestHeadBothSlotsReaders(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestFirstSegmentVersion: a checkpoint lets Open skip the segments before its own, but the header of segment 1 bounds the
+// versions of all of them (they never decrease within a generation), so a program that does not read segment 1 refuses the
+// store before it writes anything: the program of version 2 may open a store of version 1, write one Update and close it,
+// without compacting, and the program of version 3 must not take it from there. The program of version 2 still opens and
+// compacts it, and then the program of version 3 opens it.
+func TestFirstSegmentVersion(t *testing.T) {
+	ctx := context.Background()
+	o := fuzzOptions
+	v1, db := newSim(t, o)
+	for i := 1; i <= 8; i++ {
+		change(t, db, i)
+	}
+	closeDB(t, db)
+	segments := logNames(t, v1)
+	if len(segments) < 4 {
+		t.Fatalf("the store has the segments %v", segments)
+	}
+	store := copyFS(v1)
+	atVersion(2, func() {
+		db := reopen(t, store, o)
+		change(t, db, 21)
+		closeDB(t, db)
+	})
+	after := logNames(t, store)
+	if len(after) != len(segments)+1 || fileVersion(t, store, after[0]) != 1 || fileVersion(t, store, after[len(after)-1]) != 2 ||
+		fileVersion(t, store, "checkpoint") != 2 {
+		t.Fatalf("the store has the segments %v and a checkpoint of version %d", after, fileVersion(t, store, "checkpoint"))
+	}
+	want := stateAfterOpenAt(t, 2, store, o)
+
+	all := []string{"Open", "OpenReader", "OpenReader beside a writer", "Backup", "Salvage"}
+	atVersion(3, func() {
+		checkVersionRefusals(t, store, o, 1, 3, refuse(segments[0], all...), segments[0])
+	})
+	atVersion(2, func() { compactStore(t, store, o) })
+	checkFilesVersion(t, store, 2)
+	atVersion(3, func() {
+		db, err := Open(store, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := stateOf(t, db); got != want {
+			t.Errorf("the state with the program of version 3:\n%s\nwant\n%s", got, want)
+		}
+		if err := db.Verify(ctx); err != nil {
+			t.Errorf("Verify with the program of version 3: %v", err)
+		}
+		closeDB(t, db)
+	})
+
+	// Only a version that is not read stops Open there: damage of the header, which Verify and Check report, does not,
+	// as before, and neither does a segment that has gone.
+	t.Run("damage of the first segment", func(t *testing.T) {
+		store := copyFS(v1)
+		flipByte(t, store, segments[0], 20)
+		for _, e := range entryPoints() {
+			if e.name == "Salvage" {
+				continue
+			}
+			if err := e.err(t, copyFS(store), o); err != nil {
+				t.Errorf("%s: %v", e.name, err)
+			}
+		}
+		var ce *CorruptError
+		if err := reopen(t, store, o).Verify(ctx); !errors.As(err, &ce) || !strings.HasSuffix(ce.Path, segments[0]) {
+			t.Errorf("Verify: %v, want damage in %s", err, segments[0])
+		}
+	})
+}
+
+// stateAfterOpenAt is stateAfterOpen with the program of version v.
+func stateAfterOpenAt(t *testing.T, v uint32, store *simfs.FS, o Options) string {
+	t.Helper()
+	var state string
+	atVersion(v, func() { state = stateAfterOpen(t, copyFS(store), o) })
+	return state
+}
+
+// TestCompactEmptyStore: a store that has no commit, as whiteroom-db init leaves one, has no generation to compact, but
+// its first segment, of the previous version, would stop the next release, as the Open of the program of version 3 reads
+// it: Compact replaces it, as the first Update would, and does nothing when it is of the version of the program.
+func TestCompactEmptyStore(t *testing.T) {
+	ctx := context.Background()
+	o := fuzzOptions
+	v1, db := newSim(t, o)
+	closeDB(t, db)
+	checkUpgradeBase(t, v1, 1, false)
+	first := logNames(t, v1)[0]
+
+	// A repair of the program of version 1 makes the generation 2, whose first segment has its end record.
+	generation2 := copyFS(v1)
+	if r := repair(t, generation2, o, RepairOptions{}); r.err != nil {
+		t.Fatal(r.err)
+	}
+	if names := logNames(t, generation2); len(names) != 1 || fileVersion(t, generation2, names[0]) != 1 || fileSize(t, generation2, names[0]) <= segHeaderSize {
+		t.Fatalf("the store has the segments %v", names)
+	}
+
+	t.Run("the same version", func(t *testing.T) {
+		store := copyFS(v1)
+		maintain(t, store, o, func(m *Maintenance) error {
+			before := fileMap(store)
+			if err := m.Compact(ctx, Rewrite{}); err != nil {
+				t.Error(err)
+			}
+			checkFilesUnchanged(t, store, before)
+			return nil
+		})
+	})
+
+	// Open and Close of the program of version 2 change head only: the program of version 3 refuses what is left.
+	opened := copyFS(v1)
+	atVersion(2, func() { closeDB(t, reopen(t, opened, o)) })
+	atVersion(3, func() {
+		var ve *VersionError
+		if _, err := Open(copyFS(opened), o); !errors.As(err, &ve) || ve.Version != 1 || ve.Known != 3 || !strings.HasSuffix(ve.Path, first) {
+			t.Errorf("Open with the program of version 3: %v, want a VersionError of the version 1 for %s", err, first)
+		}
+	})
+
+	withFormatVersion(t, 2)
+	t.Run("the previous version", func(t *testing.T) {
+		store := copyFS(opened)
+		h, _ := frames(t, store, first)
+		maintain(t, store, o, func(m *Maintenance) error {
+			if err := m.Compact(ctx, Rewrite{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.db.seg.version; got != 2 || m.db.cur.Load().seq != 0 {
+				t.Errorf("the segment of the writer has the version %d", got)
+			}
+			// The Update after it finds a segment of this version: it makes no other.
+			change(t, m.db, 1)
+			return nil
+		})
+		for _, name := range logNames(t, store) {
+			if v := fileVersion(t, store, name); v != 2 {
+				t.Errorf("%s has the version %d", name, v)
+			}
+		}
+		if got, _ := frames(t, store, first); got.version != 2 || got.salt == h.salt || got.gen != h.gen || got.index != h.index ||
+			got.firstSeq != h.firstSeq {
+			t.Errorf("the header is %+v, was %+v: want the version 2 and a new salt", got, h)
+		}
+		if temps := tempSegments(store); len(temps) != 0 {
+			t.Errorf("Compact left %v", temps)
+		}
+		atVersion(3, func() {
+			db, err := Open(copyFS(store), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			if err := db.Verify(ctx); err != nil {
+				t.Errorf("Verify with the program of version 3: %v", err)
+			}
+		})
+	})
+
+	// A generation after the first that has no commit has a record in its first segment, which Compact does not replace.
+	t.Run("a generation that has a record", func(t *testing.T) {
+		maintain(t, generation2, o, func(m *Maintenance) error {
+			before := fileMap(generation2)
+			if err := m.Compact(ctx, Rewrite{}); err != nil {
+				t.Error(err)
+			}
+			checkFilesUnchanged(t, generation2, before)
+			return nil
+		})
+	})
+}
+
+// trackFS counts, by name, the files that it has opened and that are not closed, and makes a read of one of them wait.
+type trackFS struct {
+	vfs.FS
+	mu      sync.Mutex
+	open    map[string]int
+	files   []*trackFile
+	reached chan struct{} // closed by the first read that waits
+	release chan struct{} // the waiting read goes on when it is closed
+}
+
+type trackFile struct {
+	vfs.File
+	fs     *trackFS
+	name   string
+	closed bool // guarded by fs.mu
+	armed  atomic.Bool
+}
+
+func newTrackFS(fsys vfs.FS) *trackFS {
+	return &trackFS{FS: fsys, open: map[string]int{}, reached: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (f *trackFS) Open(name string) (vfs.File, error) {
+	file, err := f.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.open[name]++
+	tf := &trackFile{File: file, fs: f, name: name}
+	f.files = append(f.files, tf)
+	return tf, nil
+}
+
+func (f *trackFile) Close() error {
+	f.fs.mu.Lock()
+	f.fs.open[f.name]--
+	f.closed = true
+	f.fs.mu.Unlock()
+	return f.File.Close()
+}
+
+// ReadAt waits, once, if arm has marked the file, unless it reads nothing.
+func (f *trackFile) ReadAt(b []byte, off int64) (int, error) {
+	if len(b) > 0 && f.armed.CompareAndSwap(true, false) {
+		close(f.fs.reached)
+		<-f.fs.release
+	}
+	return f.File.ReadAt(b, off)
+}
+
+// arm makes the first read of the first non-empty buffer of a file that is open now, and is the segment name, wait.
+func (f *trackFS) arm(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, tf := range f.files {
+		if tf.name == name && !tf.closed {
+			tf.armed.Store(true)
+		}
+	}
+}
+
+func (f *trackFS) count(prefix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for name, c := range f.open {
+		if strings.HasPrefix(name, prefix) {
+			n += c
+		}
+	}
+	return n
+}
+
+// emptyStore makes a store that has no commit, with the program of version 1.
+func emptyStore(t *testing.T) *simfs.FS {
+	t.Helper()
+	store, db := newSim(t, fuzzOptions)
+	closeDB(t, db)
+	return store
+}
+
+// TestReaderKeepsTailHandle: a reader whose tail is a segment with no record read does not close the file that it has
+// open for it when it refreshes: a View, Events or Verify that has read the file goes on reading it, whether the writer
+// replaces the segment meanwhile or not. After a replacement the old file stays open, for those that read it, until the
+// reader is closed.
+func TestReaderKeepsTailHandle(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name    string
+		replace bool
+		read    func(rd *DB) error
+	}{
+		{"Verify", false, func(rd *DB) error { return rd.Verify(ctx) }},
+		{"Events", false, func(rd *DB) error { return rd.Events(ctx, func(Event) bool { return true }) }},
+		{"Verify, the writer replaces the segment", true, func(rd *DB) error { return rd.Verify(ctx) }},
+		{"Events, the writer replaces the segment", true, func(rd *DB) error { return rd.Events(ctx, func(Event) bool { return true }) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := emptyStore(t)
+			first := logNames(t, store)[0]
+			track := newTrackFS(store)
+			rd := openReader(t, track, Options{})
+			withFormatVersion(t, 2)
+			if err := rd.View(ctx, func(*Tx) error { return nil }); err != nil { // it has the file open from now on
+				t.Fatal(err)
+			}
+			track.arm(first)
+			done := make(chan error, 1)
+			go func() { done <- c.read(rd) }()
+			wait(t, track.reached, "read of the first segment")
+			if c.replace {
+				db := reopen(t, store, fuzzOptions)
+				change(t, db, 1)
+			}
+			if err := rd.View(ctx, func(*Tx) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			close(track.release)
+			if err := wait(t, done, "read"); err != nil {
+				t.Errorf("the read that began before the refresh: %v", err)
+			}
+			if c.replace && dump(t, rd) == "" {
+				t.Error("the reader has not seen the commit")
+			}
+		})
+	}
+
+	// The open files of the tail stay bounded: the refreshes that find the same file open none that stays, and each
+	// replacement leaves the old file open, once, until Close.
+	t.Run("open files", func(t *testing.T) {
+		store := emptyStore(t)
+		first := logNames(t, store)[0]
+		track := newTrackFS(store)
+		rd := openReader(t, track, Options{})
+		withFormatVersion(t, 2)
+		view := func() {
+			t.Helper()
+			if err := rd.View(ctx, func(*Tx) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		view()
+		base := track.count("log/")
+		if base != 1 {
+			t.Fatalf("the reader has %d segments open, want its tail", base)
+		}
+		for range 300 {
+			view()
+		}
+		if n := track.count("log/"); n != base {
+			t.Fatalf("after 300 refreshes the reader has %d files open, want %d", n, base)
+		}
+		for i := 1; i <= 4; i++ {
+			// The writer replaces the segment again, as a Compact or an Update of a program of the next version would.
+			w := reopen(t, store, fuzzOptions)
+			if err := w.replaceSegment(); err != nil {
+				t.Fatal(err)
+			}
+			closeDB(t, w)
+			for range 20 {
+				view()
+			}
+			if n := track.count("log/"); n != base+i {
+				t.Fatalf("after %d replacements the reader has %d files open, want %d", i, n, base+i)
+			}
+		}
+		if h, _ := frames(t, store, first); h.version != 2 {
+			t.Fatalf("the segment has the version %d", h.version)
+		}
+		closeDB(t, rd)
+		if n := track.count(""); n != 0 {
+			t.Errorf("after Close the reader has %d files open", n)
+		}
+	})
+}
+
+// TestReaderTailConcurrent runs Events, Verify and Views of one reader at once, while its tail is a segment with no
+// record, and then while a writer of version 2 replaces it and commits.
+func TestReaderTailConcurrent(t *testing.T) {
+	ctx := context.Background()
+	store := emptyStore(t)
+	withFormatVersion(t, 2)
+	rd := openReader(t, store, Options{})
+	var stop atomic.Bool
+	var rounds atomic.Int64
+	errs := make(chan error, 8)
+	var wg sync.WaitGroup
+	for _, read := range []func() error{
+		func() error { return rd.Verify(ctx) },
+		func() error { return rd.Events(ctx, func(Event) bool { return true }) },
+		func() error { return rd.View(ctx, func(*Tx) error { return nil }) },
+		func() error { return rd.View(ctx, func(*Tx) error { return nil }) },
+	} {
+		wg.Go(func() {
+			for !stop.Load() {
+				if err := read(); err != nil {
+					errs <- err
+					return
+				}
+				rounds.Add(1)
+			}
+		})
+	}
+	until := func(n int64) {
+		for rounds.Load() < n && len(errs) == 0 {
+			runtime.Gosched()
+		}
+	}
+	until(200)
+	db := reopen(t, store, fuzzOptions)
+	for i := 1; i <= 3; i++ {
+		change(t, db, i)
+		until(rounds.Load() + 100)
+	}
+	stop.Store(true)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if got, want := dump(t, rd), dump(t, db); got != want || got == "" {
+		t.Errorf("the reader has:\n%s\nwant\n%s", got, want)
 	}
 }

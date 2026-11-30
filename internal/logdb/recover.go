@@ -66,15 +66,24 @@ func entryError(p string, err error, dir bool) error {
 }
 
 func checkType(p string, mode fs.FileMode, dir bool) error {
-	switch {
-	case mode&fs.ModeSymlink != 0:
-		return fmt.Errorf("%s: symbolic links are not allowed", p)
-	case dir && !mode.IsDir():
-		return fmt.Errorf("%s: must be a directory", p)
-	case !dir && !mode.IsRegular():
-		return fmt.Errorf("%s: must be a regular file", p)
+	if reason := typeProblem(mode, dir); reason != "" {
+		return fmt.Errorf("%s: %s", p, reason)
 	}
 	return nil
+}
+
+// typeProblem says why a file of the mode mode is not the directory, or the regular file, that the engine wants, or
+// returns "".
+func typeProblem(mode fs.FileMode, dir bool) string {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		return "symbolic links are not allowed"
+	case dir && !mode.IsDir():
+		return "must be a directory"
+	case !dir && !mode.IsRegular():
+		return "must be a regular file"
+	}
+	return ""
 }
 
 // segFile is a segment in log/.
@@ -335,9 +344,33 @@ func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 		r.info.Checkpoint = "used"
 	}
 	slices.Reverse(r.info.IgnoredGenerations)
+	if err := checkFirstSegment(fsys, r.st.gen); err != nil {
+		return nil, err
+	}
 	r.st.segments = r.seg.index.count()
 	r.info.Generation, r.info.Seq = uint64(r.st.gen), uint64(r.st.seq)
 	return r, nil
+}
+
+// checkFirstSegment returns the VersionError of the header of segment 1 of the generation gen, which recovery chose, or
+// nil. Damage of the header, or of the file, is for the scan and for Verify, Check and Salvage to report, but a read
+// that fails fails Open, as any read does. A checkpoint lets recovery skip the segments before its own, and the version
+// of segment 1 bounds the others: versions never decrease within a generation, and no object file of it is older than
+// segment 1. So a version that is not read stops here, before anything is written.
+func checkFirstSegment(fsys vfs.FS, gen genNum) error {
+	name := segName(gen, 1)
+	b, err := readPrefix(fsys, name, segHeaderSize)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, io.ErrUnexpectedEOF):
+		return nil
+	case err != nil:
+		return err
+	}
+	var ve *VersionError
+	if _, err := parseSegHeader(path.Join(fsys.Name(), name), b, gen, 1); errors.As(err, &ve) {
+		return err
+	}
+	return nil
 }
 
 // recover replays the generation g, from the checkpoint ck if it is of g and pairs with the log, and reports whether

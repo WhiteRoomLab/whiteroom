@@ -27,11 +27,12 @@ var baseBytes = 4 << 20
 // compact writes the state, as r changes it, as the base of a new generation, goes on in that generation, and removes
 // the old one. If the first segment of the old generation is not of this program's version, as it is not in the first
 // compaction after an upgrade, it writes again, before the base-end, the files of the objects that it keeps that are of
-// the previous version; else it touches no file of an object. The caller holds sem, and no other process uses the
-// store. A crash at any point leaves the old generation, with the new one incomplete, or the new one complete, which
-// Open then takes. An error before the base-end is written leaves the store in the old generation and usable, unless a
-// sync failed; from its WriteAt on, an error stops the store, as a failed sync does: whether the new generation is
-// complete is then not known.
+// the previous version, and fails, leaving the old generation, if it cannot; else it touches no file of an object.
+// A store that has no commit has no new generation to make: its first segment is replaced, if it is of the previous
+// version. The caller holds sem, and no other process uses the store. A crash at any point leaves the old generation,
+// with the new one incomplete, or the new one complete, which Open then takes. An error before the base-end is written
+// leaves the store in the old generation and usable, unless a sync failed; from its WriteAt on, an error stops the
+// store, as a failed sync does: whether the new generation is complete is then not known.
 func (db *DB) compact(ctx context.Context, r Rewrite) error {
 	switch {
 	case db.closed.Load():
@@ -44,9 +45,15 @@ func (db *DB) compact(ctx context.Context, r Rewrite) error {
 	}
 	old := db.cur.Load()
 	if old.seq == 0 {
-		return nil // nothing to keep, and no checkpoint of it
+		// Nothing to keep, and no checkpoint of it. A first segment of the previous version, which only a writer's
+		// first commit would replace, goes now: the next release refuses it.
+		if db.seg.version != currentVersion() && db.seg.records == 0 {
+			return db.replaceSegment()
+		}
+		return nil
 	}
-	// The first segment is read before anything is written: readLog fails the same way if it is refused.
+	// The first segment is read before anything is written: readLog fails the same way if it is refused. A generation
+	// whose first segment is of the version V has no object file older than V, so that is all that the pass needs to know.
 	base, err := db.baseVersion(old.gen)
 	if err != nil {
 		return err
@@ -218,8 +225,8 @@ func (c *compaction) tableIDs() []uint32 {
 // addObjects adds the objects that c.r keeps: those in records with their data, which it reads from the old segments
 // and checks, so that a damaged byte does not get a valid CRC in the new generation; those in files with their size.
 // If c.files, a file of the previous version, whose data has its hash, is written again as this program's version, and
-// the directories that this changes are synced once. Any other file stays as it is, whatever is wrong with it: Verify
-// reports it, and a repair writes it again if it can.
+// the directories that this changes are synced once; any other file that is not of this version fails it. So a
+// generation whose first segment is of the version V has no object file older than V, which Verify and Salvage rely on.
 func (c *compaction) addObjects(ctx context.Context) error {
 	var err error
 	var dirs []string // in ascending order, as the hashes are
@@ -265,17 +272,15 @@ func (c *compaction) addObjects(ctx context.Context) error {
 	return nil
 }
 
-// upgradeObjectFile writes the file of the object hash again, as this program's version, if it is of the version before
-// and its data has the hash, and returns its directory; it returns "" if it leaves the file as it is, which it does for
-// every file that it cannot read or check.
+// upgradeObjectFile writes the file of the object hash again, as this program's version, if it is of the version
+// before, and returns its directory; it returns "" for a file of this program's version. Any other file fails the
+// compaction, before its base-end, with the error of previousObjectFile, so that no file of the version before is
+// carried into a generation whose first segment is of this version.
 func (c *compaction) upgradeObjectFile(hash [32]byte, size int64) (string, error) {
 	db := c.db
-	if v, err := db.objectFileVersion(hash); err != nil || v == currentVersion() {
-		return "", nil
-	}
-	data, err := db.readObjectFile(hash, size)
-	if err != nil || sha256.Sum256(data) != hash {
-		return "", nil
+	data, old, err := db.previousObjectFile(hash, size)
+	if err != nil || !old {
+		return "", err
 	}
 	name := objName(hash)
 	if err := db.writeObjectFile(name, data); err != nil {

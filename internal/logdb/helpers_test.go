@@ -348,9 +348,7 @@ func readHeadFile(t *testing.T, fsys vfs.FS) headSlot {
 // setFormatVersion makes v the version of this program until the function that it returns is called. It is for loops
 // that change the version in each turn; withFormatVersion is for a test.
 func setFormatVersion(v uint32) (restore func()) {
-	old := formatOverride
-	formatOverride = v
-	return func() { formatOverride = old }
+	return SetFormatVersion(v)
 }
 
 // withFormatVersion makes v the version of this program until the test ends. The test must not be parallel, and

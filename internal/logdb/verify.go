@@ -137,12 +137,18 @@ func (db *DB) verifyObjects(ctx context.Context, st *state, found func(Problem, 
 		}
 		if berr == nil && loc.placement != placeInline && version < base {
 			p, _ := db.objectPlace(st.gen, hash, loc)
-			reason := fmt.Sprintf("format version %d, older than the first segment of its generation (%d): a repair writes it again", version, base)
+			reason := leftReason(version, base)
 			return found(Problem{Path: p, Offset: -1, Reason: reason}, &CorruptError{Path: p, Offset: -1, Reason: reason})
 		}
 		return true
 	})
 	return err
+}
+
+// leftReason says why a file of an object of the version version, whose data has its hash, is a problem in a generation
+// whose first segment is of the version base: a compaction left it, and a repair writes it again.
+func leftReason(version, base uint32) string {
+	return fmt.Sprintf("format version %d, older than the first segment of its generation (%d): a repair writes it again", version, base)
 }
 
 // objectPlace returns the file that has the data of the object hash, which is at loc, and the offset of the data in it,
