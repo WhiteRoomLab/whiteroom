@@ -497,6 +497,7 @@ type scan struct {
 	read     readFunc
 	limit    *headSlot
 	baseOnly bool
+	tail     bool // g.segs[0] is a reader's tail, whose header was valid: it is never a torn new segment
 }
 
 // replayed is what a scan has found in a generation.
@@ -551,7 +552,8 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 		}
 		h, err = parseSegHeader(p, b, sc.g.gen, s.index)
 		var ce *CorruptError
-		if sc.limit == nil && last && errors.As(err, &ce) && allZero(b[min(len(b), segHeaderSize):]) && (s.index > 1 || q.base) {
+		if sc.limit == nil && last && (!sc.tail || i != 0) && errors.As(err, &ce) && allZero(b[min(len(b), segHeaderSize):]) &&
+			(s.index > 1 || q.base) {
 			// A crash while the segment was begun: no record was in it.
 			out.remove = s.name
 			return nil

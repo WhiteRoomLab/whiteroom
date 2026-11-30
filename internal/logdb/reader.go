@@ -235,7 +235,13 @@ func (rd *reader) scan(db *DB, cur *state, g generation, lim *headSlot) (*state,
 		}}
 	h := segHeader{version: rd.tail.version, gen: cur.gen, index: rd.tail.index, firstSeq: rd.tail.firstSeq,
 		salt: rd.tail.salt}
-	out, err := sc.run(0, h, rd.tail.end, nil)
+	off := rd.tail.end
+	if off == segHeaderSize {
+		// A segment with no record read may have been replaced by the writer: read its header again, from a new file.
+		db.handles.drop(cur.gen, rd.tail.index)
+		h, off, sc.tail = segHeader{}, 0, true
+	}
+	out, err := sc.run(0, h, off, nil)
 	keep := rd.tail.index
 	if err == nil {
 		keep = out.seg.index

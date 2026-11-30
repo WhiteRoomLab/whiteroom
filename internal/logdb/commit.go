@@ -95,6 +95,18 @@ func (db *DB) commit(tx *Tx) error {
 	if err := db.hook("update:objects"); err != nil {
 		return err
 	}
+	if db.seg.version != currentVersion() {
+		// The first record after an upgrade goes in a segment of this program's version, never in an older one.
+		var err error
+		if db.seg.records > 0 {
+			err = db.rollover(seq)
+		} else {
+			err = db.replaceSegment()
+		}
+		if err != nil {
+			return err
+		}
+	}
 	n := int64(frameLen(len(body)))
 	if db.seg.records > 0 && int64(db.seg.end)+n > db.o.SegmentBytes {
 		if err := db.rollover(seq); err != nil {
@@ -220,7 +232,8 @@ func (db *DB) writeObjectFile(name string, data []byte) error {
 }
 
 // rollover goes on in a new segment, whose first record has the sequence number first. Its header and its name are
-// durable before a record goes in it. The file of the old segment stays open for reads.
+// durable before a record goes in it. The file of the old segment stays open for reads. It is also how a store of the
+// previous version goes on, in a segment of this program's version.
 func (db *DB) rollover(first seqNum) error {
 	seg, err := createSegment(db.fsys, db.seg.gen, db.seg.index+1, first)
 	if err != nil {
