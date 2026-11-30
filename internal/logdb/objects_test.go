@@ -124,7 +124,7 @@ func objectFiles(fsys *simfs.FS) map[string]string {
 }
 
 func objectFile(data []byte) string {
-	return string(appendObjHeader(nil)) + string(data)
+	return string(appendObjHeader(nil, currentVersion())) + string(data)
 }
 
 func temps(fsys *simfs.FS) []string {

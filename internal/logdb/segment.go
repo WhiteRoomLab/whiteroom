@@ -14,6 +14,7 @@ import (
 type segment struct {
 	f        vfs.File
 	name     string // in the engine's directory
+	version  uint32 // of its header
 	gen      genNum
 	index    segNum
 	firstSeq seqNum
@@ -65,13 +66,13 @@ func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*seg
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
 	}
-	s := &segment{name: segName(gen, index), gen: gen, index: index, firstSeq: firstSeq,
+	s := &segment{name: segName(gen, index), version: currentVersion(), gen: gen, index: index, firstSeq: firstSeq,
 		salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
 	f, err := fsys.OpenFile(s.name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	h := segHeader{gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
+	h := segHeader{version: s.version, gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
 	if err := writeAt(f, appendSegHeader(nil, h), 0); err != nil {
 		_ = f.Close()
 		_ = fsys.Remove(s.name)

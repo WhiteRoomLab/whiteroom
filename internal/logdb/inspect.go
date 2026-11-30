@@ -51,9 +51,9 @@ func Inspect(ctx context.Context, fsys vfs.FS, o Options, f func(*Inspection) er
 // and then returns nil: every change that Open would make to recover it (cut a torn tail, remove a torn new segment),
 // what Open would ignore or not use (segments of an incomplete newer generation, a checkpoint that is damaged or of an
 // older generation), a head that does not name the end of the log, and every problem that VerifyEach finds. A store
-// that its writer closed, and a copy that Backup made, have none. It changes no file. A file of a newer version, and
-// damage that stops the log from being read, are one problem, and nothing after it is read. It returns an error only
-// for the end of ctx.
+// that its writer closed, and a copy that Backup made, have none. It changes no file. A file of a version that is not
+// read, and damage that stops the log from being read, are one problem, and nothing after it is read. It returns an
+// error only for the end of ctx.
 func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -115,7 +115,7 @@ func recoveryProblems(name string, r *recovery) []Problem {
 }
 
 // checkHead reads head, which Open writes again if it is damaged, and returns the problem that it has, if any, and
-// whether nothing more is to be read: a head of a newer version stops Open.
+// whether nothing more is to be read: a head of a version that is not read stops Open.
 func (in *Inspection) checkHead(st *state) (*Problem, bool) {
 	p := path.Join(in.fsys.Name(), "head")
 	f, err := in.fsys.Open("head")

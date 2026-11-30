@@ -620,6 +620,9 @@ linters:
         - pattern: ^store\.DropIndexRow$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
           msg: テストだけが使う（わざと索引の行を消す）
+        - pattern: ^logdb\.formatOverride$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
+          msg: テストだけが変える（形の版の移行のテストの版。本番の版は formatVersion）
         - pattern: ^dbserver\.EngineOf$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
           msg: テストだけが使う（エンジンを直接触る）

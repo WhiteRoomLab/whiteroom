@@ -414,7 +414,8 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 			return false, headMismatch(fsys)
 		}
 		st.logBytes += int64(st.end)
-		seg := &segment{name: s.name, gen: g.gen, index: s.index, firstSeq: sh.firstSeq, salt: sh.salt, end: st.end, records: 1}
+		seg := &segment{name: s.name, version: sh.version, gen: g.gen, index: s.index, firstSeq: sh.firstSeq, salt: sh.salt,
+			end: st.end, records: 1}
 		r.use(fsys, replayed{complete: true, st: st, seg: seg, cut: -1}, sc)
 		return true, nil
 	}
@@ -430,9 +431,9 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 }
 
 // pairs checks the checkpoint ck against b, the bytes of the segment of its record from its start: it pairs if the
-// segment has a valid header, which a newer version fails, and, at the offset of ck, a valid frame of a commit, or of a
-// base-end, with the sequence number and the CRC that ck names. It returns the header and the length of that frame,
-// or 0 if ck does not pair.
+// segment has a valid header, which a version that is not read fails, and, at the offset of ck, a valid frame of a
+// commit, or of a base-end, with the sequence number and the CRC that ck names. It returns the header and the length
+// of that frame, or 0 if ck does not pair.
 func (ck *checkpoint) pairs(p string, b []byte) (segHeader, int, error) {
 	h := ck.h
 	sh, err := parseSegHeader(p, b, h.gen, h.seg)
@@ -569,7 +570,7 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 	case end >= 0:
 		b = b[:max(0, min(segOff(len(b)), end-off))]
 	}
-	seg.firstSeq, seg.salt = h.firstSeq, h.salt
+	seg.version, seg.firstSeq, seg.salt = h.version, h.firstSeq, h.salt
 	from, applied := off, false
 	for off < from+segOff(len(b)) && !sc.ended() {
 		fb := b[off-from:]

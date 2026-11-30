@@ -129,9 +129,9 @@ type Salvager struct {
 // objects, calls f with what a repair would keep and drop, and releases the locks; f must not use the Salvager after it
 // returns. It never opens the store as its writer, and changes no file unless f calls Apply, which uses the
 // SegmentBytes and the Hook of o; of the rest of o Salvage only checks the values. Before f it returns the error of a
-// file of a newer version, of a name in log/ that is not a segment's, and of a store whose state cannot be made without
-// guessing, and of a head of a newer version. A missing or damaged head is no error: it is a problem in the plan, and
-// a repair writes it again.
+// file of a version that it does not read, of a name in log/ that is not a segment's, and of a store whose state cannot
+// be made without guessing, and of a head of a version that it does not read. A missing or damaged head is no error:
+// it is a problem in the plan, and a repair writes it again.
 func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) error) error {
 	if err := o.fill(); err != nil {
 		return err
@@ -189,7 +189,7 @@ func checkSalvageLayout(fsys vfs.FS) error {
 }
 
 // headProblem reads head, which Open writes again if it is damaged and does not open the store without. A head of a
-// newer version is an error.
+// version that is not read is an error.
 func headProblem(fsys vfs.FS) (*Problem, error) {
 	p := path.Join(fsys.Name(), "head")
 	f, err := fsys.Open("head")
@@ -560,7 +560,7 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 }
 
 // verifyObjects finds the objects of the kept state whose data cannot be read or does not have its hash. An object of a
-// newer version, and a file that this process may not read, are no damage: they stop it.
+// version that is not read, and a file that this process may not read, are no damage: they stop it.
 func (s *Salvager) verifyObjects(ctx context.Context) error {
 	var err error
 	st := s.st
@@ -757,7 +757,7 @@ func decodeHeader(p string, b []byte, gen genNum, index segNum) (h segHeader, re
 	}
 	salt := binary.LittleEndian.Uint64(b[40:])
 	if _, _, _, _, reason := readFrame(b[segHeaderSize:], salt); reason == "" {
-		return segHeader{gen: gen, index: index, salt: salt}, true, nil
+		return segHeader{version: binary.LittleEndian.Uint32(b[8:]), gen: gen, index: index, salt: salt}, true, nil
 	}
 	return segHeader{}, false, err
 }

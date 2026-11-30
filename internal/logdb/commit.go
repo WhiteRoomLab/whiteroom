@@ -198,7 +198,7 @@ func (db *DB) writeObjectFile(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	b := append(appendObjHeader(make([]byte, 0, objHeaderSize+len(data))), data...)
+	b := append(appendObjHeader(make([]byte, 0, objHeaderSize+len(data)), currentVersion()), data...)
 	if err := writeAt(f, b, 0); err != nil {
 		_ = f.Close()
 		_ = db.fsys.Remove(tmp)

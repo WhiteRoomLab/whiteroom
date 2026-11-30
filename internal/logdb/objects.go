@@ -152,7 +152,7 @@ func (db *DB) readObjectFile(hash [32]byte, size int64) ([]byte, error) {
 	if err := readAt(f, b, 0, p); err != nil {
 		return nil, err
 	}
-	if err := parseObjHeader(p, b); err != nil {
+	if _, err := parseObjHeader(p, b); err != nil {
 		return nil, err
 	}
 	return b[objHeaderSize:], nil

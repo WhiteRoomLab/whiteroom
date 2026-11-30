@@ -17,7 +17,8 @@ type headWriter struct {
 }
 
 func headOf(st *state, counter uint64) headSlot {
-	return headSlot{counter: counter, gen: st.gen, seg: st.seg, end: st.end, seq: st.seq, crc: st.lastCRC}
+	return headSlot{version: currentVersion(), counter: counter, gen: st.gen, seg: st.seg, end: st.end, seq: st.seq,
+		crc: st.lastCRC}
 }
 
 func (h *headWriter) write(st *state) error {

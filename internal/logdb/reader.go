@@ -22,6 +22,7 @@ type reader struct {
 // tail is where a reader goes on reading the log: in the segment index, whose header it has checked, after end, the
 // end of the records that it has read there (64 if none). before is the size of the segments before it.
 type tail struct {
+	version  uint32
 	index    segNum
 	firstSeq seqNum
 	salt     uint64
@@ -30,7 +31,8 @@ type tail struct {
 }
 
 func tailOf(seg *segment, st *state) tail {
-	return tail{index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt, end: seg.end, before: st.logBytes - int64(seg.end)}
+	return tail{version: seg.version, index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt, end: seg.end,
+		before: st.logBytes - int64(seg.end)}
 }
 
 // OpenReader opens the store in fsys to read it, in a process other than its writer, which may run or not. Its Views
@@ -231,7 +233,8 @@ func (rd *reader) scan(db *DB, cur *state, g generation, lim *headSlot) (*state,
 			}
 			return readFrom(f, path.Join(db.fsys.Name(), s.name), off, end, true)
 		}}
-	h := segHeader{gen: cur.gen, index: rd.tail.index, firstSeq: rd.tail.firstSeq, salt: rd.tail.salt}
+	h := segHeader{version: rd.tail.version, gen: cur.gen, index: rd.tail.index, firstSeq: rd.tail.firstSeq,
+		salt: rd.tail.salt}
 	out, err := sc.run(0, h, rd.tail.end, nil)
 	keep := rd.tail.index
 	if err == nil {

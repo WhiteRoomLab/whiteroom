@@ -16,7 +16,7 @@ import (
 )
 
 // checkRefusal checks that err, of a parser of a file of the engine, is a CorruptError of the whole file at path, or a
-// VersionError of a newer version.
+// VersionError of a version that the program does not read.
 func checkRefusal(t *testing.T, err error, path string) {
 	t.Helper()
 	var ce *CorruptError
@@ -27,7 +27,7 @@ func checkRefusal(t *testing.T, err error, path string) {
 			t.Fatalf("error %+v", ce)
 		}
 	case errors.As(err, &ve):
-		if ve.Path != path || ve.Version <= formatVersion || ve.Known != formatVersion {
+		if ve.Path != path || ve.Known != currentVersion() || !refusedVersion(currentVersion(), ve.Version) {
 			t.Fatalf("error %+v", ve)
 		}
 	default:
@@ -46,8 +46,26 @@ func signed(b []byte, off int) []byte {
 	return c
 }
 
+// eachProgram calls fn with the version of this program 1, 2 and 3 in turn. The fuzzers that use it are not parallel.
+func eachProgram(fn func()) {
+	for _, v := range []uint32{1, 2, 3} {
+		func() {
+			defer setFormatVersion(v)()
+			fn()
+		}()
+	}
+}
+
+// versioned returns b with v as the version of the header at off, in a copy.
+func versioned(b []byte, off int, v uint32) []byte {
+	c := slices.Clone(b)
+	binary.LittleEndian.PutUint32(c[off+8:], v)
+	return c
+}
+
 // FuzzSegHeader checks that parseSegHeader never panics, refuses with a CorruptError or a VersionError, and accepts
-// only a header that appendSegHeader makes, for the generation and the index that it names.
+// only a header that appendSegHeader makes, for the generation and the index that it names, whichever of the
+// versions 1, 2 and 3 is that of the program.
 func FuzzSegHeader(f *testing.F) {
 	h := appendSegHeader(nil, segHeader{gen: 1, index: 2, firstSeq: 3, salt: 4})
 	f.Add(h)
@@ -57,30 +75,38 @@ func FuzzSegHeader(f *testing.F) {
 	newer := slices.Clone(h)
 	binary.LittleEndian.PutUint32(newer[8:], 2)
 	f.Add(newer)
+	for v := range uint32(5) {
+		f.Add(signed(versioned(h, 0, v), 0))
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		for _, c := range [][]byte{b, signed(b, 0)} {
-			gen, index := genNum(1), segNum(1)
-			if len(c) >= 32 {
-				gen, index = genNum(binary.LittleEndian.Uint64(c[16:])), segNum(binary.LittleEndian.Uint64(c[24:]))
+		eachProgram(func() {
+			for _, c := range [][]byte{b, signed(b, 0)} {
+				gen, index := genNum(1), segNum(1)
+				if len(c) >= 32 {
+					gen, index = genNum(binary.LittleEndian.Uint64(c[16:])), segNum(binary.LittleEndian.Uint64(c[24:]))
+				}
+				h, err := parseSegHeader(segPath, c, gen, index)
+				if err != nil {
+					checkRefusal(t, err, segPath)
+					continue
+				}
+				if !inWindow(currentVersion(), h.version) {
+					t.Fatalf("accepted the version %d in the program of %d", h.version, currentVersion())
+				}
+				if again := appendSegHeader(nil, h); !bytes.Equal(again, c[:segHeaderSize]) {
+					t.Fatalf("encoded again\n%x, was\n%x", again, c[:segHeaderSize])
+				}
+				if h.gen != gen || h.index != index {
+					t.Fatalf("header %+v for generation %d, index %d", h, gen, index)
+				}
+				if _, err := parseSegHeader(segPath, c, gen+1, index); err == nil {
+					t.Fatalf("accepted for another generation")
+				}
+				if _, err := parseSegHeader(segPath, c, gen, index+1); err == nil {
+					t.Fatalf("accepted for another index")
+				}
 			}
-			h, err := parseSegHeader(segPath, c, gen, index)
-			if err != nil {
-				checkRefusal(t, err, segPath)
-				continue
-			}
-			if again := appendSegHeader(nil, h); !bytes.Equal(again, c[:segHeaderSize]) {
-				t.Fatalf("encoded again\n%x, was\n%x", again, c[:segHeaderSize])
-			}
-			if h.gen != gen || h.index != index {
-				t.Fatalf("header %+v for generation %d, index %d", h, gen, index)
-			}
-			if _, err := parseSegHeader(segPath, c, gen+1, index); err == nil {
-				t.Fatalf("accepted for another generation")
-			}
-			if _, err := parseSegHeader(segPath, c, gen, index+1); err == nil {
-				t.Fatalf("accepted for another index")
-			}
-		}
+		})
 	})
 }
 
@@ -131,7 +157,7 @@ func FuzzFrame(f *testing.F) {
 }
 
 // FuzzHead checks that parseHead never panics, and takes only a slot that appendHeadSlot makes: the valid one with
-// the larger counter.
+// the larger counter, whichever of the versions 1, 2 and 3 is that of the program.
 func FuzzHead(f *testing.F) {
 	s0 := headSlot{counter: 6, gen: 1, seg: 2, end: 128, seq: 5, crc: 9}
 	s1 := headSlot{counter: 7, gen: 1, seg: 2, end: 168, seq: 6, crc: 10}
@@ -143,48 +169,70 @@ func FuzzHead(f *testing.F) {
 	newer := headBytes(s0, s1)
 	binary.LittleEndian.PutUint32(newer[64+8:], 2)
 	f.Add(newer)
+	for v := range uint32(5) {
+		f.Add(signed(signed(versioned(versioned(headBytes(s0, s1), 0, v), 64, v), 0), headSlotSize))
+		f.Add(signed(versioned(headBytes(s0, s1), 0, v), 0))
+		f.Add(signed(versioned(headBytes(s0, s1), 64, v), headSlotSize))
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		for _, c := range [][]byte{b, signed(signed(b, 0), headSlotSize)} {
-			s, err := parseHead(headPath, c)
-			if err != nil {
-				checkRefusal(t, err, headPath)
-				continue
+		eachProgram(func() {
+			for _, c := range [][]byte{b, signed(signed(b, 0), headSlotSize)} {
+				s, err := parseHead(headPath, c)
+				if err != nil {
+					checkRefusal(t, err, headPath)
+					continue
+				}
+				if len(c) != headSize {
+					t.Fatalf("accepted %d bytes", len(c))
+				}
+				if !inWindow(currentVersion(), s.version) {
+					t.Fatalf("accepted the version %d in the program of %d", s.version, currentVersion())
+				}
+				i := 0
+				if s.counter%2 == 1 {
+					i = 1
+				}
+				if again := appendHeadSlot(nil, s); !bytes.Equal(again, c[i*headSlotSize:][:headSlotSize]) {
+					t.Fatalf("slot %d encoded again\n%x, was\n%x", i, again, c[i*headSlotSize:][:headSlotSize])
+				}
+				// Only the slot that is taken is encoded again: the other one is not valid, or older.
+				if o, err := parseHeadSlot(headPath, c[(1-i)*headSlotSize:][:headSlotSize], 1-i); err == nil && o.counter > s.counter {
+					t.Fatalf("slot %d has the counter %d, but slot %d with %d was taken", 1-i, o.counter, i, s.counter)
+				}
 			}
-			if len(c) != headSize {
-				t.Fatalf("accepted %d bytes", len(c))
-			}
-			i := 0
-			if s.counter%2 == 1 {
-				i = 1
-			}
-			if again := appendHeadSlot(nil, s); !bytes.Equal(again, c[i*headSlotSize:][:headSlotSize]) {
-				t.Fatalf("slot %d encoded again\n%x, was\n%x", i, again, c[i*headSlotSize:][:headSlotSize])
-			}
-			// Only the slot that is taken is encoded again: the other one is not valid, or older.
-			if o, err := parseHeadSlot(headPath, c[(1-i)*headSlotSize:][:headSlotSize], 1-i); err == nil && o.counter > s.counter {
-				t.Fatalf("slot %d has the counter %d, but slot %d with %d was taken", 1-i, o.counter, i, s.counter)
-			}
-		}
+		})
 	})
 }
 
-// FuzzObjHeader checks that parseObjHeader never panics, and accepts only the header that appendObjHeader makes.
+// FuzzObjHeader checks that parseObjHeader never panics, and accepts only a header that appendObjHeader makes with a
+// version that the program reads, whichever of the versions 1, 2 and 3 is that of the program.
 func FuzzObjHeader(f *testing.F) {
-	h := appendObjHeader(nil)
+	h := appendObjHeader(nil, 1)
 	f.Add(h)
 	f.Add(append(slices.Clone(h), "payload"...))
 	f.Add(h[:15])
 	sealed := slices.Clone(h)
 	sealed[12] = byte(envSealed)
 	f.Add(sealed)
+	for v := range uint32(5) {
+		f.Add(versioned(h, 0, v))
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		err := parseObjHeader(objPath, b)
-		if want := bytes.HasPrefix(b, appendObjHeader(nil)); want != (err == nil) {
-			t.Fatalf("%x: %v", b, err)
-		}
-		if err != nil {
-			checkRefusal(t, err, objPath)
-		}
+		eachProgram(func() {
+			v, err := parseObjHeader(objPath, b)
+			want := false
+			for w := oldestVersion(); w <= currentVersion(); w++ {
+				want = want || bytes.HasPrefix(b, appendObjHeader(nil, w))
+			}
+			if want != (err == nil) {
+				t.Fatalf("%x: %v", b, err)
+			}
+			if err != nil {
+				checkRefusal(t, err, objPath)
+			} else if !bytes.HasPrefix(b, appendObjHeader(nil, v)) {
+				t.Fatalf("%x has the version %d", b, v)
+			}
+		})
 	})
 }
 
@@ -201,7 +249,8 @@ func signedCkp(b []byte) []byte {
 }
 
 // FuzzCheckpoint checks that parseCheckpoint and decodeCheckpoint never panic, and accept only a file that
-// writeCheckpoint makes of the state that they return.
+// writeCheckpoint makes of the state that they return, with the version of the program in its header, whichever of the
+// versions 1, 2 and 3 is that of the program.
 func FuzzCheckpoint(f *testing.F) {
 	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
 	h1, h2 := hashOf(1), hashOf(2)
@@ -210,35 +259,45 @@ func FuzzCheckpoint(f *testing.F) {
 		h1[:], []byte{byte(placeInline)}, uv(3, 80, 10), h2[:], []byte{byte(placeFile)}, uv(1<<40))))
 	f.Add(append(rawCkp(h, uv(1, 0, 0, 0)), 0, 0))
 	f.Add(rawCkp(h, uv(0, 0, 0, 0)))
+	for v := range uint32(5) {
+		f.Add(signed(versioned(rawCkp(h, uv(1, 0, 0, 0)), 0, v), 0))
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		for _, c := range [][]byte{b, signedCkp(b)} {
-			h, body, err := parseCheckpoint(ckpPath, c)
-			if err != nil {
-				checkRefusal(t, err, ckpPath)
-				continue
-			}
-			if again := appendCkpHeader(nil, h); !bytes.Equal(again, c[:ckpHeaderSize]) {
-				t.Fatalf("header encoded again\n%x, was\n%x", again, c[:ckpHeaderSize])
-			}
-			st, reason := decodeCheckpoint(h, body, new(owner))
-			if reason != "" {
-				if st != nil {
-					t.Fatalf("a state with the reason %q", reason)
+		eachProgram(func() {
+			for _, c := range [][]byte{b, signedCkp(b)} {
+				h, body, err := parseCheckpoint(ckpPath, c)
+				if err != nil {
+					checkRefusal(t, err, ckpPath)
+					continue
 				}
-				continue
+				if !inWindow(currentVersion(), h.version) {
+					t.Fatalf("accepted the version %d in the program of %d", h.version, currentVersion())
+				}
+				if again := appendCkpHeader(nil, h); !bytes.Equal(again, c[:ckpHeaderSize]) {
+					t.Fatalf("header encoded again\n%x, was\n%x", again, c[:ckpHeaderSize])
+				}
+				st, reason := decodeCheckpoint(h, body, new(owner))
+				if reason != "" {
+					if st != nil {
+						t.Fatalf("a state with the reason %q", reason)
+					}
+					continue
+				}
+				fsys := simfs.New(simDir)
+				file, err := fsys.OpenFile("checkpoint", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := errors.Join(writeCheckpoint(file, st), file.Close()); err != nil {
+					t.Fatal(err)
+				}
+				// The program writes its own version, and signs the header for it.
+				want := signed(versioned(c, 0, currentVersion()), 0)
+				if again := fileData(t, fsys, "checkpoint"); !bytes.Equal(again, want) {
+					t.Fatalf("written again\n%x, was\n%x", again, want)
+				}
 			}
-			fsys := simfs.New(simDir)
-			file, err := fsys.OpenFile("checkpoint", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := errors.Join(writeCheckpoint(file, st), file.Close()); err != nil {
-				t.Fatal(err)
-			}
-			if again := fileData(t, fsys, "checkpoint"); !bytes.Equal(again, c) {
-				t.Fatalf("written again\n%x, was\n%x", again, c)
-			}
-		}
+		})
 	})
 }
 
