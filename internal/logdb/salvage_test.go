@@ -385,15 +385,13 @@ func TestSalvageSound(t *testing.T) {
 	})
 }
 
-// TestSalvageFuzzImages: the stores of FuzzOpen give an empty plan and the state, the events and the objects that Open
-// gives.
+// TestSalvageFuzzImages: the stores of FuzzOpen, the mixed ones too, give an empty plan and the state, the events and
+// the objects that Open gives.
 func TestSalvageFuzzImages(t *testing.T) {
-	for image := range uint8(4) {
-		if fuzzStores[image] == nil {
-			fuzzStores[image] = newFuzzStore(t, image&1 != 0, image&2 != 0)
-		}
-		base := fuzzStores[image]
+	for image := range uint8(8) {
+		base := fuzzStoreOf(t, image)
 		t.Run(fmt.Sprint(image), func(t *testing.T) {
+			t.Cleanup(forImage(image)) // it runs after the cleanup that closes the store
 			got := salvage(t, copyFS(base.fsys), fuzzOptions)
 			db := reopen(t, copyFS(base.fsys), fuzzOptions)
 			info := db.Recovery()
@@ -1973,18 +1971,17 @@ type matrixImage struct {
 	names  []string
 	states []string
 	events []string
+	mixed  bool // it has files of the version 1 and of the version 2, which the program of version 2 reads
 }
 
 func matrixImages(t *testing.T) []matrixImage {
 	t.Helper()
 	cryptotest.SetGlobalRandom(t, 1) // the salts are those of the seed 1, so that a failing damage fails again
 	var out []matrixImage
-	for image := range uint8(4) {
-		if fuzzStores[image] == nil {
-			fuzzStores[image] = newFuzzStore(t, image&1 != 0, image&2 != 0)
-		}
-		b := fuzzStores[image]
-		out = append(out, matrixImage{fsys: b.fsys, o: fuzzOptions, names: b.names, states: b.states, events: b.events})
+	for image := range uint8(8) {
+		b := fuzzStoreOf(t, image)
+		out = append(out, matrixImage{fsys: b.fsys, o: fuzzOptions, names: b.names, states: b.states, events: b.events,
+			mixed: image&4 != 0})
 	}
 	withBaseBytes(t, 300)
 	for _, tail := range []*sStore{newTailStore(t, salvageOptions, 3, 9), newTailStoreAfter(t, salvageOptions, 4, 6, 9)} {
@@ -2019,6 +2016,10 @@ func TestSalvageDamageMatrix(t *testing.T) {
 	refused, kept, spans, truncated := 0, 0, 0, 0
 	for n := range iterations * len(images) {
 		img := images[n%len(images)]
+		restore := func() {}
+		if img.mixed {
+			restore = setFormatVersion(2) // until every store of the iteration is closed
+		}
 		fsys := copyFS(img.fsys)
 		name := img.names[rng.IntN(len(img.names))]
 		b := fileData(t, fsys, name)
@@ -2063,6 +2064,7 @@ func TestSalvageDamageMatrix(t *testing.T) {
 			if openErr == nil {
 				_ = db.Close()
 			}
+			restore()
 			refused++
 			continue
 		}
@@ -2117,6 +2119,7 @@ func TestSalvageDamageMatrix(t *testing.T) {
 			}
 			_ = db.Close()
 		}
+		restore()
 	}
 	t.Logf("%d refused, %d kept, with %d spans, %d truncations", refused, kept, spans, truncated)
 	if refused == 0 || kept == 0 || spans == 0 || truncated == 0 {

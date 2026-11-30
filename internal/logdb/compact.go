@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 )
 
@@ -24,10 +25,11 @@ type Rewrite struct {
 var baseBytes = 4 << 20
 
 // compact writes the state, as r changes it, as the base of a new generation, goes on in that generation, and removes
-// the old one. The caller holds sem, and no other process uses the store. A crash at any point leaves the old
-// generation, with the new one incomplete, or the new one complete, which Open then takes. An error before the
-// base-end is written leaves the store in the old generation and usable, unless a sync failed; from its WriteAt on, an
-// error stops the store, as a failed sync does: whether the new generation is complete is then not known.
+// the old one. Before the base-end it writes again, as this program's version, the files of the objects that it keeps
+// that are of the previous version. The caller holds sem, and no other process uses the store. A crash at any point
+// leaves the old generation, with the new one incomplete, or the new one complete, which Open then takes. An error
+// before the base-end is written leaves the store in the old generation and usable, unless a sync failed; from its
+// WriteAt on, an error stops the store, as a failed sync does: whether the new generation is complete is then not known.
 func (db *DB) compact(ctx context.Context, r Rewrite) error {
 	switch {
 	case db.closed.Load():
@@ -203,8 +205,12 @@ func (c *compaction) tableIDs() []uint32 {
 
 // addObjects adds the objects that c.r keeps: those in records with their data, which it reads from the old segments
 // and checks, so that a damaged byte does not get a valid CRC in the new generation; those in files with their size.
+// A file of the previous version, whose data has its hash, is written again as this program's version, and the
+// directories that this changes are synced once. Any other file stays as it is, whatever is wrong with it: Verify and a
+// repair report it.
 func (c *compaction) addObjects(ctx context.Context) error {
 	var err error
+	var dirs []string // in ascending order, as the hashes are
 	c.old.objects.Ascend("", func(k string, loc objLoc) bool {
 		hash := [32]byte([]byte(k))
 		if c.r.Object != nil && !c.r.Object(hash) {
@@ -221,11 +227,49 @@ func (c *compaction) addObjects(ctx context.Context) error {
 				return false
 			}
 			p = op{code: opInline, hash: hash, value: data}
+		} else {
+			if err = ctx.Err(); err != nil {
+				return false
+			}
+			var dir string
+			if dir, err = c.upgradeObjectFile(hash, loc.size); err != nil {
+				return false
+			}
+			if dir != "" && (len(dirs) == 0 || dirs[len(dirs)-1] != dir) {
+				dirs = append(dirs, dir)
+			}
 		}
 		err = c.add(ctx, p)
 		return err == nil
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if err := c.db.fsys.SyncDir(dir); err != nil {
+			return c.db.fail(err)
+		}
+	}
+	return nil
+}
+
+// upgradeObjectFile writes the file of the object hash again, as this program's version, if it is of the version before
+// and its data has the hash, and returns its directory; it returns "" if it leaves the file as it is, which it does for
+// every file that it cannot read or check.
+func (c *compaction) upgradeObjectFile(hash [32]byte, size int64) (string, error) {
+	db := c.db
+	if v, err := db.objectFileVersion(hash); err != nil || v == currentVersion() {
+		return "", nil
+	}
+	data, err := db.readObjectFile(hash, size)
+	if err != nil || sha256.Sum256(data) != hash {
+		return "", nil
+	}
+	name := objName(hash)
+	if err := db.writeObjectFile(name, data); err != nil {
+		return "", err
+	}
+	return path.Dir(name), nil
 }
 
 // addEvents adds the events that c.r keeps, which it reads from the log of the old generation, or gets from c.events,

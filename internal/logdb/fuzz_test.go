@@ -312,8 +312,44 @@ type fuzzStore struct {
 
 var fuzzOptions = Options{Placement: Hybrid, Threshold: 100, SegmentBytes: 400, CheckpointBytes: -1}
 
-// fuzzStores are the stores of FuzzOpen, by image&3, made when first used.
-var fuzzStores [4]*fuzzStore
+// fuzzStores are the stores of FuzzOpen, by image&7, made when first used. Those of the images 4 to 7 are mixed: the
+// program of version 1 made the first 5 commits, and that of version 2 made the others, so that they have files of both.
+var fuzzStores [8]*fuzzStore
+
+// addVersionSeeds adds the seeds that overwrite the version of a header with 1, 2 and 3, in the first files of the
+// stores of both versions: the checkpoint, head, which has the version in both its slots, and the segments.
+func addVersionSeeds(f *testing.F) {
+	for image := uint8(4); image < 8; image++ {
+		for _, v := range []byte{1, 2, 3} {
+			for file := range uint8(10) {
+				f.Add(image, file, uint8(0), uint32(8), []byte{v, 0, 0, 0})
+			}
+			for file := range uint8(2) {
+				f.Add(image, file, uint8(0), uint32(headSlotSize+8), []byte{v, 0, 0, 0})
+			}
+		}
+	}
+}
+
+// fuzzStoreOf returns the store of image&7, made if it is the first use. Call it before forImage: the store has to be
+// made by the program of version 1.
+func fuzzStoreOf(t *testing.T, image uint8) *fuzzStore {
+	t.Helper()
+	i := image & 7
+	if fuzzStores[i] == nil {
+		fuzzStores[i] = newFuzzStore(t, i&1 != 0, i&2 != 0, i&4 != 0)
+	}
+	return fuzzStores[i]
+}
+
+// forImage makes version 2 the version of the program if the image is mixed, and returns the function that restores it,
+// which must run after every store that was opened on a copy of the image is closed.
+func forImage(image uint8) (restore func()) {
+	if image&4 != 0 {
+		return setFormatVersion(2)
+	}
+	return func() {}
+}
 
 // inMemory returns the tables and the objects of db, without reading a file.
 func inMemory(t *testing.T, db *DB) string {
@@ -322,10 +358,11 @@ func inMemory(t *testing.T, db *DB) string {
 }
 
 // newFuzzStore makes a store with 8 commits of every kind of change, in several segments, and closes it. If compacted,
-// a compaction after the commit 5 has written them as the base of generation 2; if noCheckpoint, the checkpoint of
+// a compaction after the commit 5 has written them as the base of generation 2; if mixed, the program of version 2
+// makes the commits 6 to 8, in a store that the program of version 1 has closed; if noCheckpoint, the checkpoint of
 // Close is removed, so that Open replays the log. The salts are those of the seed 1, so that a failing input fails
-// again.
-func newFuzzStore(t *testing.T, compacted, noCheckpoint bool) *fuzzStore {
+// again. It must be called while the program has its own version.
+func newFuzzStore(t *testing.T, compacted, noCheckpoint, mixed bool) *fuzzStore {
 	t.Helper()
 	cryptotest.SetGlobalRandom(t, 1)
 	withBaseBytes(t, 300)
@@ -334,8 +371,15 @@ func newFuzzStore(t *testing.T, compacted, noCheckpoint bool) *fuzzStore {
 	if err != nil {
 		t.Fatal(err)
 	}
+	restore := func() {}
+	defer func() { restore() }()
 	s := &fuzzStore{states: []string{inMemory(t, db)}, events: []string{eventLines(t, db)}}
 	for i := 1; i <= 8; i++ {
+		if mixed && i == 6 {
+			closeDB(t, db)
+			restore = setFormatVersion(2)
+			db = reopen(t, fsys, fuzzOptions)
+		}
 		change(t, db, i)
 		s.states, s.events = append(s.states, inMemory(t, db)), append(s.events, eventLines(t, db))
 		if compacted && i == 5 {
@@ -345,8 +389,16 @@ func newFuzzStore(t *testing.T, compacted, noCheckpoint bool) *fuzzStore {
 		}
 	}
 	closeDB(t, db)
+	restore()
+	restore = func() {}
 	if noCheckpoint {
 		dropCheckpoint(t, fsys)
+	}
+	versions := engineVersions(fsys)
+	for _, prefix := range []string{"log/", "objects/"} {
+		if counts := versionCounts(versions, prefix); counts[1] == 0 || (counts[2] != 0) != mixed {
+			t.Fatalf("the files of %s have the versions %v, and the store is mixed: %v", prefix, counts, mixed)
+		}
 	}
 	s.fsys = copyFS(fsys)
 	s.fsys.Walk(func(p string, _ []byte) { s.names = append(s.names, p) })
@@ -374,14 +426,14 @@ func FuzzOpen(f *testing.F) {
 		f.Add(i, i, uint8(4), uint32(0), []byte{})
 	}
 	f.Add(uint8(3), uint8(7), uint8(1), uint32(10), []byte{}) // a torn last segment, which Open removes
+	addVersionSeeds(f)
 	f.Fuzz(func(t *testing.T, image, file, mode uint8, off uint32, data []byte) {
-		if fuzzStores[image&3] == nil {
-			fuzzStores[image&3] = newFuzzStore(t, image&1 != 0, image&2 != 0)
-		}
-		base := fuzzStores[image&3]
+		base := fuzzStoreOf(t, image)
+		defer forImage(image)()
 		fsys := copyFS(base.fsys)
 		name := base.names[int(file)%len(base.names)]
 		b := fileData(t, fsys, name)
+		orig := b
 		at := int(off % uint32(len(b)+1))
 		removed := ""
 		switch mode % 5 {
@@ -396,6 +448,7 @@ func FuzzOpen(f *testing.F) {
 		case 4: // remove
 			removed = name
 		}
+		damaged := removed != "" || !bytes.Equal(b, orig)
 		if removed != "" {
 			removeFile(t, fsys, name)
 		} else {
@@ -405,8 +458,8 @@ func FuzzOpen(f *testing.F) {
 		forReader := copyFS(fsys)
 		db, err := Open(fsys, fuzzOptions)
 		if err != nil {
-			if !isRefusal(err, removed) {
-				t.Fatalf("Open: %v (%T)", err, err)
+			if !isRefusal(err, removed) || !damaged {
+				t.Fatalf("Open: %v (%T), the file is damaged: %v", err, err, damaged)
 			}
 			checkFilesUnchanged(t, fsys, before)
 			if rd, err := OpenReader(forReader, Options{}); err == nil {

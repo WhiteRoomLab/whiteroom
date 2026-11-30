@@ -310,11 +310,12 @@ type RepairResult struct {
 }
 
 // Apply writes what the plan keeps, with the rows and the events of r, as the base of a new generation, as a compaction
-// does, goes on in it, and removes the generation that was kept, the segments of the others, the files of the objects
-// that the new state does not have and the temporary files. A crash, or an error before the end of the base, leaves the
-// store as it was; after it, repaired. It writes head again if it was missing or damaged, and the hooks of a compaction
-// fire. As Compact's, the error of a sync and of writing the end of the base wraps ErrFailed; any other error after the
-// end of the base leaves the repaired store with files that CollectGarbage or the next repair removes.
+// does, which includes writing again the files of the objects that are of the previous version, goes on in it, and
+// removes the generation that was kept, the segments of the others, the files of the objects that the new state does
+// not have and the temporary files. A crash, or an error before the end of the base, leaves the store as it was; after
+// it, repaired. It writes head again if it was missing or damaged, and the hooks of a compaction fire. As Compact's, the
+// error of a sync and of writing the end of the base wraps ErrFailed; any other error after the end of the base leaves
+// the repaired store with files that CollectGarbage or the next repair removes.
 //
 // If the plan has a Truncation and r.Truncate is not set, Apply changes nothing, and fails with an error that wraps
 // ErrTruncation. Once it has begun to write it cannot be called again, and the Salvager must not be used.
@@ -589,7 +590,7 @@ func (s *Salvager) verifyObjects(ctx context.Context) error {
 }
 
 // removals lists what a repair removes besides the kept generation's own segments: the segments of the other
-// generations, then the temporary files of checkpoints and of objects, as CollectGarbage finds them.
+// generations, then the temporary files of checkpoints, of segments and of objects, as CollectGarbage finds them.
 func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]string, error) {
 	var out []string
 	for _, s := range segs {
@@ -602,7 +603,7 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), ".tmp-checkpoint-") {
+		if e.Type().IsRegular() && (strings.HasPrefix(e.Name(), ".tmp-checkpoint-") || strings.HasPrefix(e.Name(), tempSegmentPrefix)) {
 			out = append(out, path.Join(fsys.Name(), e.Name()))
 		}
 	}

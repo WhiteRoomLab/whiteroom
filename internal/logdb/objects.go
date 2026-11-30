@@ -158,6 +158,25 @@ func (db *DB) readObjectFile(hash [32]byte, size int64) ([]byte, error) {
 	return b[objHeaderSize:], nil
 }
 
+// objectFileVersion returns the format version in the header of the file of the object hash.
+func (db *DB) objectFileVersion(hash [32]byte) (uint32, error) {
+	name := objName(hash)
+	p := path.Join(db.fsys.Name(), name)
+	if _, err := lstatEntry(db.fsys, name, false); err != nil {
+		return 0, err
+	}
+	f, err := db.fsys.Open(name)
+	if err != nil {
+		return 0, entryError(p, err, false)
+	}
+	defer func() { _ = f.Close() }()
+	var b [objHeaderSize]byte
+	if err := readAt(f, b[:], 0, p); err != nil {
+		return 0, err
+	}
+	return parseObjHeader(p, b[:])
+}
+
 // createTemp creates a new file, whose name is prefix and 16 random hex digits, and returns it with its name.
 func createTemp(fsys vfs.FS, prefix string) (vfs.File, string, error) {
 	var err error

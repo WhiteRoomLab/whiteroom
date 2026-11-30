@@ -1,6 +1,7 @@
 package logdb
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -1297,14 +1298,14 @@ func FuzzRepair(f *testing.F) {
 		f.Add(i, i, uint8(4), uint32(0), []byte{})
 	}
 	f.Add(uint8(3), uint8(7), uint8(1), uint32(10), []byte{})
+	addVersionSeeds(f)
 	f.Fuzz(func(t *testing.T, image, file, mode uint8, off uint32, data []byte) {
-		if fuzzStores[image&3] == nil {
-			fuzzStores[image&3] = newFuzzStore(t, image&1 != 0, image&2 != 0)
-		}
-		base := fuzzStores[image&3]
+		base := fuzzStoreOf(t, image)
+		defer forImage(image)()
 		fsys := copyFS(base.fsys)
 		name := base.names[int(file)%len(base.names)]
 		b := fileData(t, fsys, name)
+		orig := b
 		at := int(off % uint32(len(b)+1))
 		removed := ""
 		switch mode % 5 {
@@ -1319,6 +1320,7 @@ func FuzzRepair(f *testing.F) {
 		case 4:
 			removed = name
 		}
+		damaged := removed != "" || !bytes.Equal(b, orig)
 		if removed != "" {
 			removeFile(t, fsys, name)
 		} else {
@@ -1335,8 +1337,9 @@ func FuzzRepair(f *testing.F) {
 			return nil
 		})
 		if err != nil || serr != nil {
-			if (err == nil) != (serr == nil) || applied || !isRefusal(serr, removed) {
-				t.Fatalf("Salvage refuses with %v, Salvage with Apply with %v (Apply called: %v)", err, serr, applied)
+			if (err == nil) != (serr == nil) || applied || !isRefusal(serr, removed) || !damaged {
+				t.Fatalf("Salvage refuses with %v, Salvage with Apply with %v (Apply called: %v, the file is damaged: %v)", err, serr,
+					applied, damaged)
 			}
 			checkFilesUnchanged(t, fsys, before)
 			return
