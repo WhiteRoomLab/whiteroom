@@ -55,7 +55,7 @@ func (t *Tx) AddRevision(entry, id string, data []byte, by string) (Revision, er
 		return Revision{}, existsError(file)
 	}
 	hash := hashOf(data)
-	if err := t.b.addObject(hash, data); err != nil {
+	if err := t.addObject(hash, data); err != nil {
 		return Revision{}, err
 	}
 	seq, err := t.b.addRevision(id, entry, hash, t.savedAt, by)

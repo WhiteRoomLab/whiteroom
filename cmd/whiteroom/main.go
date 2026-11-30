@@ -38,7 +38,7 @@ const usage = `Usage:
   whiteroom accept-loss [flags]
         accept what the store has lost and no copy has: go back to the newest
         whole versions, delete what has none, and mark the rest; without
-        -apply, only show it
+        -apply, only show it, as a reader
   whiteroom account reset [flags] LOGIN
         set a new password for the account with the login name LOGIN, for an
         administrator who cannot log in; read from the standard input

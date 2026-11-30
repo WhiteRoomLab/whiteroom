@@ -570,13 +570,8 @@ func (r *recovery) commit() error {
 	changed := len(batch) > 0 || !r.recorded && len(r.unmark) > 0
 	err := r.s.Update(r.ctx, func(t *Tx) error {
 		for _, w := range batch {
-			if err := t.b.addObject(w.hash, w.data); err != nil {
+			if err := t.addObject(w.hash, w.data); err != nil {
 				return err
-			}
-			if w.marked {
-				if err := t.unmarkLost(false, w.sum); err != nil {
-					return err
-				}
 			}
 		}
 		if !r.recorded {

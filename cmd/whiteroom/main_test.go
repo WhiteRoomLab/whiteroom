@@ -147,7 +147,7 @@ func TestRun(t *testing.T) {
 		t.Fatalf("whiteroom accept-loss -h = %d, with stdout %q and stderr:\n%s\nwant 0, and the usage on stderr", code, stdout,
 			acceptHelp)
 	}
-	for _, name := range []string{"-apply", "-config FILE", "-db DIR"} {
+	for _, name := range []string{"-all-originals-lost", "-apply", "-config FILE", "-db DIR"} {
 		if !strings.Contains(acceptHelp, "\n  "+name+"\n") {
 			t.Errorf("the usage of whiteroom accept-loss has no flag %s:\n%s", name, acceptHelp)
 		}

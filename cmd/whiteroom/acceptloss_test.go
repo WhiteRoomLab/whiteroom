@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -356,7 +357,7 @@ func TestAcceptLoss(t *testing.T) {
 
 	got := wantAcceptRecords(t, s.database(), before, []audit.Record{
 		{Action: audit.StoreRevert, Target: audit.Target{Kind: "entry", ID: lossEntry},
-			Detail: map[string]string{"lost": "version", "from": strconv.FormatInt(entryBefore.Seq, 10)}},
+			Detail: map[string]string{"lost": "version", "from": strconv.FormatInt(entryBefore.Seq, 10), "fromRevision": copied}},
 		{Action: audit.StoreRevert, Target: audit.Target{Kind: "term", ID: lossTerm},
 			Detail: map[string]string{"lost": "version", "from": strconv.FormatInt(termBefore.Seq, 10)}},
 		{Action: audit.StoreAcceptLoss, Detail: map[string]string{"objects": "3", "originals": "0", "unmarked": "0"}},
@@ -468,8 +469,8 @@ func TestAcceptLossMarks(t *testing.T) {
 		t.Errorf("whiteroom build -db = %d, with stderr:\n%s", code, stderr)
 	}
 
-	// The same data is saved again, so that the store has the object again, and its mark is old: the command tells that it
-	// removes the mark, which -apply does once, and the original stays accepted.
+	// The same data is saved again, so that the store has the object again: the save removes its mark, and the command has no
+	// mark to remove. The original stays accepted.
 	s.saveAfterCopy(t, func(tx *store.Tx) error {
 		_, again, err := putChanged(tx, content.RefTerm, lossTerm, `"corporate-site-3"`, `"corporate-site-2"`)
 		if err == nil && again.Hash != object {
@@ -477,6 +478,26 @@ func TestAcceptLossMarks(t *testing.T) {
 		}
 		return err
 	})
+	commits = commitsOf(t, s.database())
+	for _, apply := range []bool{false, true} {
+		code, stdout, stderr := s.acceptLoss(t, apply)
+		if want := "nothing to accept in " + s.db + "\n"; code != 0 || stdout != want || stderr != "" {
+			t.Errorf("whiteroom accept-loss (-apply %v) after the object was saved again = %d, with stdout %q and stderr %q, want 0 and %q",
+				apply, code, stdout, stderr, want)
+		}
+		if got := commitsOf(t, s.database()); got != commits {
+			t.Errorf("whiteroom accept-loss (-apply %v) after the object was saved again has written: the last commit is %d, was %d", apply, got, commits)
+		}
+	}
+	if code, stdout, stderr := doctorOn(t, s.database(), "", s.site); code != 0 || stdout != "no problems found in "+s.db+"\n" ||
+		stderr != acceptedNote(0, 1) {
+		t.Errorf("whiteroom doctor after the object was saved again = %d, with stdout %q and stderr %q, want 0, no problem and the note of 1 original",
+			code, stdout, stderr)
+	}
+
+	// The file of the original is put again, with no medium that points at it, which the save of a medium would remove the mark
+	// for: the mark is old, the command tells that it removes it, which -apply does once.
+	putOriginalAgain(t, s, medium, original)
 	before, _ = lastActivity(t, s.database())
 	commits = commitsOf(t, s.database())
 	const marks = "; removed 1 mark of things that the store has again"
@@ -498,10 +519,49 @@ func TestAcceptLossMarks(t *testing.T) {
 	wantAcceptRecords(t, s.database(), before, []audit.Record{
 		{Action: audit.StoreAcceptLoss, Detail: map[string]string{"objects": "0", "originals": "0", "unmarked": "1"}},
 	})
-	if code, stdout, stderr := doctorOn(t, s.database(), "", s.site); code != 0 || stdout != "no problems found in "+s.db+"\n" ||
-		stderr != acceptedNote(0, 1) {
-		t.Errorf("whiteroom doctor after the mark was removed = %d, with stdout %q and stderr %q, want 0, no problem and the note of 1 original",
+	if code, stdout, stderr := doctorOn(t, s.database(), "", s.site); code != 0 || stdout != "no problems found in "+s.db+"\n" || stderr != "" {
+		t.Errorf("whiteroom doctor after the mark was removed = %d, with stdout %q and stderr %q, want 0, no problem and no note",
 			code, stdout, stderr)
+	}
+}
+
+// putOriginalAgain puts the original with the hash again, the first of the two that lostEarlier gave the medium: it is the
+// current original of the medium, less its last letter.
+func putOriginalAgain(t *testing.T, s recoverSite, medium, hash string) {
+	t.Helper()
+	w, err := storetest.Open(s.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d store.Document
+	if err := w.View(t.Context(), func(tx *store.Tx) (err error) {
+		d, err = tx.Document(content.RefMedia, medium)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Hash string `json:"hash"`
+	}
+	if err := json.Unmarshal(d.Data, &m); err != nil {
+		t.Fatal(err)
+	}
+	f, err := w.OpenOriginal(t.Context(), m.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	_, err = buf.ReadFrom(f)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	o, err := w.PutOriginal(t.Context(), bytes.NewReader(data[:len(data)-1]))
+	if err := errors.Join(err, w.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if o.Hash != hash {
+		t.Fatalf("the original that is put again has the hash %s, want %s", o.Hash, hash)
 	}
 }
 
@@ -533,7 +593,7 @@ func TestAcceptLossDelete(t *testing.T) {
 	before, _ := lastActivity(t, s.database())
 
 	things := []string{
-		"delete: term " + lossNewTerm + `: version \d+ is lost, and no earlier version can be read`,
+		"delete: term " + lossNewTerm + `: version \d+ is lost, and no earlier version can be saved again`,
 		"mark: object " + term.Hash + ` \(history term ` + lossNewTerm + ` version \d+, and 1 more\)`,
 	}
 	code, stdout, stderr := s.acceptLoss(t, false)
@@ -572,7 +632,7 @@ func TestAcceptLossDelete(t *testing.T) {
 // the exit code is 1 and nothing is written, and whiteroom doctor goes on reporting it. When something else is lost too, the
 // command mends and marks that, and leaves the settings.
 func TestAcceptLossSettings(t *testing.T) {
-	left := `left: settings: version \d+ is lost, and no earlier version can be read: restore the store from a copy`
+	left := `left: settings: version \d+ is lost, and no earlier version can be saved again: restore the store from a copy`
 	still := "; 1 thing is left: whiteroom doctor reports them"
 	lostSettings := func(t *testing.T, s recoverSite, more ...string) (settings string) {
 		t.Helper()
@@ -694,14 +754,156 @@ func TestAcceptLossUnreadable(t *testing.T) {
 	}
 	checkLines(t, "after the repair", acceptLines(t, "after the repair", stdout,
 		"2 things to accept in "+s.db+"; whiteroom accept-loss -apply accepts them"), []string{
-		"delete: term " + g.termID + `: version \d+ is lost, and no earlier version can be read`,
+		"delete: term " + g.termID + `: version \d+ is lost, and no earlier version can be saved again`,
 		"mark: object " + g.term + ` \(history term ` + g.termID + ` version \d+, and 1 more\)`,
 	})
 }
 
-// TestAcceptLossBesideAdmin runs the command while a whiteroom serve admin is connected as the writer: it fails after the wait
-// for the lock, with the advice to stop the server, which does not name the admin API, prints nothing on stdout, and the server is
-// as it was.
+// currentOriginals returns the hashes of the originals that the current media documents of the data directory data point at.
+func currentOriginals(t *testing.T, data string) []string {
+	t.Helper()
+	r, err := storetest.OpenReader(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hashes []string
+	err = r.View(t.Context(), func(tx *store.Tx) error {
+		media, err := tx.Documents(content.RefMedia)
+		for _, d := range media {
+			var m struct {
+				Hash string `json:"hash"`
+			}
+			if err := json.Unmarshal(d.Data, &m); err != nil {
+				return err
+			}
+			if m.Hash != "" && !slices.Contains(hashes, m.Hash) {
+				hashes = append(hashes, m.Hash)
+			}
+		}
+		return err
+	})
+	if err := errors.Join(err, r.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return hashes
+}
+
+// TestAcceptLossAllOriginalsLost loses the files of all the originals that the current media point at, as a volume that is not
+// mounted does, which is no loss of a copy to be accepted: the command refuses, with -apply or not, with the advice to look at
+// files/, and writes nothing; with -all-originals-lost it goes on, and deletes the media, which the site then lacks. With the
+// file of one original only, it goes on as before.
+func TestAcceptLossAllOriginalsLost(t *testing.T) {
+	t.Run("all", func(t *testing.T) {
+		s := newRecoverSite(t)
+		hashes := currentOriginals(t, s.data)
+		if len(hashes) < 3 {
+			t.Fatalf("the sample site has %d originals, want at least 3", len(hashes))
+		}
+		for _, h := range hashes {
+			if err := os.Remove(originalFile(s.data, h)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		commits := commitsOf(t, s.database())
+		wantErr := "whiteroom accept-loss: every original that the current media point at is lost (" + strconv.Itoa(len(hashes)) + " originals)\n" +
+			"whiteroom accept-loss: check that files/ in the data directory has the originals (a volume that is not mounted, for one); " +
+			"give -all-originals-lost if they are lost\n"
+		for _, apply := range []bool{false, true} {
+			code, stdout, stderr := s.acceptLoss(t, apply)
+			if code != 1 || stdout != "" || stderr != wantErr {
+				t.Errorf("whiteroom accept-loss (-apply %v) = %d, with stdout %q and stderr:\n%s\nwant 1, nothing, and:\n%s", apply, code, stdout, stderr, wantErr)
+			}
+			if got := commitsOf(t, s.database()); got != commits {
+				t.Errorf("whiteroom accept-loss (-apply %v) has written: the last commit is %d, was %d", apply, got, commits)
+			}
+		}
+
+		code, stdout, stderr := runCmd(t, "accept-loss", "-db", s.db, "-all-originals-lost")
+		if code != 0 || stderr != "" {
+			t.Fatalf("whiteroom accept-loss -all-originals-lost = %d, with stderr:\n%s\nand stdout:\n%s", code, stderr, stdout)
+		}
+		want := fmt.Sprintf("%d things to accept in %s; whiteroom accept-loss -apply accepts them", 2*len(hashes), s.db)
+		lines := acceptLines(t, "-all-originals-lost", stdout, want)
+		deletes := 0
+		for _, l := range lines {
+			if strings.HasPrefix(l, "delete: media ") {
+				deletes++
+			}
+		}
+		if deletes != len(hashes) || len(lines) != 2*len(hashes) {
+			t.Errorf("whiteroom accept-loss -all-originals-lost printed %d lines, %d of them deletes of media, want %d and %d:\n%s", len(lines), deletes,
+				2*len(hashes), len(hashes), stdout)
+		}
+		if got := commitsOf(t, s.database()); got != commits {
+			t.Errorf("whiteroom accept-loss -all-originals-lost without -apply has written: the last commit is %d, was %d", got, commits)
+		}
+		if code, _, stderr := runCmd(t, "accept-loss", "-db", s.db, "-all-originals-lost", "-apply"); code != 0 || stderr != "" {
+			t.Fatalf("whiteroom accept-loss -all-originals-lost -apply = %d, with stderr:\n%s", code, stderr)
+		}
+		if code, stdout, _ := doctorOn(t, s.database(), "", s.site); code != 1 || !strings.Contains(stdout, "site:") {
+			t.Errorf("whiteroom doctor SITE after the media are deleted = %d, with stdout:\n%s\nwant 1, and a problem of the site", code, stdout)
+		}
+		if code, _, _ := runCmd(t, "build", "-db", s.db, "-out", t.TempDir(), "-cache", t.TempDir(), s.site); code != 1 {
+			t.Errorf("whiteroom build -db after the media are deleted = %d, want 1: the site refers to them", code)
+		}
+	})
+
+	t.Run("one", func(t *testing.T) {
+		s := newRecoverSite(t)
+		g := targetsOf(t, s.data)
+		if err := os.Remove(originalFile(s.data, g.media[0].original)); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := s.acceptLoss(t, true)
+		if code != 0 || stderr != "" {
+			t.Fatalf("whiteroom accept-loss -apply = %d, with stderr:\n%s\nand stdout:\n%s", code, stderr, stdout)
+		}
+		checkLines(t, "one original", acceptLines(t, "one original", stdout, "accepted 2 things in "+s.db), []string{
+			"delete: media " + g.media[0].id + `: the original ` + g.media[0].original + ` is lost, and no earlier version can be saved again; deleted as version \d+`,
+			"mark: original " + g.media[0].original + ` \(media ` + g.media[0].id + ` version \d+\)`,
+		})
+	})
+}
+
+// TestAcceptLossUnreadableOriginal makes the file of the current original of a medium that the daemon cannot open, which is
+// not lost: the command tells it as left, with the reason, writes nothing, with -apply too, and decides nothing else. It
+// accepts when the file can be read again.
+func TestAcceptLossUnreadableOriginal(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a file that the daemon cannot open needs a user that is not root")
+	}
+	s := newRecoverSite(t)
+	g := targetsOf(t, s.data)
+	file := originalFile(s.data, g.media[0].original)
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(file, 0o600) })
+	commits := commitsOf(t, s.database())
+	left := "left: original " + g.media[0].original + ` \(media ` + g.media[0].id + ` version \d+\): the store cannot read it \(.*permission denied.*\): ` +
+		`check files/ in the data directory, and run the command again`
+	for _, apply := range []bool{false, true} {
+		code, stdout, stderr := s.acceptLoss(t, apply)
+		if code != 1 || stderr != "" {
+			t.Fatalf("whiteroom accept-loss (-apply %v) = %d, with stderr:\n%s\nand stdout:\n%s", apply, code, stderr, stdout)
+		}
+		checkLines(t, "an original that cannot be read", acceptLines(t, "an original that cannot be read", stdout,
+			"nothing to accept in "+s.db+"; 1 thing is left: whiteroom doctor reports them"), []string{left})
+		if got := commitsOf(t, s.database()); got != commits {
+			t.Errorf("whiteroom accept-loss (-apply %v) has written: the last commit is %d, was %d", apply, got, commits)
+		}
+	}
+	if err := os.Chmod(file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr := s.acceptLoss(t, true); code != 0 || stdout != "nothing to accept in "+s.db+"\n" || stderr != "" {
+		t.Errorf("whiteroom accept-loss after the file can be read = %d, with stdout %q and stderr %q, want 0 and nothing to accept", code, stdout, stderr)
+	}
+}
+
+// TestAcceptLossBesideAdmin runs the command while a whiteroom serve admin is connected as the writer: with -apply it fails
+// after the wait for the lock, with the advice to stop the server, which does not name the admin API, prints nothing on stdout,
+// and the server is as it was; without -apply it connects as a reader, and runs.
 func TestAcceptLossBesideAdmin(t *testing.T) {
 	t.Parallel()
 	s := newRecoverSite(t)
@@ -721,6 +923,14 @@ func TestAcceptLossBesideAdmin(t *testing.T) {
 		lines[1] != "whiteroom accept-loss: stop whiteroom serve admin on this store, and run the command again" {
 		t.Errorf("whiteroom accept-loss beside the server = %d, with stdout %q and stderr:\n%s\nwant 1, the error of the second writer and the "+
 			"advice that does not name the admin API", code, stdout, stderr)
+	}
+	// Without -apply, it connects as a reader: it runs beside the server, and writes nothing.
+	commits := commitsOf(t, s.database())
+	if code, stdout, stderr := s.acceptLoss(t, false); code != 0 || stdout != "nothing to accept in "+s.db+"\n" || stderr != "" {
+		t.Errorf("whiteroom accept-loss beside the server = %d, with stdout %q and stderr %q, want 0 and nothing to accept", code, stdout, stderr)
+	}
+	if got := commitsOf(t, s.database()); got != commits {
+		t.Errorf("whiteroom accept-loss without -apply beside the server has written: the last commit is %d, was %d", got, commits)
 	}
 	if code := a.stop(t); code != 0 {
 		t.Errorf("whiteroom serve admin = %d after its context is done, want 0", code)
@@ -773,12 +983,18 @@ func TestAcceptLossUsage(t *testing.T) {
 		"stop that first, and leave the daemon running",
 		"the pages of a document that is deleted are gone",
 		"the start build of whiteroom serve admin and a build with -db publish it",
+		"it connects as a reader, so it runs beside whiteroom serve admin",
+		"-apply, the command connects to the daemon of -db as the writer",
+		"does not look again at what another writer has added since, so it must be the only one",
+		"so can a document that is saved again be, with the other documents",
+		"give -all-originals-lost if the originals are lost",
+		"left: original HASH (REFS): the store cannot read it (WHY)",
 	} {
 		if !strings.Contains(words, text) {
 			t.Errorf("the usage of whiteroom accept-loss does not say %q", text)
 		}
 	}
-	for _, flag := range []string{"-apply", "-config FILE", "-db DIR"} {
+	for _, flag := range []string{"-all-originals-lost", "-apply", "-config FILE", "-db DIR"} {
 		if !strings.Contains(help, "\n  "+flag+"\n") {
 			t.Errorf("the usage of whiteroom accept-loss has no flag %s:\n%s", flag, help)
 		}
@@ -860,10 +1076,10 @@ func TestLossLine(t *testing.T) {
 			LostRef: hash, From: 3, Seq: 9},
 			"revert: media med_x: the original " + hash + " is lost; version 3 is saved again", " as version 9"},
 		{"a deletion", store.Loss{Action: store.LossDelete, Kind: content.RefTerm, ID: "trm_x", Lost: "version", LostSeq: 5, Seq: 9},
-			"delete: term trm_x: version 5 is lost, and no earlier version can be read", "; deleted as version 9"},
+			"delete: term trm_x: version 5 is lost, and no earlier version can be saved again", "; deleted as version 9"},
 		{"a deletion for the published revision", store.Loss{Action: store.LossDelete, Kind: content.RefEntry, ID: "ent_x",
 			Lost: "publishedRevision", LostRef: "rev_1", Seq: 9},
-			"delete: entry ent_x: the published revision rev_1 is lost, and no earlier version can be read", "; deleted as version 9"},
+			"delete: entry ent_x: the published revision rev_1 is lost, and no earlier version can be saved again", "; deleted as version 9"},
 		{"a deletion for the last revision", store.Loss{Action: store.LossDelete, Kind: content.RefEntry, ID: "ent_x", Lost: "latestRevision",
 			LostSeq: 5, LostRef: "rev_1", Seq: 9},
 			"delete: entry ent_x: the last revision rev_1 is lost, and no revision can be read", "; deleted as version 9"},
@@ -875,11 +1091,15 @@ func TestLossLine(t *testing.T) {
 		{"the mark of an original", store.Loss{Action: store.LossMark, Original: true, Hash: hash, Refs: []string{"media med_x version 3"}},
 			"mark: original " + hash + " (media med_x version 3)", ""},
 		{"the settings", store.Loss{Action: store.LossLeave, Kind: store.SettingsKind, Lost: "version", LostSeq: 4,
-			Detail: "no earlier version can be read: restore the store from a copy"},
-			"left: settings: version 4 is lost, and no earlier version can be read: restore the store from a copy", ""},
+			Detail: "no earlier version can be saved again: restore the store from a copy"},
+			"left: settings: version 4 is lost, and no earlier version can be saved again: restore the store from a copy", ""},
 		{"an object that the store cannot read", store.Loss{Action: store.LossLeave, Hash: hash, Refs: []string{"revisions rev_1"}, Detail: "short read"},
 			"left: object " + hash + " (revisions rev_1): the store has it but cannot read it (short read); " +
 				"whiteroom-db repair drops it, and then whiteroom accept-loss accepts it", ""},
+		{"an original that the store cannot read", store.Loss{Action: store.LossLeave, Original: true, Hash: hash,
+			Refs: []string{"media med_x version 3", "media med_y version 4"}, Detail: "permission denied"},
+			"left: original " + hash + " (media med_x version 3, and 1 more): the store cannot read it (permission denied): " +
+				"check files/ in the data directory, and run the command again", ""},
 	} {
 		if got := lossLine(tt.loss, false); got != tt.plain {
 			t.Errorf("%s: the line is %q, want %q", tt.what, got, tt.plain)

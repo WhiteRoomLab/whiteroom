@@ -23,8 +23,9 @@ command mends those documents with what the store still has, and marks what is l
 that whiteroom doctor tells it as a note and not as a problem, and whiteroom recover leaves
 it, unless a copy has it.
 
-Without -apply, the command shows what it would do, and writes nothing. With -apply, it
-does it:
+Without -apply, the command shows what it would do, and writes nothing: it connects as a
+reader, so it runs beside whiteroom serve admin, and it does not raise the table schema of
+the store. With -apply, it does it:
 
   - A document whose current version is lost, a medium whose original is lost, and an entry
     whose published or scheduled revision is lost, is saved again with the newest earlier
@@ -44,11 +45,20 @@ does it:
 A document that is mended has a record store.revert in the activity log, and the marks have
 a record store.acceptLoss for each commit, with the number of the objects, of the originals
 and of the marks that are removed, and no hash. A mark of an object or of an original that
-the store has again is removed.
+the store has again is removed; so it is when the object is saved again, or a medium that
+points at the original is saved, so that a new loss of it is not accepted.
 
 If the store has an object in its state that it cannot read, which whiteroom-db repair
 drops, the command writes nothing, with -apply too: it tells the object, and the repair
-must come first.
+must come first. The same goes for an original that the store has and cannot read, which is
+not an original that is lost (it is not there, or has other data than its name, or is too
+large): a file that the daemon is not allowed to open, for one. The command tells it, with
+the reason, and decides nothing else, so run it again when the daemon can read the file.
+
+If the current media documents point at originals, and every one of them is lost, the
+command refuses, with -apply or not, and writes nothing: files/ in the data directory may
+be empty, or on a volume that is not mounted. Look there, and give -all-originals-lost if
+the originals are lost. If only some are lost, the command goes on.
 
 The usual way is to run whiteroom-db repair -apply -keep DIR on the data directory, to start
 the daemon again, to run whiteroom recover with a copy that has something, and then to run
@@ -58,13 +68,17 @@ also for a document whose current version the copy has, and what whiteroom recov
 afterwards is then an earlier version, so the current version stays the one that is saved
 again. The command uses no copy.
 
-The command connects to the daemon of -db as the writer of the store, so it fails while a
-whiteroom serve admin is connected as the writer: stop that first, and leave the daemon
-running. The admin API does not do this: it is a maintenance of a store that has been
-repaired. After -apply, what is published is what the versions that are saved again say, the
-start build of whiteroom serve admin and a build with -db publish it, and the pages of a
-document that is deleted are gone. A document that refers to a deleted one is a problem of
-the site, which whiteroom doctor SITE and a build report, and which the admin API mends.
+With -apply, the command connects to the daemon of -db as the writer of the store, so it
+fails while a whiteroom serve admin is connected as the writer: stop that first, and leave
+the daemon running. It writes what it has planned, and does not look again at what another
+writer has added since, so it must be the only one. The admin API does not do this: it is a
+maintenance of a store that has been repaired. After -apply, what is published is what the
+versions that are saved again say, the start build of whiteroom serve admin and a build with
+-db publish it, and the pages of a document that is deleted are gone. A document that refers
+to a deleted one is a problem of the site, and so can a document that is saved again be, with
+the other documents: its slug may be one that another document has taken since, or its path
+one that a redirect starts from. whiteroom doctor SITE and a build report these, and the
+admin API mends them.
 
 The standard output has a line for each thing, with no key or value of a row and no data of
 an object or of an original, in this order: the documents, in the order of their kinds and
@@ -77,13 +91,15 @@ version or the revision that has been added; REFS is the first row or media vers
 points at the object or at the original, and ", and N more" if there are more:
 
   revert: KIND ID: WHAT is lost; version M is saved again
-  delete: KIND ID: WHAT is lost, and no earlier version can be read
+  delete: KIND ID: WHAT is lost, and no earlier version can be saved again
   delete: entry ID: the last revision REV is lost, and no revision can be read
   copy: entry ID: the last revision REV is lost; revision R is saved again
   mark: object HASH (REFS)
   mark: original HASH (REFS)
-  left: settings: version N is lost, and no earlier version can be read: restore the store
-        from a copy
+  left: settings: version N is lost, and no earlier version can be saved again: restore the
+        store from a copy
+  left: original HASH (REFS): the store cannot read it (WHY): check files/ in the data
+        directory, and run the command again
   left: object HASH (REFS): the store has it but cannot read it (WHY); whiteroom-db repair
         drops it, and then whiteroom accept-loss accepts it
 
@@ -122,11 +138,13 @@ func runAcceptLoss(ctx context.Context, args []string, e env) int {
 		flags.PrintDefaults()
 	}
 	var configFile, dbDir string
-	var apply bool
+	var apply, allOriginalsLost bool
 	flags.StringVar(&configFile, "config", "", "read the settings from the YAML file `FILE`; the flags override them")
 	flags.StringVar(&dbDir, "db", "", "accept the loss in the store of the daemon whose sockets are in the directory `DIR` (default db of the "+
 		"config file)")
-	flags.BoolVar(&apply, "apply", false, "write what the command shows; without it, the command only shows it")
+	flags.BoolVar(&apply, "apply", false, "write what the command shows; without it, the command only shows it, and connects as a reader")
+	flags.BoolVar(&allOriginalsLost, "all-originals-lost", false, "go on when every original that the current media point at is lost; "+
+		"without it, the command refuses, with or without -apply")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -147,17 +165,28 @@ func runAcceptLoss(ctx context.Context, args []string, e env) int {
 	}
 	p := errorPrinter{w: e.stderr, command: flags.Name()}
 
-	s, err := store.Open(ctx, dbDialer(db))
+	var s *store.Store
+	if apply {
+		s, err = store.Open(ctx, dbDialer(db))
+	} else {
+		s, err = store.OpenReader(ctx, dbDialer(db))
+	}
 	if err != nil {
 		p.printError(ctx, err)
-		adviseOnLock(e.stderr, flags.Name(), err, "")
+		if apply {
+			adviseOnLock(e.stderr, flags.Name(), err, "")
+		}
 		return 1
 	}
-	res, err := s.AcceptLoss(ctx, store.AcceptLossOptions{Apply: apply}, func(l store.Loss) {
+	res, err := s.AcceptLoss(ctx, store.AcceptLossOptions{Apply: apply, AllOriginalsLost: allOriginalsLost}, func(l store.Loss) {
 		printf(e.stdout, "%s\n", oneLine.Replace(lossLine(l, apply)))
 	})
 	if err = errors.Join(err, s.Close()); err != nil {
 		p.printError(ctx, err)
+		if errors.Is(err, store.ErrAllOriginalsLost) {
+			printf(e.stderr, "%s: check that files/ in the data directory has the originals (a volume that is not mounted, for one); "+
+				"give -all-originals-lost if they are lost\n", flags.Name())
+		}
 		return 1
 	}
 	return acceptSummary(e, res, db, apply)
@@ -211,8 +240,8 @@ func lossLine(l store.Loss, apply bool) string {
 		}
 		return line
 	case store.LossDelete:
-		why := "no earlier version can be read"
-		if l.Lost == lostLatest {
+		why := "no earlier version can be saved again"
+		if l.Lost == store.LostLatestRevision {
 			why = "no revision can be read"
 		}
 		line := "delete: " + lossLabel(l) + ": " + lossWhat(l) + ", and " + why
@@ -229,6 +258,10 @@ func lossLine(l store.Loss, apply bool) string {
 	case store.LossMark:
 		return "mark: " + lossThing(l) + " " + l.Hash + " (" + recoverRefs(l.Refs) + ")"
 	case store.LossLeave:
+		if l.Original {
+			return "left: original " + l.Hash + " (" + recoverRefs(l.Refs) + "): the store cannot read it (" + l.Detail +
+				"): check files/ in the data directory, and run the command again"
+		}
 		if l.Hash != "" {
 			return "left: " + lossThing(l) + " " + l.Hash + " (" + recoverRefs(l.Refs) + "): the store has it but cannot read it (" + l.Detail +
 				"); whiteroom-db repair drops it, and then whiteroom accept-loss accepts it"
@@ -237,14 +270,6 @@ func lossLine(l store.Loss, apply bool) string {
 	}
 	return "left: " + lossLabel(l)
 }
-
-// The values of Loss.Lost that name a revision, which store does not export.
-const (
-	lostPublished = "publishedRevision"
-	lostScheduled = "scheduledRevision"
-	lostOriginal  = "original"
-	lostLatest    = "latestRevision"
-)
 
 // lossLabel returns the kind and the ID of the document of l, the kind only for the settings document.
 func lossLabel(l store.Loss) string {
@@ -257,13 +282,13 @@ func lossLabel(l store.Loss) string {
 // lossWhat returns what the document of l needs and the store lacks.
 func lossWhat(l store.Loss) string {
 	switch l.Lost {
-	case lostPublished:
+	case store.LostPublishedRevision:
 		return "the published revision " + l.LostRef + " is lost"
-	case lostScheduled:
+	case store.LostScheduledRevision:
 		return "the scheduled revision " + l.LostRef + " is lost"
-	case lostOriginal:
+	case store.LostOriginal:
 		return "the original " + l.LostRef + " is lost"
-	case lostLatest:
+	case store.LostLatestRevision:
 		return "the last revision " + l.LostRef + " is lost"
 	}
 	return "version " + strconv.FormatInt(l.LostSeq, 10) + " is lost"

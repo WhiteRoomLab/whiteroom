@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 )
@@ -80,7 +81,43 @@ func (t *Tx) markLost(original bool, sum [sha256.Size]byte) error {
 	if err := t.check(true); err != nil {
 		return err
 	}
-	return t.b.indexPut(indexLost, lostKey(original, sum), []byte(t.savedAt))
+	if err := t.b.indexPut(indexLost, lostKey(original, sum), []byte(t.savedAt)); err != nil {
+		return err
+	}
+	if t.lost != nil {
+		t.lost.Store(true)
+	}
+	return nil
+}
+
+// rememberLost finds out whether the table lost has a row, which the writer remembers (Store.lost) so that a store that has
+// none saves with no read of the table.
+func (s *Store) rememberLost(ctx context.Context) error {
+	found := false
+	err := s.View(ctx, func(t *Tx) error {
+		return t.b.indexScan(indexLost, nil, func(_, _ []byte) bool {
+			found = true
+			return false
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.lost.Store(found)
+	return nil
+}
+
+// unmarkIfLost removes the mark of the object, or the original, with hash, which the Update has saved again, if the writer
+// has seen a mark. A hash that is not one has none.
+func (t *Tx) unmarkIfLost(original bool, hash string) error {
+	if t.lost == nil || !t.lost.Load() {
+		return nil
+	}
+	sum, err := digest(hash)
+	if err != nil {
+		return nil
+	}
+	return t.unmarkLost(original, sum)
 }
 
 // unmarkLost removes the mark of the object, or the original, with the SHA-256 sum. If there is none, it does nothing.

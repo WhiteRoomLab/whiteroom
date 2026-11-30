@@ -9,11 +9,14 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
 // Original is an original of a medium in the store.
@@ -75,13 +78,53 @@ func (s *Store) OpenOriginal(ctx context.Context, hash string) (fs.File, error) 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, notFoundError(path)
+	case oversized(err):
+		return nil, badOriginalError{err}
 	case err != nil:
 		return nil, err
 	case o.Size() > content.MaxMediaBytes:
 		_ = o.Close()
-		return nil, fmt.Errorf("%s: too large: %d bytes (max %d)", path, o.Size(), content.MaxMediaBytes)
+		return nil, badOriginal("%s: too large: %d bytes (max %d)", path, o.Size(), content.MaxMediaBytes)
 	}
 	return &originalFile{o: o, name: digits, path: path, want: hash, digest: sha256.New()}, nil
+}
+
+// errBadOriginal is what the error of an original that has other data than its name, or is too large, matches (errors.Is).
+var errBadOriginal = errors.New("bad original")
+
+type badOriginalError struct{ err error }
+
+func (e badOriginalError) Error() string { return e.err.Error() }
+
+func (e badOriginalError) Unwrap() error { return e.err }
+
+func (badOriginalError) Is(target error) bool { return target == errBadOriginal }
+
+func badOriginal(format string, args ...any) error {
+	return badOriginalError{fmt.Errorf(format, args...)}
+}
+
+// oversizedText is what the daemon fails with for a file of an original that is larger than its limit. It is lost only if it
+// is larger than content.MaxMediaBytes too, which no original that has its name can be: a daemon's limit may be less.
+var oversizedText = regexp.MustCompile(`^files/[0-9a-f]{2}/[0-9a-f]{64}: too large: ([0-9]+) bytes \(max [0-9]+\)$`)
+
+func oversized(err error) bool {
+	re, ok := errors.AsType[*dbwire.RemoteError](err)
+	if !ok || re.Code != dbwire.CodeFailed {
+		return false
+	}
+	m := oversizedText.FindStringSubmatch(re.Msg)
+	if m == nil {
+		return false
+	}
+	size, err := strconv.ParseInt(m[1], 10, 64)
+	return err != nil || size > content.MaxMediaBytes
+}
+
+// lostOriginal reports whether err, the error of reading an original to its end, says that the original is not there, or has
+// other data than its name or is too large, and not that the store cannot read it.
+func lostOriginal(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, errBadOriginal)
 }
 
 // originalFile is an original that OpenOriginal has opened. It has the methods of fs.File alone, so that every read
@@ -105,10 +148,10 @@ func (o *originalFile) Read(p []byte) (int, error) {
 	o.size += int64(n)
 	switch {
 	case o.size > content.MaxMediaBytes:
-		return n, fmt.Errorf("%s: too large: at least %d bytes (max %d)", o.path, o.size, content.MaxMediaBytes)
+		return n, badOriginal("%s: too large: at least %d bytes (max %d)", o.path, o.size, content.MaxMediaBytes)
 	case errors.Is(err, io.EOF):
 		if got := "sha256:" + hex.EncodeToString(o.digest.Sum(nil)); got != o.want {
-			return n, fmt.Errorf("original %s: the data has the hash %s", o.want, got)
+			return n, badOriginal("original %s: the data has the hash %s", o.want, got)
 		}
 	}
 	return n, err

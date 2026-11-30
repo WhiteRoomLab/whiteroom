@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 // The tests of AcceptLoss lose what is saved after the copy of the fixture of Recover, repair the data directory, and
@@ -25,6 +27,7 @@ const (
 	lossTerm2  = "trm_01JE0000000000000000000042"
 	lossTerm3  = "trm_01JE0000000000000000000043"
 	lossMedia  = "med_01JE0000000000000000000051"
+	lossMedia2 = "med_01JE0000000000000000000052"
 	lossEntryA = "ent_01JE0000000000000000000061"
 	lossEntryB = "ent_01JE0000000000000000000062"
 	lossEntryC = "ent_01JE0000000000000000000063"
@@ -478,7 +481,7 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Fatalf("the activity log has %d records store.revert, want 1", len(records))
 		}
 		wantRevert(t, records[0], content.RefEntry, pageID, asAudit(h[0]), audit.Version{}, got[0].Revision,
-			map[string]string{"lost": "latestRevision", "from": revision3})
+			map[string]string{"lost": "latestRevision", "fromRevision": revision3})
 		wantMended(t, s, f.dir, sum(lastData))
 		wantQuiet(t, s)
 	})
@@ -519,7 +522,7 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Fatalf("the activity log has %d records store.revert, want 1", len(records))
 		}
 		wantRevert(t, records[0], content.RefEntry, lossEntryC, asAudit(h[1]), audit.Version{Seq: got[0].Seq, Hash: h[0].Hash}, got[1].Revision,
-			map[string]string{"lost": "version", "from": fmt.Sprint(h[0].Seq)})
+			map[string]string{"lost": "version", "from": fmt.Sprint(h[0].Seq), "fromRevision": r0})
 		view(t, s, func(tx *Tx) error {
 			copied, err := tx.Revision(got[1].Revision)
 			if err != nil || sum(copied.Data) != sum(data0) || copied.SavedBy != otherUser {
@@ -611,14 +614,16 @@ func TestAcceptLossEntries(t *testing.T) {
 }
 
 func TestAcceptLossMedia(t *testing.T) {
-	newer, lonely := []byte("newer original"), []byte("lonely original")
+	newer, lonely, kept := []byte("newer original"), []byte("lonely original"), []byte("kept original")
 	mediaV2 := jsonf(`{"schemaVersion": 1, "id": %q, "hash": %q, "mimeType": "image/png"}`, mediaID, sum([]byte("x")))
 	later := func(t *testing.T, s *Store) {
 		putOriginal(t, s, newer)
 		putOriginal(t, s, lonely)
+		putOriginal(t, s, kept)
 		putBy(t, s, content.RefMedia, mediaID, mediaV2, otherUser)
 		putBy(t, s, content.RefMedia, medium3, mediaJSON(medium3, newer), userID)
 		putBy(t, s, content.RefMedia, lossMedia, mediaJSON(lossMedia, lonely), otherUser)
+		putBy(t, s, content.RefMedia, lossMedia2, mediaJSON(lossMedia2, kept), userID)
 	}
 
 	t.Run("a version and originals", func(t *testing.T) {
@@ -1074,7 +1079,7 @@ func TestAcceptLossBatches(t *testing.T) {
 			}
 			return nil
 		})
-		limit += int64(len(lossDraft(lossEntryC, 63)))
+		limit += int64(len(lossDraft(lossEntryC, 63))) + 2*fixOverhead
 		recoverBatch = limit
 		_, got := docsOf(t, s, true)
 		if len(got) != 5 {
@@ -1130,17 +1135,18 @@ func TestAcceptLossRefusals(t *testing.T) {
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, tt := range []struct {
-		name string
-		ctx  context.Context
-		s    *Store
-		is   error
-		text string
+		name   string
+		ctx    context.Context
+		s      *Store
+		is     error
+		text   string
+		applys []bool
 	}{
-		{"a store opened to read only", t.Context(), reader, nil, "the store is opened to read only"},
-		{"an ended context", ended, s, context.Canceled, ""},
+		{"a store opened to read only", t.Context(), reader, nil, "the store is opened to read only", []bool{true}},
+		{"an ended context", ended, s, context.Canceled, "", []bool{false, true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, apply := range []bool{false, true} {
+			for _, apply := range tt.applys {
 				res, err := tt.s.AcceptLoss(tt.ctx, AcceptLossOptions{Apply: apply}, func(l Loss) { t.Errorf("AcceptLoss told %+v", l) })
 				switch {
 				case err == nil:
@@ -1208,4 +1214,457 @@ func TestAcceptLossConnectionEnds(t *testing.T) {
 	} else {
 		wantAcceptRecord(t, records[0], 5, 0, 0)
 	}
+}
+
+// tryLoss calls AcceptLoss of s with o, and returns what it tells, and its error.
+func tryLoss(t *testing.T, s *Store, o AcceptLossOptions) (AcceptLossResult, []Loss, error) {
+	t.Helper()
+	var got []Loss
+	res, err := s.AcceptLoss(t.Context(), o, func(l Loss) { got = append(got, l) })
+	return res, got, err
+}
+
+// newerMedium is the change of the fixture that gives the medium medium3 an original that the test can damage.
+func newerMedium(newer []byte) func(t *testing.T, s *Store) {
+	return func(t *testing.T, s *Store) {
+		putOriginal(t, s, newer)
+		putBy(t, s, content.RefMedia, medium3, mediaJSON(medium3, newer), userID)
+	}
+}
+
+// TestAcceptLossUnreadableOriginal checks that an original that the store cannot read, and that is not lost (not there, other
+// data than its name, or too large), is left, with nothing else decided and nothing written, with Apply too: the medium is not
+// saved again with an earlier version, and the original has no mark. What is lost is mended as before.
+func TestAcceptLossUnreadableOriginal(t *testing.T) {
+	newer := []byte("newer original")
+	t.Run("a file that cannot be opened", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("a file that the daemon cannot open needs a user that is not root")
+		}
+		f := newRecoverFixture(t, newerMedium(newer))
+		p := originalPath(f.dir, sum(newer))
+		if err := os.Chmod(p, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+		s := openStore(t, f.dir)
+		h := historyOf(t, s, content.RefMedia, medium3)
+		before := documentOf(t, s, content.RefMedia, medium3)
+		events := len(allEvents(t, s))
+		for _, apply := range []bool{false, true} {
+			res, got := lossOf(t, s, apply)
+			if want := (AcceptLossResult{Left: 1}); res != want || len(got) != 1 || !strings.Contains(got[0].Detail, "permission denied") {
+				t.Fatalf("AcceptLoss(Apply: %v) = %+v, told %+v, want one original that is left, with the reason", apply, res, got)
+			}
+			wantLosses(t, "an original that cannot be opened", apply, got, Loss{Action: LossLeave, Original: true, Hash: sum(newer),
+				Refs: []string{fmt.Sprintf("media %s version %d", medium3, h[2].Seq)}, Detail: got[0].Detail})
+			if len(allEvents(t, s)) != events {
+				t.Errorf("AcceptLoss(Apply: %v) wrote events: %d, was %d", apply, len(allEvents(t, s)), events)
+			}
+		}
+		if d := documentOf(t, s, content.RefMedia, medium3); d.Seq != before.Seq {
+			t.Errorf("the medium is the version %d after AcceptLoss, want the version %d: its original is not lost", d.Seq, before.Seq)
+		}
+		if objects, originals := marksOf(t, s); len(objects) != 0 || len(originals) != 0 {
+			t.Errorf("the marks are %q and %q, want none", objects, originals)
+		}
+		if err := os.Chmod(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if res, got := lossOf(t, s, true); res != (AcceptLossResult{}) || len(got) != 0 {
+			t.Errorf("AcceptLoss() after the file can be read = %+v, told %+v, want nothing", res, got)
+		}
+	})
+
+	for _, tt := range []struct {
+		name   string
+		damage func(t *testing.T, path string)
+	}{
+		{"an original that is not there", func(t *testing.T, path string) {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"an original with other data", func(t *testing.T, path string) { writeFile(t, path, []byte("other data")) }},
+		{"an original that is too large", func(t *testing.T, path string) {
+			if err := os.Truncate(path, content.MaxMediaBytes+1); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRecoverFixture(t, newerMedium(newer))
+			tt.damage(t, originalPath(f.dir, sum(newer)))
+			s := openStore(t, f.dir)
+			h := historyOf(t, s, content.RefMedia, medium3)
+			res, got := docsOf(t, s, true)
+			if want := (AcceptLossResult{Reverted: 1}); res != want {
+				t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
+			}
+			wantLosses(t, tt.name, true, got,
+				Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: LostOriginal, LostSeq: h[2].Seq, LostRef: sum(newer), From: h[1].Seq})
+			if _, originals := marksOf(t, s); !slices.Equal(originals, []string{sum(newer)}) {
+				t.Errorf("the marks of originals are %q, want the original that is lost", originals)
+			}
+			wantQuiet(t, s)
+		})
+	}
+}
+
+// TestAcceptLossAllOriginalsLost checks that AcceptLoss refuses, with Apply or not, when every original that the current media
+// point at is lost, and tells and writes nothing; that AllOriginalsLost lets it go on; and that it goes on as before when one
+// is not lost.
+func TestAcceptLossAllOriginalsLost(t *testing.T) {
+	f := newRecoverFixture(t, nil)
+	loseOriginal(t, f.dir, f.origX.hash)
+	loseOriginal(t, f.dir, f.origNew.hash)
+	s := openStore(t, f.dir)
+	events := len(allEvents(t, s))
+	for _, apply := range []bool{false, true} {
+		res, got, err := tryLoss(t, s, AcceptLossOptions{Apply: apply})
+		if !errors.Is(err, ErrAllOriginalsLost) || !strings.HasSuffix(err.Error(), "(2 originals)") || res != (AcceptLossResult{}) || len(got) != 0 {
+			t.Errorf("AcceptLoss(Apply: %v) = %+v, told %+v, %v, want ErrAllOriginalsLost for 2 originals, and nothing told", apply, res, got, err)
+		}
+		if len(allEvents(t, s)) != events {
+			t.Errorf("AcceptLoss(Apply: %v) wrote events: %d, was %d", apply, len(allEvents(t, s)), events)
+		}
+	}
+
+	// With AllOriginalsLost it goes on, as before: the medium that has an earlier version gets it again, the other is deleted.
+	h1, h3 := historyOf(t, s, content.RefMedia, mediaID), historyOf(t, s, content.RefMedia, medium3)
+	res, got, err := tryLoss(t, s, AcceptLossOptions{AllOriginalsLost: true})
+	if want := (AcceptLossResult{Reverted: 1, Deleted: 1, Originals: 2}); err != nil || res != want {
+		t.Fatalf("AcceptLoss(AllOriginalsLost) = %+v, %v, want %+v", res, err, want)
+	}
+	marks := markLoss(nil, []thing{f.origX, f.origNew})
+	wantLosses(t, "all originals lost", false, got,
+		Loss{Action: LossDelete, Kind: content.RefMedia, ID: mediaID, Lost: LostOriginal, LostSeq: h1[0].Seq, LostRef: f.origX.hash},
+		Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: LostOriginal, LostSeq: h3[1].Seq, LostRef: f.origNew.hash, From: h3[0].Seq},
+		marks[0], marks[1])
+	if res, _, err := tryLoss(t, s, AcceptLossOptions{Apply: true, AllOriginalsLost: true}); err != nil || res.Reverted != 1 {
+		t.Errorf("AcceptLoss(Apply, AllOriginalsLost) = %+v, %v, want the medium saved again", res, err)
+	}
+	wantMended(t, s, f.dir, f.origX.hash, f.origNew.hash)
+	wantQuiet(t, s)
+
+	// One that is not lost: no refusal.
+	f = newRecoverFixture(t, nil)
+	loseOriginal(t, f.dir, f.origX.hash)
+	s = openStore(t, f.dir)
+	if res, _, err := tryLoss(t, s, AcceptLossOptions{Apply: true}); err != nil || res.Deleted != 1 || res.Originals != 1 {
+		t.Errorf("AcceptLoss(Apply) with one original lost = %+v, %v, want the medium deleted and its original marked", res, err)
+	}
+}
+
+// TestAcceptLossOriginalsNotKnown checks that the refusal for originals that are all lost does not stand where the current
+// media documents tell no original, as when their objects are lost: they are mended as before.
+func TestAcceptLossOriginalsNotKnown(t *testing.T) {
+	f := newRecoverFixture(t, nil)
+	loseObject(t, f.dir, f.medium.hash)
+	loseObject(t, f.dir, sum(mediaJSON(medium3, []byte("new original"))))
+	s := f.lossStore(t, 2)
+	for _, apply := range []bool{false, true} {
+		res, _, err := tryLoss(t, s, AcceptLossOptions{Apply: apply})
+		if want := (AcceptLossResult{Reverted: 1, Deleted: 1, Objects: 2}); err != nil || res != want {
+			t.Errorf("AcceptLoss(Apply: %v) = %+v, %v, want %+v", apply, res, err, want)
+		}
+	}
+	wantQuiet(t, s)
+}
+
+// TestAcceptLossLostReadableEntry checks that an entry whose every version publishes the lost revision is deleted, though its
+// last revision can be read.
+func TestAcceptLossLostReadableEntry(t *testing.T) {
+	r1, r2 := lossRevID(31), lossRevID(32)
+	data1 := lossRev(31)
+	f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+		update(t, s, func(tx *Tx) error {
+			if _, err := tx.Put(content.RefEntry, lossEntryD, publishedEntry(lossEntryD, 64, r1), userID); err != nil {
+				return err
+			}
+			_, err := tx.AddRevision(lossEntryD, r1, data1, userID)
+			return err
+		})
+		addRevisionBy(t, s, lossEntryD, r2, lossRev(32), userID)
+	})
+	loseObject(t, f.dir, sum(data1))
+	s := f.lossStore(t, 1)
+	h := historyOf(t, s, content.RefEntry, lossEntryD)
+	res, got := docsOf(t, s, true)
+	if want := (AcceptLossResult{Deleted: 1}); res != want {
+		t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
+	}
+	wantLosses(t, "a published revision that every version names", true, got,
+		Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryD, Lost: LostPublishedRevision, LostSeq: h[0].Seq, LostRef: r1})
+	wantMended(t, s, f.dir, sum(data1))
+	wantQuiet(t, s)
+}
+
+// TestAcceptLossReader checks that AcceptLoss without Apply works in a store that is opened to read only, and tells what the
+// writer's does and writes nothing, also in a store of the table schema 10, which stays as it is.
+func TestAcceptLossReader(t *testing.T) {
+	t.Run("a reader tells what the writer tells", func(t *testing.T) {
+		f, lost := lossMixed(t)
+		s := f.lossStore(t, len(lost))
+		reader, err := openLogReader(f.dir, repairOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = reader.Close() })
+		events := len(allEvents(t, s))
+		wres, wgot := lossOf(t, s, false)
+		rres, rgot := lossOf(t, reader, false)
+		if rres != wres || !reflect.DeepEqual(rgot, wgot) || len(wgot) == 0 {
+			t.Errorf("AcceptLoss() of the reader = %+v, told %+v, want what the writer's is: %+v, told %+v", rres, rgot, wres, wgot)
+		}
+		if len(allEvents(t, s)) != events {
+			t.Errorf("AcceptLoss of the reader wrote events: %d, was %d", len(allEvents(t, s)), events)
+		}
+		if _, err := reader.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, nil); err == nil ||
+			!strings.Contains(err.Error(), "the store is opened to read only") {
+			t.Errorf("AcceptLoss(Apply) of the reader = %v, want the error that it is opened to read only", err)
+		}
+	})
+
+	t.Run("a store of the schema 10", func(t *testing.T) {
+		f, lost := lossMixed(t)
+		s := f.lossStore(t, len(lost))
+		rawUpdate(t, s, func(tx *logdb.Tx) error { return tx.Put(tableMeta, []byte(metaSchema), []byte{10}) })
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := openLogReader(f.dir, repairOptions())
+		if err != nil {
+			t.Fatalf("openLogReader() of a store of the schema 10 = %v", err)
+		}
+		t.Cleanup(func() { _ = reader.Close() })
+		seq := engineSeq(t, daemonOf(t, reader))
+		res, got := lossOf(t, reader, false)
+		if want := (AcceptLossResult{Reverted: 3, Copied: 2, Objects: 5}); res != want || len(got) != 10 {
+			t.Errorf("AcceptLoss() of a store of the schema 10 = %+v, told %d things, want %+v and 10 things", res, len(got), want)
+		}
+		if schema := rawTable(t, reader, tableMeta); !slices.ContainsFunc(schema, func(row [2]string) bool { return row[0] == metaSchema && row[1] == "\n" }) {
+			t.Errorf("the table meta of the store of the schema 10 is %q after AcceptLoss, want the schema 10", schema)
+		}
+		if got := engineSeq(t, daemonOf(t, reader)); got != seq {
+			t.Errorf("the last commit of the daemon is %d after AcceptLoss, want %d", got, seq)
+		}
+	})
+}
+
+// TestAcceptLossOriginalCheckFails checks that an original that cannot be checked because the daemon cannot be reached ends
+// AcceptLoss with that error, and is not taken for a lost original: nothing is told or written.
+func TestAcceptLossOriginalCheckFails(t *testing.T) {
+	newer := []byte("newer original")
+	f := newRecoverFixture(t, newerMedium(newer))
+	s := openStore(t, f.dir)
+	events := len(allEvents(t, s))
+	s.hook = func(point string) error {
+		if point == "acceptLoss:verifyOriginal" {
+			return fmt.Errorf("the daemon cannot be reached: %w", ErrUnavailable)
+		}
+		return nil
+	}
+	for _, apply := range []bool{false, true} {
+		res, got, err := tryLoss(t, s, AcceptLossOptions{Apply: apply})
+		if !errors.Is(err, ErrUnavailable) || res != (AcceptLossResult{}) || len(got) != 0 {
+			t.Errorf("AcceptLoss(Apply: %v) when an original cannot be checked = %+v, told %+v, %v, want an error that is ErrUnavailable and nothing told",
+				apply, res, got, err)
+		}
+		if len(allEvents(t, s)) != events {
+			t.Errorf("AcceptLoss(Apply: %v) wrote events: %d, was %d", apply, len(allEvents(t, s)), events)
+		}
+	}
+}
+
+// smallCommitStore repairs the data directory of f, which has lost dropped objects, and opens it as its writer, with a daemon
+// whose commits are at most limit bytes.
+func smallCommitStore(t *testing.T, f *recoverFixture, dropped int, limit int64) *Store {
+	t.Helper()
+	f.repair(t, dropped)
+	o := repairOptions()
+	o.limits = &dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1, Commit: limit}
+	s, err := open(f.dir, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// TestAcceptLossCommitSize checks that the commits of the documents and of the marks are bounded by their number, besides the
+// bytes of the data, so that a store that lost many documents is mended in commits that the daemon takes, and that the
+// numbers that are set are far under the limit of a daemon: a daemon that takes 8192 bytes in a commit takes 4 documents and
+// 20 marks, and a commit of the usual size takes the most that are set.
+func TestAcceptLossCommitSize(t *testing.T) {
+	const n, limit = 40, 8192
+	defaultFix, defaultMark := fixBatch, markBatch
+	defer func() { fixBatch, markBatch = defaultFix, defaultMark }()
+
+	for _, kind := range []string{"deletions", "reversions"} {
+		t.Run(kind, func(t *testing.T) {
+			var lost []string
+			f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+				for i := range n {
+					id := fmt.Sprintf("trm_01JE00000000000000000%05d", 100+i)
+					if kind == "reversions" {
+						putBy(t, s, content.RefTerm, id, lossTermJSON(id, fmt.Sprintf("first-%d", i)), userID)
+					}
+					data := lossTermJSON(id, fmt.Sprintf("bulk-%d", i))
+					putBy(t, s, content.RefTerm, id, data, userID)
+					lost = append(lost, sum(data))
+				}
+			})
+			for _, h := range lost {
+				loseObject(t, f.dir, h)
+			}
+			s := smallCommitStore(t, f, n, limit)
+			events := len(allEvents(t, s))
+
+			// The commit of all the documents is too large for the daemon, which no run can change: nothing is written.
+			fixBatch, markBatch = n, 20
+			if res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, nil); err == nil ||
+				!strings.Contains(err.Error(), "the transaction is too large") || res != (AcceptLossResult{}) || len(allEvents(t, s)) != events {
+				t.Fatalf("AcceptLoss() with a commit of %d documents = %+v, %v, with %d events (%d before), want the error of a commit that is too large",
+					n, res, err, len(allEvents(t, s)), events)
+			}
+
+			fixBatch = 4
+			res, err := s.AcceptLoss(t.Context(), AcceptLossOptions{Apply: true}, nil)
+			want := AcceptLossResult{Deleted: n, Objects: n}
+			if kind == "reversions" {
+				want = AcceptLossResult{Reverted: n, Objects: n}
+			}
+			if err != nil || res != want {
+				t.Fatalf("AcceptLoss() with 4 documents in a commit = %+v, %v, want %+v", res, err, want)
+			}
+			commits := commitsOfRevert(t, s)
+			if len(commits) != n || len(slices.Compact(slices.Clone(commits))) != n/4 {
+				t.Errorf("the %d records store.revert are in %d commits, want %d", len(commits), len(slices.Compact(slices.Clone(commits))), n/4)
+			}
+			if records := acceptRecords(t, s); len(records) != n/20 {
+				t.Errorf("the activity log has %d records store.acceptLoss, want %d", len(records), n/20)
+			}
+			wantMended(t, s, f.dir, lost...)
+			wantQuiet(t, s)
+
+			// 4 documents and 20 marks fit in what the daemon takes, so a document and a mark are at most 2048 and 409 bytes.
+			usual := dbwire.Limits{}.WithDefaults().Commit
+			if int64(defaultFix)*(limit/4) > usual/2 || int64(defaultMark)*(limit/20) > usual/2 {
+				t.Errorf("the commits of %d documents and of %d marks may be over half of what a daemon takes, %d bytes", defaultFix, defaultMark, usual)
+			}
+		})
+	}
+}
+
+// TestAcceptLossWhole checks the versions that are saved again: that an earlier version that names the same lost revision
+// is not one, and that one whose data cannot be decoded is not either.
+func TestAcceptLossWhole(t *testing.T) {
+	t.Run("an earlier version that schedules the lost revision too", func(t *testing.T) {
+		r1, data1 := lossRevID(41), lossRev(41)
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			putBy(t, s, content.RefEntry, lossEntryB, lossDraft(lossEntryB, 62), userID)
+			addRevisionBy(t, s, lossEntryB, r1, data1, userID)
+			putBy(t, s, content.RefEntry, lossEntryB, scheduledEntry(lossEntryB, 62, r1), userID)
+			putBy(t, s, content.RefEntry, lossEntryB, scheduledEntry(lossEntryB, 63, r1), otherUser)
+			addRevisionBy(t, s, lossEntryB, lossRevID(42), lossRev(42), userID)
+		})
+		loseObject(t, f.dir, sum(data1))
+		s := f.lossStore(t, 1)
+		h := historyOf(t, s, content.RefEntry, lossEntryB)
+		res, got := docsOf(t, s, true)
+		if want := (AcceptLossResult{Reverted: 1}); res != want {
+			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
+		}
+		// The version before the current one schedules the revision too: the draft before it is the one that is saved again.
+		wantLosses(t, "a scheduled revision", true, got,
+			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryB, Lost: LostScheduledRevision, LostSeq: h[2].Seq, LostRef: r1, From: h[0].Seq})
+		wantMended(t, s, f.dir, sum(data1))
+		wantQuiet(t, s)
+	})
+
+	t.Run("an earlier version that cannot be decoded", func(t *testing.T) {
+		bad := []byte("the data of a version that is not the JSON of a term, but is long enough to be kept in a file")
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			putBy(t, s, content.RefTerm, lossTerm, lossTermJSON(lossTerm, "one"), otherUser)
+			update(t, s, func(tx *Tx) error {
+				if err := tx.b.addObject(hashOf(bad), bad); err != nil {
+					return err
+				}
+				_, err := tx.b.addVersion(content.RefTerm, lossTerm, hashOf(bad), tx.savedAt, userID)
+				return err
+			})
+			putBy(t, s, content.RefTerm, lossTerm, lossTermJSON(lossTerm, "two"), userID)
+		})
+		loseObject(t, f.dir, sum(lossTermJSON(lossTerm, "two")))
+		s := f.lossStore(t, 1)
+		h := historyOf(t, s, content.RefTerm, lossTerm)
+		if len(h) != 3 || h[1].Hash != sum(bad) {
+			t.Fatalf("the history is %+v, want three versions, the second of them the data that cannot be decoded", h)
+		}
+		res, got := docsOf(t, s, false)
+		if want := (AcceptLossResult{Reverted: 1}); res != want {
+			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
+		}
+		wantLosses(t, "a version that cannot be decoded", false, got,
+			Loss{Action: LossRevert, Kind: content.RefTerm, ID: lossTerm, Lost: LostVersion, LostSeq: h[2].Seq, From: h[0].Seq})
+	})
+}
+
+// TestAcceptLossCopy checks the revision that is copied: that a revision whose data cannot be decoded is not one, and that an
+// entry that is deleted gets no copy of a revision.
+func TestAcceptLossCopy(t *testing.T) {
+	t.Run("a revision that cannot be decoded", func(t *testing.T) {
+		bad := []byte("the data of a revision that is not the JSON of a revision, but is long enough to be kept in a file")
+		last := lossRevID(52)
+		lastData := lossRev(52)
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			update(t, s, func(tx *Tx) error {
+				if err := tx.b.addObject(hashOf(bad), bad); err != nil {
+					return err
+				}
+				_, err := tx.b.addRevision(lossRevID(51), pageID, hashOf(bad), tx.savedAt, userID)
+				return err
+			})
+			addRevisionBy(t, s, pageID, last, lastData, otherUser)
+		})
+		loseObject(t, f.dir, sum(lastData))
+		s := f.lossStore(t, 1)
+		res, got := docsOf(t, s, false)
+		if want := (AcceptLossResult{Copied: 1}); res != want {
+			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
+		}
+		// The newest revision that can be read is the first of the fixture, not the one before the last.
+		wantLosses(t, "a revision that cannot be decoded", false, got,
+			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: pageID, Lost: LostLatestRevision, LostRef: last, FromRevision: revision3})
+	})
+
+	t.Run("an entry that is deleted", func(t *testing.T) {
+		// The only version publishes the last revision, which is lost, and no earlier version can be saved again: the entry is
+		// deleted, and no revision is copied for it, though the entry has one that can be read.
+		r1, r2 := lossRevID(53), lossRevID(54)
+		data2 := lossRev(54)
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			update(t, s, func(tx *Tx) error {
+				if _, err := tx.Put(content.RefEntry, lossEntryF, publishedEntry(lossEntryF, 66, r2), userID); err != nil {
+					return err
+				}
+				if _, err := tx.AddRevision(lossEntryF, r1, lossRev(53), userID); err != nil {
+					return err
+				}
+				_, err := tx.AddRevision(lossEntryF, r2, data2, userID)
+				return err
+			})
+		})
+		loseObject(t, f.dir, sum(data2))
+		s := f.lossStore(t, 1)
+		h := historyOf(t, s, content.RefEntry, lossEntryF)
+		res, got := docsOf(t, s, true)
+		if want := (AcceptLossResult{Deleted: 1}); res != want {
+			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
+		}
+		wantLosses(t, "an entry that is deleted", true, got,
+			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryF, Lost: LostPublishedRevision, LostSeq: h[0].Seq, LostRef: r2})
+		wantQuiet(t, s)
+	})
 }

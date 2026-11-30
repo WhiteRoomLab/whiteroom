@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -42,6 +43,7 @@ type Store struct {
 	now      func() time.Time
 	hook     func(point string) error // nil outside the tests, which make it fail at points such as "commit"
 	readOnly bool                     // opened by OpenReader
+	lost     atomic.Bool              // the table lost may have a row; once it is true, it stays so until the next Open
 }
 
 // Create makes the store in the data directory that the daemon of d serves, which must be new: one that whiteroom-db init
@@ -72,8 +74,9 @@ func createOn(ctx context.Context, d dbclient.Dialer, now func() time.Time, o db
 // in one Update, with the record store.upgrade (7.4) and the rows of heads of its audit logs: one of the schema 1 gets
 // its index too (it has none), and one of the schema 2 to 10 gets nothing else and has no document read; if that fails,
 // so does Open, and the store is unchanged unless the error says that it is not known whether the commit was made: the
-// next Open finds out. A daemon whose store has no schema is an error that wraps ErrNoStore. ctx bounds Open alone: the
-// connection, the Hello, the check of the schema and the upgrade; the store that it returns does not depend on it.
+// next Open finds out. A daemon whose store has no schema is an error that wraps ErrNoStore. The writer looks once for a row
+// of the table lost, and removes the mark of what its saves put back only if it has seen one. ctx bounds Open alone: the
+// connection, the Hello, the check of the schema, the upgrade and that look; the store that it returns does not depend on it.
 func Open(ctx context.Context, d dbclient.Dialer) (*Store, error) {
 	return openOn(ctx, d, dbwire.RoleWriter, time.Now, dbclient.Options{})
 }
@@ -101,6 +104,10 @@ func openOn(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func()
 	}
 	if role == dbwire.RoleWriter {
 		if err := upgradeLog(ctx, s.c, name, s.now); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
+		if err := s.rememberLost(ctx); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
@@ -143,8 +150,9 @@ func (s *Store) call(point string) error {
 type Tx struct {
 	b              backendTx
 	readOnly, done bool
-	savedAt        string // the time of the versions and the records that the Update saves, as saved_at has it
-	records        int    // the audit records that the Update has added
+	savedAt        string       // the time of the versions and the records that the Update saves, as saved_at has it
+	records        int          // the audit records that the Update has added
+	lost           *atomic.Bool // Store.lost, in an Update of a writer: if it is true, saving an object removes its mark
 }
 
 // savedAtLayout is RFC 3339 with 9 digits of fractional seconds, in UTC, so that the order of the texts of saved_at is
@@ -169,7 +177,7 @@ var ErrUnrecorded = errors.New("the transaction writes but adds no audit record"
 // nothing; an Update that only adds records, and one that writes nothing, are as they were.
 func (s *Store) Update(ctx context.Context, f func(*Tx) error) error {
 	return s.b.update(ctx, func(b backendTx) error {
-		t := &Tx{b: b, savedAt: s.now().UTC().Format(savedAtLayout)}
+		t := &Tx{b: b, savedAt: s.now().UTC().Format(savedAtLayout), lost: &s.lost}
 		if err := t.run(f); err != nil {
 			return err
 		}

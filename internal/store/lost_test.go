@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -617,4 +618,208 @@ func TestAcceptLossThenRecover(t *testing.T) {
 		t.Errorf("the second Recover = %+v, told %+v, with %d events (%d before), want nothing and no write", rres, got,
 			len(allEvents(t, s)), events)
 	}
+}
+
+// TestMarkRemovedWhenSavedAgain checks that saving what is marked lost removes its mark in the same Update, so that the next
+// loss of it is not accepted: an object that Put or AddRevision saves again, and an original that a medium that points at it
+// is saved with.
+func TestMarkRemovedWhenSavedAgain(t *testing.T) {
+	t.Run("a version", func(t *testing.T) {
+		z := lossTermJSON(lossTerm, "made after the copy")
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			putBy(t, s, content.RefTerm, lossTerm, lossTermJSON(lossTerm, "first, after the copy"), userID)
+			putBy(t, s, content.RefTerm, lossTerm, z, userID)
+		})
+		loseObject(t, f.dir, sum(z))
+		s := f.lossStore(t, 1)
+		if res, _ := lossOf(t, s, true); res.Reverted != 1 || res.Objects != 1 {
+			t.Fatalf("AcceptLoss() = %+v, want the term saved again, and the object marked", res)
+		}
+		if objects, _ := marksOf(t, s); !slices.Equal(objects, []string{sum(z)}) {
+			t.Fatalf("the marks are %q, want the object that is lost", objects)
+		}
+		// The edit that was lost is saved again, which is the same data, and then another one.
+		putBy(t, s, content.RefTerm, lossTerm, z, userID)
+		if objects, _ := marksOf(t, s); len(objects) != 0 {
+			t.Errorf("the marks are %q after the object is saved again, want none", objects)
+		}
+		putBy(t, s, content.RefTerm, lossTerm, lossTermJSON(lossTerm, "later still"), userID)
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// The object is lost again: that is no loss that was accepted.
+		loseObject(t, f.dir, sum(z))
+		s, from, _ := f.repairedStore(t, 1)
+		accepted := 0
+		for _, p := range checkAll(t, s) {
+			if p.Accepted {
+				accepted++
+			}
+		}
+		if accepted != 0 {
+			t.Errorf("Check finds %d problems that are accepted after the second loss, want none", accepted)
+		}
+		res, got := recoverOf(t, s, from)
+		if res.Left != 1 || len(got) != 1 || got[0].State != NotInCopy || got[0].Hash != sum(z) {
+			t.Errorf("Recover() = %+v, told %+v, want the object that the copy lacks, as lost", res, got)
+		}
+		if res, _ := lossOf(t, s, false); res != (AcceptLossResult{Objects: 1}) {
+			t.Errorf("AcceptLoss() after the second loss = %+v, want the object marked again", res)
+		}
+	})
+
+	t.Run("a revision", func(t *testing.T) {
+		mid, midData := lossRevID(61), lossRev(61)
+		f := newRecoverFixture(t, func(t *testing.T, s *Store) {
+			addRevisionBy(t, s, pageID, mid, midData, userID)
+			addRevisionBy(t, s, pageID, lossRevID(62), lossRev(62), userID)
+		})
+		loseObject(t, f.dir, sum(midData))
+		s := f.lossStore(t, 1)
+		if res, _ := lossOf(t, s, true); res != (AcceptLossResult{Objects: 1}) {
+			t.Fatalf("AcceptLoss() = %+v, want the object of the revision marked", res)
+		}
+		addRevisionBy(t, s, pageID, lossRevID(63), midData, otherUser)
+		if objects, _ := marksOf(t, s); len(objects) != 0 {
+			t.Errorf("the marks are %q after a revision with the same data is added, want none", objects)
+		}
+	})
+
+	t.Run("an original", func(t *testing.T) {
+		newer := []byte("newer original")
+		f := newRecoverFixture(t, newerMedium(newer))
+		loseOriginal(t, f.dir, sum(newer))
+		s := openStore(t, f.dir)
+		if res, _ := lossOf(t, s, true); res.Reverted != 1 || res.Originals != 1 {
+			t.Fatalf("AcceptLoss() = %+v, want the medium saved again, and the original marked", res)
+		}
+		// The file is uploaded again, which the mark does not see, and the medium points at it.
+		putOriginal(t, s, newer)
+		if _, originals := marksOf(t, s); !slices.Equal(originals, []string{sum(newer)}) {
+			t.Fatalf("the marks of originals are %q after the upload, want the one that was marked: only a save of a medium removes it", originals)
+		}
+		putBy(t, s, content.RefMedia, medium3, mediaJSON(medium3, newer), userID)
+		if _, originals := marksOf(t, s); len(originals) != 0 {
+			t.Errorf("the marks of originals are %q after a medium that points at the original is saved, want none", originals)
+		}
+		loseOriginal(t, f.dir, sum(newer))
+		problems := checkAll(t, s)
+		if !slices.ContainsFunc(problems, func(p Problem) bool { return p.Area == AreaOriginal }) {
+			t.Errorf("Check finds %q after the original is lost again, want a problem of the original", problemTexts(problems))
+		}
+		for _, p := range problems {
+			if p.Accepted {
+				t.Errorf("Check finds %s, accepted, after the original is lost again", p)
+			}
+		}
+	})
+}
+
+// TestLostRemembered checks that the writer remembers whether the table lost has a row: it does not look at the table when it
+// has none, so that saving costs no more in a store that has none, and it looks once when it is opened.
+func TestLostRemembered(t *testing.T) {
+	f := newRecoverFixture(t, nil)
+	s := openStore(t, f.dir)
+	if s.lost.Load() {
+		t.Fatal("a store that has no mark remembers one")
+	}
+	putBy(t, s, content.RefTerm, lossTerm, lossTermJSON(lossTerm, "one"), userID)
+	if s.lost.Load() {
+		t.Error("a store that has no mark remembers one after a Put")
+	}
+	markHashes(t, s, []string{f.revision.hash}, nil)
+	if !s.lost.Load() {
+		t.Error("the store does not remember the mark that it has written")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openStore(t, f.dir)
+	if !s.lost.Load() {
+		t.Error("a store that has a mark does not remember it when it is opened")
+	}
+	update(t, s, func(tx *Tx) error { return tx.unmarkLost(false, digestOf(t, f.revision.hash)) })
+	if !s.lost.Load() {
+		t.Error("the store forgets its marks while it is open: want it to stay until the next Open")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s = openStore(t, f.dir); s.lost.Load() {
+		t.Error("a store whose marks are all removed remembers one when it is opened")
+	}
+	reader, err := openLogReader(f.dir, repairOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	if reader.lost.Load() {
+		t.Error("a reader remembers a mark")
+	}
+}
+
+// TestSaveReadsMarksOnlyWhenAny checks the cost of saving: in a store that has no mark, Put and AddRevision send no request
+// for the table lost, and in one that has, each object that is saved costs one request more. The requests are the Write calls
+// of the connections of the client.
+func TestSaveReadsMarksOnlyWhenAny(t *testing.T) {
+	s, w := countedStore(t)
+	cost := func(f func(*Tx) error) int64 {
+		before := w.writes.Load()
+		update(t, s, f)
+		return w.writes.Load() - before
+	}
+	puts := func(i int) func(*Tx) error {
+		return func(tx *Tx) error {
+			id := aheadEntry(i)
+			if _, err := tx.Put(content.RefEntry, id, lossDraft(id, i), userID); err != nil {
+				return err
+			}
+			_, err := tx.AddRevision(id, fmt.Sprintf("rev_01JF%022d", i), lossRev(i), userID)
+			return err
+		}
+	}
+	// The first of each kind has what the later ones have, and no more: the numbers of two of them are the same.
+	cost(puts(1))
+	none := cost(puts(2))
+	if again := cost(puts(3)); again != none {
+		t.Fatalf("a Put and an AddRevision cost %d requests, and then %d, want the same", none, again)
+	}
+	markHashes(t, s, []string{sum([]byte("something that is lost"))}, nil)
+	// An object that is saved is looked up in the table lost: the object of the document and that of the revision.
+	if marked := cost(puts(4)); marked != none+2 {
+		t.Errorf("a Put and an AddRevision cost %d requests in a store that has a mark, want %d: one more for each object", marked, none+2)
+	}
+}
+
+// TestCheckAcceptedUnreadableOriginal checks that Check tells an original that is marked lost, and that the store has and
+// cannot read, as a problem that is not accepted, and one that is not there, or has other data, as accepted.
+func TestCheckAcceptedUnreadableOriginal(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a file that the daemon cannot open needs a user that is not root")
+	}
+	f := newRecoverFixture(t, nil)
+	s := openStore(t, f.dir)
+	markHashes(t, s, nil, []string{f.origNew.hash})
+	p := originalPath(f.dir, f.origNew.hash)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(p, 0o600) })
+	problems := checkAll(t, s)
+	if !slices.ContainsFunc(problems, func(pr Problem) bool {
+		return pr.Area == AreaOriginal && strings.Contains(pr.String(), "permission denied")
+	}) {
+		t.Fatalf("Check finds %q, want the original that cannot be opened", problemTexts(problems))
+	}
+	for _, pr := range problems {
+		if pr.Accepted {
+			t.Errorf("Check finds %s, accepted, though the original is not lost", pr)
+		}
+	}
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loseOriginal(t, f.dir, f.origNew.hash)
+	wantAccepted(t, "an original that is lost", checkAll(t, s), f.origNew.hash)
 }

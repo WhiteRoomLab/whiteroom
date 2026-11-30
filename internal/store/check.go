@@ -309,7 +309,7 @@ func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlie
 		if unchecked(err) {
 			return err
 		}
-		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash),
+		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash) && lostOriginal(err),
 			Detail: fmt.Sprintf("%s (%s)", err, referrers(media[hash], earlier[hash]))}) {
 			return nil
 		}
