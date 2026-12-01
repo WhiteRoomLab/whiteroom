@@ -1,3 +1,6 @@
 /.direnv
 /result
 /result-*
+/internal/logdb/core/ada/obj/
+/internal/logdb/core/ada/lib/
+/internal/logdb/core/*.syso

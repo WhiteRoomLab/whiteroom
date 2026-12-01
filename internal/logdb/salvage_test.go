@@ -36,10 +36,17 @@ type salvaged struct {
 
 func (s *salvaged) eventLines() string { return strings.Join(s.events, "\n") }
 
+// salvageObserver, if it is set, is called with the store that trySalvage salvages, before it does. The tests of the core
+// use it to look at the stores of the tests of Salvage.
+var salvageObserver func(t *testing.T, fsys vfs.FS)
+
 // trySalvage runs Salvage on fsys through a file system that refuses every change, and checks that nothing changed and
 // that no file stays open, also when Salvage fails. f is not called if it returns an error.
 func trySalvage(t *testing.T, fsys vfs.FS, o Options) (*salvaged, error) {
 	t.Helper()
+	if salvageObserver != nil {
+		salvageObserver(t, fsys)
+	}
 	ctx := context.Background()
 	before := treeOf(t, fsys)
 	frozen := &frozenFS{FS: fsys}

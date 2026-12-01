@@ -63,20 +63,25 @@ func versioned(b []byte, off int, v uint32) []byte {
 	return c
 }
 
+// segHeaderSeeds are the seeds of the fuzzers of parseSegHeader.
+func segHeaderSeeds() [][]byte {
+	h := appendSegHeader(nil, segHeader{gen: 1, index: 2, firstSeq: 3, salt: 4})
+	seeds := [][]byte{h, append(slices.Clone(h), 1, 2, 3), h[:63], {}}
+	newer := slices.Clone(h)
+	binary.LittleEndian.PutUint32(newer[8:], 2)
+	seeds = append(seeds, newer)
+	for v := range uint32(5) {
+		seeds = append(seeds, signed(versioned(h, 0, v), 0))
+	}
+	return seeds
+}
+
 // FuzzSegHeader checks that parseSegHeader never panics, refuses with a CorruptError or a VersionError, and accepts
 // only a header that appendSegHeader makes, for the generation and the index that it names, whichever of the
 // versions 1, 2 and 3 is that of the program.
 func FuzzSegHeader(f *testing.F) {
-	h := appendSegHeader(nil, segHeader{gen: 1, index: 2, firstSeq: 3, salt: 4})
-	f.Add(h)
-	f.Add(append(slices.Clone(h), 1, 2, 3))
-	f.Add(h[:63])
-	f.Add([]byte{})
-	newer := slices.Clone(h)
-	binary.LittleEndian.PutUint32(newer[8:], 2)
-	f.Add(newer)
-	for v := range uint32(5) {
-		f.Add(signed(versioned(h, 0, v), 0))
+	for _, seed := range segHeaderSeeds() {
+		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		eachProgram(func() {
@@ -124,16 +129,31 @@ func signedFrame(b []byte, salt uint64) []byte {
 	return c
 }
 
-// FuzzFrame checks that parseFrame never panics, and accepts only a frame that appendFrame makes for the salt.
-func FuzzFrame(f *testing.F) {
+// frameSeed is a seed of the fuzzers of parseFrame.
+type frameSeed struct {
+	b    []byte
+	salt uint64
+}
+
+// frameSeeds are the seeds of the fuzzers of parseFrame.
+func frameSeeds() []frameSeed {
+	var seeds []frameSeed
 	for _, body := range sampleBodies() {
-		f.Add(appendFrame(nil, 7, body), uint64(7))
+		seeds = append(seeds, frameSeed{appendFrame(nil, 7, body), 7})
 	}
 	frame := appendFrame(nil, 7, testBody(9))
-	f.Add(append(slices.Clone(frame), frame...), uint64(7))
-	f.Add(frame[:len(frame)-1], uint64(7))
-	f.Add(frame, uint64(8))
-	f.Add(make([]byte, 64), uint64(0))
+	return append(seeds,
+		frameSeed{append(slices.Clone(frame), frame...), 7},
+		frameSeed{frame[:len(frame)-1], 7},
+		frameSeed{frame, 8},
+		frameSeed{make([]byte, 64), 0})
+}
+
+// FuzzFrame checks that parseFrame never panics, and accepts only a frame that appendFrame makes for the salt.
+func FuzzFrame(f *testing.F) {
+	for _, s := range frameSeeds() {
+		f.Add(s.b, s.salt)
+	}
 	f.Fuzz(func(t *testing.T, b []byte, salt uint64) {
 		for _, c := range [][]byte{b, signedFrame(b, salt)} {
 			body, n, reason := parseFrame(c, salt)
@@ -156,23 +176,34 @@ func FuzzFrame(f *testing.F) {
 	})
 }
 
+// headSeeds are the seeds of the fuzzers of parseHead.
+func headSeeds() [][]byte {
+	s0 := headSlot{counter: 6, gen: 1, seg: 2, end: 128, seq: 5, crc: 9}
+	s1 := headSlot{counter: 7, gen: 1, seg: 2, end: 168, seq: 6, crc: 10}
+	seeds := [][]byte{
+		headBytes(s0, s1),
+		append(appendHeadSlot(nil, s0), make([]byte, 64)...),
+		append(make([]byte, 64), appendHeadSlot(nil, s1)...),
+		make([]byte, 128),
+		headBytes(s0, s1)[:127],
+	}
+	newer := headBytes(s0, s1)
+	binary.LittleEndian.PutUint32(newer[64+8:], 2)
+	seeds = append(seeds, newer)
+	for v := range uint32(5) {
+		seeds = append(seeds,
+			signed(signed(versioned(versioned(headBytes(s0, s1), 0, v), 64, v), 0), headSlotSize),
+			signed(versioned(headBytes(s0, s1), 0, v), 0),
+			signed(versioned(headBytes(s0, s1), 64, v), headSlotSize))
+	}
+	return seeds
+}
+
 // FuzzHead checks that parseHead never panics, and takes only a slot that appendHeadSlot makes: the valid one with
 // the larger counter, whichever of the versions 1, 2 and 3 is that of the program.
 func FuzzHead(f *testing.F) {
-	s0 := headSlot{counter: 6, gen: 1, seg: 2, end: 128, seq: 5, crc: 9}
-	s1 := headSlot{counter: 7, gen: 1, seg: 2, end: 168, seq: 6, crc: 10}
-	f.Add(headBytes(s0, s1))
-	f.Add(append(appendHeadSlot(nil, s0), make([]byte, 64)...))
-	f.Add(append(make([]byte, 64), appendHeadSlot(nil, s1)...))
-	f.Add(make([]byte, 128))
-	f.Add(headBytes(s0, s1)[:127])
-	newer := headBytes(s0, s1)
-	binary.LittleEndian.PutUint32(newer[64+8:], 2)
-	f.Add(newer)
-	for v := range uint32(5) {
-		f.Add(signed(signed(versioned(versioned(headBytes(s0, s1), 0, v), 64, v), 0), headSlotSize))
-		f.Add(signed(versioned(headBytes(s0, s1), 0, v), 0))
-		f.Add(signed(versioned(headBytes(s0, s1), 64, v), headSlotSize))
+	for _, seed := range headSeeds() {
+		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		eachProgram(func() {
@@ -213,18 +244,23 @@ func FuzzHead(f *testing.F) {
 	})
 }
 
+// objHeaderSeeds are the seeds of the fuzzers of parseObjHeader.
+func objHeaderSeeds() [][]byte {
+	h := appendObjHeader(nil, 1)
+	sealed := slices.Clone(h)
+	sealed[12] = byte(envSealed)
+	seeds := [][]byte{h, append(slices.Clone(h), "payload"...), h[:15], sealed}
+	for v := range uint32(5) {
+		seeds = append(seeds, versioned(h, 0, v))
+	}
+	return seeds
+}
+
 // FuzzObjHeader checks that parseObjHeader never panics, and accepts only a header that appendObjHeader makes with a
 // version that the program reads, whichever of the versions 1, 2 and 3 is that of the program.
 func FuzzObjHeader(f *testing.F) {
-	h := appendObjHeader(nil, 1)
-	f.Add(h)
-	f.Add(append(slices.Clone(h), "payload"...))
-	f.Add(h[:15])
-	sealed := slices.Clone(h)
-	sealed[12] = byte(envSealed)
-	f.Add(sealed)
-	for v := range uint32(5) {
-		f.Add(versioned(h, 0, v))
+	for _, seed := range objHeaderSeeds() {
+		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		eachProgram(func() {
@@ -257,19 +293,29 @@ func signedCkp(b []byte) []byte {
 	return signed(c, 0)
 }
 
+// checkpointSeeds are the seeds of the fuzzers of parseCheckpoint.
+func checkpointSeeds() [][]byte {
+	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
+	h1, h2 := hashOf(1), hashOf(2)
+	seeds := [][]byte{
+		rawCkp(h, uv(1, 0, 0, 0)),
+		rawCkp(h, slices.Concat(uv(5, 2, 2, 1, 2), kv("a", "1"), kv("b", ""), uv(7, 1), kv("", "x"), uv(2),
+			h1[:], []byte{byte(placeInline)}, uv(3, 80, 10), h2[:], []byte{byte(placeFile)}, uv(1<<40))),
+		append(rawCkp(h, uv(1, 0, 0, 0)), 0, 0),
+		rawCkp(h, uv(0, 0, 0, 0)),
+	}
+	for v := range uint32(5) {
+		seeds = append(seeds, signed(versioned(rawCkp(h, uv(1, 0, 0, 0)), 0, v), 0))
+	}
+	return seeds
+}
+
 // FuzzCheckpoint checks that parseCheckpoint and decodeCheckpoint never panic, and accept only a file that
 // writeCheckpoint makes of the state that they return, with the version of the program in its header, whichever of the
 // versions 1, 2 and 3 is that of the program.
 func FuzzCheckpoint(f *testing.F) {
-	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
-	h1, h2 := hashOf(1), hashOf(2)
-	f.Add(rawCkp(h, uv(1, 0, 0, 0)))
-	f.Add(rawCkp(h, slices.Concat(uv(5, 2, 2, 1, 2), kv("a", "1"), kv("b", ""), uv(7, 1), kv("", "x"), uv(2),
-		h1[:], []byte{byte(placeInline)}, uv(3, 80, 10), h2[:], []byte{byte(placeFile)}, uv(1<<40))))
-	f.Add(append(rawCkp(h, uv(1, 0, 0, 0)), 0, 0))
-	f.Add(rawCkp(h, uv(0, 0, 0, 0)))
-	for v := range uint32(5) {
-		f.Add(signed(versioned(rawCkp(h, uv(1, 0, 0, 0)), 0, v), 0))
+	for _, seed := range checkpointSeeds() {
+		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		eachProgram(func() {

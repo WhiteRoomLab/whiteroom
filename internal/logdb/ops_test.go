@@ -242,16 +242,20 @@ func rawBody(typ recType, payload ...[]byte) []byte {
 	return append(binary.LittleEndian.AppendUint64([]byte{byte(typ)}, 7), slices.Concat(payload...)...)
 }
 
-func TestBodyErrors(t *testing.T) {
+// bodyErrorCase is a body that parseBody refuses with reason, or accepts if the reason is empty.
+type bodyErrorCase struct {
+	name   string
+	body   []byte
+	reason string
+}
+
+// bodyErrorCases are the bodies of TestBodyErrors.
+func bodyErrorCases() []bodyErrorCase {
 	uv := func(v uint64) []byte { return binary.AppendUvarint(nil, v) }
 	b := func(bs ...byte) []byte { return bs }
 	h := hashOf(0)
 	sealed := slices.Concat(b(1, 7), make([]byte, 12), b(16), make([]byte, 16))
-	for _, c := range []struct {
-		name   string
-		body   []byte
-		reason string
-	}{
+	return []bodyErrorCase{
 		{"empty", nil, "truncated body"},
 		{"type 0", rawBody(0, b(0)), "unknown record type 0"},
 		{"type 4", rawBody(4), "unknown record type 4"},
@@ -293,7 +297,11 @@ func TestBodyErrors(t *testing.T) {
 		{"count of 11 bytes", rawBody(recCommit, bytes.Repeat(b(0xff), 10), b(1)), "bad uvarint"},
 		{"base-end count over 64 bits", rawBody(recBaseEnd, b(1, 2, 3, 4), bytes.Repeat(b(0x80), 10), b(1)),
 			"bad uvarint"},
-	} {
+	}
+}
+
+func TestBodyErrors(t *testing.T) {
+	for _, c := range bodyErrorCases() {
 		got, reason := parseBody(c.body)
 		if reason != c.reason {
 			t.Errorf("%s: %q, want %q", c.name, reason, c.reason)
@@ -325,12 +333,16 @@ func TestEncodePanics(t *testing.T) {
 	}
 }
 
+// bodySeeds are the seeds of the fuzzers of parseBody.
+func bodySeeds() [][]byte {
+	return append(sampleBodies(), rawBody(recCommit, []byte{0x80, 0}))
+}
+
 // FuzzBody checks that parseBody never panics and accepts only bodies that the encoders make.
 func FuzzBody(f *testing.F) {
-	for _, b := range sampleBodies() {
+	for _, b := range bodySeeds() {
 		f.Add(b)
 	}
-	f.Add(rawBody(recCommit, []byte{0x80, 0}))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r, reason := parseBody(b)
 		if reason != "" {
