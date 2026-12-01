@@ -316,10 +316,11 @@ type RepairResult struct {
 // not have and the temporary files. A crash, or an error before the end of the base, leaves the store as it was; after
 // it, repaired. It writes head again if it was missing or damaged, and the hooks of a compaction fire. As Compact's, the
 // error of a sync and of writing the end of the base wraps ErrFailed; any other error after the end of the base leaves
-// the repaired store with files that CollectGarbage or the next repair removes. The files of the objects are those that
-// the plan keeps, which Salvage has read whole: if one cannot be written again (an error of the OS, which a second
-// repair may not meet), Apply fails before the end of the base, and a generation whose first segment is of the version
-// V has no object file older than V.
+// the repaired store with files that CollectGarbage or the next repair removes. If the program reads a previous version
+// (from version 2 on), Apply also looks at every file of an object that the plan keeps, which Salvage has read whole,
+// as Compact does, before it makes the new generation: if one cannot be written again (an error of the OS, which a
+// second repair may not meet), Apply fails and the new generation is not made, and a generation whose first segment is
+// of the version V has no object file older than V. At version 1 it touches no file of an object.
 //
 // If the plan has a Truncation and r.Truncate is not set, Apply changes nothing, and fails with an error that wraps
 // ErrTruncation. Once it has begun to write it cannot be called again, and the Salvager must not be used.
@@ -357,7 +358,7 @@ func (s *Salvager) Apply(ctx context.Context, r RepairOptions) (RepairResult, er
 	}
 	res.Dropped = len(s.plan.Objects)
 	c := db.newCompaction(s.st, Rewrite{Event: r.Rewrite.Event, Object: func(h [32]byte) bool { return !lost[h] }})
-	c.events, c.puts, c.added, c.files = s.keptEvents, puts, added, true
+	c.events, c.puts, c.added, c.files = s.keptEvents, puts, added, oldestVersion() < currentVersion()
 	n, err := db.removeOthers(s.st.gen)
 	res.Removed.Segments = n
 	if err != nil {

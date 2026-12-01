@@ -135,6 +135,23 @@ func upgradeScenarios() []upgradeScenario {
 			steps: []step{openStep(), {name: "compact", kind: stepCompact}, updateStep("first", upgradeFirst),
 				updateStep("second", upgradeSecond), closeStep()},
 		}, true},
+		{scenario{
+			name: "repaired-empty",
+			setup: func(t *testing.T, o Options) (*simfs.FS, *model) {
+				fsys, _ := newBase(t, o)
+				if r := repair(t, fsys, o, RepairOptions{}); r.err != nil {
+					t.Fatal(r.err)
+				}
+				checkUpgradeBase(t, fsys, 1, true)
+				m := newModel()
+				m.gen = 2
+				return fsys, m
+			},
+			// A repair of a store that has no commit makes the generation 2, whose first segment has its base-end, and no
+			// commit: Compact makes the generation 3 of it, as of any store.
+			steps: []step{openStep(), {name: "compact", kind: stepCompact}, updateStep("first", upgradeFirst),
+				updateStep("second", upgradeSecond), closeStep()},
+		}, false},
 	}
 }
 

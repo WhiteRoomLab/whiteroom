@@ -1222,15 +1222,56 @@ func TestCompactEmptyStore(t *testing.T) {
 		})
 	})
 
-	// A generation after the first that has no commit has a record in its first segment, which Compact does not replace.
-	t.Run("a generation that has a record", func(t *testing.T) {
-		maintain(t, generation2, o, func(m *Maintenance) error {
-			before := fileMap(generation2)
-			if err := m.Compact(ctx, Rewrite{}); err != nil {
-				t.Error(err)
+	// A generation after the first that has no commit has a base in its first segment, as a repair writes it: a new
+	// generation is made of it as of any store, of this version, with every file of this version; the program of version 3
+	// refuses it before the compaction, with every file as it was.
+	t.Run("a generation that has a base", func(t *testing.T) {
+		atVersion(1, func() {
+			store := copyFS(generation2)
+			maintain(t, store, o, func(m *Maintenance) error {
+				before := fileMap(store)
+				if err := m.Compact(ctx, Rewrite{}); err != nil {
+					t.Error(err)
+				}
+				checkFilesUnchanged(t, store, before)
+				return nil
+			})
+		})
+		atVersion(3, func() {
+			store := copyFS(generation2)
+			before := fileMap(store)
+			var ve *VersionError
+			_, err := Open(store, o)
+			if !errors.As(err, &ve) || ve.Version != 1 || ve.Known != 3 || !strings.HasSuffix(ve.Path, logNames(t, store)[0]) {
+				t.Errorf("Open with the program of version 3: %v, want a VersionError of the version 1 for %s", err, logNames(t, store)[0])
 			}
-			checkFilesUnchanged(t, generation2, before)
+			checkFilesUnchanged(t, store, before)
+		})
+		store := copyFS(generation2)
+		maintain(t, store, o, func(m *Maintenance) error {
+			if err := m.Compact(ctx, Rewrite{}); err != nil {
+				t.Fatal(err)
+			}
+			if gen := m.db.cur.Load().gen; gen != 3 || m.db.cur.Load().seq != 0 || m.db.seg.version != 2 {
+				t.Errorf("the store is in the generation %d, at the sequence %d, in a segment of version %d", gen, m.db.cur.Load().seq, m.db.seg.version)
+			}
+			change(t, m.db, 1)
 			return nil
+		})
+		names := logNames(t, store)
+		if len(names) != 1 || !strings.HasPrefix(names[0], "log/0000000000000003-") || fileVersion(t, store, names[0]) != 2 {
+			t.Errorf("the store has the segments %v, want the one of the generation 3, of version 2", names)
+		}
+		checkProblems(t, store, inspect(t, store, o))
+		atVersion(3, func() {
+			db, err := Open(copyFS(store), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			if err := db.Verify(ctx); err != nil {
+				t.Errorf("Verify with the program of version 3: %v", err)
+			}
 		})
 	})
 }

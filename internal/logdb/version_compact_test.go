@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"maps"
@@ -272,6 +273,15 @@ func TestCompactPreviousVersion(t *testing.T) {
 				if v := fileVersion(t, store, logNames(t, store)[0]); v != 1 {
 					t.Errorf("the first segment has the version %d", v)
 				}
+				// The pass is before the new generation: a failure leaves none of its segments, nor a temporary file.
+				for _, name := range logNames(t, store) {
+					if gen, _, _ := parseSegName(path.Base(name)); gen != 1 {
+						t.Errorf("the failed Compact left %s", name)
+					}
+				}
+				if temps := objectTemps(store); len(temps) != 0 {
+					t.Errorf("the failed Compact left %v", temps)
+				}
 				if after := fileMap(store); after[target] != before[target] || hasKey(after, target) != hasKey(before, target) {
 					t.Errorf("%s changed", target)
 				}
@@ -289,7 +299,11 @@ func TestCompactPreviousVersion(t *testing.T) {
 			switch c.fix {
 			case again:
 				checkFilesVersion(t, store, 2)
-				if problems := verifyProblems(t, reopen(t, store, o)); len(problems) != 0 {
+				// The files that the first compaction has written again are renamed, and the second has made them
+				// durable: a crash that loses the directory entries that were not synced has every file as version 2.
+				crashed := store.Crash(loseAll)
+				checkFilesVersion(t, crashed, 2)
+				if problems := verifyProblems(t, reopen(t, crashed, o)); len(problems) != 0 {
 					t.Errorf("Verify finds %v", problems)
 				}
 				return
@@ -737,4 +751,96 @@ func TestRepairWritesFileAgain(t *testing.T) {
 			checkProblems(t, store, inspect(t, store, o))
 		})
 	}
+}
+
+// TestRepairObjectFilePass: a repair looks at the files of the objects, to write the previous version again, only if the
+// program reads a previous version: at the production version 1 it makes no lstat, open or read under objects/, and from
+// version 2 on it does, and writes every file again.
+func TestRepairObjectFilePass(t *testing.T) {
+	ctx := context.Background()
+	o := fuzzOptions
+	v1, _, _, _ := previousVersionStores(t, o)
+	looks := func(store *simfs.FS) int {
+		t.Helper()
+		var n int
+		err := Salvage(ctx, store, o, func(s *Salvager) error {
+			ops := recordOps(store)
+			if _, err := s.Apply(ctx, RepairOptions{}); err != nil {
+				return err
+			}
+			n = countOps(ops(), func(op simfs.Op) bool {
+				return strings.HasPrefix(op.Path, "objects") && (op.Kind == simfs.OpLstat || op.Kind == simfs.OpOpen || op.Kind == simfs.OpRead)
+			})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	t.Run("version 1", func(t *testing.T) {
+		store := copyFS(v1)
+		if n := looks(store); n != 0 {
+			t.Errorf("the repair made %d operations that look at the files of objects", n)
+		}
+		checkFilesVersion(t, store, 1)
+	})
+	t.Run("version 2", func(t *testing.T) {
+		defer setFormatVersion(2)()
+		store := copyFS(v1)
+		if n := looks(store); n == 0 {
+			t.Error("the repair looked at no file of an object")
+		}
+		checkFilesVersion(t, store, 2)
+	})
+}
+
+// TestCompactRetryIsDurable: a compaction that fails after it has written a file again leaves the file renamed over its
+// name, and the directory of the file not synced; the next compaction, in the same boot, finds the file written again, and
+// must sync its directory as it does for the ones that it writes: a crash that loses the entries of the directories that
+// were not synced must leave every file of the store, in a generation of version 2, as version 2.
+func TestCompactRetryIsDurable(t *testing.T) {
+	ctx := context.Background()
+	o := fuzzOptions
+	var data [][]byte
+	dirs := map[string]bool{}
+	for i := 0; len(data) < 4; i++ {
+		d := objData(100+i, 150)
+		if dir := path.Dir(objName(sha256.Sum256(d))); !dirs[dir] {
+			dirs[dir] = true
+			data = append(data, d)
+		}
+	}
+	v1, db := newSim(t, o)
+	putObjects(t, db, data...)
+	closeDB(t, db)
+	files := slices.Sorted(maps.Keys(objectBodies(v1)))
+	if len(files) != 4 {
+		t.Fatalf("the store has the files of objects %v", files)
+	}
+	withFormatVersion(t, 2)
+	store := copyFS(v1)
+	maintain(t, store, o, func(m *Maintenance) error {
+		store.Inject(simfs.Fault{Err: syscall.EIO, Times: 1, Match: func(op simfs.Op) bool {
+			return op.Kind == simfs.OpRead && op.Path == files[1]
+		}})
+		if err := m.Compact(ctx, Rewrite{}); !errors.Is(err, syscall.EIO) {
+			t.Fatalf("the first Compact returned %v", err)
+		}
+		if got := versionCounts(engineVersions(store), "objects/"); got[2] != 1 || got[1] != 3 {
+			t.Fatalf("the files of objects have the versions %v, want one of version 2", got)
+		}
+		if len(pendingOn(store, files[0])) == 0 {
+			t.Fatalf("the file %s that the first Compact wrote again has no change that is not durable: %v", files[0], store.Pending())
+		}
+		return m.Compact(ctx, Rewrite{})
+	})
+	crashed := store.Crash(loseAll)
+	checkFilesVersion(t, crashed, 2)
+	db = reopen(t, crashed, o)
+	if err := db.Verify(ctx); err != nil {
+		t.Errorf("Verify: %v", err)
+	}
+	closeDB(t, db)
+	checkOpensAtVersion3(t, crashed, o)
 }

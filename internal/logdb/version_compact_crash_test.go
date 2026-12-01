@@ -49,7 +49,10 @@ func rewriteAfter() *update {
 }
 
 func rewriteScenarios() []upgradeScenario {
-	steps := []step{openStep(), {name: "compact", kind: stepCompact}, updateStep("after", rewriteAfter()), closeStep()}
+	// The second compaction is the one that makes durable what a first one that failed has written: its pass syncs the
+	// directories of the files that it finds written again.
+	steps := []step{openStep(), {name: "compact", kind: stepCompact}, {name: "compact again", kind: stepCompact},
+		updateStep("after", rewriteAfter()), closeStep()}
 	return []upgradeScenario{
 		{scenario{
 			name: "version-1",
@@ -115,29 +118,40 @@ func isRewrite(op simfs.Op) bool {
 }
 
 // checkRewriteRun checks that the compaction of the run without a crash has written files of objects again: each of
-// them is renamed over the file of the same name.
+// them is renamed over the file of the same name, and the directory of every file of an object of the store, the ones
+// that were written again and the others, is synced; and that all this comes before the new generation is made.
 func checkRewriteRun(t *testing.T, c *upgradeCase, run *cleanRun) {
 	t.Helper()
 	renames, syncs := 0, 0
-	for _, op := range run.ops {
+	lastPass, firstSegment := -1, -1
+	for i, op := range run.ops {
 		switch {
 		case run.stepOf(op.N) != 1:
 		case op.Kind == simfs.OpRename && isRewrite(op):
 			renames++
+			lastPass = i
 		case op.Kind == simfs.OpSyncDir && strings.HasPrefix(op.Path, "objects/"):
 			syncs++
+			lastPass = i
+		case op.Kind == simfs.OpCreate && strings.HasPrefix(op.Path, "log/") && firstSegment < 0:
+			firstSegment = i
 		}
 	}
 	files, dirs := 0, map[string]bool{}
 	for name, v := range engineVersions(c.base) {
-		if strings.HasPrefix(name, "objects/") && v == 1 {
-			files++
+		if strings.HasPrefix(name, "objects/") {
 			dirs[path.Dir(name)] = true
+			if v == 1 {
+				files++
+			}
 		}
 	}
 	if renames == 0 || renames != files || syncs != len(dirs) {
 		t.Fatalf("the run without a crash writes %d files of objects again and syncs %d directories, the store has %d files of version 1 in %d directories",
 			renames, syncs, files, len(dirs))
+	}
+	if firstSegment < 0 || lastPass > firstSegment {
+		t.Fatalf("the pass over the files ends at the operation %d, the first segment of the new generation is made at %d", lastPass, firstSegment)
 	}
 }
 
@@ -354,6 +368,12 @@ func TestCompactRewriteFailures(t *testing.T) {
 						if temps := objectTemps(fsys); len(temps) != 0 {
 							t.Errorf("the failed Compact left %v", temps)
 						}
+						// The pass is before the new generation: a failure leaves none of its segments.
+						for _, name := range logNames(t, fsys) {
+							if gen, _, _ := parseSegName(path.Base(name)); gen != 1 {
+								t.Errorf("the failed Compact left %s", name)
+							}
+						}
 						if _, err := checkState(db, c.m); err != nil {
 							t.Fatalf("after the failed Compact: %v", err)
 						}
@@ -367,7 +387,10 @@ func TestCompactRewriteFailures(t *testing.T) {
 						}
 						closeDB(t, db)
 						checkFilesVersion(t, fsys, 2)
-						again := reopen(t, fsys, c.o)
+						// What the first Compact renamed, the second one has made durable too.
+						crashed := fsys.Crash(loseAll)
+						checkFilesVersion(t, crashed, 2)
+						again := reopen(t, crashed, c.o)
 						if _, err := checkInvariants(again, want.compact(Rewrite{})); err != nil {
 							t.Fatalf("after Open: %v", err)
 						}
