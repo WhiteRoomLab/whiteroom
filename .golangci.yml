@@ -1,5 +1,10 @@
 version: "2"
 
+run:
+  # The core's cgo files (internal/logdb/core) are built only with this tag; lint them too.
+  build-tags:
+    - whiteroom_core
+
 linters:
   default: standard
   enable:
@@ -73,6 +78,14 @@ linters:
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
               desc: simfs は、テストの模擬のファイルシステムで、テストだけが使う
+        to-core:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
+              desc: 核は、まだテストだけが使う（本番は Go のエンジンのまま。#112 で差し替える。3.6の「進める順」）
         to-dmlog:
           list-mode: lax
           files:
@@ -455,6 +468,7 @@ linters:
             - "**/internal/logdb/*_test.go"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
         logdb/simfs:

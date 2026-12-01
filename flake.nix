@@ -16,31 +16,49 @@
           "aarch64-darwin"
         ] (system: f nixpkgs.legacyPackages.${system});
       goOf = pkgs: pkgs.go_1_27;
+      devPackages =
+        pkgs:
+        [
+          (goOf pkgs)
+          pkgs.gopls
+          pkgs.golangci-lint
+          pkgs.jq
+          pkgs.python3
+          # For go generate ./internal/webp.
+          pkgs.libwebp
+          pkgs.libvpx
+          # For the tests of the server files of internal/build.
+          pkgs.nginx
+          pkgs.apacheHttpd
+          # For the tests of internal/wpblock (WHITEROOM_WP_PARSER) and internal/wpformat
+          # (WHITEROOM_WP_FORMATTING) against the PHP of WordPress.
+          # Only the out output: the dev output pulls in the build tools of phpize.
+          pkgs.php.unwrapped.out
+        ]
+        # For the dm-log-writes check of internal/store (mke2fs, e2fsck, debugfs); Linux only.
+        ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.e2fsprogs ];
     in
     {
       devShells = forAllSystems (pkgs: {
         # Not mkShellNoCC: nixpkgs' Go enables cgo, and -race needs it.
         default = pkgs.mkShell {
-          packages = [
-            (goOf pkgs)
-            pkgs.gopls
-            pkgs.golangci-lint
-            pkgs.jq
-            pkgs.python3
-            # For go generate ./internal/webp.
-            pkgs.libwebp
-            pkgs.libvpx
-            # For the tests of the server files of internal/build.
-            pkgs.nginx
-            pkgs.apacheHttpd
-            # For the tests of internal/wpblock (WHITEROOM_WP_PARSER) and internal/wpformat
-            # (WHITEROOM_WP_FORMATTING) against the PHP of WordPress.
-            # Only the out output: the dev output pulls in the build tools of phpize.
-            pkgs.php.unwrapped.out
-          ]
-          # For the dm-log-writes check of internal/store (mke2fs, e2fsck, debugfs); Linux only.
-          ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.e2fsprogs ];
+          packages = devPackages pkgs;
+          env.GOTOOLCHAIN = "local";
+        };
 
+        # The Ada/SPARK core of the engine (docs 3.6). gnat15Packages: the default GNAT 16 has no gnatprove.
+        core = pkgs.mkShell {
+          packages = devPackages pkgs ++ [
+            pkgs.gnat15Packages.gprbuild
+            pkgs.gnat15Packages.gnatprove
+            # The provers; gnatprove bundles none. Not alt-ergo: it is unfree.
+            pkgs.z3
+            pkgs.cvc5
+          ];
+          # GNAT goes last so that cgo keeps stdenv's gcc (gnat in packages shadows gcc and cc; env.CC is overwritten).
+          shellHook = ''
+            export PATH="$PATH:${pkgs.gnat15Packages.gnat}/bin"
+          '';
           env.GOTOOLCHAIN = "local";
         };
       });
