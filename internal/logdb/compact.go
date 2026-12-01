@@ -16,7 +16,8 @@ type Rewrite struct {
 	Value func(table uint32, key, value []byte) (newValue []byte, keep bool)
 	// Event returns the data to keep for the event e, which keeps its number and sequence number, or false to drop it.
 	Event func(e Event) (data []byte, keep bool)
-	// Object reports whether to keep the object hash. The file of an object that it drops stays until a GC.
+	// Object reports whether to keep the object hash. The file of an object that it drops stays until a GC. A compaction
+	// may ask it more than once for a hash, and it must answer the same.
 	Object func(hash [32]byte) (keep bool)
 }
 
