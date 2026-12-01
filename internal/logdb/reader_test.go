@@ -1068,6 +1068,7 @@ func TestReaderMissingSegment(t *testing.T) {
 		index        int
 	}{
 		{"before the last", seg3, 3},
+		{"after that of the tail", segName(1, 5), 5},
 		{"the last that the reader has", seg2, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {

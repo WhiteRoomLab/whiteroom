@@ -492,6 +492,108 @@ func TestReaderListBase(t *testing.T) {
 	checkDump(t, rd, want)
 }
 
+// TestReaderListBaseGap: a reader opens while a writer opens a store whose compaction was killed after the base-end, and
+// the writer, once open, begins two segments while the reader lists log/, which has the later one without the earlier.
+// Head names the old generation, so the reader reads the new one only to the end of its base, or to the checkpoint that
+// the writer has written in it: it opens; it refuses a list without a segment up to those.
+func TestReaderListBaseGap(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		at         string // the hook of the compaction that it is killed after
+		checkpoint bool   // the writer, once open, commits twice and writes one, before the reader reads the checkpoint
+		hide       segNum // the segment that the list lacks; the base-end is in segment 7
+		seq        uint64 // of the commit that the reader opens at
+		want       string // in the error of OpenReader, if it refuses
+	}{
+		{"after the base", "compact:base-end", false, 8, 6, ""},
+		{"the last", "compact:base-end", false, 9, 6, ""},
+		{"after the base, with the checkpoint of the compaction", "compact:checkpoint", false, 8, 6, ""},
+		{"after that of the checkpoint", "compact:base-end", true, 10, 8, ""},
+		{"the first", "compact:base-end", false, 1, 0, "missing segment 1 of generation 2"},
+		{"the first, with the checkpoint of the compaction", "compact:checkpoint", false, 1, 0,
+			"missing segment 1 of generation 2"},
+		{"in the base", "compact:base-end", false, 6, 0, "missing segment 6 of generation 2"},
+		{"that of the base-end", "compact:base-end", false, 7, 0, "missing segment 7 of generation 2"},
+		{"that of the base-end, with the checkpoint of the compaction", "compact:checkpoint", false, 7, 0,
+			"missing segment 7 of generation 2"},
+		{"before that of the checkpoint", "compact:base-end", true, 8, 0, "the log does not have sequence 8"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			withBaseBytes(t, 50)
+			fsys, db := newSim(t, Options{})
+			for i := range 6 {
+				putKey(t, db, 1, fmt.Sprintf("k%d", i), "a value")
+			}
+			var snap *simfs.FS
+			db.o.SegmentBytes = 1 // each base record begins a segment
+			db.o.Hook = func(p string) error {
+				if p == c.at {
+					snap = copyFS(fsys)
+				}
+				return nil
+			}
+			if err := compactDB(db, Rewrite{}); err != nil {
+				t.Fatal(err)
+			}
+			closeDB(t, db)
+			if h := readHeadFile(t, snap); h.gen != 1 || !exists(t, snap, segName(2, 7)) || exists(t, snap, segName(2, 8)) {
+				t.Fatalf("head %+v, segments %v", h, logNames(t, snap))
+			}
+			release := lockFile(t, snap, "lock/writer", vfs.Exclusive) // the writer waits to open
+			var w *DB
+			n := 0
+			commit := func() {
+				n++
+				putKey(t, w, 1, fmt.Sprintf("w%d", n), "v")
+			}
+			hidden, moved := "", map[string]bool{}
+			rd, err := OpenReader(gapFS{stepFS{snap, func(op string) {
+				switch {
+				case moved[op]:
+				case op == "lstat checkpoint":
+					release()
+					w = reopen(t, snap, Options{SegmentBytes: 1, CheckpointBytes: -1}) // each commit begins a segment
+					if c.checkpoint {
+						commit()
+						commit()
+						if err := w.Checkpoint(); err != nil {
+							t.Fatal(err)
+						}
+					}
+				case op == "readdir log":
+					commit()
+					commit()
+					hidden = segName(2, c.hide)
+				}
+				moved[op] = true
+			}}, &hidden}, Options{})
+			if !exists(t, snap, segName(2, c.hide)) {
+				t.Fatalf("segment %d is not there", c.hide)
+			}
+			if c.want != "" {
+				var ce *CorruptError
+				if !errors.As(err, &ce) || !strings.Contains(err.Error(), c.want) {
+					t.Fatalf("OpenReader: %v, want %q", err, c.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rd.Close() }()
+			ck := "none"
+			if c.checkpoint || c.at == "compact:checkpoint" {
+				ck = "used"
+			}
+			if info := rd.Recovery(); info.Generation != 2 || info.Seq != c.seq || info.Checkpoint != ck {
+				t.Errorf("Recovery: %+v, want generation 2 at commit %d, checkpoint %s", info, c.seq, ck)
+			}
+			hidden = ""
+			checkDump(t, rd, dump(t, w))
+		})
+	}
+}
+
 // changeStates returns the states of a store after 0..n commits of change.
 func changeStates(t *testing.T, n int) []string {
 	t.Helper()

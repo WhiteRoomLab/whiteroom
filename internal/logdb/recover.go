@@ -149,12 +149,25 @@ func (g generation) at(index segNum) (int, bool) {
 // consecutive checks that the segments of g have the indexes 1, 2, ... A compaction removes the segments of a newer
 // generation from the last one, and syncs log/ after each, so that a crash leaves no gap in it either.
 func (g generation) consecutive(fsys vfs.FS) error {
-	for i, s := range g.segs {
-		if s.index != segNum(i+1) {
-			return corruptFile(path.Join(fsys.Name(), "log"), fmt.Sprintf("missing segment %d of generation %d", i+1, g.gen))
-		}
+	if _, gap := g.beforeGap(); gap > 0 {
+		return missingSegment(fsys, gap, g.gen)
 	}
 	return nil
+}
+
+func missingSegment(fsys vfs.FS, index segNum, gen genNum) error {
+	return corruptFile(path.Join(fsys.Name(), "log"), fmt.Sprintf("missing segment %d of generation %d", index, gen))
+}
+
+// beforeGap returns g without the segments from the first missing index on, and that index, or 0 if none is missing.
+func (g generation) beforeGap() (generation, segNum) {
+	for i, s := range g.segs {
+		if s.index != segNum(i+1) {
+			g.segs = g.segs[:i]
+			return g, segNum(i + 1)
+		}
+	}
+	return g, 0
 }
 
 // upTo returns g without the segments after those that lim, the head of the writer that runs beside a reader, and ck
@@ -298,7 +311,11 @@ func recoverLog(fsys vfs.FS) (*recovery, error) {
 // the state is: that of the newest complete generation, the first or one whose base-end is valid. Newer ones are left
 // for a compaction to remove; older ones are not read. lim is nil, or a reader's head of the writer that runs: then
 // the reader reads the generation of lim only up to it, and a newer one, which that writer goes on in once its Open has
-// written head, only to the end of its base, as that is what it knows to be durable.
+// written head, only to the end of its base, or to its checkpoint, as that is what it knows to be durable. In that one,
+// the list of log/ is used only up to its first gap, which is a missing segment only if the base does not end before
+// it: the segments of the base were there before the reader opened, as maintenance runs only while none is open, but
+// the writer may begin two segments after them while the reader lists log/, and a file system may list the later one
+// only.
 func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 	// Before log/ is listed: beside a reader, the writer may begin a segment and write a checkpoint that names it.
 	ck, why, err := readCheckpoint(fsys)
@@ -323,11 +340,18 @@ func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 		if lim != nil && lim.gen == g.gen {
 			g = g.upTo(*lim, ck)
 		}
+		var gap segNum
+		if lim != nil && lim.gen < g.gen {
+			g, gap = g.beforeGap()
+		}
 		if err := g.consecutive(fsys); err != nil {
 			return nil, err
 		}
 		if found, err = r.recover(fsys, g, ck); err != nil {
 			return nil, err
+		}
+		if !found && gap > 0 {
+			return nil, missingSegment(fsys, gap, g.gen) // of the base
 		}
 		if !found {
 			r.info.IgnoredGenerations = append(r.info.IgnoredGenerations, uint64(g.gen))

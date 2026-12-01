@@ -156,8 +156,7 @@ func (rd *reader) toEnd(db *DB) error {
 		return err
 	}
 	if segNum(len(g.segs)) < rd.tail.index {
-		msg := fmt.Sprintf("missing segment %d of generation %d", len(g.segs)+1, g.gen)
-		return corruptFile(path.Join(db.fsys.Name(), "log"), msg)
+		return missingSegment(db.fsys, segNum(len(g.segs)+1), g.gen)
 	}
 	g.segs = g.segs[rd.tail.index-1:]
 	next, out, err := rd.scan(db, cur, g, nil)
