@@ -487,8 +487,9 @@ func TestAccountResetReadFails(t *testing.T) {
 			}
 		}, false, false},
 		{"the request ends", 0, func(_ *testing.T, _ string, _ context.Context, end context.CancelFunc) { end() }, false, true},
-		{"the request is out of time", 2 * time.Second, func(_ *testing.T, _ string, ctx context.Context, _ context.CancelFunc) {
+		{"the request is out of time", 2 * time.Second, func(_ *testing.T, _ string, ctx context.Context, end context.CancelFunc) {
 			<-ctx.Done()
+			end() // Done closes before the contexts of the request end; end waits for them, as it takes the same lock
 		}, false, true},
 		{"the row cannot be read", 0, func(t *testing.T, id string, _ context.Context, _ context.CancelFunc) {
 			err := a.db.Update(t.Context(), storeWrite(func(tx *store.Tx) error { return tx.PutAccount(id, []byte("not json")) }))
