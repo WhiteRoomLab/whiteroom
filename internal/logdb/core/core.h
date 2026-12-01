@@ -191,6 +191,9 @@ typedef struct {
 #define WR_ABI_SEG_NAME 14
 #define WR_ABI_DECIDE 15
 #define WR_ABI_DECIDE_EVENT 16
+#define WR_ABI_SALVAGE 17
+#define WR_ABI_SALVAGE_SEGMENT 18
+#define WR_ABI_SALVAGE_EVENT 19
 
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
@@ -411,5 +414,112 @@ int wr_decide_next(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, co
 uint64_t wr_abi(uint32_t what);
 
 size_t wr_nop(size_t n);
+
+/*
+ * The salvage scan (salvage.go: checkpointFit, readSegment with decodeHeader, and scanBytes with findNext), which
+ * decides from the bytes of the segments of one generation what a repair can read. The context is made by
+ * wr_salvage_begin and kept by the caller, who does not change it; it holds scalars, no pointer. The buffers that the
+ * calls are given are whole segments, up to 2^60 bytes. The calls return WR_BAD_CALL (a NULL pointer, a buffer that is
+ * too long, bad params, a context that wr_salvage_begin did not make or that is not for this buffer: the outputs are
+ * zero then), or the kind of the failure that stops the scan (WR_KIND_VERSION: a version that the program does not
+ * read; *f or why has it, and args[0] the version), or WR_OK.
+ */
+typedef struct {
+	uint64_t tag;
+	uint64_t gen;
+	uint64_t seq;
+	uint64_t part;
+	uint64_t ck_seq;
+	uint64_t last_ev;
+	uint64_t salt;
+	uint64_t pos;
+	uint64_t len;
+	uint64_t check;
+	uint32_t base;
+	uint32_t use_ck;
+	uint32_t last;
+	uint32_t reserved;
+} wr_salvage;
+
+/* What readSegment decides from the header of a segment. */
+#define WR_SALVAGE_SCAN 0         /* the header is read: the segment is scanned */
+#define WR_SALVAGE_SCAN_RESCUED 1 /* the header was lost and its salt is rescued: the caller adds the span "bad header CRC" */
+#define WR_SALVAGE_SCAN_FIRST 2   /* the first segment of a base: it gives the sequence number of the base (first_seq, q_seq) */
+#define WR_SALVAGE_TORN_SEGMENT 3 /* a segment that was being begun when the writer crashed: nothing is in it */
+#define WR_SALVAGE_GAP_WHOLE 4    /* the whole file cannot be read: why has the reason of its header */
+#define WR_SALVAGE_VERSION 5      /* its header is of a version that is not read: the call returns WR_KIND_VERSION */
+
+typedef struct {
+	uint64_t salt;
+	uint64_t first_seq;
+	uint64_t q_seq; /* the sequence number that the scan has after the call (S in the base) */
+	uint32_t decision;
+	uint32_t reserved;
+	wr_failure why;
+} wr_salvage_seg;
+
+/* The events of the scan, in the order of the kinds of Core.Salvage.Event_Kind. */
+#define WR_SALVAGE_END 0       /* nothing is left in the segment */
+#define WR_SALVAGE_RECORD 1    /* a frame that is a record that can be the next one */
+#define WR_SALVAGE_GAP 2       /* bytes that cannot be read, up to the next record that can be the next one */
+#define WR_SALVAGE_TORN 3      /* the scan ends in what Open cuts: a torn tail (the caller records it unless its cut has begun) */
+#define WR_SALVAGE_GAP_TO_END 4 /* bytes that cannot be read, up to the end of the segment: the scan ends */
+
+/*
+ * What the scan found. off is where the record or the damage starts in the segment; len is the length of the frame of a
+ * record, or the number of bytes that cannot be read (a TORN event has none). A RECORD has pad (the bytes of padding of
+ * a frame whose padding is not all zero), crc (that of its frame), body_len (its body is at off + 8), typ, seq, part,
+ * counts, op_count, ev_lo and ev_hi (the lowest and the highest event number in it, or 0), lost (records are missing
+ * before it; then lost_first and lost_last are their sequence numbers, 0 if not known) and was_base (it came in the
+ * base). A GAP and a GAP_TO_END have why, the reason of the damage at off. q_seq, q_part, q_base and last_ev are the
+ * order of the records and the last event number after the step.
+ */
+typedef struct {
+	uint64_t off;
+	uint64_t len;
+	uint64_t pad;
+	uint64_t seq;
+	uint64_t part;
+	wr_counts counts;
+	uint64_t op_count;
+	uint64_t lost_first;
+	uint64_t lost_last;
+	uint64_t ev_lo;
+	uint64_t ev_hi;
+	uint64_t q_seq;
+	uint64_t q_part;
+	uint64_t last_ev;
+	uint32_t body_len;
+	uint32_t crc;
+	uint32_t kind;
+	uint32_t typ;
+	uint32_t lost;
+	uint32_t was_base;
+	uint32_t q_base;
+	uint32_t reserved;
+	wr_failure why;
+} wr_salvage_event;
+
+/* Begins the scan of generation gen, with the checkpoint (use_ck 1) whose record has the sequence number ck_seq. */
+int wr_salvage_begin(wr_salvage *c, uint64_t gen, uint32_t use_ck, uint64_t ck_seq);
+
+/*
+ * checkpointFit for the checkpoint ck, of the generation ck->gen: *use is 1 if it is used, and, if its record is in the
+ * log, *frame_len is the length of its frame. present is 0 if the segment ck->seg is not in the log, and b is the
+ * segment otherwise. A header of a version that is not read gives WR_KIND_VERSION.
+ */
+int wr_salvage_fit(uint32_t present, const uint8_t *b, size_t n, const wr_params *p, const wr_ckp_header *ck, uint32_t *use,
+	size_t *frame_len, wr_failure *f);
+
+/*
+ * What readSegment decides from the header of the segment at index, whose bytes are b: scan it (the context then scans b
+ * from the end of its header), or not. last is 1 for the last segment of the generation. A header of a version that
+ * is not read gives WR_KIND_VERSION, with seg->why.
+ */
+int wr_salvage_segment(wr_salvage *c, const uint8_t *b, size_t n, const wr_params *p, uint64_t index, uint32_t last,
+	wr_salvage_seg *seg);
+
+/* The next event of the scan of the segment b, which wr_salvage_segment made the context for. */
+int wr_salvage_next(wr_salvage *c, const uint8_t *b, size_t n, const wr_params *p, wr_salvage_event *ev);
 
 #endif

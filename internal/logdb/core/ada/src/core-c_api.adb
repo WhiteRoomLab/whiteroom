@@ -1,6 +1,7 @@
 with Ada.Unchecked_Conversion;
 with Core.Bodies;
 with Core.C_API.Decide;
+with Core.C_Salvage;
 with Core.Checkpoints;
 with Core.Crc;
 with Core.Failures;
@@ -1583,6 +1584,9 @@ package body Core.C_API with SPARK_Mode => Off is
 
          when 14 .. 16 =>
             return Decide.Abi_Size (What);
+
+         when 17 .. 19 =>
+            return C_Salvage.Abi_Size (What);
 
          when others =>
             return 0;

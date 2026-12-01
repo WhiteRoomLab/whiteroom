@@ -115,6 +115,9 @@ const (
 	ReasonBaseEndMismatch
 	ReasonBaseInGen1
 	ReasonBaseAfterEnd
+	ReasonEventNumber
+	ReasonEventSequenceExact
+	ReasonEventSequenceRange
 	reasonCount
 )
 
@@ -241,6 +244,12 @@ func (f *Failure) Reason(buf []byte) string {
 		return "a base record in generation 1"
 	case ReasonBaseAfterEnd:
 		return "a base record after the end of the base"
+	case ReasonEventNumber:
+		return fmt.Sprintf("event number %d, want %d or more", a[0], a[1])
+	case ReasonEventSequenceExact:
+		return fmt.Sprintf("event sequence %d, want %d", a[0], a[1])
+	case ReasonEventSequenceRange:
+		return fmt.Sprintf("event sequence %d, want 1 to %d", a[0], a[1])
 	case ReasonNone, reasonCount:
 	}
 	panic(fmt.Sprintf("core: no text for the reason code %d", f.Code))
@@ -584,7 +593,7 @@ type abiSize struct {
 }
 
 func abiSizes() []abiSize {
-	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints(), abiDecide())
+	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints(), abiDecide(), abiSalvage())
 }
 
 func abiBase() []abiSize {

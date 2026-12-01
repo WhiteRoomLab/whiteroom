@@ -14,7 +14,9 @@ package Core.Failures with SPARK_Mode, Pure is
    --  The reasons of the read decisions (Core.Decisions): Names_Incomplete: the generation; Missing_Segment: the index
    --  and the generation; Not_In_Log: the sequence number, the generation, the segment and the offset; Record_Follows:
    --  the offset; Bad_First_Seq: the header's number and the wanted one; Seq_Mismatch and Part_Mismatch: the number
-   --  found and the wanted one; Base_End_Mismatch: the generation.
+   --  found and the wanted one; Base_End_Mismatch: the generation. The salvage scan (Core.Salvage) uses Seq_Mismatch to
+   --  Base_After_End too, and Event_Number: the number and the least one wanted; Event_Sequence_Exact and
+   --  Event_Sequence_Range: the sequence number of the event and that of its record.
    --  A Version failure has the unread version in Args (1).
    type Reason is
      (None,
@@ -69,7 +71,10 @@ package Core.Failures with SPARK_Mode, Pure is
       Part_Mismatch,
       Base_End_Mismatch,
       Base_In_Gen_1,
-      Base_After_End);
+      Base_After_End,
+      Event_Number,
+      Event_Sequence_Exact,
+      Event_Sequence_Range);
 
    type Args_Array is array (1 .. 4) of U64;
    type Span_Array is array (1 .. 2) of Offset;
