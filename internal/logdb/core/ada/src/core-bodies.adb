@@ -868,6 +868,7 @@ package body Core.Bodies with SPARK_Mode is
    begin
       Enc_Put (E, B, Op_Key_Off (B, Pos), Op_Value_Off (B, Pos), O, N);
       Lemma_Op_Unique (E, 0, B, Pos);
+      pragma Assert (E'Length = Op_Next (B, Pos) - Pos and then Ranges.Same (E, 0, B, Pos, E'Length));
    end Re_Put;
 
    procedure Re_Del (B : Bytes; Pos : Offset)
@@ -886,6 +887,7 @@ package body Core.Bodies with SPARK_Mode is
    begin
       Enc_Del (E, B, Op_Key_Off (B, Pos), O, N);
       Lemma_Op_Unique (E, 0, B, Pos);
+      pragma Assert (E'Length = Op_Next (B, Pos) - Pos and then Ranges.Same (E, 0, B, Pos, E'Length));
    end Re_Del;
 
    procedure Re_Inl (B : Bytes; Pos : Offset)
@@ -904,6 +906,7 @@ package body Core.Bodies with SPARK_Mode is
    begin
       Enc_Inl (E, B, Op_Value_Off (B, Pos), Pos + 1, O, N);
       Lemma_Op_Unique (E, 0, B, Pos);
+      pragma Assert (E'Length = Op_Next (B, Pos) - Pos and then Ranges.Same (E, 0, B, Pos, E'Length));
    end Re_Inl;
 
    procedure Re_Fil (B : Bytes; Pos : Offset)
@@ -922,6 +925,7 @@ package body Core.Bodies with SPARK_Mode is
    begin
       Enc_Fil (E, B, Pos + 1, O, N);
       Lemma_Op_Unique (E, 0, B, Pos);
+      pragma Assert (E'Length = Op_Next (B, Pos) - Pos and then Ranges.Same (E, 0, B, Pos, E'Length));
    end Re_Fil;
 
    procedure Re_Evt (B : Bytes; Pos : Offset)
@@ -940,6 +944,7 @@ package body Core.Bodies with SPARK_Mode is
    begin
       Enc_Evt (E, B, Op_Value_Off (B, Pos), O, N);
       Lemma_Op_Unique (E, 0, B, Pos);
+      pragma Assert (E'Length = Op_Next (B, Pos) - Pos and then Ranges.Same (E, 0, B, Pos, E'Length));
    end Re_Evt;
 
    procedure Lemma_Op_Reencode (B : Bytes; Pos : Offset) is

@@ -95,6 +95,15 @@ func TestSalvageScanGo(t *testing.T) {
 		t.Fatalf("damage up to the end: %+v", es)
 	}
 
+	// After a torn tail and after damage up to the end, the scan is at its end.
+	for _, last := range []bool{true, false} {
+		s := begin(last, cut)
+		scanAll(t, s, p, cut)
+		if e := s.Next(p, cut); e.Kind != ScanEnd {
+			t.Errorf("after the end, last %v: %+v", last, e)
+		}
+	}
+
 	// A record that can be read after the damage: it is no torn tail, and a record is lost before it.
 	hole := slices.Concat(segmentOf(p, 1, 1, 1, salt, f1, f2), make([]byte, 8), f4)
 	es = scanAll(t, begin(true, hole), p, hole)
@@ -140,26 +149,53 @@ func TestSalvageScanGo(t *testing.T) {
 		t.Errorf("the third record: %+v", e)
 	}
 
-	// The number 2^64-1 is no event number, and the sequence number of an event of a base is from 1 to that of the record.
+	// The records that cannot come next: the number 2^64-1 is no event number, the sequence number of an event of a base is
+	// from 1 to that of the record, and the order of the records, their events and their parts. The checkpoint covers
+	// them all, and the scan ends in the last frame, with its reason.
+	basePart := func(seq, part uint64) []byte {
+		return AppendFrame(p, nil, salt, AppendUvarint(AppendUvarint(AppendBodyStart(nil, 2, seq), part), 0))
+	}
 	for _, c := range []struct {
-		name  string
-		frame []byte
-		gen   uint64
-		first uint64
-		want  string
+		name   string
+		frames [][]byte
+		gen    uint64
+		first  uint64
+		want   string
 	}{
-		{"the last number", commitFrame(p, salt, 1, ev(^uint64(0), 1)), 1, 1, "event number 18446744073709551615, want 1 or more"},
-		{"a commit with another sequence number", commitFrame(p, salt, 1, ev(1, 2)), 1, 1, "event sequence 2, want 1"},
-		{"a commit with a lower sequence number", commitFrame(p, salt, 2, ev(1, 1)), 1, 1, "event sequence 1, want 2"},
-		{"a base event without a sequence number", baseWith(p, salt, 5, ev(1, 0)), 2, 5, "event sequence 0, want 1 to 5"},
-		{"a base event after the base", baseWith(p, salt, 5, ev(1, 6)), 2, 5, "event sequence 6, want 1 to 5"},
+		{"the last number", [][]byte{commitFrame(p, salt, 1, ev(^uint64(0), 1))}, 1, 1, "event number 18446744073709551615, want 1 or more"},
+		{"a commit with another sequence number", [][]byte{commitFrame(p, salt, 1, ev(1, 2))}, 1, 1, "event sequence 2, want 1"},
+		{"a commit with a lower sequence number", [][]byte{commitFrame(p, salt, 2, ev(1, 1))}, 1, 1, "event sequence 1, want 2"},
+		{"a base event without a sequence number", [][]byte{baseWith(p, salt, 5, ev(1, 0))}, 2, 5, "event sequence 0, want 1 to 5"},
+		{"a base event after the base", [][]byte{baseWith(p, salt, 5, ev(1, 6))}, 2, 5, "event sequence 6, want 1 to 5"},
+		// A refusal is kept: the later event, which would be accepted, does not clear it.
+		{"a refused event before an accepted one", [][]byte{commitFrame(p, salt, 1, ev(1, 1), ev(2, 1)),
+			commitFrame(p, salt, 2, ev(1, 2), ev(5, 2))}, 1, 1, "event number 1, want 3 or more"},
+		{"two events with one number", [][]byte{commitFrame(p, salt, 1, ev(1, 1), ev(2, 1)),
+			commitFrame(p, salt, 2, ev(3, 2), ev(3, 2))}, 1, 1, "event number 3, want 4 or more"},
+		// The order is checked before the events.
+		{"a commit again", [][]byte{commitFrame(p, salt, 1, ev(1, 1)), commitFrame(p, salt, 1, ev(1, 1))}, 1, 1, "sequence 1, want 2"},
+		{"a base record of another sequence number", [][]byte{basePart(6, 0)}, 2, 5, "sequence 6, want 5"},
+		{"a base part again", [][]byte{basePart(5, 0), basePart(5, 0)}, 2, 5, "base part 0, want 1"},
+		{"a base-end with fewer parts", [][]byte{basePart(5, 0), basePart(5, 1), AppendFrame(p, nil, salt,
+			AppendBaseEnd(AppendBodyStart(nil, 3, 5), Counts{Parts: 1, NextEvent: 1}))}, 2, 5,
+			"the base of generation 2 does not match its end record"},
 	} {
-		b := segmentOf(p, c.gen, 1, c.first, salt, c.frame)
+		b := segmentOf(p, c.gen, 1, c.first, salt, c.frames...)
 		s := NewSalvage(c.gen, true, 9)
 		s.Segment(p, b, 1, false)
 		es := scanAll(t, s, p, b)
-		if len(es) != 1 || es[0].Kind != ScanGapToEnd || es[0].Why == nil || es[0].Why.Reason(b) != c.want {
+		if len(es) != len(c.frames) || es[len(es)-1].Kind != ScanGapToEnd || es[len(es)-1].Why == nil ||
+			es[len(es)-1].Why.Reason(b) != c.want {
 			t.Errorf("%s: %+v", c.name, es)
+		}
+	}
+	// An event numbered 0 does not move the last event number.
+	{
+		b := segmentOf(p, 1, 1, 1, salt, commitFrame(p, salt, 1, ev(3, 1)), commitFrame(p, salt, 2, ev(5, 2), ev(0, 2)))
+		s := NewSalvage(1, false, 0)
+		s.Segment(p, b, 1, false)
+		if es := scanAll(t, s, p, b); len(es) != 3 || es[1].Kind != ScanRecord || es[1].EvLo != 5 || es[1].EvHi != 0 || es[1].LastEvent != 3 {
+			t.Errorf("an event numbered 0 last: %+v", es)
 		}
 	}
 	{
@@ -174,7 +210,8 @@ func TestSalvageScanGo(t *testing.T) {
 	// The base of a generation after the first: the first segment gives S.
 	baseSeg := func(parts ...[]byte) []byte { return segmentOf(p, 2, 1, 5, salt, parts...) }
 	base := AppendFrame(p, nil, salt, AppendUvarint(AppendUvarint(AppendBodyStart(nil, 2, 5), 0), 0))
-	end := AppendFrame(p, nil, salt, AppendBaseEnd(AppendBodyStart(nil, 3, 5), Counts{Parts: 1, NextEvent: 1}))
+	counts := Counts{Parts: 1, Keys: 2, Objects: 3, Events: 4, NextEvent: 5}
+	end := AppendFrame(p, nil, salt, AppendBaseEnd(AppendBodyStart(nil, 3, 5), counts))
 	b2 := baseSeg(base, end, commitFrame(p, salt, 6))
 	s = NewSalvage(2, false, 0)
 	info := s.Segment(p, b2, 1, true)
@@ -188,7 +225,7 @@ func TestSalvageScanGo(t *testing.T) {
 	if o := es[0].Order; o.Seq != 5 || !o.Base || o.Part != 1 {
 		t.Errorf("after the base record: %+v", o)
 	}
-	if o := es[1].Order; o.Seq != 5 || o.Base || es[1].Typ != 3 || es[1].Counts.Parts != 1 {
+	if o := es[1].Order; o.Seq != 5 || o.Base || es[1].Typ != 3 || es[1].Counts != counts {
 		t.Errorf("after the end of the base: %+v %+v", o, es[1])
 	}
 
@@ -264,6 +301,16 @@ func TestSalvageScanGo(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, info)
 		}
 	}
+	if info := NewSalvage(1, false, 0).Segment(p, seg, 1, false); info.Seq != 0 || info.FirstSeq != 1 {
+		t.Errorf("the order after the header of generation 1: %+v", info)
+	}
+	padded := slices.Clone(f1)
+	padded[len(padded)-1] = 1
+	lostPadded := segmentOf(p, 1, 1, 1, salt, padded)
+	lostPadded[SegHeaderSize-1] ^= 1
+	if info := NewSalvage(1, false, 0).Segment(p, lostPadded, 1, false); info.Decision != DecisionRescued || info.Salt != salt {
+		t.Errorf("a lost header, and a first frame with damaged padding: %+v", info)
+	}
 	lost := slices.Clone(seg)
 	lost[SegHeaderSize-1] ^= 1
 	s = NewSalvage(1, false, 0)
@@ -289,6 +336,9 @@ func TestCheckpointFitGo(t *testing.T) {
 	f1, f2 := commitFrame(p, salt, 1), commitFrame(p, salt, 2)
 	seg := segmentOf(p, 1, 1, 1, salt, f1, f2)
 	crc := func(f []byte) uint32 { return uint32(f[4]) | uint32(f[5])<<8 | uint32(f[6])<<16 | uint32(f[7])<<24 }
+	unreadable := AppendFrame(p, nil, salt, AppendBodyStart(nil, 7, 2))
+	padded := slices.Clone(f1)
+	padded[len(padded)-1] = 1
 	baseRecord := baseWith(p, salt, 5)
 	endOfBase := AppendFrame(p, nil, salt, AppendBaseEnd(AppendBodyStart(nil, 3, 5), Counts{Parts: 1, NextEvent: 1}))
 	off2 := uint64(SegHeaderSize + len(f1))
@@ -319,6 +369,13 @@ func TestCheckpointFitGo(t *testing.T) {
 		{"a base record", true, segmentOf(p, 2, 1, 5, salt, baseRecord),
 			CkpHeader{Gen: 2, Seq: 5, Seg: 1, Off: SegHeaderSize, RecCRC: crc(baseRecord)}, false, 0},
 		{"a header that cannot be read", true, seg[:30], ck, true, 0},
+		// The CRC is compared before the body is read.
+		{"another CRC, a body that cannot be read", true, segmentOf(p, 1, 1, 2, salt, unreadable),
+			CkpHeader{Gen: 1, Seq: 2, Seg: 1, Off: SegHeaderSize, RecCRC: crc(unreadable) + 1}, false, 0},
+		{"its CRC, a body that cannot be read", true, segmentOf(p, 1, 1, 2, salt, unreadable),
+			CkpHeader{Gen: 1, Seq: 2, Seg: 1, Off: SegHeaderSize, RecCRC: crc(unreadable)}, true, 0},
+		{"the record with damaged padding", true, segmentOf(p, 1, 1, 1, salt, padded),
+			CkpHeader{Gen: 1, Seq: 1, Seg: 1, Off: SegHeaderSize, RecCRC: crc(padded)}, true, len(padded)},
 	} {
 		use, n, f := CheckpointFit(p, c.present, c.b, c.ck)
 		if f != nil || use != c.use || n != c.n {
@@ -479,10 +536,35 @@ func TestGuardsSalvage(t *testing.T) {
 			t.Errorf("next, position %d: %d", pos, st)
 		}
 	}
-	// A buffer that is not the one of the segment is read as it is, whatever its bytes are.
+	// A buffer is the segment's if it has its length and the salt of its header; anything else of it is read as it is.
 	garbage := slices.Repeat([]byte{0xff}, len(seg))
-	if st := salvageNextRaw(ctxPtr(scanning), unsafe.Pointer(&garbage[0]), uint64(len(garbage)), good, evp); st != statusOK {
-		t.Errorf("next, garbage: %d", st)
+	elsewhere := segmentOf(*good, 1, 1, 1, salt+1, f1)
+	if len(elsewhere) != len(seg) {
+		t.Fatal("the segments differ in length")
+	}
+	for name, b := range map[string][]byte{"garbage": garbage, "another salt": elsewhere} {
+		refill(ev)
+		if st := salvageNextRaw(ctxPtr(scanning), unsafe.Pointer(&b[0]), uint64(len(b)), good, evp); st != statusBadCall ||
+			!zeroPrefix(ev, sizes["event"]) {
+			t.Errorf("next, %s: %d", name, st)
+		}
+	}
+	damaged := slices.Clone(seg)
+	damaged[len(damaged)-1] ^= 1
+	if st := salvageNextRaw(ctxPtr(scanning), unsafe.Pointer(&damaged[0]), uint64(len(damaged)), good, evp); st != statusOK {
+		t.Errorf("next, a segment with the salt and the length: %d", st)
+	}
+	// A context for a buffer that is too short to have a header is forged, whatever its length and check word say (the
+	// words of wr_salvage: the 8th is pos, the 9th len and the 10th check, which is len and a constant).
+	for _, n := range []uint64{0, 10, SegHeaderSize - 1} {
+		forged := &Salvage{c: scanning.c}
+		w := (*[10]uint64)(unsafe.Pointer(&forged.c))
+		w[9] ^= w[8] ^ n
+		w[8], w[7] = n, 0
+		refill(ev)
+		if st := salvageNextRaw(ctxPtr(forged), sp, n, good, evp); st != statusBadCall || !zeroPrefix(ev, sizes["event"]) {
+			t.Errorf("next, a context for %d bytes: %d", n, st)
+		}
 	}
 
 	// An empty buffer, with and without a pointer.

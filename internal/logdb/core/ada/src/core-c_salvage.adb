@@ -1,4 +1,6 @@
 with Core.Failures;
+with Core.Headers;
+with Core.Le;
 with Core.Salvage;
 
 package body Core.C_Salvage with SPARK_Mode => Off is
@@ -314,18 +316,22 @@ package body Core.C_Salvage with SPARK_Mode => Off is
       then
          return Status_Bad_Call;
       end if;
-      if X.Len /= Offset (N) or else X.Check /= Salvage.Check_Of (Offset (N)) or else X.Pos > X.Len then
+      --  A context that scans has the header of its segment, whose salt it has.
+      if X.Len /= Offset (N)
+        or else X.Check /= Salvage.Check_Of (Offset (N))
+        or else X.Pos > X.Len
+        or else N < C.size_t (Headers.Seg_Size)
+      then
          return Status_Bad_Call;
       end if;
-      if N = 0 then
-         Salvage.Next (Empty, Pr, X, E);
-      else
-         declare
-            Buf : constant Bytes (0 .. Offset (N) - 1) with Import, Address => B;
-         begin
-            Salvage.Next (Buf, Pr, X, E);
-         end;
-      end if;
+      declare
+         Buf : constant Bytes (0 .. Offset (N) - 1) with Import, Address => B;
+      begin
+         if Le.Get64 (Buf, 40) /= X.Salt then
+            return Status_Bad_Call;
+         end if;
+         Salvage.Next (Buf, Pr, X, E);
+      end;
       Write_Ctx (Ctx, X);
       declare
          Out_E : C_Salvage_Event with Import, Address => Ev;

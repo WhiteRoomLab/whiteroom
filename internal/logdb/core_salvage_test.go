@@ -584,6 +584,7 @@ func TestCoreSalvageCases(t *testing.T) {
 func TestCoreSalvageEdges(t *testing.T) {
 	const salt = 9
 	start := func(typ recType, seq seqNum) []byte { return appendBodyStart(nil, typ, seq) }
+	commitOps := func(ops ...byte) []byte { return append(binary.AppendUvarint(start(recCommit, 1), 1), ops...) }
 	bodies := map[string][2][]byte{ // the generation, and the body
 		"a commit without the count of its ops":    {{1}, start(recCommit, 1)},
 		"a base without the count of its ops":      {{2}, binary.AppendUvarint(start(recBase, 5), 0)},
@@ -597,6 +598,20 @@ func TestCoreSalvageEdges(t *testing.T) {
 		"a commit with an event numbered 2^64-1":   {{1}, appendCommit(nil, 1, []op{{code: opEvent, number: math.MaxUint64, seq: 1}})},
 		"a commit with an event of another commit": {{1}, appendCommit(nil, 2, []op{{code: opEvent, number: 1, seq: 1}})},
 		"a base with an event without a sequence":  {{2}, appendBase(nil, 5, 0, []op{{code: opEvent, number: 1}})},
+		// The failures of an op that have an argument, and the counts of a base-end.
+		"an unknown op":            {{1}, commitOps(9)},
+		"a put with table 0":       {{1}, commitOps(1, 0)},
+		"a put with a long key":    {{1}, binary.AppendUvarint(commitOps(1, 1), 5000)},
+		"a put with an envelope 7": {{1}, commitOps(1, 1, 0, 7, 0)},
+		"a file with a bad size":   {{1}, binary.AppendUvarint(append(commitOps(4), make([]byte, 32)...), 1<<63)},
+		"a base-end with the counts 1 to 5": {{2}, appendBaseEnd(nil, 5,
+			baseEnd{parts: 1, keys: 2, objects: 3, events: 4, nextEvent: 5})},
+	}
+	// A base-end that is cut after each of its counts.
+	cutEnd := start(recBaseEnd, 5)
+	for i := range 4 {
+		cutEnd = binary.AppendUvarint(cutEnd, uint64(i+1))
+		bodies[fmt.Sprintf("a base-end with %d counts", i+1)] = [2][]byte{{2}, slices.Clone(cutEnd)}
 	}
 	for name, c := range bodies {
 		gen := genNum(c[0][0])

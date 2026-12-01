@@ -215,7 +215,8 @@ package body Core.Salvage_Frames with SPARK_Mode is
       R.N := N;
       R.Body_Len := Bl;
       if F.Kind = Failures.Corrupt and then F.Code /= Failures.Nonzero_Padding then
-         R.Torn := Frames.May_Be_Torn (F.Code);
+         --  The failures of Read_Frame other than the padding are those that a crash can leave.
+         R.Torn := True;
          R.Why := F;
          return;
       end if;

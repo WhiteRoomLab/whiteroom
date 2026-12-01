@@ -13,9 +13,9 @@ with Core.Salvage_Seq;
 --  caller, which is given one event at a time.
 --
 --  The proof (docs 3.6, proof 3): a torn tail is returned only at a frame whose CRC is not good, in the last segment
---  that the caller named, when the record of the checkpoint has been read, and when no later frame of the segment is a
---  record that can be the next one: a frame whose CRC verifies is never what Open would cut, and no record that can
---  be read is cut with it.
+--  that the caller named, when the scan has reached the sequence number of the checkpoint (not Own_Lost), and when no
+--  later frame of the segment is a record that can be the next one: a frame whose CRC verifies is never what Open would
+--  cut, and no record that can be read is cut with it.
 package Core.Salvage with SPARK_Mode, Pure is
    use Core.Le;
    use Core.Salvage_Frames;
@@ -63,8 +63,9 @@ package Core.Salvage with SPARK_Mode, Pure is
           Last    => False,
           Check   => 0));
 
-   --  ownLost: the record of the checkpoint, which was synced, has not been read: what cannot be read from here on has
-   --  it, and is no torn tail.
+   --  ownLost: the scan has not reached the sequence number of the checkpoint's record, which was synced (in a base the
+   --  header of the first segment gives S, so this holds before that record is read): what cannot be read from here on
+   --  may hold it, and is no torn tail.
    function Own_Lost (C : Context) return Boolean
    is (C.Use_Ck and then C.Q.Seq < C.Ck_Seq);
 

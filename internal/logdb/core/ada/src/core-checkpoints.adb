@@ -189,6 +189,7 @@ package body Core.Checkpoints with SPARK_Mode is
       begin
          Put_Head (E, 0, H, N);
          Lemma_Head_Unique (E, 0, B, P);
+         pragma Assert (E'Length = Ch_Next (B, P) - P and then Ranges.Same (E, 0, B, P, E'Length));
       end;
    end Lemma_Head_Reencode;
 
@@ -203,6 +204,7 @@ package body Core.Checkpoints with SPARK_Mode is
       begin
          Put_Th (E, 0, T, N);
          Lemma_Th_Unique (E, 0, B, P);
+         pragma Assert (E'Length = Th_Next (B, P) - P and then Ranges.Same (E, 0, B, P, E'Length));
       end;
    end Lemma_Th_Reencode;
 
@@ -223,6 +225,7 @@ package body Core.Checkpoints with SPARK_Mode is
          Lemma_Same_Rel (E, Key_Off (E, 0), B, KO, H.Key_Len);
          Lemma_Same_Rel (E, En_Val_Off (E, 0), B, VO, H.Val_Len);
          Lemma_En_Unique (E, 0, B, P);
+         pragma Assert (E'Length = En_Next (B, P) - P and then Ranges.Same (E, 0, B, P, E'Length));
       end;
    end Lemma_En_Reencode;
 
@@ -245,6 +248,7 @@ package body Core.Checkpoints with SPARK_Mode is
          Lemma_Same_Rel (E, 0, B, P, Hash_Size);
          Lemma_Ot_Unique (E, Hash_Size, B, Q);
          Lemma_Join (E, 0, B, P, Hash_Size, Ot_Next (B, Q) - Q);
+         pragma Assert (E'Length = Ot_Next (B, Q) - P and then Ranges.Same (E, 0, B, P, E'Length));
       end;
    end Lemma_Obj_Reencode;
 
@@ -438,7 +442,10 @@ package body Core.Checkpoints with SPARK_Mode is
            Key_Len => K.Len,
            Val_Off => V.Next - V.Len,
            Val_Len => V.Len);
-      if Cur.Has_Prev_Key /= 0 and then Lex_Le (B, K.Next - K.Len, K.Len, Cur.Prev_Key_Off, Cur.Prev_Key_Len) then
+      if Cur.Viol = 0
+        and then Cur.Has_Prev_Key /= 0
+        and then Lex_Le (B, K.Next - K.Len, K.Len, Cur.Prev_Key_Off, Cur.Prev_Key_Len)
+      then
          Cur.Viol := 1;
          Cur.Viol_Key_Off := K.Next - K.Len;
          Cur.Viol_Key_Len := K.Len;

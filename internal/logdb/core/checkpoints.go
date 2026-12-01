@@ -109,16 +109,11 @@ func AppendCkpTable(dst []byte, id uint32, count uint64) []byte {
 	})
 }
 
-// AppendCkpEntry appends an entry of a table: a key, of at most MaxKey bytes, and a plain value. It returns the places of
-// the key and of the value from the start of the entry.
-func AppendCkpEntry(dst, key, value []byte) (out []byte, keyOff, valOff int) {
-	out = appendWith(dst, 3*MaxUvarintSize+len(key)+len(value), func(o *C.uint8_t, capacity C.size_t, w *C.size_t) C.int {
+// AppendCkpEntry appends an entry of a table: a key, of at most MaxKey bytes, and a plain value.
+func AppendCkpEntry(dst, key, value []byte) []byte {
+	return appendWith(dst, 3*MaxUvarintSize+len(key)+len(value), func(o *C.uint8_t, capacity C.size_t, w *C.size_t) C.int {
 		return C.wr_ckp_entry_put(o, capacity, bytesPtr(key), C.size_t(len(key)), bytesPtr(value), C.size_t(len(value)), w)
 	})
-	// The key follows its length, and the value follows the envelope and its length.
-	keyOff = uvarintLen(uint64(len(key)))
-	valOff = keyOff + len(key) + 1 + uvarintLen(uint64(len(value)))
-	return out, keyOff, valOff
 }
 
 // AppendCkpObject appends an object: its hash, and its place, as CkpItem says it.
@@ -138,14 +133,6 @@ func appendWith(dst []byte, need int, put func(out *C.uint8_t, capacity C.size_t
 		panic("core: a writer of a checkpoint refused the call")
 	}
 	return dst[:len(dst)+int(w)]
-}
-
-func uvarintLen(v uint64) int {
-	n := 1
-	for ; v >= 0x80; v >>= 7 {
-		n++
-	}
-	return n
 }
 
 func ckpBeginRaw(b unsafe.Pointer, n uint64, cursor, h, f unsafe.Pointer) int {

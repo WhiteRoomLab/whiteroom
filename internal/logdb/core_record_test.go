@@ -359,15 +359,15 @@ func ckpState(st *state) []string {
 
 // coreCkpState reads the body of a checkpoint with the cursor of the core, with the limits of the header h, and lists
 // what it holds as ckpState does; with the failure that the cursor ends in, which it also checks for the keys that fromSorted
-// takes, and the body that the primitives of the core write for the elements.
-func coreCkpState(t *testing.T, h ckpHeader, body []byte) ([]string, *core.Failure) {
+// takes, and the body that the primitives of the core write for the elements. It asks for batch elements at a time.
+func coreCkpState(t *testing.T, h ckpHeader, body []byte, batch int) ([]string, *core.Failure) {
 	t.Helper()
 	cur, head, f := core.BeginCheckpoint(body)
 	if f != nil {
 		return nil, f
 	}
 	var items []core.CkpItem
-	buf := make([]core.CkpItem, 100)
+	buf := make([]core.CkpItem, batch)
 	for {
 		n, done, f := cur.Next(coreParams(), uint64(h.seg), body, buf)
 		items = append(items, buf[:n]...)
@@ -409,7 +409,7 @@ func coreCkpState(t *testing.T, h ckpHeader, body []byte) ([]string, *core.Failu
 			v := body[it.ValOff : it.ValOff+it.ValLen]
 			keys, vals = append(keys, k), append(vals, v)
 			out = append(out, fmt.Sprintf("table %d %q %q", table, k, v))
-			rebuilt, _, _ = core.AppendCkpEntry(rebuilt, []byte(k), v)
+			rebuilt = core.AppendCkpEntry(rebuilt, []byte(k), v)
 		case core.CkpObjects:
 			flush()
 			table = 0
@@ -448,9 +448,18 @@ func compareCheckpoint(t *testing.T, b []byte) {
 		return
 	}
 	st, reason := decodeCheckpoint(h, body, new(owner))
-	got, cf := coreCkpState(t, h, body)
+	got, cf := coreCkpState(t, h, body, 100)
 	if why := coreWhy(cf, body); why != reason {
 		t.Fatalf("checkpoint %x: Go %q, core %q", b, reason, why)
+	}
+	// What the cursor carries from one call of the core to the next gives the same elements and the same failure when
+	// a call has room for one, two, three, 64 and 65 elements.
+	for _, batch := range []int{1, 2, 3, 64, 65} {
+		again, af := coreCkpState(t, h, body, batch)
+		if why := coreWhy(af, body); why != reason || !slices.Equal(again, got) {
+			t.Fatalf("checkpoint %x with batches of %d: %q, want %q, and\n%s\nwant\n%s", b, batch, why, reason,
+				strings.Join(again, "\n"), strings.Join(got, "\n"))
+		}
 	}
 	if reason != "" {
 		return
@@ -495,29 +504,36 @@ func TestCoreCheckpointEveryCut(t *testing.T) {
 }
 
 // TestCoreCheckpointOrder runs the cases in which the order of the failures matters: the keys of a table that are out of
-// order are refused after the whole table has been read, so that a later failure of the table is what is reported.
+// order are refused after the whole table has been read, so that a later failure of the table is what is reported, and
+// with the first pair of keys that is out of order named when there are several.
 func TestCoreCheckpointOrder(t *testing.T) {
 	h1, h2 := hashOf(1), hashOf(2)
 	place := func(o ...[]byte) []byte { return slices.Concat(o...) }
 	file := func(h [32]byte) []byte { return place(h[:], []byte{byte(placeFile)}, uv(7)) }
 	cases := map[string][]byte{
-		"keys out of order":            slices.Concat(uv(5, 2, 1, 1, 2), kv("b", "1"), kv("a", "2"), uv(0)),
-		"equal keys":                   slices.Concat(uv(5, 2, 1, 1, 2), kv("a", "1"), kv("a", "2"), uv(0)),
-		"keys out of order, truncated": slices.Concat(uv(5, 2, 1, 1, 3), kv("b", "1"), kv("a", "2"), []byte{1}),
-		"keys out of order, sealed":    slices.Concat(uv(5, 2, 1, 1, 3), kv("b", "1"), kv("a", "2"), uv(1), []byte{1, 1, 'c', 1}),
-		"keys out of order, last":      slices.Concat(uv(5, 2, 2, 1, 2), kv("b", "1"), kv("a", "2"), uv(2, 1), kv("a", "")),
-		"tables out of order":          slices.Concat(uv(5, 2, 2, 2, 1), kv("a", ""), uv(1, 1), kv("a", ""), uv(0)),
-		"table without keys":           slices.Concat(uv(5, 2, 1, 1, 0), uv(0)),
-		"table 0":                      slices.Concat(uv(5, 2, 1, 0, 1), kv("a", ""), uv(0)),
-		"objects out of order":         slices.Concat(uv(5, 2, 0, 2), file(h2), file(h1)),
-		"objects equal":                slices.Concat(uv(5, 2, 0, 2), file(h1), file(h1)),
-		"object, bad placement":        slices.Concat(uv(5, 2, 0, 1), h1[:], []byte{3}, uv(1)),
-		"object, truncated placement":  slices.Concat(uv(5, 2, 0, 1), h1[:]),
-		"object, out of order and bad": slices.Concat(uv(5, 2, 0, 2), file(h2), h1[:], []byte{9}),
-		"trailing bytes":               slices.Concat(uv(5, 2, 0, 0), []byte{0}),
-		"bad event counts":             slices.Concat(uv(5, 5, 0, 0)),
-		"no next event":                slices.Concat(uv(0, 0, 0, 0)),
-		"valid, one of each":           slices.Concat(uv(5, 2, 1, 1, 1), kv("a", "1"), uv(2), file(h1), place(h2[:], []byte{byte(placeInline)}, uv(3, 80, 10))),
+		"keys out of order":              slices.Concat(uv(5, 2, 1, 1, 2), kv("b", "1"), kv("a", "2"), uv(0)),
+		"equal keys":                     slices.Concat(uv(5, 2, 1, 1, 2), kv("a", "1"), kv("a", "2"), uv(0)),
+		"keys out of order, truncated":   slices.Concat(uv(5, 2, 1, 1, 3), kv("b", "1"), kv("a", "2"), []byte{1}),
+		"keys out of order, sealed":      slices.Concat(uv(5, 2, 1, 1, 3), kv("b", "1"), kv("a", "2"), uv(1), []byte{1, 1, 'c', 1}),
+		"keys out of order, last":        slices.Concat(uv(5, 2, 2, 1, 2), kv("b", "1"), kv("a", "2"), uv(2, 1), kv("a", "")),
+		"keys out of order, descending":  slices.Concat(uv(5, 2, 1, 1, 3), kv("c", "1"), kv("b", "2"), kv("a", "3"), uv(0)),
+		"keys out of order, then equal":  slices.Concat(uv(5, 2, 1, 1, 3), kv("b", "1"), kv("a", "2"), kv("a", "3"), uv(0)),
+		"keys out of order, three pairs": slices.Concat(uv(5, 2, 1, 1, 4), kv("b", "1"), kv("a", "2"), kv("c", "3"), kv("a", "4"), uv(0)),
+		"tables out of order":            slices.Concat(uv(5, 2, 2, 2, 1), kv("a", ""), uv(1, 1), kv("a", ""), uv(0)),
+		"tables out of order, no keys":   slices.Concat(uv(5, 2, 2, 2, 1), kv("a", ""), uv(1, 0), uv(0)),
+		"tables out of order, cut":       slices.Concat(uv(5, 2, 2, 2, 1), kv("a", ""), uv(1)),
+		"table without keys":             slices.Concat(uv(5, 2, 1, 1, 0), uv(0)),
+		"table 0":                        slices.Concat(uv(5, 2, 1, 0, 1), kv("a", ""), uv(0)),
+		"objects out of order":           slices.Concat(uv(5, 2, 0, 2), file(h2), file(h1)),
+		"objects equal":                  slices.Concat(uv(5, 2, 0, 2), file(h1), file(h1)),
+		"objects, the second cut":        slices.Concat(uv(5, 2, 0, 2), file(h1), h1[:31]),
+		"object, bad placement":          slices.Concat(uv(5, 2, 0, 1), h1[:], []byte{3}, uv(1)),
+		"object, truncated placement":    slices.Concat(uv(5, 2, 0, 1), h1[:]),
+		"object, out of order and bad":   slices.Concat(uv(5, 2, 0, 2), file(h2), h1[:], []byte{9}),
+		"trailing bytes":                 slices.Concat(uv(5, 2, 0, 0), []byte{0}),
+		"bad event counts":               slices.Concat(uv(5, 5, 0, 0)),
+		"no next event":                  slices.Concat(uv(0, 0, 0, 0)),
+		"valid, one of each":             slices.Concat(uv(5, 2, 1, 1, 1), kv("a", "1"), uv(2), file(h1), place(h2[:], []byte{byte(placeInline)}, uv(3, 80, 10))),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -527,9 +543,49 @@ func TestCoreCheckpointOrder(t *testing.T) {
 	// The place of an object: every bound, with a segment of 3 in the header.
 	for _, c := range []struct{ seg, off, size uint64 }{
 		{0, 80, 1}, {3, 80, 1}, {4, 80, 1}, {3, 71, 1}, {3, 72, 1}, {1<<63 - 1, 80, 1}, {3, 1 << 63, 1}, {3, 1<<63 - 1, 1},
-		{3, 100, 1<<63 - 100}, {3, 100, 1<<63 - 99}, {3, 100, 1 << 63}, {3, 100, 1<<28 + 1}, {3, 100, 1 << 28}, {2, 72, 0},
+		{3, 100, 1<<63 - 101}, {3, 100, 1<<63 - 100}, {3, 100, 1<<63 - 99}, {3, 100, 1 << 63}, {3, 100, 1<<28 + 1},
+		{3, 100, 1 << 28}, {2, 72, 0}, {3, 1<<63 - 2, 1},
 	} {
 		body := slices.Concat(uv(5, 2, 0, 1), h1[:], []byte{byte(placeInline)}, uv(c.seg, c.off, c.size))
 		compareCheckpoint(t, rawCkp(ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096}, body))
+	}
+}
+
+// manyElementsCheckpoint returns the body of a checkpoint with 3 tables of 30 keys and 80 objects, 174 elements, which the
+// core reads in three calls of 64.
+func manyElementsCheckpoint() []byte {
+	body := uv(9, 4, 3)
+	for _, id := range []uint64{2, 5, 300} {
+		body = slices.Concat(body, uv(id, 30))
+		for k := range 30 {
+			body = slices.Concat(body, kv(fmt.Sprintf("key-%02d", k), strings.Repeat("v", k)))
+		}
+	}
+	body = slices.Concat(body, uv(80))
+	for k := range 80 {
+		h := hashOf(byte(k))
+		if k%2 == 0 {
+			body = slices.Concat(body, h[:], []byte{byte(placeInline)}, uv(3, 100+uint64(k), 1+uint64(k)))
+		} else {
+			body = slices.Concat(body, h[:], []byte{byte(placeFile)}, uv(uint64(k)<<33))
+		}
+	}
+	return body
+}
+
+// TestCoreCheckpointMany compares a checkpoint of more than 64 elements, whole and cut at every byte, and with a key out
+// of order in each of its tables.
+func TestCoreCheckpointMany(t *testing.T) {
+	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
+	body := manyElementsCheckpoint()
+	compareCheckpoint(t, rawCkp(h, body))
+	for k := range len(body) + 1 {
+		compareCheckpoint(t, rawCkp(h, body[:k]))
+	}
+	compareCheckpoint(t, rawCkp(h, append(slices.Clone(body), 0)))
+	for _, key := range []string{"key-07", "key-29"} {
+		// The key that comes after the first key of the table is out of order by being changed to one before it.
+		c := bytes.Replace(body, []byte(key), []byte("key-00"), 3)
+		compareCheckpoint(t, rawCkp(h, c))
 	}
 }

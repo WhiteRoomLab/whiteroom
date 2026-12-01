@@ -422,9 +422,10 @@ size_t wr_nop(size_t n);
  * decides from the bytes of the segments of one generation what a repair can read. The context is made by
  * wr_salvage_begin and kept by the caller, who does not change it; it holds scalars, no pointer. The buffers that the
  * calls are given are whole segments, up to 2^60 bytes. The calls return WR_BAD_CALL (a NULL pointer, a buffer that is
- * too long, bad params, a context that wr_salvage_begin did not make or that is not for this buffer: the outputs are
- * zero then), or the kind of the failure that stops the scan (WR_KIND_VERSION: a version that the program does not
- * read; *f or why has it, and args[0] the version), or WR_OK.
+ * too long, bad params, a context that wr_salvage_begin did not make, or that wr_salvage_next is given for a buffer of
+ * another length or another salt in its header: the outputs are zero then; any other number in a context is taken, and
+ * read within the buffer), or the kind of the failure that stops the scan (WR_KIND_VERSION: a version that the program
+ * does not read; *f or why has it, and args[0] the version), or WR_OK.
  */
 typedef struct {
 	uint64_t tag;
@@ -473,8 +474,8 @@ typedef struct {
  * a frame whose padding is not all zero), crc (that of its frame), body_len (its body is at off + 8), typ, seq, part,
  * counts, op_count, ev_lo and ev_hi (the lowest and the highest event number in it, or 0), lost (records are missing
  * before it; then lost_first and lost_last are their sequence numbers, 0 if not known) and was_base (it came in the
- * base). A GAP and a GAP_TO_END have why, the reason of the damage at off. q_seq, q_part, q_base and last_ev are the
- * order of the records and the last event number after the step.
+ * base). A GAP, a GAP_TO_END and a TORN have why, the reason of the damage at off. q_seq, q_part, q_base and last_ev are
+ * the order of the records and the last event number after the step.
  */
 typedef struct {
 	uint64_t off;

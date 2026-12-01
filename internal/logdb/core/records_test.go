@@ -267,6 +267,7 @@ func TestGuardsRecords(t *testing.T) {
 	out := make([]byte, 64)
 	op := unsafe.Pointer(&out[0])
 	bd := unsafe.Pointer(&body[0])
+	room, long := make([]byte, 256), make([]byte, 101)
 	if st := framePutRaw(op, 64, 1, bd, 20, good, &w); st != statusOK || w != 32 {
 		t.Fatalf("frame put: %d, %d", st, w)
 	}
@@ -282,6 +283,7 @@ func TestGuardsRecords(t *testing.T) {
 		{"NULL body", op, 64, nil, 20, good},
 		{"short body", op, 64, bd, 8, good},
 		{"body over the bound", op, 64, bd, 1 << 21, good},
+		{"body over the bound, room for the frame", unsafe.Pointer(&room[0]), 256, unsafe.Pointer(&long[0]), 101, &Params{3, 100}},
 		{"small capacity", op, 31, bd, 20, good},
 		{"NULL params", op, 64, bd, 20, nil},
 		{"overlap", nil, 64, nil, 20, good},
@@ -364,6 +366,22 @@ func TestGuardsRecords(t *testing.T) {
 	if st := opsNextRaw(bp, 16, nil, unsafe.Pointer(&ops[0]), 4, &got, fp); st != statusBadCall {
 		t.Errorf("NULL cursor: %d", st)
 	}
+	cur, _, _ = BeginOps(commit)
+	if st := opsNextRaw(unsafe.Pointer(&commit[0]), uint64(len(commit)), unsafe.Pointer(&cur.c), nil, 4, &got, fp); st != statusBadCall {
+		t.Errorf("NULL ops with a capacity: %d", st)
+	}
+	// A cursor is checked for the length of the body and for the places in it: that of another body of the same length
+	// is taken, and reads that body.
+	same := AppendUvarint(AppendBodyStart(nil, 1, 1), 1)
+	same, _ = AppendOp(same, &OpIn{Code: 2, Table: 2})
+	cur, _, _ = BeginOps(commit)
+	if len(same) != len(commit) {
+		t.Fatal("the bodies differ in length")
+	}
+	read := make([]Op, 4)
+	if n, f := cur.Next(same, read); f != nil || n != 1 || read[0].Table != 2 {
+		t.Errorf("a cursor of another body of the same length: %d ops, %v, %+v", n, f, read[0])
+	}
 	none := AppendUvarint(AppendBodyStart(nil, 1, 1), 0)
 	for _, c := range []uint64{1 << 20, 1<<20 + 1, ^uint64(0)} {
 		cur, _, _ = BeginOps(none)
@@ -410,6 +428,19 @@ func TestGuardsRecords(t *testing.T) {
 		return opPutRaw(op, 64, unsafe.Pointer(&b[0]), unsafe.Pointer(unsafe.SliceData(key)), uint64(len(key)),
 			unsafe.Pointer(unsafe.SliceData(value)), uint64(len(value)), hash, hlen, &w)
 	}
+	// putAt is put for what the lengths of the slices cannot say: a descriptor, the room, and stretches that overlap out.
+	putAt := func(b []byte, capacity uint64, key unsafe.Pointer, klen uint64, value unsafe.Pointer, vlen uint64, hash unsafe.Pointer) int {
+		return opPutRaw(op, capacity, unsafe.Pointer(&b[0]), key, klen, value, vlen, hash, 32, &w)
+	}
+	bigTable := func(in OpIn) []byte {
+		co := in.cOp()
+		co.table = 1 << 32
+		return unsafe.Slice((*byte)(unsafe.Pointer(&co)), unsafe.Sizeof(co))
+	}
+	kp := unsafe.Pointer(&key[0])
+	putIn, inlineIn := OpIn{Code: 1, Table: 1, Key: key}, OpIn{Code: 3}
+	putNeed, _ := OpSize(&putIn)
+	inlineNeed, _ := OpSize(&inlineIn)
 	for _, c := range []struct {
 		name string
 		st   int
@@ -417,7 +448,13 @@ func TestGuardsRecords(t *testing.T) {
 		{"code 0", put(OpIn{Code: 0}, nil, nil, hp, 32)},
 		{"code 6", put(OpIn{Code: 6}, nil, nil, hp, 32)},
 		{"put, table 0", put(OpIn{Code: 1}, key, nil, hp, 32)},
-		{"put, table over 32 bits", put(OpIn{Code: 1, Table: 0, Size: 1}, key, nil, hp, 32)},
+		{"put, table 2^32", putAt(bigTable(putIn), 64, kp, 3, nil, 0, hp)},
+		{"put, one byte short", putAt(opIn(putIn), uint64(putNeed-1), kp, 3, nil, 0, hp)},
+		{"put, key overlaps out", putAt(opIn(putIn), 64, unsafe.Pointer(&out[3]), 3, nil, 0, hp)},
+		{"put, value overlaps out", putAt(opIn(putIn), 64, kp, 3, unsafe.Pointer(&out[3]), 3, hp)},
+		{"inline, one byte short", putAt(opIn(inlineIn), uint64(inlineNeed-1), nil, 0, nil, 0, hp)},
+		{"inline, hash overlaps out", putAt(opIn(inlineIn), 64, nil, 0, nil, 0, unsafe.Pointer(&out[10]))},
+		{"event, value of 2^63", putAt(opIn(OpIn{Code: 5}), 64, nil, 0, kp, 1<<63, hp)},
 		{"delete with a value", put(OpIn{Code: 2, Table: 1}, key, []byte("v"), hp, 32)},
 		{"inline with a key", put(OpIn{Code: 3}, key, nil, hp, 32)},
 		{"inline, NULL hash", put(OpIn{Code: 3}, nil, nil, nil, 32)},

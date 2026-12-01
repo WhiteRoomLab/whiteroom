@@ -93,6 +93,7 @@ package body Core.Records with SPARK_Mode is
       begin
          Put_Base_End (E, 0, C, N);
          Lemma_Be_Unique (E, 0, B, P);
+         pragma Assert (E'Length = Be_Next (B, P) - P and then Ranges.Same (E, 0, B, P, E'Length));
       end;
    end Lemma_Be_Reencode;
 
