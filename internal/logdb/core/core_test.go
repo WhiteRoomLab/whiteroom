@@ -114,7 +114,11 @@ func TestSymbols(t *testing.T) {
 			t.Errorf("the object defines %s: the core must not need elaboration or the exception machinery", name)
 		}
 	}
-	for _, name := range []string{"wr_crc32c", "wr_oldest", "wr_abi", "wr_nop", "__gnat_rcheck_CE_Index_Check"} {
+	for _, name := range []string{
+		"wr_crc32c", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
+		"wr_seg_header_put", "wr_head_slot_parse", "wr_head_parse", "wr_head_slot_put", "wr_obj_header_parse",
+		"wr_obj_header_put", "wr_ckp_header_parse", "wr_ckp_parse", "wr_ckp_header_put", "__gnat_rcheck_CE_Index_Check",
+	} {
 		if !defined[name] {
 			t.Errorf("the object does not define %s", name)
 		}
@@ -127,7 +131,10 @@ func TestABI(t *testing.T) {
 			t.Errorf("%s: Ada lays it out in %d bytes, cgo in %d", s.name, s.ada, s.cgo)
 		}
 	}
-	for _, what := range []uint32{0, 2, 1000, 1 << 31, ^uint32(0)} {
+	if got := abiReasons(); got != uint64(reasonCount) {
+		t.Errorf("Ada has %d reasons, the binding %d", got, reasonCount)
+	}
+	for _, what := range []uint32{0, 7, 1000, 1 << 31, ^uint32(0)} {
 		if got := abi(what); got != 0 {
 			t.Errorf("wr_abi(%d) = %d, want 0 for an unknown code", what, got)
 		}
