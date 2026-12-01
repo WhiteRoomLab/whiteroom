@@ -501,19 +501,22 @@ func TestReaderListBaseGap(t *testing.T) {
 		name       string
 		at         string // the hook of the compaction that it is killed after
 		checkpoint bool   // the writer, once open, commits twice and writes one, before the reader reads the checkpoint
-		hide       int    // the segment that the list lacks, after that of the base-end
+		hide       segNum // the segment that the list lacks; the base-end is in segment 7
 		seq        uint64 // of the commit that the reader opens at
-		want       string // in the error of OpenReader, if it refuses; %d is the segment that the list lacks
+		want       string // in the error of OpenReader, if it refuses
 	}{
-		{"after the base", "compact:base-end", false, 1, 6, ""},
-		{"the last", "compact:base-end", false, 2, 6, ""},
-		{"after the base, with the checkpoint of the compaction", "compact:checkpoint", false, 1, 6, ""},
-		{"after that of the checkpoint", "compact:base-end", true, 3, 8, ""},
-		{"in the base", "compact:base-end", false, -1, 0, "missing segment %d of generation 2"},
-		{"that of the base-end", "compact:base-end", false, 0, 0, "missing segment %d of generation 2"},
-		{"that of the base-end, with the checkpoint of the compaction", "compact:checkpoint", false, 0, 0,
-			"missing segment %d of generation 2"},
-		{"before that of the checkpoint", "compact:base-end", true, 1, 0, "the log does not have sequence 8"},
+		{"after the base", "compact:base-end", false, 8, 6, ""},
+		{"the last", "compact:base-end", false, 9, 6, ""},
+		{"after the base, with the checkpoint of the compaction", "compact:checkpoint", false, 8, 6, ""},
+		{"after that of the checkpoint", "compact:base-end", true, 10, 8, ""},
+		{"the first", "compact:base-end", false, 1, 0, "missing segment 1 of generation 2"},
+		{"the first, with the checkpoint of the compaction", "compact:checkpoint", false, 1, 0,
+			"missing segment 1 of generation 2"},
+		{"in the base", "compact:base-end", false, 6, 0, "missing segment 6 of generation 2"},
+		{"that of the base-end", "compact:base-end", false, 7, 0, "missing segment 7 of generation 2"},
+		{"that of the base-end, with the checkpoint of the compaction", "compact:checkpoint", false, 7, 0,
+			"missing segment 7 of generation 2"},
+		{"before that of the checkpoint", "compact:base-end", true, 8, 0, "the log does not have sequence 8"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			withBaseBytes(t, 50)
@@ -533,12 +536,8 @@ func TestReaderListBaseGap(t *testing.T) {
 				t.Fatal(err)
 			}
 			closeDB(t, db)
-			var base segNum // the segment of the base-end
-			for exists(t, snap, segName(2, base+1)) {
-				base++
-			}
-			if h := readHeadFile(t, snap); h.gen != 1 || base < 3 {
-				t.Fatalf("head %+v, %d segments in generation 2", h, base)
+			if h := readHeadFile(t, snap); h.gen != 1 || !exists(t, snap, segName(2, 7)) || exists(t, snap, segName(2, 8)) {
+				t.Fatalf("head %+v, segments %v", h, logNames(t, snap))
 			}
 			release := lockFile(t, snap, "lock/writer", vfs.Exclusive) // the writer waits to open
 			var w *DB
@@ -548,7 +547,6 @@ func TestReaderListBaseGap(t *testing.T) {
 				putKey(t, w, 1, fmt.Sprintf("w%d", n), "v")
 			}
 			hidden, moved := "", map[string]bool{}
-			lacks := segNum(int(base) + c.hide)
 			rd, err := OpenReader(gapFS{stepFS{snap, func(op string) {
 				switch {
 				case moved[op]:
@@ -565,18 +563,17 @@ func TestReaderListBaseGap(t *testing.T) {
 				case op == "readdir log":
 					commit()
 					commit()
-					hidden = segName(2, lacks)
+					hidden = segName(2, c.hide)
 				}
 				moved[op] = true
 			}}, &hidden}, Options{})
+			if !exists(t, snap, segName(2, c.hide)) {
+				t.Fatalf("segment %d is not there", c.hide)
+			}
 			if c.want != "" {
 				var ce *CorruptError
-				want := c.want
-				if strings.Contains(want, "%d") {
-					want = fmt.Sprintf(want, lacks)
-				}
-				if !errors.As(err, &ce) || !strings.Contains(err.Error(), want) {
-					t.Fatalf("OpenReader: %v, want %q", err, want)
+				if !errors.As(err, &ce) || !strings.Contains(err.Error(), c.want) {
+					t.Fatalf("OpenReader: %v, want %q", err, c.want)
 				}
 				return
 			}

@@ -159,10 +159,7 @@ func missingSegment(fsys vfs.FS, index segNum, gen genNum) error {
 	return corruptFile(path.Join(fsys.Name(), "log"), fmt.Sprintf("missing segment %d of generation %d", index, gen))
 }
 
-// beforeGap returns g without the segments from the first index that it lacks on, and that index, or 0 if it lacks
-// none. A reader takes a generation newer than the head of the writer that runs only up to its base-end, and the
-// segments of its base were there before the reader opened, as a compaction runs only while none is open; the writer
-// may begin two segments after them while the reader lists log/, and a file system may list the later one only.
+// beforeGap returns g without the segments from the first missing index on, and that index, or 0 if none is missing.
 func (g generation) beforeGap() (generation, segNum) {
 	for i, s := range g.segs {
 		if s.index != segNum(i+1) {
@@ -314,8 +311,11 @@ func recoverLog(fsys vfs.FS) (*recovery, error) {
 // the state is: that of the newest complete generation, the first or one whose base-end is valid. Newer ones are left
 // for a compaction to remove; older ones are not read. lim is nil, or a reader's head of the writer that runs: then
 // the reader reads the generation of lim only up to it, and a newer one, which that writer goes on in once its Open has
-// written head, only to the end of its base, as that is what it knows to be durable: in the list of log/ that ends at
-// the first gap, which is a missing segment only if the base does not end before it (beforeGap).
+// written head, only to the end of its base, or to its checkpoint, as that is what it knows to be durable. In that one,
+// the list of log/ is used only up to its first gap, which is a missing segment only if the base does not end before
+// it: the segments of the base were there before the reader opened, as maintenance runs only while none is open, but
+// the writer may begin two segments after them while the reader lists log/, and a file system may list the later one
+// only.
 func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 	// Before log/ is listed: beside a reader, the writer may begin a segment and write a checkpoint that names it.
 	ck, why, err := readCheckpoint(fsys)
