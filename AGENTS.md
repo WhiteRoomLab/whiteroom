@@ -28,10 +28,10 @@ WordPress の代替となる CMS を Go で作る。設計は `docs/` の構想�
 
 `flake.nix` や `flake.lock` を変えたら、`nix fmt` と `nix flake check --all-systems` も実行する。
 
-Ada/SPARK の核（`internal/logdb/core`。構想書の 3.6）のコマンドは、`nix develop .#core` の中で、リポジトリの直下で実行する。CI の `core` ジョブも、同じ順に動かす。
+Ada/SPARK の核（`internal/logdb/core`。構想書の 3.6）のコマンドは、`nix develop .#core` の中で、リポジトリの直下で実行する。CI の `core` ジョブも、証明のほかを、同じ順に動かし、証明は、`prove` ジョブが動かす。
 
 - `sh internal/logdb/core/build.sh`：gprbuild で `ada/lib/libwrcore.a` を作り、`ld -r --whole-archive` で、1つのオブジェクト `internal/logdb/core/wrcore_linux_<GOARCH>.syso` にする（約3秒。どのディレクトリからでもよい）。Ada を直したら、テストの前に毎回動かす（古い .syso は、`TestFresh` が断り、`build.sh` を名指す）。
-- `systemd-run --user --scope -p MemoryMax=12G gnatprove -P internal/logdb/core/ada/core.gpr`：証明（約11秒。`-j1` でも `-j0` でも、同じ結果）。設定は、project ファイルの `Proof_Switches`（`--level=2 --prover=cvc5,z3`。時間でなく、step の上限を使うので、マシンの負荷で結果が変わらない。未証明の検査と警告は、エラー）。未証明の検査を残さず、`pragma Annotate` で正当化もしない。
+- `systemd-run --user --scope -p MemoryMax=12G gnatprove -j0 -P internal/logdb/core/ada/core.gpr`：証明。前の結果を `ada/obj/` に残し、変わったユニットと、それを使うユニットだけを証明し直す（1つのユニットを直している間は、`-u <ファイル>` で、そのユニットだけ）。すべてを、はじめから証明する（`-f`）のは、CI の `prove` ジョブだけで、手元では動かさない（開発のマシンの `-j0` で約6分、`-j1` では36分を超える。2026-12-02）。設定は、project ファイルの `Proof_Switches`（`--level=2 --prover=cvc5,z3`。時間でなく、step の上限を使うので、マシンの負荷と `-j` で結果が変わらない。未証明の検査と警告は、エラー）。手元でも、設定は弱めない（CI と結果が分かれる）。未証明の検査を残さず、`pragma Annotate` や `pragma Assume` で正当化もしない。
 - `go test -race -tags whiteroom_core ./internal/logdb/core`（約3秒）・`go test -race -tags whiteroom_core -run Core ./internal/logdb`（核と Go のエンジンを比べるテスト。名前に `Core` を含める）・`go vet -tags whiteroom_core ./internal/logdb/...`：核を使うテストは、タグ `whiteroom_core` が要る。タグ無しの `go build ./...`・`go test ./...` は、核に触れず（`go test ./internal/logdb/core` は `[no test files]`）、`golangci-lint run` は、タグ有りのファイルも見る（`run.build-tags`）。
 
 保存の層（構想書の 3.5・3.6）の長いテストとベンチマークは、CI では動かさない。

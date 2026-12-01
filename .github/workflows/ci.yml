@@ -70,9 +70,6 @@ jobs:
       - name: build
         run: nix develop .#core -c sh internal/logdb/core/build.sh
 
-      - name: prove
-        run: nix develop .#core -c gnatprove -P internal/logdb/core/ada/core.gpr
-
       - name: vet
         run: nix develop .#core -c go vet -tags whiteroom_core ./internal/logdb/...
 
@@ -81,3 +78,14 @@ jobs:
 
       - name: test against the Go engine
         run: nix develop .#core -c go test -race -count=1 -timeout 20m -tags whiteroom_core -run Core ./internal/logdb
+
+  prove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      # No cache: the whole proof runs from scratch here; local runs reprove only the units they change.
+      - name: prove
+        run: nix develop .#core -c gnatprove -j0 -P internal/logdb/core/ada/core.gpr
