@@ -8,7 +8,6 @@ package core
 import "C"
 
 import (
-	"errors"
 	"fmt"
 	"unsafe"
 )
@@ -76,10 +75,6 @@ type Event struct {
 	Fail     *Failure
 }
 
-// ErrBadCall is what the core says of a call that is not valid: a context that it did not make for these inputs, or
-// bytes that are not those that it asked for.
-var ErrBadCall = errors.New("core: bad call")
-
 // Decider is a decision of the read of a store (decide in recover.go) that the core makes, step by step. It passes the
 // inputs with every call.
 type Decider struct {
@@ -92,8 +87,17 @@ type Decider struct {
 
 // BeginDecision starts the decision for the segments segs of log/ (in the order of generation and index), the
 // checkpoint ck (nil if there is none, or it is damaged), and the head lim of the writer that runs beside a reader (nil
-// for a writer), under the parameters p.
-func BeginDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) (*Decider, error) {
+// for a writer), under the parameters p. It panics if the core refuses them: a list that is not sorted, or a checkpoint
+// or a head that no decoder of the core gave.
+func BeginDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) *Decider {
+	d, ok := tryDecision(p, ck, lim, segs)
+	if !ok {
+		panic("core: wr_decide_begin refused a valid call")
+	}
+	return d
+}
+
+func tryDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) (*Decider, bool) {
 	d := &Decider{p: cParams(p), segs: make([]C.wr_seg_name, len(segs))}
 	for i, s := range segs {
 		d.segs[i] = C.wr_seg_name{gen: C.uint64_t(s.Gen), index: C.uint64_t(s.Index)}
@@ -113,9 +117,9 @@ func BeginDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) (*Dec
 		}
 	}
 	if C.wr_decide_begin(&d.d, &d.p, d.ck, d.lim, segsPtr(d.segs), C.size_t(len(d.segs))) != C.WR_OK {
-		return nil, ErrBadCall
+		return nil, false
 	}
-	return d, nil
+	return d, true
 }
 
 func segsPtr(s []C.wr_seg_name) *C.wr_seg_name {
@@ -126,8 +130,18 @@ func segsPtr(s []C.wr_seg_name) *C.wr_seg_name {
 }
 
 // Next returns the next event. buf is what the last event of the kind EventRead asked for, which Go passes again until
-// the next one; absent says that the file is missing, or shorter than the 64 bytes that EventRead wanted.
-func (d *Decider) Next(buf []byte, absent bool) (Event, error) {
+// the next one; absent says that the file is missing, or shrank while it was read (io.ErrUnexpectedEOF, as
+// checkFirstSegment in recover.go takes it): a shorter file passes the bytes it has. It panics if the core refuses the
+// call: bytes that are not those asked for, or a call after the end.
+func (d *Decider) Next(buf []byte, absent bool) Event {
+	ev, ok := d.tryNext(buf, absent)
+	if !ok {
+		panic("core: wr_decide_next refused a valid call")
+	}
+	return ev
+}
+
+func (d *Decider) tryNext(buf []byte, absent bool) (Event, bool) {
 	var ev C.wr_decide_event
 	a := C.int(0)
 	if absent {
@@ -136,9 +150,9 @@ func (d *Decider) Next(buf []byte, absent bool) (Event, error) {
 	st := C.wr_decide_next(&d.d, &d.p, d.ck, d.lim, segsPtr(d.segs), C.size_t(len(d.segs)), bytesPtr(buf), C.size_t(len(buf)),
 		a, &ev)
 	if st != C.WR_OK {
-		return Event{}, ErrBadCall
+		return Event{}, false
 	}
-	return eventOf(&ev), nil
+	return eventOf(&ev), true
 }
 
 func eventOf(e *C.wr_decide_event) Event {

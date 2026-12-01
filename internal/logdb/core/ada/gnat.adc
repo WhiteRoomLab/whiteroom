@@ -11,3 +11,6 @@ pragma Restrictions (No_Dependence => Ada.Text_IO);
 --  No_Recursion is not set: the framing of a record body (Core.Records.Walk) and the order of keys
 --  (Core.Checkpoints.Lex_Le_From) are stated by ghost functions that call themselves, and the compiler checks ghost
 --  code too. They are not compiled; no function that is compiled calls itself.
+
+--  Every unit is proved unless it says SPARK_Mode Off; source_test.go lists the ones that may.
+pragma SPARK_Mode (On);

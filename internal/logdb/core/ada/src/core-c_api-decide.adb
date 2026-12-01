@@ -15,6 +15,35 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
    Empty      : constant Bytes (0 .. -1) := [others => 0];
    Empty_List : constant Lists.Seg_List (0 .. -1) := [others => (Gen => 0, Index => 0)];
 
+   Zero_Failure : constant C_Failure :=
+     (Kind => 0, Code => 0, Args => [others => 0], Span_Off => [others => 0], Span_Len => [others => 0],
+      File_Offset => 0);
+
+   Zero_Event : constant C_Decide_Event :=
+     (Kind      => 0,
+      Head_Read => 0,
+      Version   => 0,
+      Typ       => 0,
+      Crc       => 0,
+      Ckp       => 0,
+      Path      => 0,
+      Reserved  => 0,
+      Gen       => 0,
+      Seg       => 0,
+      Read_To   => 0,
+      First_Seq => 0,
+      Salt      => 0,
+      Seq       => 0,
+      Part      => 0,
+      Ends      => (Parts => 0, Keys => 0, Objects => 0, Events => 0, Next_Event => 0),
+      Records   => 0,
+      Remove    => 0,
+      Pos       => 0,
+      Frame_Len => 0,
+      Body_Len  => 0,
+      Cut       => 0,
+      Fail      => Zero_Failure);
+
    Check_Word : constant := Context_Words - 1;
 
    --  The words that Go does not look at: a field of the context in each, then zeros, then the check.
@@ -97,12 +126,14 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       return Valid_Inputs (Inp);
    end Read_Inputs;
 
-   --  A number that identifies the inputs and the list, so that a context is used only with those it was made for.
-   function Fingerprint (Inp : Inputs; Segs : Lists.Seg_List) return U64;
+   --  A number that identifies the inputs and the list, so that a context is used only with those it was made for,
+   --  and whether the list is Lists.Sorted: both in one pass, as every call makes them.
+   procedure Seal (Inp : Inputs; Segs : Lists.Seg_List; Print : out U64; Sorted : out Boolean);
 
-   function Fingerprint (Inp : Inputs; Segs : Lists.Seg_List) return U64 is
+   procedure Seal (Inp : Inputs; Segs : Lists.Seg_List; Print : out U64; Sorted : out Boolean) is
       H : U64 := Seed;
    begin
+      Sorted := Segs'First = 0 and then Segs'Last < Lists.Max_List;
       H := Mix (H, U64 (Inp.P.Current));
       H := Mix (H, U64 (Inp.P.Max_Body));
       H := Mix (H, (if Inp.Has_Ck then 1 else 0));
@@ -123,11 +154,16 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       end if;
       H := Mix (H, U64 (Segs'Length));
       for I in Segs'Range loop
+         exit when not Sorted;
          H := Mix (H, Segs (I).Gen);
          H := Mix (H, Segs (I).Index);
+         Sorted :=
+           Segs (I).Gen >= 1
+           and then Segs (I).Index >= 1
+           and then (I = 0 or else Lists.Less (Segs (I - 1), Segs (I)));
       end loop;
-      return H;
-   end Fingerprint;
+      Print := H;
+   end Seal;
 
    procedure To_Words (C : Context; Print : U64; W : out C_Words);
 
@@ -333,8 +369,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
    procedure Clear_Event (Out_Addr : System.Address);
 
    procedure Clear_Event (Out_Addr : System.Address) is
+      Out_E : C_Decide_Event with Import, Address => Out_Addr;
    begin
-      Store_Event (Out_Addr, Null_Event);
+      Out_E := Zero_Event;
    end Clear_Event;
 
    --  The next event, and, if it asks for a body, the event after Go's parse of that body, which the core makes on
@@ -383,8 +420,10 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       N    : C.size_t)
       return C.int
    is
-      Inp : Inputs;
-      Ctx : Context;
+      Inp    : Inputs;
+      Ctx    : Context;
+      Print  : U64;
+      Sorted : Boolean;
    begin
       if D = System.Null_Address then
          return Status_Bad_Call;
@@ -405,17 +444,19 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       begin
          if N = 0 then
             Begin_Decision (Ctx, 0);
-            To_Words (Ctx, Fingerprint (Inp, Empty_List), Out_D.W);
+            Seal (Inp, Empty_List, Print, Sorted);
+            To_Words (Ctx, Print, Out_D.W);
             return Status_OK;
          end if;
          declare
             List : constant Lists.Seg_List (0 .. Offset (N) - 1) with Import, Address => Segs;
          begin
-            if not Lists.Sorted (List) then
+            Seal (Inp, List, Print, Sorted);
+            if not Sorted then
                return Status_Bad_Call;
             end if;
             Begin_Decision (Ctx, Offset (N));
-            To_Words (Ctx, Fingerprint (Inp, List), Out_D.W);
+            To_Words (Ctx, Print, Out_D.W);
             return Status_OK;
          end;
       end;
@@ -456,11 +497,12 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       Ctx : Context;
       Out_Ev : Event := Null_Event;
    begin
-      if Ev = System.Null_Address or else D = System.Null_Address then
+      if Ev = System.Null_Address then
          return Status_Bad_Call;
       end if;
       Clear_Event (Ev);
-      if N > Lists.Max_List
+      if D = System.Null_Address
+        or else N > Lists.Max_List
         or else (N > 0 and then Segs = System.Null_Address)
         or else Len > Max_Len
         or else (Len > 0 and then B = System.Null_Address)
@@ -476,10 +518,12 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
          procedure Go (List : Lists.Seg_List; Buf : Bytes; Base : System.Address; Status : out C.int);
 
          procedure Go (List : Lists.Seg_List; Buf : Bytes; Base : System.Address; Status : out C.int) is
-            Print : constant U64 := Fingerprint (Inp, List);
+            Print  : U64;
+            Sorted : Boolean;
          begin
             Status := Status_Bad_Call;
-            if not Lists.Sorted (List)
+            Seal (Inp, List, Print, Sorted);
+            if not Sorted
               or else not Of_Words (In_D.W, Print, Ctx)
               or else not Bytes_Ok (Ctx, Len, Absent = 1)
               or else Ctx.Phase = Ph_Ck_Body

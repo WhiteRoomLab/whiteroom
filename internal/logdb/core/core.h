@@ -330,8 +330,10 @@ int wr_ckp_object_put(uint8_t *out, size_t cap, const uint8_t *hash, size_t hlen
  * (gen, index), both from 1; the checkpoint (NULL if there is none or it is damaged) and the head of the writer that
  * runs beside a reader (lim; NULL for a writer); and, with every call, the bytes that the last event of the kind
  * WR_EV_READ asked for. The core keeps no pointer: wr_decide holds scalars, and a call that is not given the inputs
- * that the context was made for, or bytes that are not those asked for, is a bad call (WR_BAD_CALL), with the event of
- * the kind 0 (no event), and the context as it was.
+ * that the context was made for, or bytes that are not those asked for, is a bad call (WR_BAD_CALL): the whole event
+ * struct is zeroed (the kind 0, and every field 0, read_to and cut too), and the context is as it was (wr_decide_begin
+ * zeroes the context). absent is 1 only for the read of the first 64 bytes of segment 1 (head_read), with len 0: the
+ * file is missing, or shrank while it was read (io.ErrUnexpectedEOF); a shorter file passes the bytes that it has.
  */
 typedef struct {
 	uint64_t gen;
@@ -367,7 +369,7 @@ typedef struct {
 /*
  * kind says which fields are set (the others are 0, read_to -1, cut -1):
  *   READ: gen, seg, read_to (read the bytes from 0 up to read_to, or to the end of the file if it is -1), head_read
- *     (only the first 64 bytes; a missing or short file is absent).
+ *     (only the first 64 bytes; a missing file, or one that shrank while it was read, is absent).
  *   GENERATION: gen; Go starts a state for it that has no record.
  *   FROM_CHECKPOINT: gen, seg, pos, version, first_seq, salt: Go takes the state of the checkpoint, whose log ends at
  *     pos in the segment seg; it measures the segments before seg, which the error of a failure stops.

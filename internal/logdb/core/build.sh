@@ -9,7 +9,12 @@ if ! command -v gprbuild >/dev/null 2>&1; then
 	exit 1
 fi
 
-gprbuild -p -q -P ada/core.gpr
+if [ "$(go env GOARCH)" != "$(go env GOHOSTARCH)" ]; then
+	echo "build.sh: GOARCH is not GOHOSTARCH; the object would hold the code of the host under the name of another arch" >&2
+	exit 1
+fi
+
+gprbuild -s -p -q -P ada/core.gpr
 
 out="wrcore_linux_$(go env GOARCH).syso"
 tmp=$(mktemp ./wrcore.XXXXXX)

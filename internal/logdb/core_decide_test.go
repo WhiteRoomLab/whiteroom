@@ -225,10 +225,7 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 	if ck != nil {
 		ckh = coreCkpHeader(ck.h)
 	}
-	dec, err := core.BeginDecision(coreParams(), ckh, coreHead(lim), names)
-	if err != nil {
-		return nil, err
-	}
+	dec := core.BeginDecision(coreParams(), ckh, coreHead(lim), names)
 	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read, lim: lim}
 	var (
 		buf     []byte
@@ -240,10 +237,7 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 		gen     genNum
 	)
 	for {
-		ev, err := dec.Next(buf, absent)
-		if err != nil {
-			return nil, err
-		}
+		ev := dec.Next(buf, absent)
 		switch ev.Kind {
 		case core.EventRead:
 			gen = genNum(ev.Gen)
@@ -402,6 +396,12 @@ func tallyOf(lim *headSlot, r *recovery, err error) string {
 	}
 	if r.info.Generation > 1 {
 		out += ", generation 2 or more"
+	}
+	if lim != nil && uint64(lim.gen) < r.info.Generation {
+		out += ", base only"
+	}
+	if lim != nil && uint64(lim.gen) == r.info.Generation && r.ckp.gen != 0 {
+		out += ", capped from the checkpoint"
 	}
 	return out
 }
@@ -585,7 +585,7 @@ func TestCoreDecideMatrix(t *testing.T) {
 	logTally(t, "writer found, checkpoint used", "writer found, checkpoint none", "writer found, checkpoint damaged",
 		", cut", ", removed", "generation 2 or more", "reader found", "writer version", "reader version",
 		"writer corrupt: bad record CRC", "writer corrupt: missing segment", "writer corrupt: the log does not have",
-		"reader corrupt: the log does not match head")
+		"reader corrupt: the log does not match head", ", base only", ", capped from the checkpoint")
 }
 
 // FuzzCoreDecide damages one file of one of the stores of FuzzOpen and checks that the core decides as decide does.
@@ -653,7 +653,8 @@ func TestCoreDecideCrashImages(t *testing.T) {
 		}
 	}
 	t.Logf("%d crash images", images)
-	logTally(t, "writer found, checkpoint used", ", cut", ", removed", ", ignored", "reader found")
+	logTally(t, "writer found, checkpoint used", ", cut", ", removed", ", ignored", "reader found", ", base only",
+		", capped from the checkpoint")
 }
 
 // TestCoreDecideCases runs the stores of generations that the tests of recovery make: a base with its end or without,
@@ -676,6 +677,9 @@ func TestCoreDecideCases(t *testing.T) {
 	}
 	commit4 := appendCommit(nil, 4, []op{{code: opPut, table: 1, key: "k4", value: []byte("v")}})
 	commit5 := appendCommit(nil, 5, []op{{code: opPut, table: 1, key: "k5", value: []byte("w")}})
+	commit := func(seq seqNum) []byte {
+		return appendCommit(nil, seq, []op{{code: opPut, table: 1, key: "c", value: []byte{byte(seq)}}})
+	}
 	g21, g22 := segName(2, 1), segName(2, 2)
 	hole := func(fsys *simfs.FS, bodies ...[]byte) {
 		b, salt := genSeg(2, 1, 3)
@@ -851,6 +855,77 @@ func TestCoreDecideCases(t *testing.T) {
 			copy(b[8:], []byte{9, 0, 0, 0})
 			setFile(t, fsys, g21, signed(b, 0))
 		}},
+		{"a checkpoint in a segment whose header names a later first sequence", func(fsys *simfs.FS) {
+			offs := writeSeg(t, fsys, 1, 2, 9, commit4, commit5)
+			ckpAt(fsys, 1, 5, 2, offs[1], crcAt(t, fsys, segName(1, 2), offs[1]))
+		}},
+		{"a checkpoint of a base-end in generation 1", func(fsys *simfs.FS) {
+			removeFile(t, fsys, seg1)
+			offs := writeSeg(t, fsys, 1, 1, 1, commit(1), appendBaseEnd(nil, 2, end), commit(3))
+			ckpAt(fsys, 1, 2, 1, offs[1], crcAt(t, fsys, seg1, offs[1]))
+		}},
+		{"a checkpoint beyond a gap of a newer generation", func(fsys *simfs.FS) {
+			writeSeg(t, fsys, 2, 1, 3, part0)
+			offs := writeSeg(t, fsys, 2, 3, 3, endF(nil))
+			writeSeg(t, fsys, 2, 4, 4, commit4, commit5)
+			ckpAt(fsys, 2, 3, 3, offs[0], crcAt(t, fsys, segName(2, 3), offs[0]))
+		}},
+		{"a checkpoint beyond a gap of a newer generation whose base ends before it", func(fsys *simfs.FS) {
+			writeSeg(t, fsys, 2, 1, 3, part0, endF(nil))
+			offs := writeSeg(t, fsys, 2, 3, 4, commit4)
+			writeSeg(t, fsys, 2, 4, 5, commit5, commit(6))
+			ckpAt(fsys, 2, 4, 3, offs[0], crcAt(t, fsys, segName(2, 3), offs[0]))
+		}},
+		{"a short segment 1 of an unread version, which a checkpoint skips", func(fsys *simfs.FS) {
+			setFile(t, fsys, seg1, append(append([]byte(segMagic), 9, 0, 0, 0), make([]byte, 8)...))
+			offs := writeSeg(t, fsys, 1, 2, 4, commit4, commit5)
+			ckpAt(fsys, 1, 4, 2, offs[0], crcAt(t, fsys, segName(1, 2), offs[0]))
+		}},
+		{"a short segment 1 of a read version, which a checkpoint skips", func(fsys *simfs.FS) {
+			setFile(t, fsys, seg1, append(append([]byte(segMagic), byte(currentVersion()), 0, 0, 0), make([]byte, 8)...))
+			offs := writeSeg(t, fsys, 1, 2, 4, commit4, commit5)
+			ckpAt(fsys, 1, 4, 2, offs[0], crcAt(t, fsys, segName(1, 2), offs[0]))
+		}},
+		{"a base record of another sequence and part", func(fsys *simfs.FS) {
+			writeSeg(t, fsys, 2, 1, 3, part0, appendBase(nil, 2, 5, nil))
+		}},
+		{"a base record of another sequence after the end", func(fsys *simfs.FS) {
+			writeSeg(t, fsys, 2, 1, 3, part0, endF(nil), appendBase(nil, 7, 1, nil))
+		}},
+		{"a base record of another sequence in generation 1", func(fsys *simfs.FS) {
+			removeFile(t, fsys, seg1)
+			writeSeg(t, fsys, 1, 1, 1, commit(1), appendBase(nil, 5, 0, nil))
+		}},
+		{"a torn new segment of an unread version", func(fsys *simfs.FS) {
+			b := make([]byte, 200)
+			copy(b, segMagic)
+			copy(b[8:], []byte{9, 0, 0, 0})
+			setFile(t, fsys, segName(1, 2), b)
+		}},
+		{"a torn new segment of a read version", func(fsys *simfs.FS) {
+			b := make([]byte, 200)
+			copy(b, segMagic)
+			copy(b[8:], []byte{byte(currentVersion()), 0, 0, 0})
+			setFile(t, fsys, segName(1, 2), b)
+		}},
+		{"the only segment of generation 1, torn in its header", func(fsys *simfs.FS) {
+			setFile(t, fsys, seg1, fileData(t, fsys, seg1)[:30])
+		}},
+		{"the only segment of generation 1, zeros", func(fsys *simfs.FS) {
+			setFile(t, fsys, seg1, make([]byte, 200))
+		}},
+		{"the last record of the last segment with nonzero padding", func(fsys *simfs.FS) {
+			b := fileData(t, fsys, seg1)
+			b[len(b)-1] = 1
+			setFile(t, fsys, seg1, b)
+		}},
+		{"a valid record 8 bytes after a frame of a bad length", func(fsys *simfs.FS) {
+			b, salt := genSeg(1, 1, 1)
+			b = appendFrame(b, salt, commit(1))
+			b = appendFrame(b, salt, commit(2))
+			b = append(b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)
+			setFile(t, fsys, seg1, appendFrame(b, salt, commit(3)))
+		}},
 	}
 	clear(decideTally)
 	rng := rand.New(rand.NewPCG(51, 53))
@@ -859,7 +934,8 @@ func TestCoreDecideCases(t *testing.T) {
 			"writer corrupt: the header names first sequence", "writer corrupt: missing segment", "writer corrupt: no complete generation",
 			"writer corrupt: names generation", "writer corrupt: the log does not have", "writer corrupt: no records",
 			"writer corrupt: a commit before the end of the base", "writer corrupt: sequence", "writer corrupt: base part",
-			"writer corrupt: the base of generation", "writer corrupt: a base record after the end", "reader corrupt: the log does not match head")
+			"writer corrupt: the base of generation", "writer corrupt: a base record after the end", "reader corrupt: the log does not match head",
+			"reader corrupt: names generation", ", base only", ", capped from the checkpoint")
 	})
 	t.Run("an empty store", func(t *testing.T) {
 		empty, _ := build(t, Options{}, 0)
@@ -882,6 +958,18 @@ func TestCoreDecideCases(t *testing.T) {
 				compareDecide(t, fsys, &m, func(s segFile, off, end segOff) ([]byte, error) {
 					return readRange(fsys, s.name, off, end, true)
 				}, c.name+", a head that ends earlier")
+			}
+			// The heads of the generations and the segments around the store's: older, newer or not there.
+			if h := storeHead(fsys); h != nil {
+				for _, g := range []genNum{1, 2, 3} {
+					for _, n := range []segNum{1, 2, 3, 4} {
+						m := *h
+						m.gen, m.seg = g, n
+						compareDecide(t, fsys, &m, func(s segFile, off, end segOff) ([]byte, error) {
+							return readRange(fsys, s.name, off, end, true)
+						}, fmt.Sprintf("%s, a head of generation %d, segment %d", c.name, g, n))
+					}
+				}
 			}
 		})
 	}
