@@ -188,6 +188,9 @@ typedef struct {
 #define WR_ABI_CKP_HEAD 11
 #define WR_ABI_CKP_CURSOR 12
 #define WR_ABI_CKP_ITEM 13
+#define WR_ABI_SEG_NAME 14
+#define WR_ABI_DECIDE 15
+#define WR_ABI_DECIDE_EVENT 16
 
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
@@ -317,6 +320,92 @@ int wr_ckp_entry_put(uint8_t *out, size_t cap, const uint8_t *key, size_t klen, 
 	size_t *written);
 int wr_ckp_object_put(uint8_t *out, size_t cap, const uint8_t *hash, size_t hlen, uint32_t placement, uint64_t seg,
 	uint64_t off, uint64_t size, size_t *written);
+
+
+/*
+ * The read decisions of recover.go (decide) as a step protocol. Go lists log/ and passes the segments, sorted by
+ * (gen, index), both from 1; the checkpoint (NULL if there is none or it is damaged) and the head of the writer that
+ * runs beside a reader (lim; NULL for a writer); and, with every call, the bytes that the last event of the kind
+ * WR_EV_READ asked for. The core keeps no pointer: wr_decide holds scalars, and a call that is not given the inputs
+ * that the context was made for, or bytes that are not those asked for, is a bad call (WR_BAD_CALL), with the event of
+ * the kind 0 (no event), and the context as it was.
+ */
+typedef struct {
+	uint64_t gen;
+	uint64_t index;
+} wr_seg_name;
+
+typedef struct {
+	uint64_t w[48];
+} wr_decide;
+
+/* The kinds of event, in the order of Core.Decisions.Event_Kind (0 and 9 are not returned). */
+#define WR_EV_READ 1
+#define WR_EV_GENERATION 2
+#define WR_EV_FROM_CHECKPOINT 3
+#define WR_EV_RECORD 4
+#define WR_EV_SEGMENT_END 5
+#define WR_EV_IGNORED 6
+#define WR_EV_DONE 7
+#define WR_EV_FAIL 8
+
+/* What a failure names: the file of the error. */
+#define WR_PATH_NONE 0
+#define WR_PATH_SEGMENT 1
+#define WR_PATH_CHECKPOINT 2
+#define WR_PATH_HEAD 3
+#define WR_PATH_LOG 4
+
+/* What a checkpoint came to, in an event of the kind WR_EV_DONE. */
+#define WR_CKP_AS_READ 0
+#define WR_CKP_USED 1
+#define WR_CKP_STALE 2
+
+/*
+ * kind says which fields are set (the others are 0, read_to -1, cut -1):
+ *   READ: gen, seg, read_to (read the bytes from 0 up to read_to, or to the end of the file if it is -1), head_read
+ *     (only the first 64 bytes; a missing or short file is absent).
+ *   GENERATION: gen; Go starts a state for it that has no record.
+ *   FROM_CHECKPOINT: gen, seg, pos, version, first_seq, salt: Go takes the state of the checkpoint, whose log ends at
+ *     pos in the segment seg; it measures the segments before seg, which the error of a failure stops.
+ *   RECORD: seg, pos (where the frame starts), frame_len, body_len, typ, seq, part, ends, crc: the frame is valid and
+ *     follows the rules of the sequence; its body is at pos+8 in the bytes. Go applies it, and a refusal ends it.
+ *   SEGMENT_END: gen, seg, pos (the end of its records), records, version, first_seq, salt.
+ *   IGNORED: gen is incomplete.
+ *   DONE: gen, seg (the last that was done), pos (its end), records (that RECORD handed out), cut (where the last
+ *     segment has a torn tail, or -1), remove (a torn last segment, or 0), ckp.
+ *   FAIL: path, gen and seg (of the segment), and fail, which has the offset of the damage.
+ */
+typedef struct {
+	uint32_t kind;
+	uint32_t head_read;
+	uint32_t version;
+	uint32_t typ;
+	uint32_t crc;
+	uint32_t ckp;
+	uint32_t path;
+	uint32_t reserved;
+	uint64_t gen;
+	uint64_t seg;
+	int64_t read_to;
+	uint64_t first_seq;
+	uint64_t salt;
+	uint64_t seq;
+	uint64_t part;
+	wr_counts ends;
+	uint64_t records;
+	uint64_t remove;
+	int64_t pos;
+	int64_t frame_len;
+	int64_t body_len;
+	int64_t cut;
+	wr_failure fail;
+} wr_decide_event;
+
+int wr_decide_begin(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_head_slot *lim,
+	const wr_seg_name *segs, size_t nsegs);
+int wr_decide_next(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_head_slot *lim,
+	const wr_seg_name *segs, size_t nsegs, const uint8_t *buf, size_t len, int absent, wr_decide_event *ev);
 
 /* The size in bytes of the struct the code names, as Ada lays it out; 0 for an unknown code. */
 uint64_t wr_abi(uint32_t what);

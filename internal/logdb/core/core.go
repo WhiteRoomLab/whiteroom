@@ -101,6 +101,20 @@ const (
 	ReasonBadObjectLocation
 	ReasonUnknownPlacement
 	ReasonBadEventCounts
+	ReasonNamesIncomplete
+	ReasonHeadMismatch
+	ReasonMissingSegment
+	ReasonNoCompleteGeneration
+	ReasonNotInLog
+	ReasonRecordFollows
+	ReasonNoRecords
+	ReasonBadFirstSeq
+	ReasonCommitInBase
+	ReasonSeqMismatch
+	ReasonPartMismatch
+	ReasonBaseEndMismatch
+	ReasonBaseInGen1
+	ReasonBaseAfterEnd
 	reasonCount
 )
 
@@ -199,6 +213,34 @@ func (f *Failure) Reason(buf []byte) string {
 		return fmt.Sprintf("unknown placement %d", a[0])
 	case ReasonBadEventCounts:
 		return fmt.Sprintf("bad event counts: %d events, next event %d", a[0], a[1])
+	case ReasonNamesIncomplete:
+		return fmt.Sprintf("names generation %d, which is incomplete", a[0])
+	case ReasonHeadMismatch:
+		return "the log does not match head"
+	case ReasonMissingSegment:
+		return fmt.Sprintf("missing segment %d of generation %d", a[0], a[1])
+	case ReasonNoCompleteGeneration:
+		return "no complete generation"
+	case ReasonNotInLog:
+		return fmt.Sprintf("the log does not have sequence %d at %s offset %d", a[0], segPath(a[1], a[2]), a[3])
+	case ReasonRecordFollows:
+		return fmt.Sprintf("a valid record follows at offset %d", a[0])
+	case ReasonNoRecords:
+		return "no records"
+	case ReasonBadFirstSeq:
+		return fmt.Sprintf("the header names first sequence %d, want %d", a[0], a[1])
+	case ReasonCommitInBase:
+		return "a commit before the end of the base"
+	case ReasonSeqMismatch:
+		return fmt.Sprintf("sequence %d, want %d", a[0], a[1])
+	case ReasonPartMismatch:
+		return fmt.Sprintf("base part %d, want %d", a[0], a[1])
+	case ReasonBaseEndMismatch:
+		return fmt.Sprintf("the base of generation %d does not match its end record", a[0])
+	case ReasonBaseInGen1:
+		return "a base record in generation 1"
+	case ReasonBaseAfterEnd:
+		return "a base record after the end of the base"
 	case ReasonNone, reasonCount:
 	}
 	panic(fmt.Sprintf("core: no text for the reason code %d", f.Code))
@@ -542,7 +584,7 @@ type abiSize struct {
 }
 
 func abiSizes() []abiSize {
-	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints())
+	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints(), abiDecide())
 }
 
 func abiBase() []abiSize {

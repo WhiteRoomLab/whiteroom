@@ -1,5 +1,6 @@
 with Ada.Unchecked_Conversion;
 with Core.Bodies;
+with Core.C_API.Decide;
 with Core.Checkpoints;
 with Core.Crc;
 with Core.Failures;
@@ -1579,6 +1580,9 @@ package body Core.C_API with SPARK_Mode => Off is
 
          when 13 =>
             return Unsigned_64 (C_Ckp_Item'Size / System.Storage_Unit);
+
+         when 14 .. 16 =>
+            return Decide.Abi_Size (What);
 
          when others =>
             return 0;

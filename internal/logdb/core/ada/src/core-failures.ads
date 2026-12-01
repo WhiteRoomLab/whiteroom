@@ -11,6 +11,10 @@ package Core.Failures with SPARK_Mode, Pure is
    --    Tables_Out_Of_Order: the table and the one before; Bad_Event_Counts: the events and the next event.
    --  Keys_Out_Of_Order names the two keys by Span_Off and Span_Len (1 and 2), Object_Out_Of_Order and
    --  Bad_Object_Location the hash by Span_Off (1) and Span_Len (1).
+   --  The reasons of the read decisions (Core.Decisions): Names_Incomplete: the generation; Missing_Segment: the index
+   --  and the generation; Not_In_Log: the sequence number, the generation, the segment and the offset; Record_Follows:
+   --  the offset; Bad_First_Seq: the header's number and the wanted one; Seq_Mismatch and Part_Mismatch: the number
+   --  found and the wanted one; Base_End_Mismatch: the generation.
    --  A Version failure has the unread version in Args (1).
    type Reason is
      (None,
@@ -51,7 +55,21 @@ package Core.Failures with SPARK_Mode, Pure is
       Object_Out_Of_Order,
       Bad_Object_Location,
       Unknown_Placement,
-      Bad_Event_Counts);
+      Bad_Event_Counts,
+      Names_Incomplete,
+      Head_Mismatch,
+      Missing_Segment,
+      No_Complete_Generation,
+      Not_In_Log,
+      Record_Follows,
+      No_Records,
+      Bad_First_Seq,
+      Commit_In_Base,
+      Seq_Mismatch,
+      Part_Mismatch,
+      Base_End_Mismatch,
+      Base_In_Gen_1,
+      Base_After_End);
 
    type Args_Array is array (1 .. 4) of U64;
    type Span_Array is array (1 .. 2) of Offset;
