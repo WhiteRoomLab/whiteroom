@@ -71,6 +71,109 @@ typedef struct {
 	uint32_t reserved;
 } wr_ckp_header;
 
+
+/*
+ * An op of a record body. The code is 1 put, 2 delete, 3 inline object, 4 file object, 5 event. What the code does not
+ * use is 0. key_off, value_off and hash_off are positions in the body (for the encoder, in the bytes that it writes); a
+ * delete and a file object have no value, so value_off is 0 (Go's valueOff). See wr_ops_next and wr_op_put.
+ */
+typedef struct {
+	uint64_t table;
+	uint64_t key_off;
+	uint64_t key_len;
+	uint64_t value_off;
+	uint64_t value_len;
+	uint64_t hash_off;
+	uint64_t size;
+	uint64_t number;
+	uint64_t seq;
+	uint32_t code;
+	uint32_t reserved;
+} wr_op;
+
+/* The five counts that end a base. */
+typedef struct {
+	uint64_t parts;
+	uint64_t keys;
+	uint64_t objects;
+	uint64_t events;
+	uint64_t next_event;
+} wr_counts;
+
+/*
+ * What a record body says before its ops: typ is 1 commit, 2 base, 3 base-end. part is that of a base; counts that of a
+ * base-end; op_count is the number of ops of a commit or a base, which start at ops_first.
+ */
+typedef struct {
+	uint64_t seq;
+	uint64_t part;
+	wr_counts counts;
+	uint64_t op_count;
+	uint64_t ops_first;
+	uint32_t typ;
+	uint32_t reserved;
+} wr_body_info;
+
+/* The state of the walk over the ops of a body; the caller keeps it, and does not change it. */
+typedef struct {
+	uint64_t pos;
+	uint64_t left;
+	uint64_t len;
+	uint64_t check;
+} wr_ops_cursor;
+
+
+/* The three numbers that start the body of a checkpoint. */
+typedef struct {
+	uint64_t next_event;
+	uint64_t events;
+	uint64_t tables;
+} wr_ckp_head;
+
+/* The state of the walk over the body of a checkpoint; the caller keeps it, and does not change it. */
+typedef struct {
+	uint64_t pos;
+	uint64_t tables_left;
+	uint64_t keys_left;
+	uint64_t objects_left;
+	uint64_t prev_table;
+	uint64_t prev_key_off;
+	uint64_t prev_key_len;
+	uint64_t viol_key_off;
+	uint64_t viol_key_len;
+	uint64_t viol_prev_off;
+	uint64_t viol_prev_len;
+	uint64_t prev_hash_off;
+	uint64_t next_event;
+	uint64_t events;
+	uint64_t len;
+	uint64_t check;
+	uint32_t section;
+	uint32_t has_prev_key;
+	uint32_t viol;
+	uint32_t has_prev_hash;
+} wr_ckp_cursor;
+
+/*
+ * What the walk yields. kind is 1 for the head of a table (id, count: its keys), 2 for an entry (the key and the value,
+ * by position in the body and length), 4 for the number of the objects (count), and 3 for an object (hash_off; the
+ * placement: 1 in a record, by seg, off and size, 2 in a file, by size).
+ */
+typedef struct {
+	uint64_t id;
+	uint64_t count;
+	uint64_t key_off;
+	uint64_t key_len;
+	uint64_t val_off;
+	uint64_t val_len;
+	uint64_t hash_off;
+	uint64_t seg;
+	uint64_t off;
+	uint64_t size;
+	uint32_t kind;
+	uint32_t placement;
+} wr_ckp_item;
+
 /* The codes of wr_abi. */
 #define WR_ABI_PARAMS 1
 #define WR_ABI_FAILURE 2
@@ -78,6 +181,13 @@ typedef struct {
 #define WR_ABI_HEAD_SLOT 4
 #define WR_ABI_CKP_HEADER 5
 #define WR_ABI_REASONS 6 /* the number of reasons, not a size */
+#define WR_ABI_OP 7
+#define WR_ABI_BODY_INFO 8
+#define WR_ABI_OPS_CURSOR 9
+#define WR_ABI_COUNTS 10
+#define WR_ABI_CKP_HEAD 11
+#define WR_ABI_CKP_CURSOR 12
+#define WR_ABI_CKP_ITEM 13
 
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
@@ -134,6 +244,79 @@ int wr_seg_header_put(uint8_t *out, const wr_params *p, const wr_seg_header *h);
 int wr_head_slot_put(uint8_t *out, const wr_params *p, const wr_head_slot *s);
 int wr_obj_header_put(uint8_t *out, const wr_params *p);
 int wr_ckp_header_put(uint8_t *out, const wr_params *p, const wr_ckp_header *h);
+
+
+/*
+ * The formats of variable length (frames, record bodies, checkpoint bodies) look at buffers of up to 2^60 bytes: a
+ * longer one is a bad call. The decoders return the kind of the failure, or WR_BAD_CALL, as those above do.
+ *
+ * parseFrame: the frame at the start of b, a segment with the salt. *body_len is the length of the body, which starts at
+ * 8, and *frame_len the length of the frame, whenever the length field is valid (also with a reason; 0 otherwise);
+ * *crc is the CRC field of a frame that is valid. max_body of p is Go's maxBody.
+ */
+int wr_frame_parse(const uint8_t *b, size_t n, uint64_t salt, const wr_params *p, uint32_t *body_len,
+	size_t *frame_len, uint32_t *crc, wr_failure *f);
+
+/*
+ * appendFrame: writes the frame of body[0..len) for a segment with the salt to out, which has room for cap bytes and
+ * does not overlap the body. len must be at least 9 and at most p->max_body, and cap at least the length of the frame
+ * (8 + len rounded up to a multiple of 8). *written is the length of the frame.
+ */
+int wr_frame_put(uint8_t *out, size_t cap, uint64_t salt, const uint8_t *body, size_t len, const wr_params *p,
+	size_t *written);
+
+/* parseBody: the whole body, ops and all. The descriptors of the ops are for wr_ops_begin and wr_ops_next. */
+int wr_body_parse(const uint8_t *b, size_t n, wr_body_info *info, wr_failure *f);
+
+/*
+ * The ops of a body, one batch at a time. wr_ops_begin checks the body as far as its ops (a base-end whole) and makes the
+ * cursor. wr_ops_next reads up to cap ops from the cursor into ops, and sets *got. It checks every op again, and after
+ * the last, that no byte is left: the first failure is that of parseBody, after the ops that came before it, which
+ * *got counts. A cursor that was not made for a body of n bytes is a bad call; the cursor with no ops left gives *got 0.
+ */
+int wr_ops_begin(const uint8_t *b, size_t n, wr_ops_cursor *cursor, wr_body_info *info, wr_failure *f);
+int wr_ops_next(const uint8_t *b, size_t n, wr_ops_cursor *cursor, wr_op *ops, size_t cap, size_t *got, wr_failure *f);
+
+/*
+ * The encoders of record bodies write at the start of out, which has room for cap bytes. wr_body_put_start writes the
+ * 9 bytes of the type and the sequence number (appendBodyStart); wr_base_end_put the five counts that follow it
+ * (appendBaseEnd). wr_op_size gives the length of the encoding of op, which sets the code, the table, the size, the
+ * number and the sequence number, and the lengths of the key and of the value; wr_op_put writes it (appendOps), from
+ * the key, the value and the hash (32 bytes), as the code uses them, and sets the places of the key, the value and the
+ * hash in op, from the start of out. The stretches that are given must not overlap out. *written is the length.
+ */
+int wr_body_put_start(uint8_t *out, size_t cap, uint32_t typ, uint64_t seq, size_t *written);
+int wr_base_end_put(uint8_t *out, size_t cap, const wr_counts *e, size_t *written);
+int wr_op_size(const wr_op *op, size_t *size);
+int wr_op_put(uint8_t *out, size_t cap, wr_op *op, const uint8_t *key, size_t klen, const uint8_t *value, size_t vlen,
+	const uint8_t *hash, size_t hlen, size_t *written);
+
+
+/*
+ * The body of a checkpoint (the bytes after the header of 64 bytes; decodeCheckpoint), one batch of elements at a time.
+ * wr_ckp_begin reads the next event, the events and the tables; wr_ckp_next reads up to cap elements into items, and sets
+ * *got and *done (1 after the last element, when the body has been checked to its end). It checks, in the order of
+ * decodeCheckpoint: the numbers of the tables (in order, not 0, with keys), the keys of a table (in order: checked
+ * when the table has been read), the hashes of the objects (in order), the places of the objects (a segment up to
+ * seg_max, which is that of the header, an offset at or after 72, and a size up to p->max_body) and the counts of the
+ * events. A cursor that was not made for a body of n bytes is a bad call.
+ */
+int wr_ckp_begin(const uint8_t *b, size_t n, wr_ckp_cursor *cursor, wr_ckp_head *h, wr_failure *f);
+int wr_ckp_next(const uint8_t *b, size_t n, uint64_t seg_max, const wr_params *p, wr_ckp_cursor *cursor, wr_ckp_item *items,
+	size_t cap, size_t *got, uint32_t *done, wr_failure *f);
+
+/*
+ * The writers of the elements of a checkpoint body (writeCheckpoint) write at the start of out, which has room for cap
+ * bytes (at most 30 for the head, 20 for a table, 21 and the key and the value for an entry, 64 for an object),
+ * and set *written. The key, the value and the hash (32 bytes) must not overlap out. The number of the objects is
+ * written by wr_uvarint_put.
+ */
+int wr_ckp_head_put(uint8_t *out, size_t cap, const wr_ckp_head *h, size_t *written);
+int wr_ckp_table_put(uint8_t *out, size_t cap, uint32_t id, uint64_t count, size_t *written);
+int wr_ckp_entry_put(uint8_t *out, size_t cap, const uint8_t *key, size_t klen, const uint8_t *value, size_t vlen,
+	size_t *written);
+int wr_ckp_object_put(uint8_t *out, size_t cap, const uint8_t *hash, size_t hlen, uint32_t placement, uint64_t seg,
+	uint64_t off, uint64_t size, size_t *written);
 
 /* The size in bytes of the struct the code names, as Ada lays it out; 0 for an unknown code. */
 uint64_t wr_abi(uint32_t what);

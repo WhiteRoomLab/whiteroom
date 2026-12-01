@@ -129,16 +129,31 @@ func signedFrame(b []byte, salt uint64) []byte {
 	return c
 }
 
-// FuzzFrame checks that parseFrame never panics, and accepts only a frame that appendFrame makes for the salt.
-func FuzzFrame(f *testing.F) {
+// frameSeed is a seed of the fuzzers of parseFrame.
+type frameSeed struct {
+	b    []byte
+	salt uint64
+}
+
+// frameSeeds are the seeds of the fuzzers of parseFrame.
+func frameSeeds() []frameSeed {
+	var seeds []frameSeed
 	for _, body := range sampleBodies() {
-		f.Add(appendFrame(nil, 7, body), uint64(7))
+		seeds = append(seeds, frameSeed{appendFrame(nil, 7, body), 7})
 	}
 	frame := appendFrame(nil, 7, testBody(9))
-	f.Add(append(slices.Clone(frame), frame...), uint64(7))
-	f.Add(frame[:len(frame)-1], uint64(7))
-	f.Add(frame, uint64(8))
-	f.Add(make([]byte, 64), uint64(0))
+	return append(seeds,
+		frameSeed{append(slices.Clone(frame), frame...), 7},
+		frameSeed{frame[:len(frame)-1], 7},
+		frameSeed{frame, 8},
+		frameSeed{make([]byte, 64), 0})
+}
+
+// FuzzFrame checks that parseFrame never panics, and accepts only a frame that appendFrame makes for the salt.
+func FuzzFrame(f *testing.F) {
+	for _, s := range frameSeeds() {
+		f.Add(s.b, s.salt)
+	}
 	f.Fuzz(func(t *testing.T, b []byte, salt uint64) {
 		for _, c := range [][]byte{b, signedFrame(b, salt)} {
 			body, n, reason := parseFrame(c, salt)

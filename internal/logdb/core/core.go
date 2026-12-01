@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"fmt"
+	"slices"
 	"unsafe"
 )
 
@@ -26,6 +27,11 @@ const (
 	ObjHeaderSize  = 16
 	CkpHeaderSize  = 64
 	MaxUvarintSize = 10
+
+	// MaxKey is the largest key (the engine's MaxKey), and MinBody the length of a record body without payload.
+	MaxKey  = 4096
+	MinBody = 9
+	hashLen = 32
 )
 
 // CRC32C continues a CRC-32C (Castagnoli) from init, as hash/crc32.Update does.
@@ -75,6 +81,26 @@ const (
 	ReasonBadBodyCRC
 	ReasonSealedEnvelope
 	ReasonUnknownEnvelope
+	ReasonTruncatedRecord
+	ReasonBadRecordLength
+	ReasonBadRecordCRC
+	ReasonNonzeroPadding
+	ReasonTruncatedBody
+	ReasonUnknownRecordType
+	ReasonBadUvarint
+	ReasonTrailingBytes
+	ReasonTruncatedOp
+	ReasonInvalidTable
+	ReasonKeyTooLong
+	ReasonBadObjectSize
+	ReasonUnknownOp
+	ReasonTablesOutOfOrder
+	ReasonTableNoKeys
+	ReasonKeysOutOfOrder
+	ReasonObjectOutOfOrder
+	ReasonBadObjectLocation
+	ReasonUnknownPlacement
+	ReasonBadEventCounts
 	reasonCount
 )
 
@@ -95,7 +121,6 @@ func (f *Failure) Version() uint32 { return uint32(f.Args[0]) }
 // Reason formats the reason of a corruption as format.go does. buf is the buffer that the decoder looked at, for the
 // reasons that name bytes of it.
 func (f *Failure) Reason(buf []byte) string {
-	_ = buf
 	a := f.Args
 	switch f.Code {
 	case ReasonShortFile:
@@ -134,9 +159,55 @@ func (f *Failure) Reason(buf []byte) string {
 		return "sealed values are not supported by this version"
 	case ReasonUnknownEnvelope:
 		return fmt.Sprintf("unknown value envelope %d", a[0])
+	case ReasonTruncatedRecord:
+		return "truncated record"
+	case ReasonBadRecordLength:
+		return fmt.Sprintf("bad record length %d", a[0])
+	case ReasonBadRecordCRC:
+		return "bad record CRC"
+	case ReasonNonzeroPadding:
+		return "nonzero padding"
+	case ReasonTruncatedBody:
+		return "truncated body"
+	case ReasonUnknownRecordType:
+		return fmt.Sprintf("unknown record type %d", a[0])
+	case ReasonBadUvarint:
+		return "bad uvarint"
+	case ReasonTrailingBytes:
+		return "trailing bytes"
+	case ReasonTruncatedOp:
+		return "truncated op"
+	case ReasonInvalidTable:
+		return fmt.Sprintf("invalid table %d", a[0])
+	case ReasonKeyTooLong:
+		return fmt.Sprintf("key too long: %d bytes (max %d)", a[0], MaxKey)
+	case ReasonBadObjectSize:
+		return fmt.Sprintf("bad object size %d", a[0])
+	case ReasonUnknownOp:
+		return fmt.Sprintf("unknown op %d", a[0])
+	case ReasonTablesOutOfOrder:
+		return fmt.Sprintf("tables out of order: %d after %d", a[0], a[1])
+	case ReasonTableNoKeys:
+		return fmt.Sprintf("table %d has no keys", a[0])
+	case ReasonKeysOutOfOrder:
+		return fmt.Sprintf("keys out of order: %q after %q", f.span(buf, 0), f.span(buf, 1))
+	case ReasonObjectOutOfOrder:
+		return fmt.Sprintf("object %x out of order", f.span(buf, 0))
+	case ReasonBadObjectLocation:
+		return fmt.Sprintf("bad location of object %x", f.span(buf, 0))
+	case ReasonUnknownPlacement:
+		return fmt.Sprintf("unknown placement %d", a[0])
+	case ReasonBadEventCounts:
+		return fmt.Sprintf("bad event counts: %d events, next event %d", a[0], a[1])
 	case ReasonNone, reasonCount:
 	}
 	panic(fmt.Sprintf("core: no text for the reason code %d", f.Code))
+}
+
+// span returns the stretch of buf that the failure names as its i-th.
+func (f *Failure) span(buf []byte, i int) string {
+	off, n := f.Spans[i][0], f.Spans[i][1]
+	return string(buf[off : off+n])
 }
 
 // SegHeader is the header of a segment (parseSegHeader).
@@ -471,6 +542,10 @@ type abiSize struct {
 }
 
 func abiSizes() []abiSize {
+	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints())
+}
+
+func abiBase() []abiSize {
 	return []abiSize{
 		{"wr_params", abi(C.WR_ABI_PARAMS), uint64(C.sizeof_wr_params)},
 		{"wr_failure", abi(C.WR_ABI_FAILURE), uint64(C.sizeof_wr_failure)},

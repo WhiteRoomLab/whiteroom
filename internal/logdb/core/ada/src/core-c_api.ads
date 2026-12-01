@@ -67,6 +67,98 @@ package Core.C_API with SPARK_Mode => Off is
    end record
    with Convention => C;
 
+
+   type C_Op is record
+      Table     : Unsigned_64;
+      Key_Off   : Unsigned_64;
+      Key_Len   : Unsigned_64;
+      Value_Off : Unsigned_64;
+      Value_Len : Unsigned_64;
+      Hash_Off  : Unsigned_64;
+      Size      : Unsigned_64;
+      Number    : Unsigned_64;
+      Seq       : Unsigned_64;
+      Code      : Unsigned_32;
+      Reserved  : Unsigned_32;
+   end record
+   with Convention => C;
+
+   type C_Counts is record
+      Parts      : Unsigned_64;
+      Keys       : Unsigned_64;
+      Objects    : Unsigned_64;
+      Events     : Unsigned_64;
+      Next_Event : Unsigned_64;
+   end record
+   with Convention => C;
+
+   type C_Body_Info is record
+      Seq        : Unsigned_64;
+      Part       : Unsigned_64;
+      Counts     : C_Counts;
+      Op_Count   : Unsigned_64;
+      Ops_First  : Unsigned_64;
+      Typ        : Unsigned_32;
+      Reserved   : Unsigned_32;
+   end record
+   with Convention => C;
+
+   type C_Ops_Cursor is record
+      Pos   : Unsigned_64;
+      Left  : Unsigned_64;
+      Len   : Unsigned_64;
+      Check : Unsigned_64;
+   end record
+   with Convention => C;
+
+
+   type C_Ckp_Head is record
+      Next_Event : Unsigned_64;
+      Events     : Unsigned_64;
+      Tables     : Unsigned_64;
+   end record
+   with Convention => C;
+
+   type C_Ckp_Cursor is record
+      Pos           : Unsigned_64;
+      Tables_Left   : Unsigned_64;
+      Keys_Left     : Unsigned_64;
+      Objects_Left  : Unsigned_64;
+      Prev_Table    : Unsigned_64;
+      Prev_Key_Off  : Unsigned_64;
+      Prev_Key_Len  : Unsigned_64;
+      Viol_Key_Off  : Unsigned_64;
+      Viol_Key_Len  : Unsigned_64;
+      Viol_Prev_Off : Unsigned_64;
+      Viol_Prev_Len : Unsigned_64;
+      Prev_Hash_Off : Unsigned_64;
+      Next_Event    : Unsigned_64;
+      Events        : Unsigned_64;
+      Len           : Unsigned_64;
+      Check         : Unsigned_64;
+      Section       : Unsigned_32;
+      Has_Prev_Key  : Unsigned_32;
+      Viol          : Unsigned_32;
+      Has_Prev_Hash : Unsigned_32;
+   end record
+   with Convention => C;
+
+   type C_Ckp_Item is record
+      Id        : Unsigned_64;
+      Count     : Unsigned_64;
+      Key_Off   : Unsigned_64;
+      Key_Len   : Unsigned_64;
+      Val_Off   : Unsigned_64;
+      Val_Len   : Unsigned_64;
+      Hash_Off  : Unsigned_64;
+      Seg       : Unsigned_64;
+      Off       : Unsigned_64;
+      Size      : Unsigned_64;
+      Kind      : Unsigned_32;
+      Placement : Unsigned_32;
+   end record
+   with Convention => C;
+
    function Crc32c (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_crc32c";
 
@@ -125,6 +217,127 @@ package Core.C_API with SPARK_Mode => Off is
 
    function Ckp_Header_Put (Result : System.Address; P : System.Address; H : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_ckp_header_put";
+
+
+   function Frame_Parse
+     (B         : System.Address;
+      N         : C.size_t;
+      Salt      : Unsigned_64;
+      P         : System.Address;
+      Body_Len  : System.Address;
+      Frame_Len : System.Address;
+      Crc       : System.Address;
+      F         : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_frame_parse";
+
+   function Frame_Put
+     (Result  : System.Address;
+      Cap     : C.size_t;
+      Salt    : Unsigned_64;
+      Payload : System.Address;
+      Len     : C.size_t;
+      P       : System.Address;
+      Written : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_frame_put";
+
+   function Body_Parse (B : System.Address; N : C.size_t; Info : System.Address; F : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_body_parse";
+
+   function Ops_Begin
+     (B : System.Address; N : C.size_t; Cursor : System.Address; Info : System.Address; F : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_ops_begin";
+
+   function Ops_Next
+     (B      : System.Address;
+      N      : C.size_t;
+      Cursor : System.Address;
+      Ops    : System.Address;
+      Cap    : C.size_t;
+      Got    : System.Address;
+      F      : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_ops_next";
+
+   function Body_Put_Start
+     (Result : System.Address; Cap : C.size_t; Typ : Unsigned_32; Seq : Unsigned_64; Written : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_body_put_start";
+
+   function Base_End_Put
+     (Result : System.Address; Cap : C.size_t; E : System.Address; Written : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_base_end_put";
+
+   function Op_Size (O : System.Address; Size : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_op_size";
+
+   function Op_Put
+     (Result  : System.Address;
+      Cap     : C.size_t;
+      O       : System.Address;
+      Key     : System.Address;
+      Klen    : C.size_t;
+      Value   : System.Address;
+      Vlen    : C.size_t;
+      Hash    : System.Address;
+      Hlen    : C.size_t;
+      Written : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_op_put";
+
+
+   function Ckp_Begin
+     (B : System.Address; N : C.size_t; Cursor : System.Address; H : System.Address; F : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_ckp_begin";
+
+   function Ckp_Next
+     (B       : System.Address;
+      N       : C.size_t;
+      Seg_Max : Unsigned_64;
+      P       : System.Address;
+      Cursor  : System.Address;
+      Items   : System.Address;
+      Cap     : C.size_t;
+      Got     : System.Address;
+      Done    : System.Address;
+      F       : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_ckp_next";
+
+   function Ckp_Head_Put
+     (Result : System.Address; Cap : C.size_t; H : System.Address; Written : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_ckp_head_put";
+
+   function Ckp_Table_Put
+     (Result : System.Address; Cap : C.size_t; Id : Unsigned_32; Count : Unsigned_64; Written : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_ckp_table_put";
+
+   function Ckp_Entry_Put
+     (Result  : System.Address;
+      Cap     : C.size_t;
+      Key     : System.Address;
+      Klen    : C.size_t;
+      Value   : System.Address;
+      Vlen    : C.size_t;
+      Written : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_ckp_entry_put";
+
+   function Ckp_Object_Put
+     (Result    : System.Address;
+      Cap       : C.size_t;
+      Hash      : System.Address;
+      Hlen      : C.size_t;
+      Placement : Unsigned_32;
+      Seg       : Unsigned_64;
+      Off       : Unsigned_64;
+      Size      : Unsigned_64;
+      Written   : System.Address)
+      return C.int
+   with Export, Convention => C, External_Name => "wr_ckp_object_put";
 
    function Abi (What : Unsigned_32) return Unsigned_64
    with Export, Convention => C, External_Name => "wr_abi";

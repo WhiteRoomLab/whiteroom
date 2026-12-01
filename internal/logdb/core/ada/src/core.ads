@@ -9,6 +9,10 @@ package Core with SPARK_Mode, Pure is
 
    Max_Body_Limit : constant := 2**28;
 
+   --  The largest buffer that a decoder of variable-length formats looks at (2^60 bytes, far above what Go can hold),
+   --  which keeps every length and every sum of lengths and sizes inside Offset.
+   Max_Len : constant := 2**60;
+
    --  What Go passes with every call: the program's format version and its bound of a record body (Go's maxBody).
    type Params is record
       Current  : U32;

@@ -5,8 +5,12 @@ package Core.Failures with SPARK_Mode, Pure is
    type Failure_Kind is (Ok, Corrupt, Version, Bad_Call);
 
    --  Later phases append; the C codes are the positions, so never reorder. Args holds the numbers of the text:
-   --    Bad_Format_Version, Unknown_Envelope: the number; Bad_Header_Size: the size; Wrong_Names: the generation and
-   --    the index; Bad_File_Size: the length and the wanted length.
+   --    Bad_Format_Version, Unknown_Envelope, Bad_Record_Length, Unknown_Record_Type, Invalid_Table, Key_Too_Long,
+   --    Bad_Object_Size, Unknown_Op, Table_No_Keys, Unknown_Placement: the number; Bad_Header_Size: the size;
+   --    Wrong_Names: the generation and the index; Bad_File_Size: the length and the wanted length;
+   --    Tables_Out_Of_Order: the table and the one before; Bad_Event_Counts: the events and the next event.
+   --  Keys_Out_Of_Order names the two keys by Span_Off and Span_Len (1 and 2), Object_Out_Of_Order and
+   --  Bad_Object_Location the hash by Span_Off (1) and Span_Len (1).
    --  A Version failure has the unread version in Args (1).
    type Reason is
      (None,
@@ -27,7 +31,27 @@ package Core.Failures with SPARK_Mode, Pure is
       Bad_Header_Fields,
       Bad_Body_CRC,
       Sealed_Envelope,
-      Unknown_Envelope);
+      Unknown_Envelope,
+      Truncated_Record,
+      Bad_Record_Length,
+      Bad_Record_CRC,
+      Nonzero_Padding,
+      Truncated_Body,
+      Unknown_Record_Type,
+      Bad_Uvarint,
+      Trailing_Bytes,
+      Truncated_Op,
+      Invalid_Table,
+      Key_Too_Long,
+      Bad_Object_Size,
+      Unknown_Op,
+      Tables_Out_Of_Order,
+      Table_No_Keys,
+      Keys_Out_Of_Order,
+      Object_Out_Of_Order,
+      Bad_Object_Location,
+      Unknown_Placement,
+      Bad_Event_Counts);
 
    type Args_Array is array (1 .. 4) of U64;
    type Span_Array is array (1 .. 2) of Offset;

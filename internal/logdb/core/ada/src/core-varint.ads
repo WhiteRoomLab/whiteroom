@@ -94,7 +94,11 @@ package Core.Varint with SPARK_Mode, Pure is
 
    procedure Put (B : in out Bytes; From : Offset; V : U64; N : out Count)
    with
-     Pre  => B'Last < Offset'Last and then From >= B'First and then From <= B'Last and then B'Last - From >= 9,
+     Pre  =>
+       B'Last < Offset'Last
+       and then From >= B'First
+       and then From <= B'Last
+       and then B'Last - From + 1 >= Length (V),
      Post =>
        N = Length (V)
        and then Encodes (B, From, V)
