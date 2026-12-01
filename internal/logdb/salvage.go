@@ -69,7 +69,8 @@ type Truncation struct {
 	FirstEvent, LastEvent uint64  // the events from the damage on, or 0
 }
 
-// RepairPlan is what a repair keeps and drops. Recovery is what Open would change or not use, as Inspect says it.
+// RepairPlan is what a repair keeps and drops. Recovery is what Open would change or not use, as Inspect says it, and
+// the files of objects that are older than the first segment of the kept generation, which Apply writes again.
 type RepairPlan struct {
 	Generation, Seq uint64
 	NextEvent       uint64 // the number after the last event of the kept state: the events from it on are of commits that are dropped
@@ -129,9 +130,9 @@ type Salvager struct {
 // objects, calls f with what a repair would keep and drop, and releases the locks; f must not use the Salvager after it
 // returns. It never opens the store as its writer, and changes no file unless f calls Apply, which uses the
 // SegmentBytes and the Hook of o; of the rest of o Salvage only checks the values. Before f it returns the error of a
-// file of a newer version, of a name in log/ that is not a segment's, and of a store whose state cannot be made without
-// guessing, and of a head of a newer version. A missing or damaged head is no error: it is a problem in the plan, and
-// a repair writes it again.
+// file of a version that it does not read, of a name in log/ that is not a segment's, and of a store whose state cannot
+// be made without guessing, and of a head of a version that it does not read. A missing or damaged head is no error:
+// it is a problem in the plan, and a repair writes it again.
 func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) error) error {
 	if err := o.fill(); err != nil {
 		return err
@@ -189,7 +190,7 @@ func checkSalvageLayout(fsys vfs.FS) error {
 }
 
 // headProblem reads head, which Open writes again if it is damaged and does not open the store without. A head of a
-// newer version is an error.
+// version that is not read is an error.
 func headProblem(fsys vfs.FS) (*Problem, error) {
 	p := path.Join(fsys.Name(), "head")
 	f, err := fsys.Open("head")
@@ -199,7 +200,7 @@ func headProblem(fsys vfs.FS) (*Problem, error) {
 	if err != nil {
 		return nil, entryError(p, err, false)
 	}
-	_, err = readHead(f, p)
+	_, _, err = readHead(f, p)
 	_ = f.Close()
 	var ve *VersionError
 	switch {
@@ -310,11 +311,16 @@ type RepairResult struct {
 }
 
 // Apply writes what the plan keeps, with the rows and the events of r, as the base of a new generation, as a compaction
-// does, goes on in it, and removes the generation that was kept, the segments of the others, the files of the objects
-// that the new state does not have and the temporary files. A crash, or an error before the end of the base, leaves the
-// store as it was; after it, repaired. It writes head again if it was missing or damaged, and the hooks of a compaction
-// fire. As Compact's, the error of a sync and of writing the end of the base wraps ErrFailed; any other error after the
-// end of the base leaves the repaired store with files that CollectGarbage or the next repair removes.
+// does, which includes writing again the files of the objects that are of the previous version, goes on in it, and
+// removes the generation that was kept, the segments of the others, the files of the objects that the new state does
+// not have and the temporary files. A crash, or an error before the end of the base, leaves the store as it was; after
+// it, repaired. It writes head again if it was missing or damaged, and the hooks of a compaction fire. As Compact's, the
+// error of a sync and of writing the end of the base wraps ErrFailed; any other error after the end of the base leaves
+// the repaired store with files that CollectGarbage or the next repair removes. If the program reads a previous version
+// (from version 2 on), Apply also looks at every file of an object that the plan keeps, which Salvage has read whole,
+// as Compact does, before it makes the new generation: if one cannot be written again (an error of the OS, which a
+// second repair may not meet), Apply fails and the new generation is not made, and a generation whose first segment is
+// of the version V has no object file older than V. At version 1 it touches no file of an object.
 //
 // If the plan has a Truncation and r.Truncate is not set, Apply changes nothing, and fails with an error that wraps
 // ErrTruncation. Once it has begun to write it cannot be called again, and the Salvager must not be used.
@@ -352,7 +358,7 @@ func (s *Salvager) Apply(ctx context.Context, r RepairOptions) (RepairResult, er
 	}
 	res.Dropped = len(s.plan.Objects)
 	c := db.newCompaction(s.st, Rewrite{Event: r.Rewrite.Event, Object: func(h [32]byte) bool { return !lost[h] }})
-	c.events, c.puts, c.added = s.keptEvents, puts, added
+	c.events, c.puts, c.added, c.files = s.keptEvents, puts, added, oldestVersion() < currentVersion()
 	n, err := db.removeOthers(s.st.gen)
 	res.Removed.Segments = n
 	if err != nil {
@@ -441,22 +447,22 @@ func (s *Salvager) openHead() (headWriter, error) {
 	p := path.Join(s.fsys.Name(), "head")
 	f, err := s.fsys.OpenFile("head", os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return headWriter{bad: true}, nil
+		return headWriter{both: true}, nil
 	}
 	if err != nil {
 		return headWriter{}, entryError(p, err, false)
 	}
 	h := headWriter{f: f}
-	slot, err := readHead(f, p)
+	slot, older, err := readHead(f, p)
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
-		h.bad = true
+		h.both = true
 	case err != nil:
 		_ = f.Close()
 		return headWriter{}, err
 	default:
-		h.counter = slot.counter + 1
+		h.counter, h.both = slot.counter+1, older
 	}
 	return h, nil
 }
@@ -560,16 +566,27 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 }
 
 // verifyObjects finds the objects of the kept state whose data cannot be read or does not have its hash. An object of a
-// newer version, and a file that this process may not read, are no damage: they stop it.
+// version that is not read, and a file that this process may not read, are no damage: they stop it. A file of the
+// version before whose data has its hash is kept, and is a problem of Recovery if it is older than the first segment of
+// the kept generation, as in Verify: Apply writes it again, and a repair that finds nothing else to do still has this to
+// do. If that segment cannot be read, there is no such problem.
 func (s *Salvager) verifyObjects(ctx context.Context) error {
 	var err error
 	st := s.st
+	base, berr := s.db.baseVersion(st.gen)
 	st.objects.Ascend("", func(k string, loc objLoc) bool {
 		if err = ctx.Err(); err != nil {
 			return false
 		}
 		hash := [32]byte([]byte(k))
-		data, rerr := s.db.readObject(st.gen, hash, loc)
+		var data []byte
+		var rerr error
+		var version uint32
+		if loc.placement != placeInline {
+			data, version, rerr = s.db.readObjectFileVersion(hash, loc.size)
+		} else {
+			data, rerr = s.db.readObject(st.gen, hash, loc)
+		}
 		var ve *VersionError
 		if errors.As(rerr, &ve) || errors.Is(rerr, fs.ErrPermission) || errors.Is(rerr, context.Canceled) ||
 			errors.Is(rerr, context.DeadlineExceeded) {
@@ -582,6 +599,8 @@ func (s *Salvager) verifyObjects(ctx context.Context) error {
 		} else if got := sha256.Sum256(data); got != hash {
 			reason := fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
 			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: hash, Problem: Problem{Path: p, Offset: off, Reason: reason}})
+		} else if berr == nil && loc.placement != placeInline && version < base {
+			s.plan.Recovery = append(s.plan.Recovery, Problem{Path: p, Offset: -1, Reason: leftReason(version, base)})
 		}
 		return true
 	})
@@ -589,7 +608,7 @@ func (s *Salvager) verifyObjects(ctx context.Context) error {
 }
 
 // removals lists what a repair removes besides the kept generation's own segments: the segments of the other
-// generations, then the temporary files of checkpoints and of objects, as CollectGarbage finds them.
+// generations, then the temporary files of checkpoints, of segments and of objects, as CollectGarbage finds them.
 func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]string, error) {
 	var out []string
 	for _, s := range segs {
@@ -602,7 +621,7 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), ".tmp-checkpoint-") {
+		if e.Type().IsRegular() && (strings.HasPrefix(e.Name(), ".tmp-checkpoint-") || strings.HasPrefix(e.Name(), tempSegmentPrefix)) {
 			out = append(out, path.Join(fsys.Name(), e.Name()))
 		}
 	}
@@ -757,7 +776,7 @@ func decodeHeader(p string, b []byte, gen genNum, index segNum) (h segHeader, re
 	}
 	salt := binary.LittleEndian.Uint64(b[40:])
 	if _, _, _, _, reason := readFrame(b[segHeaderSize:], salt); reason == "" {
-		return segHeader{gen: gen, index: index, salt: salt}, true, nil
+		return segHeader{version: binary.LittleEndian.Uint32(b[8:]), gen: gen, index: index, salt: salt}, true, nil
 	}
 	return segHeader{}, false, err
 }

@@ -69,7 +69,7 @@ func TestCreateLayout(t *testing.T) {
 	if err != nil || len(b) != segHeaderSize || h.firstSeq != 1 {
 		t.Errorf("segment: %d bytes, %+v, %v", len(b), h, err)
 	}
-	if s := readHeadFile(t, fsys); s != (headSlot{counter: 2, gen: 1, seg: 1, end: segHeaderSize}) {
+	if s := readHeadFile(t, fsys); s != (headSlot{version: 1, counter: 2, gen: 1, seg: 1, end: segHeaderSize}) {
 		t.Errorf("head after Create: %+v", s)
 	}
 	if info := db.Recovery(); !equalInfo(info, RecoveryInfo{Generation: 1, Checkpoint: "none", TruncatedAt: -1}) {

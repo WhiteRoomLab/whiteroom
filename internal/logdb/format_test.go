@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
 )
 
 const (
@@ -50,23 +53,37 @@ func checkCorrupt(t *testing.T, err error, path string, off int64, reason string
 func checkVersion(t *testing.T, err error, path string, version uint32) {
 	t.Helper()
 	var ve *VersionError
-	if !errors.As(err, &ve) || *ve != (VersionError{Path: path, Version: version, Known: 1}) {
+	if !errors.As(err, &ve) || *ve != (VersionError{Path: path, Version: version, Known: currentVersion()}) {
 		t.Fatalf("error %v, want version %d of %s", err, version, path)
 	}
 }
 
+// inWindow reports whether a program of the version prog reads a file of the version v.
+func inWindow(prog, v uint32) bool {
+	return v != 0 && v <= prog && v+1 >= prog
+}
+
+// refusedVersion reports whether a program of the version prog refuses a file of the version v as a VersionError: 0
+// is damage, not a version.
+func refusedVersion(prog, v uint32) bool {
+	return v != 0 && !inWindow(prog, v)
+}
+
 // checkStartChange checks the error of a header changed in byte i, which is in its magic or version, or after them
-// and so is found by the CRC.
+// and so is found by the CRC. A changed version that the program reads is found by the CRC too, or is no error if
+// crcReason is "".
 func checkStartChange(t *testing.T, err error, path string, c []byte, i int, what, crcReason string) {
 	t.Helper()
-	switch {
+	switch v := binary.LittleEndian.Uint32(c[8:]); {
 	case i < 8:
 		checkCorrupt(t, err, path, -1, "not "+what+" of whiteroom's log")
-	case i < 12:
-		if v := binary.LittleEndian.Uint32(c[8:]); v == 0 {
-			checkCorrupt(t, err, path, -1, "bad format version 0")
-		} else {
-			checkVersion(t, err, path, v)
+	case i < 12 && v == 0:
+		checkCorrupt(t, err, path, -1, "bad format version 0")
+	case i < 12 && refusedVersion(currentVersion(), v):
+		checkVersion(t, err, path, v)
+	case crcReason == "":
+		if err != nil {
+			t.Fatalf("error %v, want none", err)
 		}
 	default:
 		checkCorrupt(t, err, path, -1, crcReason)
@@ -82,6 +99,7 @@ func TestErrorTexts(t *testing.T) {
 		{&CorruptError{Path: segPath, Offset: 0, Reason: "x"}, segPath + ": corrupt at offset 0: x"},
 		{&CorruptError{Path: segPath, Offset: -1, Reason: "bad header CRC"}, segPath + ": corrupt: bad header CRC"},
 		{&VersionError{Path: segPath, Version: 2, Known: 1}, segPath + ": format version 2, newer than this program knows (1)"},
+		{&VersionError{Path: segPath, Version: 1, Known: 3}, segPath + ": format version 1, older than this program reads (2 and 3)"},
 		{ErrFailed, "the store has stopped after a sync failed; restart the machine before opening it again"},
 		{ErrReadOnly, "read-only transaction"},
 		{errEnded, "the transaction has ended"},
@@ -143,7 +161,7 @@ func TestValues(t *testing.T) {
 }
 
 func TestSegHeader(t *testing.T) {
-	h := segHeader{gen: 0x0102, index: 0x0304, firstSeq: 0x0506, salt: 0x0708090a0b0c0d0e}
+	h := segHeader{version: 1, gen: 0x0102, index: 0x0304, firstSeq: 0x0506, salt: 0x0708090a0b0c0d0e}
 	b := appendSegHeader([]byte("prefix"), h)[6:]
 
 	want := make([]byte, 64)
@@ -333,7 +351,7 @@ func headBytes(s0, s1 headSlot) []byte {
 }
 
 func TestHead(t *testing.T) {
-	s := headSlot{counter: 6, gen: 0x0102, seg: 0x0304, end: 0x0508, seq: 0x0607, crc: 0x08090a0b}
+	s := headSlot{version: 1, counter: 6, gen: 0x0102, seg: 0x0304, end: 0x0508, seq: 0x0607, crc: 0x08090a0b}
 	b := appendHeadSlot([]byte("prefix"), s)[6:]
 	want := make([]byte, 64)
 	copy(want, "whrm-hed")
@@ -360,40 +378,40 @@ func TestHead(t *testing.T) {
 	older, newer := s, s
 	older.counter, older.end, older.seq = 5, 0x0500, 0x0606
 	newer.counter = 6
-	if got, err := parseHead(headPath, headBytes(newer, older)); err != nil || got != newer {
+	if got, _, err := parseHead(headPath, headBytes(newer, older)); err != nil || got != newer {
 		t.Errorf("newer in slot 0: %+v, %v", got, err)
 	}
 	newer.counter, older.counter = 7, 6
-	if got, err := parseHead(headPath, headBytes(older, newer)); err != nil || got != newer {
+	if got, _, err := parseHead(headPath, headBytes(older, newer)); err != nil || got != newer {
 		t.Errorf("newer in slot 1: %+v, %v", got, err)
 	}
 	h := headBytes(older, newer)
 	eachChange(h[64:], func(i int, c []byte) {
-		got, err := parseHead(headPath, append(h[:64:64], c...))
-		if i >= 8 && i < 12 && binary.LittleEndian.Uint32(c[8:]) > 1 {
+		got, _, err := parseHead(headPath, append(h[:64:64], c...))
+		if i >= 8 && i < 12 && refusedVersion(currentVersion(), binary.LittleEndian.Uint32(c[8:])) {
 			checkVersion(t, err, headPath, binary.LittleEndian.Uint32(c[8:]))
 		} else if err != nil || got != older {
 			t.Fatalf("slot 1 changed in byte %d: %+v, %v", i, got, err)
 		}
 	})
 	eachChange(h[:64], func(i int, c []byte) {
-		got, err := parseHead(headPath, append(slices.Clone(c), h[64:]...))
-		if i >= 8 && i < 12 && binary.LittleEndian.Uint32(c[8:]) > 1 {
+		got, _, err := parseHead(headPath, append(slices.Clone(c), h[64:]...))
+		if i >= 8 && i < 12 && refusedVersion(currentVersion(), binary.LittleEndian.Uint32(c[8:])) {
 			checkVersion(t, err, headPath, binary.LittleEndian.Uint32(c[8:]))
 		} else if err != nil || got != newer {
 			t.Fatalf("slot 0 changed in byte %d: %+v, %v", i, got, err)
 		}
 	})
 
-	_, err := parseHead(headPath, make([]byte, 128))
+	_, _, err := parseHead(headPath, make([]byte, 128))
 	checkCorrupt(t, err, headPath, -1, "no valid slot")
 	for _, n := range []int{0, 1, 64, 127, 129, 256} {
-		_, err := parseHead(headPath, make([]byte, n))
+		_, _, err := parseHead(headPath, make([]byte, n))
 		checkCorrupt(t, err, headPath, -1, fmt.Sprintf("has %d bytes, want 128", n))
 	}
 	h = headBytes(older, newer)
 	for n := range len(h) {
-		_, err := parseHead(headPath, h[:n])
+		_, _, err := parseHead(headPath, h[:n])
 		checkCorrupt(t, err, headPath, -1, fmt.Sprintf("has %d bytes, want 128", n))
 	}
 
@@ -422,22 +440,22 @@ func TestHead(t *testing.T) {
 	_, err = parseHeadSlot(headPath, c, 0)
 	checkCorrupt(t, err, headPath, -1, "nonzero reserved bytes")
 
-	created := headSlot{counter: 0, gen: 1, seg: 1, end: 64}
-	if got, err := parseHead(headPath, append(appendHeadSlot(nil, created), make([]byte, 64)...)); err != nil || got != created {
+	created := headSlot{version: 1, counter: 0, gen: 1, seg: 1, end: 64}
+	if got, _, err := parseHead(headPath, append(appendHeadSlot(nil, created), make([]byte, 64)...)); err != nil || got != created {
 		t.Errorf("only slot 0: %+v, %v", got, err)
 	}
 }
 
 func TestObjHeader(t *testing.T) {
-	b := appendObjHeader([]byte("prefix"))[6:]
+	b := appendObjHeader([]byte("prefix"), 1)[6:]
 	if want := []byte("whrm-obj\x01\x00\x00\x00\x00\x00\x00\x00"); !bytes.Equal(b, want) {
 		t.Fatalf("header %x, want %x", b, want)
 	}
-	if err := parseObjHeader(objPath, append(slices.Clone(b), "payload"...)); err != nil {
-		t.Fatal(err)
+	if v, err := parseObjHeader(objPath, append(slices.Clone(b), "payload"...)); err != nil || v != 1 {
+		t.Fatal(v, err)
 	}
 	eachChange(b, func(i int, c []byte) {
-		err := parseObjHeader(objPath, c)
+		_, err := parseObjHeader(objPath, c)
 		switch {
 		case i < 12:
 			checkStartChange(t, err, objPath, c, i, "an object", "")
@@ -450,13 +468,14 @@ func TestObjHeader(t *testing.T) {
 		}
 	})
 	for n := range len(b) {
-		checkCorrupt(t, parseObjHeader(objPath, b[:n]), objPath, -1, "short file")
+		_, err := parseObjHeader(objPath, b[:n])
+		checkCorrupt(t, err, objPath, -1, "short file")
 	}
 }
 
 func TestCheckpoint(t *testing.T) {
 	body := testBody(100)
-	h := ckpHeader{gen: 0x0102, seq: 0x0304, seg: 0x0506, off: 0x0708, recCRC: 0x090a0b0c, bodyLen: 100,
+	h := ckpHeader{version: 1, gen: 0x0102, seq: 0x0304, seg: 0x0506, off: 0x0708, recCRC: 0x090a0b0c, bodyLen: 100,
 		bodyCRC: crc32c(body)}
 	hb := appendCkpHeader([]byte("prefix"), h)[6:]
 	want := make([]byte, 64)
@@ -500,7 +519,7 @@ func TestCheckpoint(t *testing.T) {
 	_, _, err := parseCheckpoint(ckpPath, append(slices.Clone(file), 0))
 	checkCorrupt(t, err, ckpPath, -1, "has 165 bytes, want 164")
 
-	empty := ckpHeader{gen: 1, seq: 1, seg: 1, off: 64, bodyCRC: crc32c(nil)}
+	empty := ckpHeader{version: 1, gen: 1, seq: 1, seg: 1, off: 64, bodyCRC: crc32c(nil)}
 	if got, gotBody, err := parseCheckpoint(ckpPath, appendCkpHeader(nil, empty)); err != nil || got != empty ||
 		len(gotBody) != 0 {
 		t.Errorf("empty body: %+v, %v", got, err)
@@ -587,9 +606,12 @@ func TestNewerVersion(t *testing.T) {
 			_, _, err := parseCheckpoint(ckpPath, b)
 			return err
 		}},
-		{objPath, appendObjHeader(nil), func(b []byte) error { return parseObjHeader(objPath, b) }},
+		{objPath, appendObjHeader(nil, 1), func(b []byte) error {
+			_, err := parseObjHeader(objPath, b)
+			return err
+		}},
 		{headPath, slices.Concat(slot, slot), func(b []byte) error {
-			_, err := parseHead(headPath, b)
+			_, _, err := parseHead(headPath, b)
 			return err
 		}},
 	} {
@@ -604,5 +626,277 @@ func TestNewerVersion(t *testing.T) {
 				checkVersion(t, c.parse(b), c.path, v)
 			}
 		}
+	}
+}
+
+// versionSentence is the text of the VersionError of a file of the version v in a program of the version prog.
+func versionSentence(path string, prog, v uint32) string {
+	if v > prog {
+		return fmt.Sprintf("%s: format version %d, newer than this program knows (%d)", path, v, prog)
+	}
+	return fmt.Sprintf("%s: format version %d, older than this program reads (%d and %d)", path, v, prog-1, prog)
+}
+
+// checkVersionText checks the VersionError of a file of the version v in a program of the version prog.
+func checkVersionText(t *testing.T, err error, path string, prog, v uint32) {
+	t.Helper()
+	checkVersion(t, err, path, v)
+	if got, want := err.Error(), versionSentence(path, prog, v); got != want {
+		t.Fatalf("error %q, want %q", got, want)
+	}
+}
+
+// TestVersionWindow checks, for programs of the versions 1, 2 and 3 and files of the versions 0 to 4, that a header of
+// the version before the program's and of the program's is read, and gives its version; that the version 0 is damage;
+// and that any other version is refused as such before the size, the magic and the CRC are looked at.
+func TestVersionWindow(t *testing.T) {
+	body := testBody(100)
+	kinds := []struct {
+		name  string
+		path  string
+		file  []byte
+		hdr   int
+		crc   bool
+		parse func(b []byte) (uint32, []byte, error)
+	}{
+		{"segment", segPath, appendSegHeader(nil, segHeader{gen: 1, index: 2, firstSeq: 3, salt: 4}), segHeaderSize, true,
+			func(b []byte) (uint32, []byte, error) {
+				h, err := parseSegHeader(segPath, b, 1, 2)
+				return h.version, appendSegHeader(nil, h), err
+			}},
+		{"object", objPath, appendObjHeader(nil, 1), objHeaderSize, false, func(b []byte) (uint32, []byte, error) {
+			v, err := parseObjHeader(objPath, b)
+			return v, appendObjHeader(nil, v), err
+		}},
+		{"checkpoint", ckpPath, rawCkp(ckpHeader{gen: 1, seq: 1, seg: 1, off: 64}, body), ckpHeaderSize, true,
+			func(b []byte) (uint32, []byte, error) {
+				h, _, err := parseCheckpoint(ckpPath, b)
+				return h.version, appendCkpHeader(nil, h), err
+			}},
+	}
+	for prog := uint32(1); prog <= 3; prog++ {
+		t.Run(fmt.Sprintf("program %d", prog), func(t *testing.T) {
+			withFormatVersion(t, prog)
+			for _, k := range kinds {
+				for v := range uint32(5) {
+					t.Run(fmt.Sprintf("%s version %d", k.name, v), func(t *testing.T) {
+						b := versioned(k.file, 0, v)
+						if k.crc {
+							b = signed(b, 0)
+						}
+						got, again, err := k.parse(b)
+						switch {
+						case v == 0:
+							checkCorrupt(t, err, k.path, -1, "bad format version 0")
+						case inWindow(prog, v):
+							if err != nil || got != v || !bytes.Equal(again, b[:k.hdr]) {
+								t.Fatalf("version %d: %d, %v, encoded again %x", v, got, err, again)
+							}
+						default:
+							checkVersionText(t, err, k.path, prog, v)
+						}
+
+						// A version that is not read is refused before the size and the CRC, which it may have changed.
+						unsigned := slices.Clone(b)
+						unsigned[k.hdr-1] ^= 0xff
+						for _, c := range [][]byte{unsigned, append(slices.Clone(b), make([]byte, 64)...)} {
+							for n := range len(c) + 1 {
+								_, _, err := k.parse(c[:n])
+								switch {
+								case n < 12 || n < k.hdr && !refusedVersion(prog, v):
+									checkCorrupt(t, err, k.path, -1, "short file")
+								case v == 0:
+									checkCorrupt(t, err, k.path, -1, "bad format version 0")
+								case refusedVersion(prog, v):
+									checkVersionText(t, err, k.path, prog, v)
+								}
+							}
+						}
+					})
+				}
+			}
+
+			slot := headSlot{gen: 1, seg: 2, end: 128, seq: 5, crc: 9}
+			for v0 := range uint32(5) {
+				for v1 := range uint32(5) {
+					for _, counters := range [][2]uint64{{6, 7}, {8, 7}} {
+						s0, s1 := slot, slot
+						s0.counter, s1.counter = counters[0], counters[1]
+						h := signed(signed(versioned(versioned(headBytes(s0, s1), 0, v0), headSlotSize, v1), 0), headSlotSize)
+						name := fmt.Sprintf("head versions %d and %d, counters %v", v0, v1, counters)
+						t.Run(name, func(t *testing.T) {
+							got, older, err := parseHead(headPath, h)
+							switch {
+							case refusedVersion(prog, v0):
+								checkVersionText(t, err, headPath, prog, v0)
+							case refusedVersion(prog, v1):
+								checkVersionText(t, err, headPath, prog, v1)
+							case v0 == 0 && v1 == 0:
+								checkCorrupt(t, err, headPath, -1, "no valid slot")
+							default:
+								// A slot of the version 0 is not valid.
+								i := 0
+								if v0 == 0 || v1 != 0 && counters[1] > counters[0] {
+									i = 1
+								}
+								if err != nil || got.version != [2]uint32{v0, v1}[i] ||
+									!bytes.Equal(appendHeadSlot(nil, got), h[i*headSlotSize:][:headSlotSize]) {
+									t.Fatalf("slot %d is taken: %+v, %v", i, got, err)
+								}
+							}
+							// It says whether a slot has the version before the program's.
+							before := func(v uint32) bool { return inWindow(prog, v) && v != prog }
+							if want := before(v0) || before(v1); !refusedVersion(prog, v0) && !refusedVersion(prog, v1) && older != want {
+								t.Errorf("parseHead reports %v, want %v", older, want)
+							}
+							for _, n := range []int{0, 11, 12, 64, 75, 76, 127, 129} {
+								c := append(slices.Clone(h), 0)[:n]
+								_, _, err := parseHead(headPath, c)
+								switch {
+								case n >= 12 && refusedVersion(prog, v0):
+									checkVersionText(t, err, headPath, prog, v0)
+								case n >= headSlotSize+12 && refusedVersion(prog, v1):
+									checkVersionText(t, err, headPath, prog, v1)
+								default:
+									checkCorrupt(t, err, headPath, -1, fmt.Sprintf("has %d bytes, want 128", n))
+								}
+							}
+						})
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestStampedStore checks stampStore: a store of the version 1 with every header stamped with 2 is a store of the
+// version 2, which the program of that version reads and the program of the version 1 refuses, changing no file. The
+// program of the version 2 also reads the store of the version 1, and knows the version of its last segment.
+func TestStampedStore(t *testing.T) {
+	fsys, db := newSim(t, fuzzOptions)
+	for i := 1; i <= 8; i++ {
+		change(t, db, i)
+	}
+	want := inMemory(t, db)
+	closeDB(t, db)
+	v1 := copyFS(fsys)
+	stampStore(t, fsys, 2)
+	found := 0
+	fsys.Walk(func(p string, _ []byte) {
+		if magic, _ := headerOffsets(p); magic != "" {
+			found++
+			if got := fileVersion(t, fsys, p); got != 2 {
+				t.Errorf("%s has the version %d", p, got)
+			}
+		}
+	})
+	if found < 4 {
+		t.Fatalf("%d engine files", found)
+	}
+
+	t.Run("program 1", func(t *testing.T) {
+		before := fileMap(fsys)
+		_, err := Open(fsys, fuzzOptions)
+		var ve *VersionError
+		if !errors.As(err, &ve) || ve.Version != 2 || ve.Known != 1 {
+			t.Fatalf("Open: %v", err)
+		}
+		checkFilesUnchanged(t, fsys, before)
+	})
+	t.Run("program 2", func(t *testing.T) {
+		withFormatVersion(t, 2)
+		for _, c := range []struct {
+			name         string
+			store        *simfs.FS
+			version      uint32
+			noCheckpoint bool
+		}{
+			{"version 2", fsys, 2, false},
+			{"version 2 without a checkpoint", fsys, 2, true},
+			{"version 1", v1, 1, false},
+			{"version 1 without a checkpoint", v1, 1, true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				store := copyFS(c.store)
+				if c.noCheckpoint {
+					dropCheckpoint(t, store)
+				}
+				open := func(fsys *simfs.FS) *DB {
+					rd, err := OpenReader(fsys, Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = rd.Close() })
+					return rd
+				}
+				alone := open(copyFS(store))
+				again := reopen(t, store, fuzzOptions)
+				beside := open(store) // reads only what the head of the writer names
+				for what, got := range map[string]*DB{"writer": again, "reader": alone, "reader beside the writer": beside} {
+					if s := inMemory(t, got); s != want {
+						t.Errorf("%s after Open:\n%s\nwant\n%s", what, s, want)
+					}
+				}
+				if got := []uint32{again.seg.version, alone.rd.tail.version, beside.rd.tail.version}; slices.Max(got) != c.version ||
+					slices.Min(got) != c.version {
+					t.Errorf("the last segment has the version %v for the writer and the readers, want %d", got, c.version)
+				}
+			})
+		}
+	})
+}
+
+// TestWritersWriteTheVersion checks that every file that the engine writes has the version of the program: those that
+// Create makes, and those that Update, compaction, Checkpoint, Close and Backup add or write again.
+func TestWritersWriteTheVersion(t *testing.T) {
+	withBaseBytes(t, 300)
+	for _, prog := range []uint32{1, 2} {
+		t.Run(fmt.Sprintf("program %d", prog), func(t *testing.T) {
+			withFormatVersion(t, prog)
+			fsys, db := newSim(t, fuzzOptions)
+			for i := 1; i <= 8; i++ {
+				change(t, db, i)
+				if i == 5 {
+					if err := compactDB(db, Rewrite{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := db.Checkpoint(); err != nil {
+				t.Fatal(err)
+			}
+			backup := simfs.New("/backup")
+			if _, err := Backup(context.Background(), fsys, backup, nil); err != nil {
+				t.Fatal(err)
+			}
+			want := inMemory(t, db)
+			closeDB(t, db)
+			for name, store := range map[string]*simfs.FS{"store": fsys, "backup": backup} {
+				found := map[string]int{}
+				store.Walk(func(p string, _ []byte) {
+					magic, _ := headerOffsets(p)
+					if magic == "" {
+						return
+					}
+					found[magic]++
+					if got := fileVersion(t, store, p); got != prog {
+						t.Errorf("%s: %s has the version %d, want %d", name, p, got, prog)
+					}
+				})
+				for _, magic := range []string{segMagic, headMagic, ckpMagic, objMagic} {
+					if found[magic] == 0 {
+						t.Errorf("%s has no file that starts with %s", name, magic)
+					}
+				}
+				again, err := Open(store, fuzzOptions)
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if got := inMemory(t, again); got != want {
+					t.Errorf("%s after Open:\n%s\nwant\n%s", name, got, want)
+				}
+				closeDB(t, again)
+			}
+		})
 	}
 }

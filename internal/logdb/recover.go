@@ -66,15 +66,24 @@ func entryError(p string, err error, dir bool) error {
 }
 
 func checkType(p string, mode fs.FileMode, dir bool) error {
-	switch {
-	case mode&fs.ModeSymlink != 0:
-		return fmt.Errorf("%s: symbolic links are not allowed", p)
-	case dir && !mode.IsDir():
-		return fmt.Errorf("%s: must be a directory", p)
-	case !dir && !mode.IsRegular():
-		return fmt.Errorf("%s: must be a regular file", p)
+	if reason := typeProblem(mode, dir); reason != "" {
+		return fmt.Errorf("%s: %s", p, reason)
 	}
 	return nil
+}
+
+// typeProblem says why a file of the mode mode is not the directory, or the regular file, that the engine wants, or
+// returns "".
+func typeProblem(mode fs.FileMode, dir bool) string {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		return "symbolic links are not allowed"
+	case dir && !mode.IsDir():
+		return "must be a directory"
+	case !dir && !mode.IsRegular():
+		return "must be a regular file"
+	}
+	return ""
 }
 
 // segFile is a segment in log/.
@@ -335,9 +344,33 @@ func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 		r.info.Checkpoint = "used"
 	}
 	slices.Reverse(r.info.IgnoredGenerations)
+	if err := checkFirstSegment(fsys, r.st.gen); err != nil {
+		return nil, err
+	}
 	r.st.segments = r.seg.index.count()
 	r.info.Generation, r.info.Seq = uint64(r.st.gen), uint64(r.st.seq)
 	return r, nil
+}
+
+// checkFirstSegment returns the VersionError of the header of segment 1 of the generation gen, which recovery chose, or
+// nil. Damage of the header, or of the file, is for the scan and for Verify, Check and Salvage to report, but a read
+// that fails fails Open, as any read does. A checkpoint lets recovery skip the segments before its own, and the version
+// of segment 1 bounds the others: versions never decrease within a generation, and no object file of it is older than
+// segment 1. So a version that is not read stops here, before anything is written.
+func checkFirstSegment(fsys vfs.FS, gen genNum) error {
+	name := segName(gen, 1)
+	b, err := readPrefix(fsys, name, segHeaderSize)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, io.ErrUnexpectedEOF):
+		return nil
+	case err != nil:
+		return err
+	}
+	var ve *VersionError
+	if _, err := parseSegHeader(path.Join(fsys.Name(), name), b, gen, 1); errors.As(err, &ve) {
+		return err
+	}
+	return nil
 }
 
 // recover replays the generation g, from the checkpoint ck if it is of g and pairs with the log, and reports whether
@@ -414,7 +447,8 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 			return false, headMismatch(fsys)
 		}
 		st.logBytes += int64(st.end)
-		seg := &segment{name: s.name, gen: g.gen, index: s.index, firstSeq: sh.firstSeq, salt: sh.salt, end: st.end, records: 1}
+		seg := &segment{name: s.name, version: sh.version, gen: g.gen, index: s.index, firstSeq: sh.firstSeq, salt: sh.salt,
+			end: st.end, records: 1}
 		r.use(fsys, replayed{complete: true, st: st, seg: seg, cut: -1}, sc)
 		return true, nil
 	}
@@ -430,9 +464,9 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 }
 
 // pairs checks the checkpoint ck against b, the bytes of the segment of its record from its start: it pairs if the
-// segment has a valid header, which a newer version fails, and, at the offset of ck, a valid frame of a commit, or of a
-// base-end, with the sequence number and the CRC that ck names. It returns the header and the length of that frame,
-// or 0 if ck does not pair.
+// segment has a valid header, which a version that is not read fails, and, at the offset of ck, a valid frame of a
+// commit, or of a base-end, with the sequence number and the CRC that ck names. It returns the header and the length
+// of that frame, or 0 if ck does not pair.
 func (ck *checkpoint) pairs(p string, b []byte) (segHeader, int, error) {
 	h := ck.h
 	sh, err := parseSegHeader(p, b, h.gen, h.seg)
@@ -496,6 +530,7 @@ type scan struct {
 	read     readFunc
 	limit    *headSlot
 	baseOnly bool
+	tail     bool // g.segs[0] is a reader's tail, whose header was valid: it is never a torn new segment
 }
 
 // replayed is what a scan has found in a generation.
@@ -550,7 +585,8 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 		}
 		h, err = parseSegHeader(p, b, sc.g.gen, s.index)
 		var ce *CorruptError
-		if sc.limit == nil && last && errors.As(err, &ce) && allZero(b[min(len(b), segHeaderSize):]) && (s.index > 1 || q.base) {
+		if sc.limit == nil && last && (!sc.tail || i != 0) && errors.As(err, &ce) && allZero(b[min(len(b), segHeaderSize):]) &&
+			(s.index > 1 || q.base) {
 			// A crash while the segment was begun: no record was in it.
 			out.remove = s.name
 			return nil
@@ -569,7 +605,7 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 	case end >= 0:
 		b = b[:max(0, min(segOff(len(b)), end-off))]
 	}
-	seg.firstSeq, seg.salt = h.firstSeq, h.salt
+	seg.version, seg.firstSeq, seg.salt = h.version, h.firstSeq, h.salt
 	from, applied := off, false
 	for off < from+segOff(len(b)) && !sc.ended() {
 		fb := b[off-from:]
@@ -649,15 +685,15 @@ func (r *recovery) openFiles(fsys vfs.FS) error {
 	if r.head.f, err = fsys.OpenFile("head", os.O_RDWR, 0); err != nil {
 		return err
 	}
-	s, err := readHead(r.head.f, path.Join(fsys.Name(), "head"))
+	s, older, err := readHead(r.head.f, path.Join(fsys.Name(), "head"))
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
-		r.head.bad = true // head is only for the readers: it is written again
+		r.head.both = true // head is only for the readers: it is written again
 	case err != nil:
 		return err
 	default:
-		r.head.counter = s.counter + 1
+		r.head.counter, r.head.both = s.counter+1, older
 	}
 	return nil
 }

@@ -3,9 +3,13 @@ package logdb
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
@@ -14,6 +18,7 @@ import (
 type segment struct {
 	f        vfs.File
 	name     string // in the engine's directory
+	version  uint32 // of its header
 	gen      genNum
 	index    segNum
 	firstSeq seqNum
@@ -65,13 +70,13 @@ func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*seg
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
 	}
-	s := &segment{name: segName(gen, index), gen: gen, index: index, firstSeq: firstSeq,
+	s := &segment{name: segName(gen, index), version: currentVersion(), gen: gen, index: index, firstSeq: firstSeq,
 		salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
 	f, err := fsys.OpenFile(s.name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	h := segHeader{gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
+	h := segHeader{version: s.version, gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
 	if err := writeAt(f, appendSegHeader(nil, h), 0); err != nil {
 		_ = f.Close()
 		_ = fsys.Remove(s.name)
@@ -79,6 +84,82 @@ func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*seg
 	}
 	s.f = f
 	return s, nil
+}
+
+// baseVersion returns the version of the first segment of the generation gen, which the compaction or Create that made
+// the generation wrote after it had written every file of an object that it keeps as that version, or failed: no file of
+// an object of the generation is older than this.
+func (db *DB) baseVersion(gen genNum) (uint32, error) {
+	b, err := db.handles.readPrefix(gen, 1, segHeaderSize)
+	if err != nil {
+		return 0, err
+	}
+	h, err := parseSegHeader(path.Join(db.fsys.Name(), segName(gen, 1)), b, gen, 1)
+	return h.version, err
+}
+
+// tempSegmentPrefix starts the name of the temporary file of replaceSegment, which is in the directory of the store:
+// log/ has only segments.
+const tempSegmentPrefix = ".tmp-segment-"
+
+// replaceSegment replaces the last segment, which is of an older version and has no record, by one of this program's
+// version under the same name, with the same generation, index and first sequence number and a new salt. The new one is
+// written, synced and renamed into place, never written in place: a torn header of segment 1 of generation 1 is damage
+// that Open refuses. The old file stays open for the Views that read it.
+func (db *DB) replaceSegment() error {
+	old := db.seg
+	var salt [8]byte
+	if _, err := rand.Read(salt[:]); err != nil {
+		return err
+	}
+	seg := &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
+		salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
+	f, tmp, err := createTempSegment(db.fsys)
+	if err != nil {
+		return err
+	}
+	seg.f = f
+	h := segHeader{version: seg.version, gen: seg.gen, index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt}
+	if err := writeAt(f, appendSegHeader(nil, h), 0); err != nil {
+		_ = f.Close()
+		_ = db.fsys.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return db.fail(err)
+	}
+	if err := db.fsys.Rename(tmp, seg.name); err != nil {
+		_ = f.Close()
+		_ = db.fsys.Remove(tmp)
+		return err
+	}
+	db.handles.replace(seg.gen, seg.index, f)
+	db.seg = seg
+	if err := db.fsys.SyncDir("log"); err != nil {
+		return db.fail(err)
+	}
+	if err := db.fsys.SyncDir("."); err != nil {
+		return db.fail(err)
+	}
+	return nil
+}
+
+// createTempSegment makes the file in which replaceSegment writes a segment, which the writer reads and truncates too.
+func createTempSegment(fsys vfs.FS) (vfs.File, string, error) {
+	var err error
+	for range 10 {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, "", err
+		}
+		name := tempSegmentPrefix + hex.EncodeToString(b[:])
+		var f vfs.File
+		if f, err = fsys.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600); !errors.Is(err, fs.ErrExist) {
+			return f, name, err
+		}
+	}
+	return nil, "", err
 }
 
 // append writes frame after the last record of s, with one WriteAt.

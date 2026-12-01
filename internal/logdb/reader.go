@@ -22,6 +22,7 @@ type reader struct {
 // tail is where a reader goes on reading the log: in the segment index, whose header it has checked, after end, the
 // end of the records that it has read there (64 if none). before is the size of the segments before it.
 type tail struct {
+	version  uint32
 	index    segNum
 	firstSeq seqNum
 	salt     uint64
@@ -30,7 +31,8 @@ type tail struct {
 }
 
 func tailOf(seg *segment, st *state) tail {
-	return tail{index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt, end: seg.end, before: st.logBytes - int64(seg.end)}
+	return tail{version: seg.version, index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt, end: seg.end,
+		before: st.logBytes - int64(seg.end)}
 }
 
 // OpenReader opens the store in fsys to read it, in a process other than its writer, which may run or not. Its Views
@@ -231,8 +233,20 @@ func (rd *reader) scan(db *DB, cur *state, g generation, lim *headSlot) (*state,
 			}
 			return readFrom(f, path.Join(db.fsys.Name(), s.name), off, end, true)
 		}}
-	h := segHeader{gen: cur.gen, index: rd.tail.index, firstSeq: rd.tail.firstSeq, salt: rd.tail.salt}
-	out, err := sc.run(0, h, rd.tail.end, nil)
+	h := segHeader{version: rd.tail.version, gen: cur.gen, index: rd.tail.index, firstSeq: rd.tail.firstSeq,
+		salt: rd.tail.salt}
+	off := rd.tail.end
+	var out replayed
+	var err error
+	if off == segHeaderSize {
+		var same bool
+		if same, err = rd.emptyTail(db, cur.gen); err == nil && !same {
+			h, off, sc.tail = segHeader{}, 0, true
+		}
+	}
+	if err == nil {
+		out, err = sc.run(0, h, off, nil)
+	}
 	keep := rd.tail.index
 	if err == nil {
 		keep = out.seg.index
@@ -247,6 +261,37 @@ func (rd *reader) scan(db *DB, cur *state, g generation, lim *headSlot) (*state,
 	}
 	next.segments = out.seg.index.count()
 	return &next, out, nil
+}
+
+// emptyTail reports whether the file of the tail, a segment in which the reader has read no record, is the one that the
+// reader has: the writer may have replaced it under its name (replaceSegment, which always gives it a new salt). The
+// handles keep the file that they have if it is, as a View may read it; if not, they take the new one, and the old one
+// stays open until they close. vfs has no file identity, so it compares the header; an error is the one that the scan
+// of that header gives. Head names a record of the replaced segment only after the replacement, so a reader that reads
+// beside a writer finds the new file before it reads the record.
+func (rd *reader) emptyTail(db *DB, gen genNum) (bool, error) {
+	name := segName(gen, rd.tail.index)
+	p := path.Join(db.fsys.Name(), name)
+	f, err := db.fsys.Open(name)
+	if err != nil {
+		return false, entryError(p, err, false)
+	}
+	b, err := readFrom(f, p, 0, segHeaderSize, true)
+	var h segHeader
+	if err == nil {
+		h, err = parseSegHeader(p, b, gen, rd.tail.index)
+	}
+	if err != nil {
+		_ = f.Close()
+		return false, err
+	}
+	same := h.version == rd.tail.version && h.salt == rd.tail.salt && h.firstSeq == rd.tail.firstSeq
+	if same {
+		_ = f.Close()
+	} else {
+		db.handles.replace(gen, rd.tail.index, f)
+	}
+	return same, nil
 }
 
 // publish makes next, the state that a scan has found, what Views see, unless the scan has found nothing new, and goes

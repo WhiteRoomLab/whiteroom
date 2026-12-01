@@ -16,6 +16,7 @@ type handles struct {
 	fsys   vfs.FS
 	mu     sync.Mutex
 	files  map[segID]*handle // nil once closed
+	old    []vfs.File        // the files that replace has left; closed with the others
 	views  int               // that run
 	closed bool              // by Close
 }
@@ -62,6 +63,18 @@ func (h *handles) add(gen genNum, index segNum, f vfs.File) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.files[segID{gen, index}] = &handle{f: f}
+}
+
+// replace makes f the file of the segment index of generation gen, which the writer has replaced under its name. The
+// file that it had stays open, for the Views that read it.
+func (h *handles) replace(gen genNum, index segNum, f vfs.File) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id := segID{gen, index}
+	if e := h.files[id]; e != nil {
+		h.old = append(h.old, e.f)
+	}
+	h.files[id] = &handle{f: f}
 }
 
 // read returns the size bytes at off of the segment index of generation gen. It allocates them only if the file has
@@ -170,6 +183,9 @@ func (h *handles) closeFiles() error {
 	for _, e := range h.files {
 		errs = append(errs, e.f.Close())
 	}
-	h.files = nil
+	for _, f := range h.old {
+		errs = append(errs, f.Close())
+	}
+	h.files, h.old = nil, nil
 	return errors.Join(errs...)
 }

@@ -66,7 +66,7 @@ func checkpointOp(op simfs.Op) bool {
 // of the base-end of a compaction (concept section 3.5). Not that of a checkpoint, or of the sync of head, which only
 // Close makes.
 func stopsStore(c *cleanRun, op simfs.Op, f namedFault) bool {
-	if end, ok := c.hooks["compact:base-end"]; ok && op.N == end-1 || len(f.faults) > 1 {
+	if slices.ContainsFunc(c.ends, func(end int) bool { return op.N == end-1 }) || len(f.faults) > 1 {
 		return true // the WriteAt of the base-end, whose Sync is end; or a failed undo
 	}
 	switch op.Kind {

@@ -46,7 +46,7 @@ func (ck *checkpoint) notInLog(fsys vfs.FS) error {
 
 // readCheckpoint reads the file checkpoint of the store in fsys. If it is missing or damaged, it returns nil and why:
 // "none" or "damaged: " and the reason. A crash cannot damage it, as it is renamed into place after its Sync, and the
-// log has everything that it has, so a damaged checkpoint is not used. A newer version fails.
+// log has everything that it has, so a damaged checkpoint is not used. A version that is not read fails.
 func readCheckpoint(fsys vfs.FS) (*checkpoint, string, error) {
 	p := path.Join(fsys.Name(), "checkpoint")
 	info, err := fsys.Lstat("checkpoint")
@@ -321,7 +321,8 @@ func writeCheckpoint(f vfs.File, st *state) error {
 	if err := w.w.Flush(); err != nil {
 		return err
 	}
-	h := ckpHeader{gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC, bodyLen: w.n, bodyCRC: w.crc}
+	h := ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
+		bodyLen: w.n, bodyCRC: w.crc}
 	if err := writeAt(f, appendCkpHeader(nil, h), 0); err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -131,31 +132,107 @@ func (db *DB) readObject(gen genNum, hash [32]byte, loc objLoc) ([]byte, error) 
 
 // readObjectFile reads the file of the object hash, which must have a valid header and size bytes after it.
 func (db *DB) readObjectFile(hash [32]byte, size int64) ([]byte, error) {
+	data, _, err := db.readObjectFileVersion(hash, size)
+	return data, err
+}
+
+// readObjectFileVersion is readObjectFile that also returns the version in the header.
+func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, error) {
 	name := objName(hash)
 	p := path.Join(db.fsys.Name(), name)
 	info, err := lstatEntry(db.fsys, name, false)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if want := fromInt64(size) + objHeaderSize; fromInt64(info.Size()) != want {
-		return nil, corruptFile(p, fmt.Sprintf("has %d bytes, want %d", info.Size(), want))
+		return nil, 0, corruptFile(p, fmt.Sprintf("has %d bytes, want %d", info.Size(), want))
 	}
 	if info.Size() > math.MaxInt {
-		return nil, fmt.Errorf("%s: too large to read", p)
+		return nil, 0, fmt.Errorf("%s: too large to read", p)
 	}
 	f, err := db.fsys.Open(name)
 	if err != nil {
-		return nil, entryError(p, err, false)
+		return nil, 0, entryError(p, err, false)
 	}
 	defer func() { _ = f.Close() }()
 	b := make([]byte, info.Size())
 	if err := readAt(f, b, 0, p); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if err := parseObjHeader(p, b); err != nil {
-		return nil, err
+	v, err := parseObjHeader(p, b)
+	if err != nil {
+		return nil, 0, err
 	}
-	return b[objHeaderSize:], nil
+	return b[objHeaderSize:], v, nil
+}
+
+// previousObjectFile reads the file of the object hash for the pass of a compaction. It returns its data, which has the
+// hash, and true if the file is of the version before this program's and is to be written again; nil and false if it
+// is of this program's version, which it reads no further. Any other file is an error, with only paths, hashes and
+// numbers in it, so that the daemon sends it on: an error of the OS as it is, a missing file as the engine says it,
+// damage as a *CorruptError of the file, which a repair drops, and a version that is not read as a *VersionError. It
+// checks what Salvage checks of a file, so that a repair meets only files that it has read whole.
+func (db *DB) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, error) {
+	name := objName(hash)
+	p := path.Join(db.fsys.Name(), name)
+	info, err := db.fsys.Lstat(name)
+	if err != nil {
+		return nil, false, passError(p, err)
+	}
+	if reason := typeProblem(info.Mode(), false); reason != "" {
+		return nil, false, droppedFile(p, reason)
+	}
+	f, err := db.fsys.Open(name)
+	if err != nil {
+		return nil, false, passError(p, err)
+	}
+	defer func() { _ = f.Close() }()
+	var head [objHeaderSize]byte
+	n, err := f.ReadAt(head[:], 0)
+	if n < len(head) && err != nil && !errors.Is(err, io.EOF) {
+		return nil, false, err
+	}
+	v, err := parseObjHeader(p, head[:n])
+	var ce *CorruptError
+	switch {
+	case errors.As(err, &ce):
+		return nil, false, droppedFile(p, ce.Reason)
+	case err != nil:
+		return nil, false, err
+	case v == currentVersion():
+		return nil, false, nil
+	}
+	if want := fromInt64(size) + objHeaderSize; fromInt64(info.Size()) != want {
+		return nil, false, droppedFile(p, fmt.Sprintf("has %d bytes, want %d", info.Size(), want))
+	}
+	if info.Size() > math.MaxInt {
+		return nil, false, droppedFile(p, "too large to read")
+	}
+	data := make([]byte, info.Size()-objHeaderSize)
+	if n, err := f.ReadAt(data, objHeaderSize); n < len(data) {
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, false, err
+		}
+		return nil, false, droppedFile(p, "short file")
+	}
+	if got := sha256.Sum256(data); got != hash {
+		return nil, false, droppedFile(p, fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:]))
+	}
+	return data, true, nil
+}
+
+// passError returns err, of looking up the file at path p, or of opening it, for the pass of a compaction: a missing
+// file is the engine's sentence, an error of the OS stays an *fs.PathError.
+func passError(p string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s: missing file", p)
+	}
+	return err
+}
+
+// droppedFile is the damage of the file of an object at path p, which a repair drops.
+func droppedFile(p, reason string) error {
+	return corruptFile(p, reason+"; a repair drops it")
 }
 
 // createTemp creates a new file, whose name is prefix and 16 random hex digits, and returns it with its name.

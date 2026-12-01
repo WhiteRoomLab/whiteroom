@@ -7,7 +7,7 @@ import (
 	"math"
 )
 
-// The files of the engine start with these magics, followed by formatVersion.
+// The files of the engine start with these magics, followed by the format version.
 const (
 	segMagic  = "whrm-log"
 	ckpMagic  = "whrm-ckp"
@@ -98,20 +98,56 @@ func allZero(b []byte) bool {
 	return true
 }
 
-// newer refuses b if it starts with magic and a version newer than formatVersion, whatever follows: a newer version
-// may change everything after its version, the size too.
-func newer(path string, b []byte, magic string) error {
+// formatOverride is 0, or the version that a test has made this program's own; forbidigo keeps it to tests.
+var formatOverride uint32
+
+// SetFormatVersion makes v the version of this program, which writes it and reads it and the one before, until restore
+// is called. It is for the tests of other packages, which forbidigo keeps it to: they must not run in parallel with a
+// test that opens a store, and must call restore after every store that they have opened is closed.
+//
+//nolint:forbidigo // the one place that writes formatOverride: tests call it
+func SetFormatVersion(v uint32) (restore func()) {
+	old := formatOverride
+	formatOverride = v
+	return func() { formatOverride = old }
+}
+
+// currentVersion is the version that this program writes, and reads with the one before it.
+func currentVersion() uint32 {
+	if v := formatOverride; v != 0 { //nolint:forbidigo // the one place that reads it: tests set it
+		return v
+	}
+	return formatVersion
+}
+
+// oldestVersion is the oldest version that this program reads.
+func oldestVersion() uint32 {
+	return max(1, currentVersion()-1)
+}
+
+// versionOf returns v, or the version of this program if v is 0, which a header made without one has.
+func versionOf(v uint32) uint32 {
+	if v == 0 {
+		return currentVersion()
+	}
+	return v
+}
+
+// unreadable refuses b if it starts with magic and a version, other than 0, that this program does not read, whatever
+// follows: another version may change everything after its version, the size too.
+func unreadable(path string, b []byte, magic string) error {
 	if len(b) >= 12 && string(b[:8]) == magic {
-		if v := binary.LittleEndian.Uint32(b[8:]); v > formatVersion {
-			return &VersionError{Path: path, Version: v, Known: formatVersion}
+		if v := binary.LittleEndian.Uint32(b[8:]); v != 0 && (v > currentVersion() || v < oldestVersion()) {
+			return &VersionError{Path: path, Version: v, Known: currentVersion()}
 		}
 	}
 	return nil
 }
 
-// checkStart checks what comes before the CRC of a header: a newer version, the size, the magic and the version.
+// checkStart checks what comes before the CRC of a header: a version that is not read, the size, the magic and the
+// version.
 func checkStart(path string, b []byte, size int, magic, what string) error {
-	if err := newer(path, b, magic); err != nil {
+	if err := unreadable(path, b, magic); err != nil {
 		return err
 	}
 	if len(b) < size {
@@ -120,7 +156,7 @@ func checkStart(path string, b []byte, size int, magic, what string) error {
 	if string(b[:8]) != magic {
 		return corruptFile(path, "not "+what+" of whiteroom's log")
 	}
-	if v := binary.LittleEndian.Uint32(b[8:]); v != formatVersion {
+	if v := binary.LittleEndian.Uint32(b[8:]); v < oldestVersion() || v > currentVersion() {
 		return corruptFile(path, fmt.Sprintf("bad format version %d", v))
 	}
 	return nil
@@ -144,6 +180,7 @@ func envelopeReason(env envKind) string {
 // segHeader is the header of a segment: the segment index of generation gen, whose first record has the sequence
 // number firstSeq. salt is in the CRC of every record of the segment.
 type segHeader struct {
+	version  uint32
 	gen      genNum
 	index    segNum
 	firstSeq seqNum
@@ -153,7 +190,7 @@ type segHeader struct {
 func appendSegHeader(dst []byte, h segHeader) []byte {
 	start := len(dst)
 	dst = append(dst, segMagic...)
-	dst = binary.LittleEndian.AppendUint32(dst, formatVersion)
+	dst = binary.LittleEndian.AppendUint32(dst, versionOf(h.version))
 	dst = binary.LittleEndian.AppendUint32(dst, segHeaderSize)
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(h.gen))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(h.index))
@@ -179,6 +216,7 @@ func parseSegHeader(path string, b []byte, gen genNum, index segNum) (segHeader,
 		return segHeader{}, corruptFile(path, "nonzero reserved bytes")
 	}
 	h := segHeader{
+		version:  binary.LittleEndian.Uint32(b[8:]),
 		gen:      genNum(binary.LittleEndian.Uint64(b[16:])),
 		index:    segNum(binary.LittleEndian.Uint64(b[24:])),
 		firstSeq: seqNum(binary.LittleEndian.Uint64(b[32:])),
@@ -246,6 +284,7 @@ func parseFrame(b []byte, salt uint64) (body []byte, n int, reason string) {
 // headSlot is a slot of the file head: the durable end of the log after the head update numbered counter, in the
 // slot counter%2. crc is the CRC (the frame's) of the record that ends at end, or 0 if there is none.
 type headSlot struct {
+	version uint32
 	counter uint64
 	gen     genNum
 	seg     segNum
@@ -257,7 +296,7 @@ type headSlot struct {
 func appendHeadSlot(dst []byte, s headSlot) []byte {
 	start := len(dst)
 	dst = append(dst, headMagic...)
-	dst = binary.LittleEndian.AppendUint32(dst, formatVersion)
+	dst = binary.LittleEndian.AppendUint32(dst, versionOf(s.version))
 	dst = binary.LittleEndian.AppendUint32(dst, 0)
 	dst = binary.LittleEndian.AppendUint64(dst, s.counter)
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(s.gen))
@@ -280,6 +319,7 @@ func parseHeadSlot(path string, b []byte, i int) (headSlot, error) {
 		return headSlot{}, corruptFile(path, "nonzero reserved bytes")
 	}
 	s := headSlot{
+		version: binary.LittleEndian.Uint32(b[8:]),
 		counter: binary.LittleEndian.Uint64(b[16:]),
 		gen:     genNum(binary.LittleEndian.Uint64(b[24:])),
 		seg:     segNum(binary.LittleEndian.Uint64(b[32:])),
@@ -295,16 +335,23 @@ func parseHeadSlot(path string, b []byte, i int) (headSlot, error) {
 	return s, nil
 }
 
-// parseHead returns the valid slot with the larger counter of the file head at path, whose content is b. A slot of a
-// newer version makes it fail, whatever the other slot holds.
-func parseHead(path string, b []byte) (headSlot, error) {
+// parseHead returns the valid slot with the larger counter of the file head at path, whose content is b, and whether
+// a slot that has the magic of head is of the version before this program's. A slot of a version that this program does
+// not read makes it fail, whatever the other slot holds.
+func parseHead(path string, b []byte) (headSlot, bool, error) {
+	older := false
 	for i := 0; i < min(len(b), headSize); i += headSlotSize {
-		if err := newer(path, b[i:], headMagic); err != nil {
-			return headSlot{}, err
+		if err := unreadable(path, b[i:], headMagic); err != nil {
+			return headSlot{}, false, err
+		}
+		if s := b[i:]; len(s) >= 12 && string(s[:8]) == headMagic {
+			if v := binary.LittleEndian.Uint32(s[8:]); v != 0 && v != currentVersion() {
+				older = true
+			}
 		}
 	}
 	if len(b) != headSize {
-		return headSlot{}, corruptFile(path, fmt.Sprintf("has %d bytes, want %d", len(b), headSize))
+		return headSlot{}, older, corruptFile(path, fmt.Sprintf("has %d bytes, want %d", len(b), headSize))
 	}
 	var slots []headSlot
 	for i := range 2 {
@@ -314,39 +361,40 @@ func parseHead(path string, b []byte) (headSlot, error) {
 	}
 	switch len(slots) {
 	case 0:
-		return headSlot{}, corruptFile(path, "no valid slot")
+		return headSlot{}, older, corruptFile(path, "no valid slot")
 	case 2:
 		if slots[0].counter < slots[1].counter {
-			return slots[1], nil
+			return slots[1], older, nil
 		}
 	}
-	return slots[0], nil
+	return slots[0], older, nil
 }
 
-func appendObjHeader(dst []byte) []byte {
+func appendObjHeader(dst []byte, version uint32) []byte {
 	dst = append(dst, objMagic...)
-	dst = binary.LittleEndian.AppendUint32(dst, formatVersion)
+	dst = binary.LittleEndian.AppendUint32(dst, version)
 	return append(dst, byte(envPlain), 0, 0, 0)
 }
 
-// parseObjHeader checks the header at the start of b, the content of the object file at path. The size is for the
-// caller to check.
-func parseObjHeader(path string, b []byte) error {
+// parseObjHeader checks the header at the start of b, the content of the object file at path, and returns its
+// version. The size is for the caller to check.
+func parseObjHeader(path string, b []byte) (uint32, error) {
 	if err := checkStart(path, b, objHeaderSize, objMagic, "an object"); err != nil {
-		return err
+		return 0, err
 	}
 	if r := envelopeReason(envKind(b[12])); r != "" {
-		return corruptFile(path, r)
+		return 0, corruptFile(path, r)
 	}
 	if !allZero(b[13:16]) {
-		return corruptFile(path, "nonzero reserved bytes")
+		return 0, corruptFile(path, "nonzero reserved bytes")
 	}
-	return nil
+	return binary.LittleEndian.Uint32(b[8:]), nil
 }
 
 // ckpHeader is the header of a checkpoint: the state after the record seq of generation gen, whose frame is at off in
 // the segment seg and has the CRC recCRC, in a body of bodyLen bytes with the CRC bodyCRC.
 type ckpHeader struct {
+	version uint32
 	gen     genNum
 	seq     seqNum
 	seg     segNum
@@ -359,7 +407,7 @@ type ckpHeader struct {
 func appendCkpHeader(dst []byte, h ckpHeader) []byte {
 	start := len(dst)
 	dst = append(dst, ckpMagic...)
-	dst = binary.LittleEndian.AppendUint32(dst, formatVersion)
+	dst = binary.LittleEndian.AppendUint32(dst, versionOf(h.version))
 	dst = binary.LittleEndian.AppendUint32(dst, h.recCRC)
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(h.gen))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(h.seq))
@@ -379,6 +427,7 @@ func parseCkpHeader(path string, b []byte) (ckpHeader, error) {
 		return ckpHeader{}, corruptFile(path, "bad header CRC")
 	}
 	h := ckpHeader{
+		version: binary.LittleEndian.Uint32(b[8:]),
 		recCRC:  binary.LittleEndian.Uint32(b[12:]),
 		gen:     genNum(binary.LittleEndian.Uint64(b[16:])),
 		seq:     seqNum(binary.LittleEndian.Uint64(b[24:])),

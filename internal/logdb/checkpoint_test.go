@@ -123,7 +123,7 @@ func TestCheckpointLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := fileData(t, fsys, "checkpoint")
-	want := ckpHeader{gen: 1, seq: 1, seg: 1, off: segHeaderSize, recCRC: crcAt(t, fsys, seg1, segHeaderSize),
+	want := ckpHeader{version: 1, gen: 1, seq: 1, seg: 1, off: segHeaderSize, recCRC: crcAt(t, fsys, seg1, segHeaderSize),
 		bodyLen: int64(len(b) - ckpHeaderSize), bodyCRC: crc32c(b[ckpHeaderSize:])}
 	if h := ckpOf(t, fsys); h != want {
 		t.Errorf("header %+v, want %+v", h, want)

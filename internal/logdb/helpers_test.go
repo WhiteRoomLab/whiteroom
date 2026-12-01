@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -337,9 +338,107 @@ func readHeadFile(t *testing.T, fsys vfs.FS) headSlot {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	s, err := readHead(f, path.Join(fsys.Name(), "head"))
+	s, _, err := readHead(f, path.Join(fsys.Name(), "head"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// setFormatVersion makes v the version of this program until the function that it returns is called. It is for loops
+// that change the version in each turn; withFormatVersion is for a test.
+func setFormatVersion(v uint32) (restore func()) {
+	return SetFormatVersion(v)
+}
+
+// withFormatVersion makes v the version of this program until the test ends. The test must not be parallel, and
+// calls it before it makes a store, so that the store is closed before the version is restored.
+func withFormatVersion(t *testing.T, v uint32) {
+	t.Helper()
+	t.Cleanup(setFormatVersion(v))
+}
+
+// headerOffsets returns the magic of the engine file name, a name in the store as Walk gives it, and the offsets of
+// its headers, or "" if name is not the name of one.
+func headerOffsets(name string) (string, []int) {
+	switch {
+	case name == "head":
+		return headMagic, []int{0, headSlotSize}
+	case name == "checkpoint":
+		return ckpMagic, []int{0}
+	case strings.HasPrefix(name, "log/"):
+		return segMagic, []int{0}
+	case strings.HasPrefix(name, "objects/") && len(path.Base(name)) == 64:
+		return objMagic, []int{0}
+	}
+	return "", nil
+}
+
+// stampVersion makes v the version in the headers of the engine file name of fsys, and signs them again, as a store of
+// a program of that version would have them. Nothing else of the file is changed.
+func stampVersion(t *testing.T, fsys vfs.FS, name string, v uint32) {
+	t.Helper()
+	magic, offs := headerOffsets(name)
+	b := slices.Clone(fileData(t, fsys, name))
+	n := 0
+	for _, off := range offs {
+		if len(b) < off+12 || string(b[off:off+8]) != magic {
+			continue
+		}
+		binary.LittleEndian.PutUint32(b[off+8:], v)
+		if magic != objMagic {
+			binary.LittleEndian.PutUint32(b[off+60:], crc32c(b[off:off+60]))
+		}
+		n++
+	}
+	if n == 0 {
+		t.Fatalf("%s has no header of the engine", name)
+	}
+	setFile(t, fsys, name, b)
+}
+
+// stampStore stamps every engine file of fsys with the version v.
+func stampStore(t *testing.T, fsys *simfs.FS, v uint32) {
+	t.Helper()
+	var names []string
+	fsys.Walk(func(p string, data []byte) {
+		if magic, _ := headerOffsets(p); magic != "" && len(data) >= 8 && string(data[:8]) == magic {
+			names = append(names, p)
+		}
+	})
+	for _, name := range names {
+		stampVersion(t, fsys, name, v)
+	}
+}
+
+// headVersions returns the versions of the two slots of head, or 0 for one without the magic.
+func headVersions(t *testing.T, fsys vfs.FS) [2]uint32 {
+	t.Helper()
+	b := fileData(t, fsys, "head")
+	var vs [2]uint32
+	for i := range vs {
+		if s := b[min(len(b), i*headSlotSize):]; len(s) >= 12 && string(s[:8]) == headMagic {
+			vs[i] = binary.LittleEndian.Uint32(s[8:])
+		}
+	}
+	return vs
+}
+
+// fileVersion returns the version in the header of the engine file name of fsys. Both slots of head must have the
+// same one: headVersions gives them.
+func fileVersion(t *testing.T, fsys vfs.FS, name string) uint32 {
+	t.Helper()
+	if name == "head" {
+		vs := headVersions(t, fsys)
+		if vs[0] != vs[1] {
+			t.Fatalf("the slots of head have the versions %d and %d", vs[0], vs[1])
+		}
+		return vs[0]
+	}
+	magic, _ := headerOffsets(name)
+	b := fileData(t, fsys, name)
+	if magic == "" || len(b) < 12 || string(b[:8]) != magic {
+		t.Fatalf("%s has no header of the engine", name)
+	}
+	return binary.LittleEndian.Uint32(b[8:])
 }

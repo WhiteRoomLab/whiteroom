@@ -241,7 +241,7 @@ func hasKey[K comparable, V any](m map[K]V, k K) bool {
 
 // compact returns the model after a compaction with r: the next generation, with what r keeps.
 func (m *model) compact(r Rewrite) *model {
-	if m.seq == 0 {
+	if m.seq == 0 && m.gen == 1 {
 		return m
 	}
 	n := m.clone()
@@ -565,10 +565,10 @@ func coverage(ops []simfs.Op, hooks []string) map[string]int {
 
 // cleanRun is what a run of a scenario without a crash or a fault has done.
 type cleanRun struct {
-	ops     []simfs.Op     // the counted operations, in their order: the operation n is at n-1
-	starts  []int          // the number of counted operations before each step
-	hooks   map[string]int // the number of counted operations before the last call of each hook point
-	written map[int]bool   // the numbers of the operations that wrote the record of a commit
+	ops     []simfs.Op   // the counted operations, in their order: the operation n is at n-1
+	starts  []int        // the number of counted operations before each step
+	ends    []int        // the number of counted operations before each call of the hook point compact:base-end
+	written map[int]bool // the numbers of the operations that wrote the record of a commit
 }
 
 // recordWrite reports whether the counted operation n wrote the record of a commit, after which the hook point
@@ -591,11 +591,13 @@ func (c *cleanRun) stepOf(n int) int {
 func runClean(t *testing.T, sc *scenario, base *simfs.FS, o Options, want *model) *cleanRun {
 	t.Helper()
 	fsys := copyFS(base)
-	c := &cleanRun{hooks: map[string]int{}, written: map[int]bool{}}
+	c := &cleanRun{written: map[int]bool{}}
 	var hooks []string
 	o.Hook = func(p string) error {
 		hooks = append(hooks, p)
-		c.hooks[p] = fsys.Counted()
+		if p == "compact:base-end" {
+			c.ends = append(c.ends, fsys.Counted())
+		}
 		if p == "update:written" {
 			c.written[fsys.Counted()] = true
 		}

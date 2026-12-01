@@ -11,14 +11,14 @@ import (
 type GCResult struct {
 	Segments int // of other generations
 	Objects  int // files of objects that the state does not have in files
-	Temps    int // temporary files of objects and of checkpoints
+	Temps    int // temporary files of objects, of checkpoints and of segments
 }
 
 // CollectGarbage removes the files that the state does not need: the segments of the other generations, which a
 // compaction that has failed or crashed leaves; the files of objects that the state does not have in files, which a
-// commit that failed after it wrote them, or a compaction that dropped them, leaves; and the temporary files of objects
-// and of checkpoints, which failed syncs and crashes leave. Names that the engine does not make stay. It waits for a
-// Compact that runs until ctx ends.
+// commit that failed after it wrote them, or a compaction that dropped them, leaves; and the temporary files of objects,
+// of checkpoints and of segments, which failed syncs and crashes leave. Names that the engine does not make stay. It
+// waits for a Compact that runs until ctx ends.
 func (m *Maintenance) CollectGarbage(ctx context.Context) (GCResult, error) {
 	db := m.db
 	if err := db.turn(ctx); err != nil {
@@ -114,7 +114,8 @@ func (db *DB) hasFile(st *state, h string) bool {
 	return ok && loc.placement == placeFile
 }
 
-// gcCheckpointTemps removes the temporary files of checkpoints, and then syncs the directory of the store.
+// gcCheckpointTemps removes the temporary files of checkpoints and of segments, which are in the directory of the store,
+// and then syncs it.
 func (db *DB) gcCheckpointTemps(ctx context.Context, res *GCResult) error {
 	entries, err := db.fsys.ReadDir(".")
 	if err != nil {
@@ -122,10 +123,12 @@ func (db *DB) gcCheckpointTemps(ctx context.Context, res *GCResult) error {
 	}
 	removed := false
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !strings.HasPrefix(e.Name(), ".tmp-checkpoint-") {
+		name := e.Name()
+		temp := strings.HasPrefix(name, ".tmp-checkpoint-") || strings.HasPrefix(name, tempSegmentPrefix)
+		if !e.Type().IsRegular() || !temp {
 			continue
 		}
-		if err := db.gcRemove(ctx, e.Name()); err != nil {
+		if err := db.gcRemove(ctx, name); err != nil {
 			return err
 		}
 		res.Temps++

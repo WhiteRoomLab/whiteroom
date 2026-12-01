@@ -86,10 +86,10 @@ var (
 const verifyDiffers = "the state in memory differs from the log"
 
 // safeText returns the text of err for a reply or a log line. It is the text of an error of the OS, of a damaged file
-// or of a file of a newer format, which name paths, sizes and offsets; of a sync that failed, the same for its cause; or
-// one of the sentences of the engine's Verify, whose detail, which may hold values of rows, is cut; or the sentence of
-// a file of the engine that is gone; or a sentence of the daemon's own (a refusal), or the end of a context. Any other
-// error becomes a fixed sentence.
+// or of a file of a format version that the engine does not read, which name paths, sizes and offsets; of a sync that
+// failed, the same for its cause; or one of the sentences of the engine's Verify, whose detail, which may hold values
+// of rows, is cut; or the sentence of a file of the engine that is gone; or a sentence of the daemon's own (a refusal),
+// or the end of a context. Any other error becomes a fixed sentence.
 func safeText(err error) string {
 	if err == nil {
 		return ""

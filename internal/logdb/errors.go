@@ -20,13 +20,18 @@ func (e *CorruptError) Error() string {
 	return fmt.Sprintf("%s: corrupt at offset %d: %s", e.Path, e.Offset, e.Reason)
 }
 
-// VersionError reports a file of a format version newer than Known, which the engine refuses without changing a file.
+// VersionError reports a file of a format version that this program does not read: newer than Known, or older than the
+// version before Known. The engine refuses it without changing a file.
 type VersionError struct {
 	Path           string
 	Version, Known uint32
 }
 
 func (e *VersionError) Error() string {
+	if e.Version < e.Known {
+		return fmt.Sprintf("%s: format version %d, older than this program reads (%d and %d)",
+			e.Path, e.Version, e.Known-1, e.Known)
+	}
 	return fmt.Sprintf("%s: format version %d, newer than this program knows (%d)", e.Path, e.Version, e.Known)
 }
 
