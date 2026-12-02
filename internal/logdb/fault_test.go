@@ -87,6 +87,10 @@ func stopsStore(c *cleanRun, op simfs.Op, f namedFault) bool {
 // state of the steps that have succeeded, with the step of the fault whole or not at all if it has stopped the store. A failed Open is opened again, after a restart if a sync has failed. A case
 // is TestFaultMatrix/<placement>/<scenario>/op=<n>-<kind>/<fault>.
 func TestFaultMatrix(t *testing.T) {
+	faultMatrix(t, goEngine)
+}
+
+func faultMatrix(t *testing.T, e engine) {
 	withBaseBytes(t, 400)
 	var mu sync.Mutex
 	cases, stopped, crashes := 0, 0, 0
@@ -96,7 +100,7 @@ func TestFaultMatrix(t *testing.T) {
 	for _, pl := range matrixPlacements {
 		t.Run(pl.name, func(t *testing.T) {
 			t.Parallel()
-			o := matrixOptions(pl.p)
+			o := e.options(matrixOptions(pl.p))
 			for _, sc := range matrixScenarios() {
 				t.Run(sc.name, func(t *testing.T) {
 					t.Parallel()
@@ -369,8 +373,12 @@ var readFaultBases = []struct {
 // changed, in what reads see or in what is durable. The same for OpenReader, with and without a writer that runs. A
 // case is TestReadFaultsDuringOpen/<store>/<opener>/op=<n>-<kind>.
 func TestReadFaultsDuringOpen(t *testing.T) {
+	readFaultsDuringOpen(t, goEngine)
+}
+
+func readFaultsDuringOpen(t *testing.T, e engine) {
 	withBaseBytes(t, 400)
-	o := matrixOptions(Hybrid)
+	o := e.options(matrixOptions(Hybrid))
 	openers := []struct {
 		name   string
 		writer bool // a writer runs: the test holds lock/writer

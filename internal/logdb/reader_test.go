@@ -739,7 +739,7 @@ func TestReaderHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(writeCheckpoint(f, rd.cur.Load()), f.Close(), fsys.SyncDir(".")); err != nil {
+	if err := errors.Join(writeCheckpoint(f, rd.cur.Load(), noStop), f.Close(), fsys.SyncDir(".")); err != nil {
 		t.Fatal(err)
 	}
 	setHead(headOf(st1, 0))

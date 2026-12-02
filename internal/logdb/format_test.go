@@ -849,11 +849,16 @@ func TestStampedStore(t *testing.T) {
 // TestWritersWriteTheVersion checks that every file that the engine writes has the version of the program: those that
 // Create makes, and those that Update, compaction, Checkpoint, Close and Backup add or write again.
 func TestWritersWriteTheVersion(t *testing.T) {
+	writersWriteTheVersion(t, goEngine)
+}
+
+func writersWriteTheVersion(t *testing.T, e engine) {
 	withBaseBytes(t, 300)
+	o := e.options(fuzzOptions)
 	for _, prog := range []uint32{1, 2} {
 		t.Run(fmt.Sprintf("program %d", prog), func(t *testing.T) {
 			withFormatVersion(t, prog)
-			fsys, db := newSim(t, fuzzOptions)
+			fsys, db := newSim(t, o)
 			for i := 1; i <= 8; i++ {
 				change(t, db, i)
 				if i == 5 {
@@ -888,7 +893,7 @@ func TestWritersWriteTheVersion(t *testing.T) {
 						t.Errorf("%s has no file that starts with %s", name, magic)
 					}
 				}
-				again, err := Open(store, fuzzOptions)
+				again, err := Open(store, o)
 				if err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}

@@ -637,6 +637,9 @@ linters:
         - pattern: ^logdb\.formatOverride$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが変える（形の版の移行のテストの版。本番の版は formatVersion）
+        - pattern: ^logdb\.Options\.driver$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
+          msg: テストだけが変える（核の書く道のテストが、DB の書く道を差し替える。本番の書く道は Go のコード）
         - pattern: ^logdb\.SetFormatVersion$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが使う（ほかのパッケージのテストが、テストだけの形の版にする）

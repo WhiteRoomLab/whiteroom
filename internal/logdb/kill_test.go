@@ -28,6 +28,10 @@ const (
 // compaction or a GC, which maintenance runs. A case is TestKillMatrix/<placement>/<scenario>/k=<kill point>/<opener>/
 // <model>.
 func TestKillMatrix(t *testing.T) {
+	killMatrix(t, goEngine)
+}
+
+func killMatrix(t *testing.T, e engine) {
 	withBaseBytes(t, 400)
 	subsets := matrixSize(16, 0, 256) // with -race, only the crash that loses everything that is not durable
 	var mu sync.Mutex
@@ -42,7 +46,7 @@ func TestKillMatrix(t *testing.T) {
 	for _, pl := range matrixPlacements {
 		t.Run(pl.name, func(t *testing.T) {
 			t.Parallel()
-			o := matrixOptions(pl.p)
+			o := e.options(matrixOptions(pl.p))
 			for _, sc := range matrixScenarios() {
 				t.Run(sc.name, func(t *testing.T) {
 					t.Parallel()

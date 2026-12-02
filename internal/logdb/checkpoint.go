@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -252,17 +253,27 @@ func (db *DB) runCheckpoint(st *state) {
 	}
 }
 
-// checkpointLocked writes a checkpoint of st, a published state, unless the last checkpoint has it or a newer one: in a
-// temporary file, which it syncs and renames to checkpoint. The caller holds ckptMu.
+// checkpointLocked writes a checkpoint of st, a published state, unless the last checkpoint has it or a newer one. The
+// caller holds ckptMu.
 func (db *DB) checkpointLocked(st *state) error {
 	if st.seq == 0 || !db.ckp.before(st) {
 		return nil
+	}
+	return db.writer().checkpoint(st)
+}
+
+// writeCheckpointFile writes the checkpoint of st in a temporary file, which it syncs and renames to checkpoint. Once
+// the engine has stopped writing, it does no file operation but the close of the temporary file, and leaves that file
+// for CollectGarbage.
+func (db *DB) writeCheckpointFile(st *state) error {
+	if err := db.stopErr(); err != nil {
+		return err
 	}
 	f, tmp, err := createTemp(db.fsys, ".tmp-checkpoint-")
 	if err != nil {
 		return err
 	}
-	err = writeCheckpoint(f, st)
+	err = writeCheckpoint(f, st, db.stopErr)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -270,14 +281,22 @@ func (db *DB) checkpointLocked(st *state) error {
 		err = db.hook("checkpoint:synced")
 	}
 	if err == nil {
+		err = db.stopErr()
+	}
+	if err == nil {
 		err = db.fsys.Rename(tmp, "checkpoint")
 	}
 	if err != nil {
-		_ = db.fsys.Remove(tmp)
+		if db.stopErr() == nil {
+			_ = db.fsys.Remove(tmp)
+		}
 		return err
 	}
 	// The checkpoint is in place: the hooks from here on can only block.
 	_ = db.hook("checkpoint:renamed")
+	if err := db.stopErr(); err != nil {
+		return err
+	}
 	if err := db.fsys.SyncDir("."); err != nil {
 		return err
 	}
@@ -287,9 +306,10 @@ func (db *DB) checkpointLocked(st *state) error {
 }
 
 // writeCheckpoint writes the checkpoint of st to f, a new file, and syncs it: 64 zero bytes and the body, which it
-// streams, and then the header, which has the length and the CRC of the body.
-func writeCheckpoint(f vfs.File, st *state) error {
-	w := &ckpWriter{w: bufio.NewWriterSize(f, 64<<10)}
+// streams, and then the header, which has the length and the CRC of the body. It calls stop before each write and
+// before the sync, and returns its error, if any, without another operation.
+func writeCheckpoint(f vfs.File, st *state, stop func() error) error {
+	w := &ckpWriter{w: bufio.NewWriterSize(stopWriter{f, stop}, 64<<10)}
 	_, _ = w.w.Write(make([]byte, ckpHeaderSize))
 	w.uvarint(st.nextEvent)
 	w.uvarint(st.events)
@@ -321,12 +341,31 @@ func writeCheckpoint(f vfs.File, st *state) error {
 	if err := w.w.Flush(); err != nil {
 		return err
 	}
+	if err := stop(); err != nil {
+		return err
+	}
 	h := ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
 		bodyLen: w.n, bodyCRC: w.crc}
 	if err := writeAt(f, appendCkpHeader(nil, h), 0); err != nil {
 		return err
 	}
+	if err := stop(); err != nil {
+		return err
+	}
 	return f.Sync()
+}
+
+// stopWriter writes to w unless stop returns an error, which it returns instead.
+type stopWriter struct {
+	w    io.Writer
+	stop func() error
+}
+
+func (s stopWriter) Write(b []byte) (int, error) {
+	if err := s.stop(); err != nil {
+		return 0, err
+	}
+	return s.w.Write(b)
 }
 
 // ckpWriter writes the body of a checkpoint to w, and keeps its length and its CRC. The first error of w is that of

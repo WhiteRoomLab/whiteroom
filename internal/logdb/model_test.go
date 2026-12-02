@@ -641,6 +641,24 @@ func (sc *scenario) states(base *model) []*model {
 	return states
 }
 
+// engine is a way to run the write paths of the engine under the matrices: its name, and what it sets in Options. The
+// Go engine sets nothing. The matrices are helpers named after their tests (crashMatrix, faultMatrix, ...) that take an
+// engine, so that a test of another engine runs the same matrix.
+type engine struct {
+	name  string
+	apply func(*Options)
+}
+
+var goEngine = engine{name: "go"}
+
+// options returns o with the write driver of e.
+func (e engine) options(o Options) Options {
+	if e.apply != nil {
+		e.apply(&o)
+	}
+	return o
+}
+
 // matrixOptions returns the options of the matrices for a placement: segments of 2048 bytes, and checkpoints that the
 // Updates write before they return, once the log has grown by 1200 bytes.
 func matrixOptions(p Placement) Options {

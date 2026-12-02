@@ -169,12 +169,13 @@ type upgradePlacement struct {
 	cases []upgradeCase
 }
 
-// upgradeCases makes the stores of version 1 of every upgrade scenario in every placement, before the version is raised.
-func upgradeCases(t *testing.T) []upgradePlacement {
+// upgradeCases makes the stores of version 1 of every upgrade scenario in every placement with the engine e, before the
+// version is raised.
+func upgradeCases(t *testing.T, e engine) []upgradePlacement {
 	t.Helper()
 	var all []upgradePlacement
 	for _, pl := range matrixPlacements {
-		o := upgradeOptions(pl.p)
+		o := e.options(upgradeOptions(pl.p))
 		p := upgradePlacement{name: pl.name}
 		for _, sc := range upgradeScenarios() {
 			base, m := sc.setup(t, o)
@@ -236,8 +237,12 @@ func checkUpgradeRun(t *testing.T, c *upgradeCase, run *cleanRun) {
 // Verify; a reader that opens the crash finds the same state, and an Update after Open is durable without Close. A case is
 // TestCrashUpgradeStep/<placement>/<scenario>/k=<crash point>/<model>.
 func TestCrashUpgradeStep(t *testing.T) {
+	crashUpgradeStep(t, goEngine)
+}
+
+func crashUpgradeStep(t *testing.T, e engine) {
 	subsets := matrixSize(16, 4, 256)
-	all := upgradeCases(t)
+	all := upgradeCases(t, e)
 	withFormatVersion(t, 2)
 	var mu sync.Mutex // the cases run in parallel
 	points, crashes := 0, 0
@@ -334,7 +339,11 @@ func upgradeStops(sc *scenario, c *cleanRun, op simfs.Op, f namedFault) bool {
 // not, and every crash opens to the state of the steps that have succeeded. A case is
 // TestFaultUpgradeStep/<placement>/<scenario>/op=<n>-<kind>/<fault>.
 func TestFaultUpgradeStep(t *testing.T) {
-	all := upgradeCases(t)
+	faultUpgradeStep(t, goEngine)
+}
+
+func faultUpgradeStep(t *testing.T, e engine) {
+	all := upgradeCases(t, e)
 	withFormatVersion(t, 2)
 	var mu sync.Mutex
 	faults, stopped, crashes := 0, 0, 0
@@ -381,8 +390,12 @@ func tempSegments(fsys *simfs.FS) []string {
 // no temporary file is left, the old segment is as it was, the Update can be made again, and the store has it then. A
 // failed sync of the temporary file, of log/ or of the directory of the store stops the store.
 func TestUpgradeStepFailures(t *testing.T) {
+	upgradeStepFailures(t, goEngine)
+}
+
+func upgradeStepFailures(t *testing.T, e engine) {
 	var bases []*upgradeCase
-	for _, p := range upgradeCases(t) {
+	for _, p := range upgradeCases(t, e) {
 		if p.name != "hybrid" {
 			continue
 		}

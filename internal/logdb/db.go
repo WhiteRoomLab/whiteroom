@@ -28,6 +28,9 @@ type Options struct {
 	// Accept is called by Open with a transaction that reads the recovered state, before Open changes a file. Its error
 	// is that of Open.
 	Accept func(tx *Tx) error
+
+	// driver, if not nil, makes the write driver of the DB that Open builds, for the tests of the core. Only open reads it.
+	driver func(*DB) writeDriver
 }
 
 // fill checks o and sets the defaults of the fields that are zero.
@@ -76,7 +79,8 @@ type DB struct {
 	info       RecoveryInfo
 	headErrors atomic.Int64
 	handles    *handles
-	rd         *reader // of OpenReader, or nil
+	rd         *reader     // of OpenReader, or nil
+	drv        writeDriver // nil: the Go driver, as for a DB that open does not build
 
 	// Checkpoints: one is written at a time, with ckptMu. ckptRuns is set while an automatic one runs, which ckptWG
 	// waits for.
@@ -91,7 +95,8 @@ type DB struct {
 	seg      *segment // the last segment, which the next record goes in
 	head     headWriter
 	logBytes int64
-	failed   error // after a sync failed: the error of every Update
+	failed   error                 // after a sync failed: the error of every Update
+	stopped  atomic.Pointer[error] // failed, for the checkpoints, which run without sem
 	unlock   func() error
 	objDirs  map[string]bool // the directories of objects/ whose names are known to be durable
 	autoFrom int64           // the size of the log when the last automatic checkpoint began, or that of the checkpoint
@@ -207,16 +212,17 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
 	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), info: r.info, handles: h, ckp: r.ckp, seg: r.seg,
 		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog}
+	if newDriver := o.driver; newDriver != nil { //nolint:forbidigo // the one place that reads driver: tests set it
+		db.drv = newDriver(db)
+	}
 	if o.Accept != nil {
 		if err := (&Tx{db: db, st: r.st}).run(o.Accept); err != nil {
 			return nil, err
 		}
 	}
-	if err := r.apply(fsys); err != nil {
+	if err := db.writer().open(r); err != nil {
 		return nil, err
 	}
-	db.cur.Store(r.st)
-	db.writeHead()
 	opened = true
 	return db, nil
 }
@@ -241,10 +247,7 @@ func (db *DB) Close() error {
 		db.ckptMu.Lock()
 		ckErr = db.checkpointLocked(st)
 		db.ckptMu.Unlock()
-		err = db.head.write(st)
-		if err == nil {
-			err = db.head.f.Sync()
-		}
+		err = db.writer().closeHead(st)
 	}
 	return errors.Join(ckErr, err, db.handles.close(), db.head.f.Close(), db.unlock())
 }

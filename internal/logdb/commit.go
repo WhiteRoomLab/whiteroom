@@ -69,7 +69,7 @@ func (db *DB) Update(ctx context.Context, f func(*Tx) error) error {
 	if len(tx.ops) == 0 {
 		return nil
 	}
-	return db.commit(tx)
+	return db.writer().commit(tx)
 }
 
 // commit makes the files of the new objects of tx durable, appends its record to the log and publishes its state. The
@@ -265,8 +265,19 @@ func (db *DB) undo(err error) error {
 // fail stops the engine writing after cause, the error of a sync or of an undo, and returns the error of every Update
 // from then on. A failed sync is never tried again: Linux may then report success for data that it has lost.
 func (db *DB) fail(cause error) error {
-	db.failed = fmt.Errorf("%w: %w", ErrFailed, cause)
-	return db.failed
+	err := fmt.Errorf("%w: %w", ErrFailed, cause)
+	db.failed = err
+	db.stopped.Store(&err)
+	return err
+}
+
+// stopErr returns the error of every Update if the engine has stopped writing, else nil. A checkpoint, which runs without
+// sem, asks it before each file operation.
+func (db *DB) stopErr() error {
+	if p := db.stopped.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // writeHead writes the published state to head. Its errors are counted, and fail nothing.
