@@ -31,6 +31,7 @@ const (
 	InstrDone
 	InstrFail
 	InstrStop
+	InstrMark
 	instrKindCount
 )
 
@@ -49,6 +50,7 @@ const (
 	RoleLog
 	RoleRoot
 	RoleHead
+	RoleCkpTemp
 	roleCount
 )
 
@@ -60,6 +62,8 @@ const (
 	WhatObjData
 	WhatSegHeader
 	WhatFrame
+	WhatCkpBody
+	WhatCkpHeader
 	whatCount
 )
 
@@ -72,6 +76,9 @@ const (
 	PointWritten
 	PointSynced
 	PointPublished
+	PointCkpSynced
+	PointCkpRenamed
+	PointCkpDone
 	pointCount
 )
 
@@ -235,6 +242,50 @@ func (w *Writer) tryNext(o Outcome) (Instr, bool) {
 	return ins, true
 }
 
+// CkptWriter is the write order of one checkpoint that Go has decided to write: the context that the core keeps, which is
+// never the context of the Writer, since a checkpoint runs beside the commits. A CkptWriter is not safe for concurrent
+// use.
+type CkptWriter struct {
+	w C.wr_ckpt
+}
+
+// BeginCkpt begins a checkpoint and returns its writer and its first instruction. stopped says that the writer has
+// stopped, which ends the checkpoint with a Stop and no I/O.
+func BeginCkpt(stopped bool) (*CkptWriter, Instr) {
+	c := new(CkptWriter)
+	var out C.wr_instr
+	if C.wr_ckpt_begin(&c.w, cInt(stopped), &out) != C.WR_OK {
+		panic("core: wr_ckpt_begin refused a valid call")
+	}
+	return c, instrOf(&out)
+}
+
+// Next answers the instruction that is waiting, and says whether the writer has stopped by now; it returns the next
+// instruction. It panics if the core refuses the call: an outcome that the instruction cannot have, or a call after an
+// end.
+func (c *CkptWriter) Next(o Outcome, stopped bool) Instr {
+	ins, ok := c.tryNext(o, stopped)
+	if !ok {
+		panic("core: wr_ckpt_next refused a valid call")
+	}
+	return ins
+}
+
+func (c *CkptWriter) tryNext(o Outcome, stopped bool) (Instr, bool) {
+	var out C.wr_instr
+	if C.wr_ckpt_next(&c.w, C.uint32_t(o), cInt(stopped), &out) != C.WR_OK {
+		return Instr{}, false
+	}
+	return instrOf(&out), true
+}
+
+func cInt(b bool) C.int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func terminal(k InstrKind) bool { return k == InstrDone || k == InstrFail || k == InstrStop }
 
 func cFlag(b bool) C.uint32_t {
@@ -308,6 +359,14 @@ func writeNextRaw(w unsafe.Pointer, p *Params, in, dirs unsafe.Pointer, n uint64
 	})
 }
 
+func ckptBeginRaw(w unsafe.Pointer, stopped int32, ins unsafe.Pointer) int {
+	return int(C.wr_ckpt_begin((*C.wr_ckpt)(w), C.int(stopped), (*C.wr_instr)(ins)))
+}
+
+func ckptNextRaw(w unsafe.Pointer, outcome uint32, stopped int32, ins unsafe.Pointer) int {
+	return int(C.wr_ckpt_next((*C.wr_ckpt)(w), C.uint32_t(outcome), C.int(stopped), (*C.wr_instr)(ins)))
+}
+
 func abiWrite() []abiSize {
 	return []abiSize{
 		{"wr_writer", abi(C.WR_ABI_WRITER), uint64(C.sizeof_wr_writer)},
@@ -320,6 +379,7 @@ func abiWrite() []abiSize {
 		{"roles", abi(C.WR_ABI_ROLES), uint64(roleCount)},
 		{"writes", abi(C.WR_ABI_WHATS), uint64(whatCount)},
 		{"points", abi(C.WR_ABI_POINTS), uint64(pointCount)},
+		{"wr_ckpt", abi(C.WR_ABI_CKPT), uint64(C.sizeof_wr_ckpt)},
 	}
 }
 
@@ -335,5 +395,19 @@ func (w *Writer) words() []uint64 {
 func (w *Writer) setWords(v []uint64) {
 	for i := range v {
 		w.w.w[i] = C.uint64_t(v[i])
+	}
+}
+
+func (c *CkptWriter) words() []uint64 {
+	out := make([]uint64, len(c.w.w))
+	for i := range out {
+		out[i] = uint64(c.w.w[i])
+	}
+	return out
+}
+
+func (c *CkptWriter) setWords(v []uint64) {
+	for i := range v {
+		c.w.w[i] = C.uint64_t(v[i])
 	}
 }

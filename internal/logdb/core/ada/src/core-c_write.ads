@@ -16,6 +16,16 @@ package Core.C_Write with SPARK_Mode => Off is
    end record
    with Convention => C;
 
+   Ckpt_Words : constant := 8;
+
+   type C_Ckpt_Words is array (0 .. Ckpt_Words - 1) of Unsigned_64 with Convention => C;
+
+   --  What the core keeps of a checkpoint between two calls: scalars only, which Go does not look at.
+   type C_Ckpt is record
+      W : C_Ckpt_Words;
+   end record
+   with Convention => C;
+
    type C_Instr is record
       Kind   : Unsigned_32;
       Role   : Unsigned_32;
@@ -101,7 +111,13 @@ package Core.C_Write with SPARK_Mode => Off is
       return C.int
    with Export, Convention => C, External_Name => "wr_write_next";
 
-   --  The sizes that wr_abi gives for the codes 20 to 25, and the numbers of the kinds, roles, writes and points
-   --  for the codes 26 to 29.
+   function Ckpt_Begin (W : System.Address; Stopped : C.int; Ins : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_ckpt_begin";
+
+   function Ckpt_Next (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_ckpt_next";
+
+   --  The sizes that wr_abi gives for the codes 20 to 25 and 30, and the numbers of the kinds, roles, writes and
+   --  points for the codes 26 to 29.
    function Abi_Size (What : Unsigned_32) return Unsigned_64;
 end Core.C_Write;

@@ -204,6 +204,7 @@ typedef struct {
 #define WR_ABI_ROLES 27
 #define WR_ABI_WHATS 28
 #define WR_ABI_POINTS 29
+#define WR_ABI_CKPT 30
 
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
@@ -569,6 +570,7 @@ typedef struct {
 #define WR_I_DONE 15
 #define WR_I_FAIL 16      /* the operation's first error */
 #define WR_I_STOP 17      /* stopped: the last error is the cause, or the stop that came before */
+#define WR_I_MARK 18      /* Go marks the checkpoint as the last one (a marker, answered WR_O_OK) */
 
 /* The roles of the files, in the order of Core.Write_Model.Role_Kind. */
 #define WR_R_NONE 0
@@ -582,12 +584,15 @@ typedef struct {
 #define WR_R_LOG 8
 #define WR_R_ROOT 9       /* the engine's directory */
 #define WR_R_HEAD 10
+#define WR_R_CKP_TEMP 11  /* the temporary file of a checkpoint */
 
 /* What a write writes, in the order of Core.Write_Model.What_Kind. */
 #define WR_W_NONE 0
 #define WR_W_OBJ_DATA 1   /* the object's header and data */
 #define WR_W_SEG_HEADER 2 /* the header of the segment gen, seg, first_seq */
 #define WR_W_FRAME 3      /* the frame of the record, at the end of the current segment */
+#define WR_W_CKP_BODY 4   /* 64 zero bytes and the body of a checkpoint, which Go streams in as many writes as it needs */
+#define WR_W_CKP_HEADER 5 /* the header of a checkpoint, at 0, size 64 */
 
 /* The points of the hooks, in the order of Core.Write_Model.Point_Kind: "update:objects" and the others. */
 #define WR_P_NONE 0
@@ -595,6 +600,9 @@ typedef struct {
 #define WR_P_WRITTEN 2
 #define WR_P_SYNCED 3
 #define WR_P_PUBLISHED 4
+#define WR_P_CKP_SYNCED 5   /* "checkpoint:synced" */
+#define WR_P_CKP_RENAMED 6  /* "checkpoint:renamed" */
+#define WR_P_CKP_DONE 7     /* "checkpoint:done" */
 
 /* What Go answers: the I/O went well, it failed, or the hook of a point returned an error (only for a point). */
 #define WR_O_OK 0
@@ -689,5 +697,30 @@ int wr_write_adopt(wr_writer *w, const wr_params *p, const wr_adopt_in *in);
  */
 int wr_write_next(wr_writer *w, const wr_params *p, const wr_commit_in *in, const wr_dir_entry *dirs, size_t ndirs,
 	uint32_t outcome, wr_instr *ins);
+
+/*
+ * The write order of a checkpoint (Core.Ckpt_Order), a context of its own, since a checkpoint runs beside the commits: the
+ * core returns the instructions of one checkpoint that Go has decided to write, in the order of checkpointLocked: create
+ * the temporary file (WR_R_CKP_TEMP), write its body (WR_W_CKP_BODY), write its header at 0 (WR_W_CKP_HEADER, size 64),
+ * sync, close, the point WR_P_CKP_SYNCED, rename to checkpoint, the point WR_P_CKP_RENAMED (ignore), sync the engine's
+ * directory (WR_R_ROOT), WR_I_MARK (Go sets the last checkpoint), the point WR_P_CKP_DONE (ignore), DONE. Every call says
+ * whether the writer has stopped (stopped, 0 or 1; it stays set in the context): after that the core asks for no write
+ * or other file operation, only the close of the temporary file, the points and the mark, and ends with STOP (Go
+ * returns its stop error) where Go's engine would stop; a failed instruction ends with FAIL (the first error of the
+ * instructions that do not carry ignore), after the close (ignore) and the remove (ignore) of the temporary file, which
+ * the stop leaves. wr_ckpt holds scalars and no pointer. The calls return WR_BAD_CALL (a NULL pointer, a number out of
+ * its range, a context that the core did not write, one that the call cannot use, an outcome that the instruction cannot
+ * have: the instruction is zero then, and the context is as it was; wr_ckpt_begin zeroes it) or WR_OK. After DONE, FAIL
+ * or STOP no call of wr_ckpt_next is valid.
+ */
+typedef struct {
+	uint64_t w[8];
+} wr_ckpt;
+
+/* Begins a checkpoint; stopped is 1 if the writer has stopped, which ends it with STOP and no I/O. */
+int wr_ckpt_begin(wr_ckpt *w, int stopped, wr_instr *ins);
+
+/* The outcome of the instruction that is waiting, and whether the writer has stopped by now: the next instruction. */
+int wr_ckpt_next(wr_ckpt *w, uint32_t outcome, int stopped, wr_instr *ins);
 
 #endif

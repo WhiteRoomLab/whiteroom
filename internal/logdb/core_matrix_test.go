@@ -3,6 +3,7 @@
 package logdb
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -52,6 +53,88 @@ func TestCoreWritersWriteTheVersion(t *testing.T) {
 	writersWriteTheVersion(t, coreEngine)
 }
 
+// The checkpoint, which stops once the writer has stopped, on the engine of the core: the three tests of the Go engine.
+
+func TestCoreCheckpointStopsAfterFailedSync(t *testing.T) {
+	coreCheckpointStops(t, checkpointStopsAfterFailedSync, []string{"checkpoint stop"},
+		[]string{"checkpoint remove ckptemp (ignored)"})
+}
+
+func TestCoreCheckpointStopsAtEachOperation(t *testing.T) {
+	// A stop between the writes of the body fails the body instruction, which Go's writer of the body makes: a Fail.
+	coreCheckpointStops(t, checkpointStopsAtEachOperation, []string{"checkpoint stop", "checkpoint close ckptemp (ignored)",
+		"checkpoint fail", "checkpoint done", "checkpoint point ckpsynced", "checkpoint point ckprenamed (ignored)"},
+		[]string{"checkpoint remove ckptemp (ignored)"})
+}
+
+func TestCoreCheckpointFailureAfterStop(t *testing.T) {
+	coreCheckpointStops(t, checkpointFailureAfterStop, []string{"checkpoint fail", "checkpoint close ckptemp (ignored)"},
+		[]string{"checkpoint remove ckptemp (ignored)", "checkpoint stop"})
+}
+
+// coreCheckpointStops runs a test of the stop of a checkpoint on the core engine, and checks that the core gave the
+// instructions of want, and none of those of unwanted: a stop leaves the temporary file, and ends the checkpoint with a
+// stop where nothing failed.
+func coreCheckpointStops(t *testing.T, run func(*testing.T, engine), want, unwanted []string) {
+	tally := new(instrTally)
+	run(t, coreEngineSeeing(tally.seen))
+	if t.Failed() {
+		return
+	}
+	tally.mu.Lock()
+	defer tally.mu.Unlock()
+	for _, k := range want {
+		if tally.n[k] == 0 {
+			t.Errorf("the core gave no instruction %q", k)
+		}
+	}
+	for _, k := range unwanted {
+		if tally.n[k] != 0 {
+			t.Errorf("the core gave the instruction %q %d times", k, tally.n[k])
+		}
+	}
+}
+
+// TestCoreCheckpointCallers checks that each way to write a checkpoint goes through the context of the core: the
+// automatic one, Checkpoint, the end of a compaction, and Close, which also ends with the head that the writer's context
+// writes.
+func TestCoreCheckpointCallers(t *testing.T) {
+	tally := new(instrTally)
+	count := func(k string) int {
+		tally.mu.Lock()
+		defer tally.mu.Unlock()
+		return tally.n[k]
+	}
+	_, db := newSim(t, coreEngineSeeing(tally.seen).options(Options{CheckpointBytes: 300, SyncCheckpoints: true}))
+	for _, c := range []struct {
+		name  string
+		do    func() error
+		dones int  // checkpoints that it writes
+		head  bool // Close's head
+	}{
+		{"an Update that makes an automatic checkpoint", func() error {
+			return db.Update(context.Background(), putF(1, "a", strings.Repeat("v", 400)))
+		}, 1, false},
+		{"an Update", func() error { return db.Update(context.Background(), putF(1, "b", "2")) }, 0, false},
+		{"Checkpoint", db.Checkpoint, 1, false},
+		{"Checkpoint of the same state", db.Checkpoint, 0, false},
+		{"compaction", func() error { return compactDB(db, Rewrite{}) }, 1, false},
+		{"an Update before Close", func() error { return db.Update(context.Background(), putF(1, "c", "3")) }, 0, false},
+		{"Close", db.Close, 1, true},
+	} {
+		dones, heads := count("checkpoint done"), count("close headwrite head")
+		if err := c.do(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := count("checkpoint done") - dones; got != c.dones {
+			t.Errorf("%s: %d checkpoints through the core, want %d", c.name, got, c.dones)
+		}
+		if got := count("close headwrite head") - heads; got != btoi(c.head) {
+			t.Errorf("%s: %d heads of Close through the core, want %d", c.name, got, btoi(c.head))
+		}
+	}
+}
+
 // TestCoreSegmentLimits runs the engines with each limit of the size of a segment, in a range that has every boundary of
 // the decision to go on in a new segment.
 func TestCoreSegmentLimits(t *testing.T) {
@@ -66,11 +149,12 @@ type instrTally struct {
 
 func instrKey(mode runMode, ins core.Instr) string {
 	kinds := [...]string{"none", "create", "write", "sync", "close", "rename", "remove", "truncate", "mkdir", "syncdir",
-		"headwrite", "headsync", "point", "switch", "publish", "done", "fail", "stop"}
-	roles := [...]string{"", "objtemp", "objdir", "objects", "curseg", "newseg", "segtemp", "tornseg", "log", "root", "head"}
-	whats := [...]string{"", "data", "header", "frame"}
-	points := [...]string{"", "objects", "written", "synced", "published"}
-	parts := []string{[...]string{"open", "commit", "close"}[mode], kinds[ins.Kind]}
+		"headwrite", "headsync", "point", "switch", "publish", "done", "fail", "stop", "mark"}
+	roles := [...]string{"", "objtemp", "objdir", "objects", "curseg", "newseg", "segtemp", "tornseg", "log", "root", "head",
+		"ckptemp"}
+	whats := [...]string{"", "data", "header", "frame", "ckpbody", "ckpheader"}
+	points := [...]string{"", "objects", "written", "synced", "published", "ckpsynced", "ckprenamed", "ckpdone"}
+	parts := []string{[...]string{"open", "commit", "close", "checkpoint"}[mode], kinds[ins.Kind]}
 	if ins.Role != core.RoleNone {
 		parts = append(parts, roles[ins.Role])
 	}
@@ -127,6 +211,11 @@ func TestCoreSameFiles(t *testing.T) {
 		"commit stop", "commit truncate curseg", "commit close objtemp (ignored)", "commit remove objtemp (ignored)",
 		"commit close newseg (ignored)", "commit remove newseg (ignored)", "commit close segtemp (ignored)",
 		"commit remove segtemp (ignored)", "close headwrite head", "close headsync head", "close done", "close fail",
+		"checkpoint create ckptemp", "checkpoint write ckptemp ckpbody", "checkpoint write ckptemp ckpheader",
+		"checkpoint sync ckptemp", "checkpoint close ckptemp", "checkpoint point ckpsynced", "checkpoint rename ckptemp",
+		"checkpoint point ckprenamed (ignored)", "checkpoint syncdir root", "checkpoint mark",
+		"checkpoint point ckpdone (ignored)", "checkpoint done", "checkpoint close ckptemp (ignored)",
+		"checkpoint remove ckptemp (ignored)", "checkpoint fail",
 	} {
 		if tally.n[want] == 0 {
 			t.Errorf("the cases make the core give no instruction %q", want)
@@ -136,21 +225,22 @@ func TestCoreSameFiles(t *testing.T) {
 
 var errHookAborts = errors.New("the hook aborts")
 
-// hookAt is a call of the hook of a commit: its point, how many calls of the same point came before it in the run, and
-// the step that made it.
+// hookAt is a call of the hook of a commit or of a checkpoint: its point, how many calls of the same point came before it
+// in the run, and the step that made it.
 type hookAt struct {
 	point string
 	nth   int
 	step  int
 }
 
-// hookCalls returns the calls of the hooks of commits that a run of steps from base makes, with the Go engine.
+// hookCalls returns the calls of the hooks of commits and of checkpoints that a run of steps from base makes, with the Go
+// engine.
 func hookCalls(base *simfs.FS, o Options, steps []step) []hookAt {
 	var calls []hookAt
 	counts := map[string]int{}
 	cur := 0
 	o.Hook = func(p string) error {
-		if strings.HasPrefix(p, "update:") {
+		if strings.HasPrefix(p, "update:") || strings.HasPrefix(p, "checkpoint:") {
 			calls = append(calls, hookAt{p, counts[p], cur})
 			counts[p]++
 		}
@@ -230,8 +320,9 @@ func compareScenarios(t *testing.T, a, b engine, what string, plan func(sc *scen
 	})
 }
 
-// compareHookAborts runs the engines with an error of the hook of a commit, at each of its calls: the commit fails at
-// update:objects and at update:written, and the others cannot fail it. A step goes on after the failure.
+// compareHookAborts runs the engines with an error of the hook of a commit or of a checkpoint, at each of its calls: the
+// commit fails at update:objects and at update:written, and the checkpoint at checkpoint:synced, and the others cannot
+// fail them. A step goes on after the failure.
 func compareHookAborts(t *testing.T, a, b engine) {
 	t.Run("hooks", func(t *testing.T) {
 		compareScenarios(t, a, b, "a hook that fails", func(sc *scenario, base *simfs.FS, o Options) []*engineCase {

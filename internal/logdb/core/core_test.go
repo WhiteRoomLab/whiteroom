@@ -121,7 +121,7 @@ func TestSymbols(t *testing.T) {
 		"wr_body_parse", "wr_ops_begin", "wr_ops_next", "wr_body_put_start", "wr_base_end_put", "wr_op_size", "wr_op_put",
 		"wr_ckp_begin", "wr_ckp_next", "wr_ckp_head_put", "wr_ckp_table_put", "wr_ckp_entry_put", "wr_ckp_object_put",
 		"wr_decide_begin", "wr_decide_next", "wr_salvage_begin", "wr_salvage_fit", "wr_salvage_segment", "wr_salvage_next",
-		"wr_write_open", "wr_write_commit", "wr_write_close", "wr_write_adopt", "wr_write_next",
+		"wr_write_open", "wr_write_commit", "wr_write_close", "wr_write_adopt", "wr_write_next", "wr_ckpt_begin", "wr_ckpt_next",
 		"__gnat_rcheck_CE_Index_Check",
 	} {
 		if !defined[name] {
@@ -139,7 +139,7 @@ func TestABI(t *testing.T) {
 	if got := abiReasons(); got != uint64(reasonCount) {
 		t.Errorf("Ada has %d reasons, the binding %d", got, reasonCount)
 	}
-	for _, what := range []uint32{0, 30, 1000, 1 << 31, ^uint32(0)} {
+	for _, what := range []uint32{0, 31, 1000, 1 << 31, ^uint32(0)} {
 		if got := abi(what); got != 0 {
 			t.Errorf("wr_abi(%d) = %d, want 0 for an unknown code", what, got)
 		}

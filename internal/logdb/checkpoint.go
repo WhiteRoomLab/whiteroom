@@ -309,6 +309,31 @@ func (db *DB) writeCheckpointFile(st *state) error {
 // streams, and then the header, which has the length and the CRC of the body. It calls stop before each write and
 // before the sync, and returns its error, if any, without another operation.
 func writeCheckpoint(f vfs.File, st *state, stop func() error) error {
+	n, crc, err := writeCheckpointBody(f, st, stop)
+	if err != nil {
+		return err
+	}
+	if err := stop(); err != nil {
+		return err
+	}
+	if err := writeAt(f, appendCkpHeader(nil, checkpointHeader(st, n, crc)), 0); err != nil {
+		return err
+	}
+	if err := stop(); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+// checkpointHeader is the header of the checkpoint of st, whose body has n bytes and the CRC crc.
+func checkpointHeader(st *state, n int64, crc uint32) ckpHeader {
+	return ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
+		bodyLen: n, bodyCRC: crc}
+}
+
+// writeCheckpointBody writes 64 zero bytes, which the header goes in, and the body of the checkpoint of st to f, through
+// a buffer, and returns the length and the CRC of the body. It calls stop before each write to f.
+func writeCheckpointBody(f vfs.File, st *state, stop func() error) (int64, uint32, error) {
 	w := &ckpWriter{w: bufio.NewWriterSize(stopWriter{f, stop}, 64<<10)}
 	_, _ = w.w.Write(make([]byte, ckpHeaderSize))
 	w.uvarint(st.nextEvent)
@@ -339,20 +364,9 @@ func writeCheckpoint(f vfs.File, st *state, stop func() error) error {
 		return true
 	})
 	if err := w.w.Flush(); err != nil {
-		return err
+		return 0, 0, err
 	}
-	if err := stop(); err != nil {
-		return err
-	}
-	h := ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
-		bodyLen: w.n, bodyCRC: w.crc}
-	if err := writeAt(f, appendCkpHeader(nil, h), 0); err != nil {
-		return err
-	}
-	if err := stop(); err != nil {
-		return err
-	}
-	return f.Sync()
+	return w.n, w.crc, nil
 }
 
 // stopWriter writes to w unless stop returns an error, which it returns instead.

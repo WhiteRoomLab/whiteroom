@@ -1,4 +1,5 @@
 with Core.C_API;
+with Core.Ckpt_Order;
 with Core.Failures;
 with Core.Write_Model;
 with Core.Write_Order;
@@ -10,6 +11,7 @@ package body Core.C_Write with SPARK_Mode => Off is
    use type C.size_t;
    use type System.Address;
    use type Failures.I64;
+   use type Ckpt_Order.Ckpt_Phase;
 
    Status_OK       : constant C.int := C_API.Status_OK;
    Status_Bad_Call : constant C.int := C_API.Status_Bad_Call;
@@ -628,6 +630,134 @@ package body Core.C_Write with SPARK_Mode => Off is
       return Status;
    end Write_Next;
 
+   ----------------------------------------------------------------------------------------------------------------
+   --  A checkpoint: its own context, of 8 words: the phase, the flags, zeros, and the check word.
+
+   Ckpt_Check : constant := Ckpt_Words - 1;
+   Ckpt_Used  : constant := 2;
+   Ckpt_Seed  : constant U64 := 16#9E37_79B9_7F4A_7C15#;
+   Ckpt_Flags : constant := 512;
+
+   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Ckpt_Words);
+
+   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Ckpt_Words) is
+      H : U64 := Ckpt_Seed;
+   begin
+      W := [others => 0];
+      W (0) := Unsigned_64 (Ckpt_Order.Ckpt_Phase'Pos (C.Phase));
+      W (1) :=
+        Flag (C.Stopped)
+        + 2 * Flag (C.Created)
+        + 4 * Flag (C.Open)
+        + 8 * Flag (C.Tmp_Synced)
+        + 16 * Flag (C.Renamed)
+        + 32 * Flag (C.Dir_Synced)
+        + 64 * Flag (C.Sync_Failed)
+        + 128 * Flag (C.Clean_Remove)
+        + 256 * Flag (C.Clean_Stop);
+      for I in 0 .. Ckpt_Check - 1 loop
+         H := Mix (H, U64 (W (I)));
+      end loop;
+      W (Ckpt_Check) := Unsigned_64 (H);
+   end To_Ckpt_Words;
+
+   --  False if a word is out of its range, or the check does not match what was written.
+   function Of_Ckpt_Words (W : C_Ckpt_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean;
+
+   function Of_Ckpt_Words (W : C_Ckpt_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean is
+      H : U64 := Ckpt_Seed;
+   begin
+      C := Ckpt_Order.Null_Ckpt;
+      for I in 0 .. Ckpt_Check - 1 loop
+         H := Mix (H, U64 (W (I)));
+      end loop;
+      if Unsigned_64 (H) /= W (Ckpt_Check) then
+         return False;
+      end if;
+      for I in Ckpt_Used .. Ckpt_Check - 1 loop
+         if W (I) /= 0 then
+            return False;
+         end if;
+      end loop;
+      if W (0) > Unsigned_64 (Ckpt_Order.Ckpt_Phase'Pos (Ckpt_Order.Ckpt_Phase'Last)) or else W (1) >= Ckpt_Flags then
+         return False;
+      end if;
+      C.Phase := Ckpt_Order.Ckpt_Phase'Val (W (0));
+      C.Stopped := W (1) mod 2 = 1;
+      C.Created := (W (1) / 2) mod 2 = 1;
+      C.Open := (W (1) / 4) mod 2 = 1;
+      C.Tmp_Synced := (W (1) / 8) mod 2 = 1;
+      C.Renamed := (W (1) / 16) mod 2 = 1;
+      C.Dir_Synced := (W (1) / 32) mod 2 = 1;
+      C.Sync_Failed := (W (1) / 64) mod 2 = 1;
+      C.Clean_Remove := (W (1) / 128) mod 2 = 1;
+      C.Clean_Stop := (W (1) / 256) mod 2 = 1;
+      return True;
+   end Of_Ckpt_Words;
+
+   procedure Store_Ckpt (A : System.Address; C : Ckpt_Order.Ckpt_Context);
+
+   procedure Store_Ckpt (A : System.Address; C : Ckpt_Order.Ckpt_Context) is
+      Out_W : C_Ckpt with Import, Address => A;
+      Nw    : C_Ckpt_Words;
+   begin
+      To_Ckpt_Words (C, Nw);
+      Out_W.W := Nw;
+   end Store_Ckpt;
+
+   function Ckpt_Begin (W : System.Address; Stopped : C.int; Ins : System.Address) return C.int is
+      Ctx   : Ckpt_Order.Ckpt_Context;
+      Out_I : Instr;
+   begin
+      if W /= System.Null_Address then
+         declare
+            Out_W : C_Ckpt with Import, Address => W;
+         begin
+            Out_W.W := [others => 0];
+         end;
+      end if;
+      if Ins = System.Null_Address then
+         return Status_Bad_Call;
+      end if;
+      Clear_Instr (Ins);
+      if W = System.Null_Address or else (Stopped /= 0 and then Stopped /= 1) then
+         return Status_Bad_Call;
+      end if;
+      Ckpt_Order.Begin_Ckpt (Ctx, Stopped = 1, Out_I);
+      Store_Ckpt (W, Ctx);
+      Store_Instr (Ins, Out_I);
+      return Status_OK;
+   end Ckpt_Begin;
+
+   function Ckpt_Next (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int is
+      Ctx   : Ckpt_Order.Ckpt_Context;
+      Out_I : Instr;
+   begin
+      if Ins = System.Null_Address then
+         return Status_Bad_Call;
+      end if;
+      Clear_Instr (Ins);
+      if W = System.Null_Address or else Outcome > 2 or else (Stopped /= 0 and then Stopped /= 1) then
+         return Status_Bad_Call;
+      end if;
+      declare
+         In_W : constant C_Ckpt with Import, Address => W;
+         O    : constant Outcome_Kind := Outcome_Kind'Val (Outcome);
+      begin
+         if not Of_Ckpt_Words (In_W.W, Ctx)
+           or else Ctx.Phase = Ckpt_Order.Ph_K_Idle
+           or else not Ckpt_Order.Valid_Ckpt (Ctx)
+           or else not Ckpt_Order.Outcome_Ok (Ctx.Phase, O)
+         then
+            return Status_Bad_Call;
+         end if;
+         Ckpt_Order.Next_Ckpt (Ctx, O, Stopped = 1, Out_I);
+      end;
+      Store_Ckpt (W, Ctx);
+      Store_Instr (Ins, Out_I);
+      return Status_OK;
+   end Ckpt_Next;
+
    function Abi_Size (What : Unsigned_32) return Unsigned_64 is
    begin
       case What is
@@ -648,6 +778,9 @@ package body Core.C_Write with SPARK_Mode => Off is
 
          when 25 =>
             return Unsigned_64 (C_Adopt_In'Size / System.Storage_Unit);
+
+         when 30 =>
+            return Unsigned_64 (C_Ckpt'Size / System.Storage_Unit);
 
          when 26 =>
             return Unsigned_64 (Instr_Kind'Pos (Instr_Kind'Last) + 1);

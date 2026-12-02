@@ -155,26 +155,34 @@ func TestDriverNamedOnce(t *testing.T) {
 // checkpoint, which runs beside the Updates, waits at a hook point: the checkpoint does no operation after the failure
 // and returns the error that stopped the store, and what it has left is what CollectGarbage removes after a restart.
 func TestCheckpointStopsAfterFailedSync(t *testing.T) {
+	checkpointStopsAfterFailedSync(t, goEngine)
+}
+
+func checkpointStopsAfterFailedSync(t *testing.T, e engine) {
 	for _, c := range []struct {
 		name  string
 		point string // where the checkpoint waits
 		temps int    // the temporary files that it leaves
 		ckp   bool   // the checkpoint is in place
+		fails bool   // the hook returns an error, which the engine ignores at this point
 	}{
-		{"before its file", "checkpoint:begin", 0, false},
-		{"before the rename", "checkpoint:synced", 1, false},
-		{"before the sync of the directory", "checkpoint:renamed", 0, true},
+		{"before its file", "checkpoint:begin", 0, false, true},
+		{"before the rename", "checkpoint:synced", 1, false, false},
+		{"before the sync of the directory", "checkpoint:renamed", 0, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
 			reached, release := make(chan struct{}, 1), make(chan struct{})
-			o := Options{CheckpointBytes: 200, Hook: func(p string) error {
+			o := e.options(Options{CheckpointBytes: 200, Hook: func(p string) error {
 				if p == c.point {
 					reached <- struct{}{}
 					<-release
+					if c.fails {
+						return errors.New("the hook fails")
+					}
 				}
 				return nil
-			}}
+			}})
 			fsys, db := newSim(t, o)
 			var once sync.Once
 			free := func() { once.Do(func() { close(release) }) }
@@ -232,9 +240,13 @@ func TestCheckpointStopsAfterFailedSync(t *testing.T) {
 // its last one. A stop before the first operation leaves no operation at all. The body is larger than the buffer that it
 // is written through, so that a stop comes between two writes of it.
 func TestCheckpointStopsAtEachOperation(t *testing.T) {
+	checkpointStopsAtEachOperation(t, goEngine)
+}
+
+func checkpointStopsAtEachOperation(t *testing.T, e engine) {
 	stop := errors.New("planted")
 	build := func(t *testing.T) (*simfs.FS, *DB) {
-		fsys, db := newSim(t, Options{CheckpointBytes: -1})
+		fsys, db := newSim(t, e.options(Options{CheckpointBytes: -1}))
 		putKey(t, db, 1, "a", "1")
 		putKey(t, db, 1, "big", strings.Repeat("b", 100<<10))
 		return fsys, db
@@ -323,7 +335,11 @@ func TestCheckpointStopsAtEachOperation(t *testing.T) {
 // TestCheckpointFailureAfterStop stops the store while the checkpoint makes the operation that fails: it returns its own
 // error, and does not remove its temporary file, which is one more operation.
 func TestCheckpointFailureAfterStop(t *testing.T) {
-	fsys, db := newSim(t, Options{CheckpointBytes: -1})
+	checkpointFailureAfterStop(t, goEngine)
+}
+
+func checkpointFailureAfterStop(t *testing.T, e engine) {
+	fsys, db := newSim(t, e.options(Options{CheckpointBytes: -1}))
 	putKey(t, db, 1, "a", "1")
 	fsys.Inject(simfs.Fault{Err: syscall.EIO, Times: 1, Match: func(op simfs.Op) bool {
 		if op.Kind != simfs.OpSync || !strings.HasPrefix(op.Path, ".tmp-checkpoint-") {

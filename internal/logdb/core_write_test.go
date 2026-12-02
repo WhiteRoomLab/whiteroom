@@ -17,7 +17,7 @@ import (
 
 // coreEngine runs the write paths of the engine as the instructions of the core: the core says which file operation or
 // hook comes next, and the driver does what it says, with the same calls, flags, offsets and reads of crypto/rand as the
-// Go driver. The checkpoint is still the Go one.
+// Go driver.
 var coreEngine = coreEngineSeeing(nil)
 
 // coreEngineSeeing is coreEngine that calls seen, if not nil, with the operation and each instruction of the core that
@@ -29,7 +29,8 @@ func coreEngineSeeing(seen func(runMode, core.Instr)) engine {
 }
 
 // coreDriver is the write driver of a DB of coreEngine. It keeps the writer of the core, which holds the context that
-// the core fills in between two calls, and the segment that the context has.
+// the core fills in between two calls, and the segment that the context has. A checkpoint has a context of its own, made
+// for each one, so that the checkpoint, which runs beside the commits, shares nothing with the writer.
 type coreDriver struct {
 	goDriver
 	w    *core.Writer
@@ -100,6 +101,13 @@ func (d *coreDriver) commit(tx *Tx) error {
 	return x.end(x.run(ins))
 }
 
+func (d *coreDriver) checkpoint(st *state) error {
+	x := &ckptRun{db: d.db, st: st, seen: d.seen}
+	w, ins := core.BeginCkpt(d.db.stopErr() != nil)
+	x.w = w
+	return x.end(x.run(ins))
+}
+
 func (d *coreDriver) closeHead(st *state) error {
 	x := &writeRun{d: d, db: d.db, mode: modeClose, st: st}
 	return x.end(x.run(d.w.BeginClose(d.db.failed != nil)))
@@ -122,6 +130,7 @@ const (
 	modeOpen runMode = iota
 	modeCommit
 	modeClose
+	modeCheckpoint
 )
 
 // tempFile is the open temporary file of an object, and its name.
@@ -264,7 +273,7 @@ func (x *writeRun) exec(ins core.Instr) error {
 	case core.InstrPublish:
 		x.publish()
 		return nil
-	case core.InstrNone, core.InstrDone, core.InstrFail, core.InstrStop:
+	case core.InstrNone, core.InstrDone, core.InstrFail, core.InstrStop, core.InstrMark:
 	}
 	driverBug("an instruction of the kind %d", ins.Kind)
 	return nil
@@ -280,6 +289,12 @@ func pointName(p core.Point) string {
 		return "update:synced"
 	case core.PointPublished:
 		return "update:published"
+	case core.PointCkpSynced:
+		return "checkpoint:synced"
+	case core.PointCkpRenamed:
+		return "checkpoint:renamed"
+	case core.PointCkpDone:
+		return "checkpoint:done"
 	case core.PointNone:
 	}
 	driverBug("a point %d", p)
@@ -330,7 +345,8 @@ func (x *writeRun) file(ins core.Instr) vfs.File {
 	case core.RoleCurSeg:
 		x.curSeg(ins)
 		return x.db.seg.f
-	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleTornSeg, core.RoleLog, core.RoleRoot, core.RoleHead:
+	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleTornSeg, core.RoleLog, core.RoleRoot, core.RoleHead,
+		core.RoleCkpTemp:
 	}
 	driverBug("the instruction %d on the role %d, which is no file that is open", ins.Kind, ins.Role)
 	return nil
@@ -393,7 +409,7 @@ func (x *writeRun) create(ins core.Instr) error {
 		x.tempName = tmp
 		return nil
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog, core.RoleRoot,
-		core.RoleHead:
+		core.RoleHead, core.RoleCkpTemp:
 	}
 	driverBug("a create of the role %d", ins.Role)
 	return nil
@@ -430,7 +446,7 @@ func (x *writeRun) write(ins core.Instr) error {
 		frame := core.AppendFrame(coreParams(), make([]byte, 0, x.frameLen), seg.salt, x.body)
 		x.next = db.next(x.tx, seg, frame)
 		return writeAt(seg.f, frame, int64(seg.end))
-	case core.WhatNone:
+	case core.WhatNone, core.WhatCkpBody, core.WhatCkpHeader:
 	}
 	driverBug("a write of the kind %d", ins.What)
 	return nil
@@ -445,7 +461,7 @@ func (x *writeRun) rename(ins core.Instr) error {
 		sameSegment(ins, x.segTemp)
 		return x.db.fsys.Rename(x.tempName, x.segTemp.name)
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg, core.RoleTornSeg, core.RoleLog,
-		core.RoleRoot, core.RoleHead:
+		core.RoleRoot, core.RoleHead, core.RoleCkpTemp:
 	}
 	driverBug("a rename of the role %d", ins.Role)
 	return nil
@@ -466,7 +482,8 @@ func (x *writeRun) removeName(ins core.Instr) string {
 			return name
 		}
 		driverBug("the core removes %d/%d, the recovery %s", ins.Gen, ins.Seg, x.r.remove)
-	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleLog, core.RoleRoot, core.RoleHead:
+	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleLog, core.RoleRoot, core.RoleHead,
+		core.RoleCkpTemp:
 	}
 	driverBug("a remove of the role %d", ins.Role)
 	return ""
@@ -494,7 +511,8 @@ func (x *writeRun) syncDir(ins core.Instr) error {
 		return db.fsys.SyncDir("log")
 	case core.RoleRoot:
 		return db.fsys.SyncDir(".")
-	case core.RoleNone, core.RoleObjTemp, core.RoleCurSeg, core.RoleNewSeg, core.RoleSegTemp, core.RoleTornSeg, core.RoleHead:
+	case core.RoleNone, core.RoleObjTemp, core.RoleCurSeg, core.RoleNewSeg, core.RoleSegTemp, core.RoleTornSeg, core.RoleHead,
+		core.RoleCkpTemp:
 	}
 	driverBug("a sync of the directory of the role %d", ins.Role)
 	return nil
@@ -518,7 +536,7 @@ func (x *writeRun) switchSegment(ins core.Instr) {
 		db.seg = s
 		x.d.seg = s
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog,
-		core.RoleRoot, core.RoleHead:
+		core.RoleRoot, core.RoleHead, core.RoleCkpTemp:
 		driverBug("a switch to the role %d", ins.Role)
 	}
 }
@@ -535,4 +553,145 @@ func (x *writeRun) publish() {
 	seg.records++
 	db.logBytes += x.frameLen
 	db.cur.Store(x.next)
+}
+
+// ckptRun is one checkpoint that the core directs: the names, the open file, and the length and the CRC of the body,
+// which Go keeps. The core's context is its own, never the writer's.
+type ckptRun struct {
+	db   *DB
+	st   *state
+	seen func(runMode, core.Instr)
+	w    *core.CkptWriter
+
+	f     vfs.File
+	tmp   string
+	n     int64
+	crc   uint32
+	first error // of the first instruction that fails and does not carry ignore
+}
+
+// run does what the core says until it ends, and returns the kind of its end. Every answer says whether the writer has
+// stopped by then.
+func (x *ckptRun) run(ins core.Instr) core.InstrKind {
+	for {
+		if x.seen != nil {
+			x.seen(modeCheckpoint, ins)
+		}
+		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
+			return k
+		}
+		out := core.OutcomeOK
+		if err := x.exec(ins); err != nil {
+			out = core.OutcomeFailed
+			if ins.Kind == core.InstrPoint {
+				out = core.OutcomeAborted
+			}
+			if !ins.Ignore && x.first == nil {
+				x.first = err
+			}
+		}
+		ins = x.w.Next(out, x.db.stopErr() != nil)
+	}
+}
+
+// end returns what the checkpoint returns: nil, the first error, or the stop of the engine.
+func (x *ckptRun) end(kind core.InstrKind) error {
+	switch kind {
+	case core.InstrDone:
+		return nil
+	case core.InstrFail:
+		if x.first == nil {
+			driverBug("the core fails a checkpoint, which none of its instructions did")
+		}
+		return x.first
+	case core.InstrStop:
+		if x.first != nil {
+			driverBug("the core stops a checkpoint that an instruction has failed: %v", x.first)
+		}
+		if err := x.db.stopErr(); err != nil {
+			return err
+		}
+		driverBug("the core stops a checkpoint of a writer that has not stopped")
+	case core.InstrNone, core.InstrCreate, core.InstrWrite, core.InstrSync, core.InstrClose, core.InstrRename,
+		core.InstrRemove, core.InstrTruncate, core.InstrMkdir, core.InstrSyncDir, core.InstrHeadWrite, core.InstrHeadSync,
+		core.InstrPoint, core.InstrSwitch, core.InstrPublish, core.InstrMark:
+	}
+	driverBug("the end %d of a checkpoint", kind)
+	return nil
+}
+
+func (x *ckptRun) exec(ins core.Instr) error {
+	db := x.db
+	switch ins.Kind {
+	case core.InstrCreate:
+		x.temp(ins)
+		f, tmp, err := createTemp(db.fsys, ".tmp-checkpoint-")
+		if err != nil {
+			return err
+		}
+		x.f, x.tmp = f, tmp
+		return nil
+	case core.InstrWrite:
+		return x.write(ins)
+	case core.InstrSync:
+		x.temp(ins)
+		return x.f.Sync()
+	case core.InstrClose:
+		x.temp(ins)
+		return x.f.Close()
+	case core.InstrRename:
+		x.temp(ins)
+		return db.fsys.Rename(x.tmp, "checkpoint")
+	case core.InstrRemove:
+		x.temp(ins)
+		return db.fsys.Remove(x.tmp)
+	case core.InstrSyncDir:
+		if ins.Role != core.RoleRoot {
+			driverBug("a checkpoint syncs the directory of the role %d", ins.Role)
+		}
+		return db.fsys.SyncDir(".")
+	case core.InstrPoint:
+		return db.hook(pointName(ins.Point))
+	case core.InstrMark:
+		db.ckp = ckpMark{gen: x.st.gen, seq: x.st.seq}
+		return nil
+	case core.InstrNone, core.InstrTruncate, core.InstrMkdir, core.InstrHeadWrite, core.InstrHeadSync, core.InstrSwitch,
+		core.InstrPublish, core.InstrDone, core.InstrFail, core.InstrStop:
+	}
+	driverBug("an instruction of the kind %d in a checkpoint", ins.Kind)
+	return nil
+}
+
+// temp checks that the instruction is about the temporary file of the checkpoint.
+func (x *ckptRun) temp(ins core.Instr) {
+	if ins.Role != core.RoleCkpTemp {
+		driverBug("the instruction %d of a checkpoint is on the role %d", ins.Kind, ins.Role)
+	}
+	if ins.Kind != core.InstrCreate && x.f == nil {
+		driverBug("the instruction %d of a checkpoint is on a file that was not made", ins.Kind)
+	}
+}
+
+func (x *ckptRun) write(ins core.Instr) error {
+	x.temp(ins)
+	st := x.st
+	switch ins.What {
+	case core.WhatCkpBody:
+		if ins.Off != 0 || ins.Size != 0 {
+			driverBug("the core writes the body of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
+		}
+		n, crc, err := writeCheckpointBody(x.f, st, x.db.stopErr)
+		x.n, x.crc = n, crc
+		return err
+	case core.WhatCkpHeader:
+		h := core.PutCkpHeader(coreParams(), core.CkpHeader{Version: currentVersion(), RecCRC: st.lastCRC, Gen: uint64(st.gen),
+			Seq: uint64(st.seq), Seg: uint64(st.seg), Off: uint64(st.off), BodyLen: uint64(x.n), BodyCRC: x.crc})
+		if ins.Off != 0 || ins.Size != int64(len(h)) {
+			driverBug("the core writes the header of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
+		}
+		return writeAt(x.f, h, 0)
+	case core.WhatNone, core.WhatObjData, core.WhatSegHeader, core.WhatFrame:
+	}
+	driverBug("a write of the kind %d in a checkpoint", ins.What)
+	return nil
 }

@@ -21,7 +21,8 @@ package Core.Write_Model with SPARK_Mode, Pure is
       K_Publish,     --  Go publishes the state
       K_Done,
       K_Fail,        --  the operation's first error
-      K_Stop);       --  stopped: the last error is the cause, or the stop that came before
+      K_Stop,        --  stopped: the last error is the cause, or the stop that came before
+      K_Mark);       --  Go marks the checkpoint as the last one
 
    function Is_Write (K : Instr_Kind) return Boolean
    is (K in K_Create | K_Write | K_Rename | K_Remove | K_Truncate | K_Mkdir | K_Head_Write);
@@ -37,11 +38,13 @@ package Core.Write_Model with SPARK_Mode, Pure is
       R_Torn_Seg,   --  the torn last segment that Open removes: Gen, Seg
       R_Log,
       R_Root,       --  the engine's directory
-      R_Head);
+      R_Head,
+      R_Ckp_Temp);  --  the temporary file of a checkpoint
 
-   type What_Kind is (W_None, W_Obj_Data, W_Seg_Header, W_Frame);
+   type What_Kind is (W_None, W_Obj_Data, W_Seg_Header, W_Frame, W_Ckp_Body, W_Ckp_Header);
 
-   type Point_Kind is (P_None, P_Objects, P_Written, P_Synced, P_Published);
+   type Point_Kind is
+     (P_None, P_Objects, P_Written, P_Synced, P_Published, P_Ckp_Synced, P_Ckp_Renamed, P_Ckp_Done);
 
    --  What Go answers: Ok; Failed (the I/O failed); Aborted (the hook of a point returned an error).
    type Outcome_Kind is (O_Ok, O_Failed, O_Aborted);

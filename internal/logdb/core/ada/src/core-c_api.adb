@@ -1589,7 +1589,7 @@ package body Core.C_API with SPARK_Mode => Off is
          when 17 .. 19 =>
             return C_Salvage.Abi_Size (What);
 
-         when 20 .. 29 =>
+         when 20 .. 30 =>
             return C_Write.Abi_Size (What);
 
          when others =>

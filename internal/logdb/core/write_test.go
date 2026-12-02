@@ -1023,7 +1023,7 @@ func TestWriteCodes(t *testing.T) {
 			t.Errorf("%s: %d, %d", s.name, s.ada, s.cgo)
 		}
 	}
-	if instrKindCount != 18 || roleCount != 11 || whatCount != 4 || pointCount != 5 {
+	if instrKindCount != 19 || roleCount != 12 || whatCount != 6 || pointCount != 8 {
 		t.Errorf("the counts: %d %d %d %d", instrKindCount, roleCount, whatCount, pointCount)
 	}
 }
