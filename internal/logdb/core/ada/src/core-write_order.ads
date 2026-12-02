@@ -6,15 +6,25 @@ with Core.Write_Model;
 --  fills in is all that is kept between two calls. Go keeps the I/O, the names, the salts and the bytes, and the checks
 --  of the state in memory (docs 3.6).
 --
---  What the steps prove (each is a postcondition of every step, in Step_Post; Begin_Commit, Begin_Close and Adopt carry
---  their own):
+--  What the steps prove (each is a postcondition of every step, in Step_Post; Begin_Open, Begin_Commit and Begin_Close
+--  carry the first, and Adopt keeps the context valid):
+--    Instr_Of: the instruction that a step returns is the one that the phase it enters waits for: its kind, its file
+--             (the object, the directory, the segment and its identity), its offset and its length; an end is Done,
+--             Fail or Stop and nothing else. So a sync that sets a flag is the sync of that file.
+--    Seg_Kept: the segment that the next record goes in, and where it ends, change only where a segment is switched to
+--             or a record is published, by the amounts that are known.
+--    Rule_Order: each step of a file comes only after the one before it, with its OK: a file is written before it is
+--             synced, synced before it is closed and renamed, and switched to only after the syncs that name it; the
+--             record is written, synced and published in that order.
 --    Rule_6:  Stopped never turns False; a failed stopping instruction sets it; while it is set the instruction is
---             a close or an end, never a write.
+--             a close or an end, never a write; an end is Stop only when it is set, and is Fail while it is set only in
+--             Open's remove and truncate.
 --    Rule_5a: a rename comes only when the file under work was synced with OK after its last write (Work_Synced:
 --             set by an OK sync, cleared by the instruction that writes the file).
 --    Rule_5b: the frame comes only when every object file of the commit was renamed with OK (I), every directory of the
 --             table was synced with OK after the last rename (D), and objects/ was synced with OK after the last
---             mkdir (Objs_Dirty); a directory becomes known durable only at the OK sync of objects/ (Known).
+--             mkdir (Objs_Dirty); every directory of the table is known at the frame, and becomes known durable only at
+--             the OK sync of objects/ (Known).
 --    Rule_5c: the frame comes only when the header and the name of the current segment are durable (Hdr_Durable,
 --             Name_Durable: set only by the OK syncs of Open, of a rollover or of a replacement, or by Adopt).
 --    Rule_Commit_Point: the publish of a commit comes only after the OK sync of its record (Rec_Synced); after a
@@ -52,7 +62,7 @@ package Core.Write_Order with SPARK_Mode, Pure is
    end record;
 
    --  The segment that the next record goes in, as Open leaves it (End_Off is Cut if there is a cut), and the
-   --  segment that maintenance has left.
+   --  segment that maintenance has left. A segment has records exactly when its end is past its header.
    type Open_In is record
       Gen         : U64;
       Index       : U64;
@@ -85,11 +95,12 @@ package Core.Write_Order with SPARK_Mode, Pure is
    is (Seg_In_Ok (X.Gen, X.Index, X.End_Off, X.Version)
        and then X.Cut >= -1
        and then X.Cut <= Max_Len
-       and then (if X.Cut >= 0 then X.Cut >= Header_Len)
-       and then (if X.Torn > 0 then X.Torn <= Max_Seg_Index));
+       and then (if X.Cut >= 0 then X.Cut >= Header_Len and then X.Cut = I64 (X.End_Off))
+       and then (if X.Torn > 0 then X.Torn <= Max_Seg_Index)
+       and then X.Has_Records = (X.End_Off > Header_Len));
 
    function Adopt_In_Ok (X : Adopt_In) return Boolean
-   is (Seg_In_Ok (X.Gen, X.Index, X.End_Off, X.Version));
+   is (Seg_In_Ok (X.Gen, X.Index, X.End_Off, X.Version) and then X.Has_Records = (X.End_Off > Header_Len));
 
    --  Each phase is the instruction that is waiting for its outcome (Ph_Idle: none).
    type Phase_Kind is
@@ -257,7 +268,21 @@ package Core.Write_Order with SPARK_Mode, Pure is
 
    --  The numbers that every phase has in bounds.
    function Base_Ok (C : Context; Inp : Inputs) return Boolean
-   is (Valid (Inp.P) and then C.Seg_End <= Max_Len and then C.Cut >= -1 and then C.Cut <= Max_Len);
+   is (Valid (Inp.P)
+       and then C.Seg_End >= Header_Len
+       and then C.Seg_End <= Max_Len
+       and then C.Seg_Recs = (C.Seg_End > Header_Len)
+       and then C.Cut >= -1
+       and then C.Cut <= Max_Len);
+
+   --  The entries of the table that have been started have their directories known, unless one was made and objects/
+   --  has not been synced since; the next entry starts a later object (Strict) or this one at the earliest.
+   function Started_Ok (C : Context; Tab : Dir_Table; Strict : Boolean) return Boolean
+   is (Tab'First = 0
+       and then C.T <= Tab'Length
+       and then (C.T = Tab'Length
+                 or else (if Strict then Tab (C.T).First > C.I else Tab (C.T).First >= C.I))
+       and then (C.Objs_Dirty or else (for all J in Tab'Range => (if J < C.T then C.Known (Tab (J).Dir)))));
 
    function Phase_Ok (C : Context; Inp : Inputs; Tab : Dir_Table) return Boolean
    is (case C.Phase is
@@ -271,6 +296,7 @@ package Core.Write_Order with SPARK_Mode, Pure is
          when Ph_X_Head_Write | Ph_X_Head_Sync => Live (C) and then not C.Frame_Dirty,
          when others                           =>
            Commit_Ok (C, Inp, Tab)
+           and then Started_Ok (C, Tab, True)
            and then (case C.Phase is
                        when Ph_C_Mkdir                              =>
                          Live_Room (C, Inp)
@@ -434,7 +460,156 @@ package Core.Write_Order with SPARK_Mode, Pure is
    function Is_Frame (Ins : Instr) return Boolean
    is (Ins.Kind = K_Write and then Ins.What = W_Frame);
 
-   --  Rule 6: after a stopping instruction failed, no write instruction comes again.
+   --  The instructions, as the steps build them and as the phases wait for them (Instr_Of).
+
+   function Obj_Ins (K : Instr_Kind; I : Offset) return Instr
+   is (Instr'(Kind => K, Role => R_Obj_Temp, Index => U64 (I), others => <>));
+
+   function Plain (K : Instr_Kind; R : Role_Kind) return Instr
+   is (Instr'(Kind => K, Role => R, others => <>));
+
+   --  An instruction on the segment that the next record goes in.
+   function Cur_Ins (C : Context; K : Instr_Kind) return Instr
+   is (Instr'(Kind => K, Role => R_Cur_Seg, Gen => C.Seg_Gen, Seg => C.Seg_Index, First => C.Seg_First, others => <>));
+
+   function Dir_Ins (K : Instr_Kind; E : Dir_Entry) return Instr
+   is (Instr'(Kind => K, Role => R_Obj_Dir, Index => U64 (E.Dir), others => <>));
+
+   function Term (K : Instr_Kind) return Instr
+   is (Instr'(Kind => K, others => <>));
+
+   function Point_Ins (P : Point_Kind; Ignore : Boolean) return Instr
+   is (Instr'(Kind => K_Point, Point => P, Ignore => Ignore, others => <>));
+
+   --  The head write that Go does not look at the outcome of, and counts if it fails.
+   function Head_Ins return Instr
+   is (Instr'(Kind => K_Head_Write, Role => R_Head, Ignore => True, Count => True, others => <>));
+
+   --  The segment of a rollover, or the temporary file of a replacement of the current one.
+   function Seg_Ins (C : Context; Inp : Inputs; K : Instr_Kind; R : Role_Kind) return Instr
+   is (if R = R_New_Seg
+       then
+         Instr'(Kind => K, Role => R, Gen => C.Seg_Gen, Seg => C.Seg_Index + 1, First => Inp.Commit.Seq, others => <>)
+       else Instr'(Kind => K, Role => R, Gen => C.Seg_Gen, Seg => C.Seg_Index, First => C.Seg_First, others => <>));
+
+   function Header_Ins (C : Context; Inp : Inputs; R : Role_Kind) return Instr
+   is (Instr'(Seg_Ins (C, Inp, K_Write, R) with delta What => W_Seg_Header, Size => Header_Len));
+
+   --  The frame goes after the last record of the segment.
+   function Frame_Ins (C : Context; Inp : Inputs) return Instr
+   is (Instr'
+         (Kind   => K_Write,
+          Role   => R_Cur_Seg,
+          What   => W_Frame,
+          Off    => C.Seg_End,
+          Size   => Inp.Commit.Frame_Len,
+          Gen    => C.Seg_Gen,
+          Seg    => C.Seg_Index,
+          First  => C.Seg_First,
+          others => <>));
+
+   --  An instruction on the file under work that Go does not look at the outcome of.
+   function Work_Ins (C : Context; Inp : Inputs; K : Instr_Kind) return Instr
+   is (case C.Work is
+         when R_Obj_Temp             => Obj_Ins (K, C.I),
+         when R_New_Seg | R_Seg_Temp => Seg_Ins (C, Inp, K, C.Work),
+         when others                 => Term (K));
+
+   function Cleanup_Ins (C : Context; Inp : Inputs; K : Instr_Kind) return Instr
+   is (Instr'(Work_Ins (C, Inp, K) with delta Ignore => True));
+
+   --  The instruction that each phase waits for: the one that the step which enters the phase returns, in the context
+   --  that it leaves.
+   function Instr_Of (C : Context; Inp : Inputs; Tab : Dir_Table) return Instr
+   is (case C.Phase is
+         when Ph_Idle                =>
+           Null_Instr,
+         when Ph_O_Remove            =>
+           Instr'(Kind => K_Remove, Role => R_Torn_Seg, Gen => C.Seg_Gen, Seg => C.Torn, others => <>),
+         when Ph_O_Truncate          =>
+           (if C.Cut >= 0 and then C.Cut <= Max_Len
+            then Instr'(Cur_Ins (C, K_Truncate) with delta Off => Offset (C.Cut))
+            else Null_Instr),
+         when Ph_O_Sync              =>
+           Cur_Ins (C, K_Sync),
+         when Ph_O_Sync_Log          =>
+           Plain (K_Sync_Dir, R_Log),
+         when Ph_O_Publish           =>
+           Term (K_Publish),
+         when Ph_O_Head              =>
+           Head_Ins,
+         when Ph_C_Mkdir             =>
+           (if Tab'First = 0 and then C.T >= 1 and then C.T <= Tab'Length
+            then Dir_Ins (K_Mkdir, Tab (C.T - 1))
+            else Null_Instr),
+         when Ph_C_Create            =>
+           Obj_Ins (K_Create, C.I),
+         when Ph_C_Write             =>
+           Instr'(Obj_Ins (K_Write, C.I) with delta What => W_Obj_Data),
+         when Ph_C_Sync              =>
+           Obj_Ins (K_Sync, C.I),
+         when Ph_C_Close             =>
+           Obj_Ins (K_Close, C.I),
+         when Ph_C_Rename            =>
+           Obj_Ins (K_Rename, C.I),
+         when Ph_C_Sync_Objects      =>
+           Plain (K_Sync_Dir, R_Objects),
+         when Ph_C_Sync_Dir          =>
+           (if Tab'First = 0 and then C.D < Tab'Length then Dir_Ins (K_Sync_Dir, Tab (C.D)) else Null_Instr),
+         when Ph_C_Point_Objects     =>
+           Point_Ins (P_Objects, False),
+         when Ph_R_Create            =>
+           Seg_Ins (C, Inp, K_Create, R_New_Seg),
+         when Ph_R_Write             =>
+           Header_Ins (C, Inp, R_New_Seg),
+         when Ph_R_Sync              =>
+           Seg_Ins (C, Inp, K_Sync, R_New_Seg),
+         when Ph_R_Sync_Log          =>
+           Plain (K_Sync_Dir, R_Log),
+         when Ph_R_Switch            =>
+           Seg_Ins (C, Inp, K_Switch, R_New_Seg),
+         when Ph_P_Create            =>
+           Seg_Ins (C, Inp, K_Create, R_Seg_Temp),
+         when Ph_P_Write             =>
+           Header_Ins (C, Inp, R_Seg_Temp),
+         when Ph_P_Sync              =>
+           Seg_Ins (C, Inp, K_Sync, R_Seg_Temp),
+         when Ph_P_Rename            =>
+           Seg_Ins (C, Inp, K_Rename, R_Seg_Temp),
+         when Ph_P_Switch            =>
+           Seg_Ins (C, Inp, K_Switch, R_Seg_Temp),
+         when Ph_P_Sync_Log          =>
+           Plain (K_Sync_Dir, R_Log),
+         when Ph_P_Sync_Root         =>
+           Plain (K_Sync_Dir, R_Root),
+         when Ph_C_Frame             =>
+           Frame_Ins (C, Inp),
+         when Ph_C_Point_Written     =>
+           Point_Ins (P_Written, False),
+         when Ph_C_Sync_Rec          =>
+           Cur_Ins (C, K_Sync),
+         when Ph_C_Point_Synced      =>
+           Point_Ins (P_Synced, True),
+         when Ph_C_Publish           =>
+           Term (K_Publish),
+         when Ph_C_Point_Published   =>
+           Point_Ins (P_Published, True),
+         when Ph_C_Head              =>
+           Head_Ins,
+         when Ph_U_Truncate          =>
+           Instr'(Cur_Ins (C, K_Truncate) with delta Off => C.Seg_End),
+         when Ph_U_Sync              =>
+           Cur_Ins (C, K_Sync),
+         when Ph_Cl_Close            =>
+           Cleanup_Ins (C, Inp, K_Close),
+         when Ph_Cl_Remove           =>
+           Cleanup_Ins (C, Inp, K_Remove),
+         when Ph_X_Head_Write        =>
+           Plain (K_Head_Write, R_Head),
+         when Ph_X_Head_Sync         =>
+           Plain (K_Head_Sync, R_Head));
+
+   --  Rule 6: after a stopping instruction failed, no write instruction comes again, and the end says whether Go stops.
    function Rule_6 (Old : Context; Nw : Context; O : Outcome_Kind; Ins : Instr) return Boolean
    is ((if Old.Stopped then Nw.Stopped)
        and then (if Stops (Old.Phase) and then O = O_Failed then Nw.Stopped)
@@ -443,7 +618,9 @@ package Core.Write_Order with SPARK_Mode, Pure is
                    O = O_Failed
                    and then (Stops (Old.Phase) or else Old.Phase = Ph_O_Remove or else Old.Phase = Ph_O_Truncate))
        and then (if Nw.Stopped then Ins.Kind in K_Close | K_Done | K_Fail | K_Stop)
-       and then not (Nw.Stopped and then Is_Write (Ins.Kind)));
+       and then not (Nw.Stopped and then Is_Write (Ins.Kind))
+       and then (if Ins.Kind = K_Stop then Nw.Stopped)
+       and then (if Ins.Kind = K_Fail and then Nw.Stopped then Old.Phase in Ph_O_Remove | Ph_O_Truncate));
 
    --  Rule 5 (a): the temporary file is renamed only after it was synced, with nothing written since.
    function Rule_5a (Old : Context; Nw : Context; O : Outcome_Kind; Ins : Instr) return Boolean
@@ -460,7 +637,12 @@ package Core.Write_Order with SPARK_Mode, Pure is
    function Rule_5b
      (Old : Context; Nw : Context; Inp : Inputs; Tab : Dir_Table; O : Outcome_Kind; Ins : Instr) return Boolean
    is ((if Is_Frame (Ins)
-        then Nw.I = Inp.Commit.N and then Nw.D = Tab'Length and then not Nw.Objs_Dirty and then not Nw.Stopped)
+        then
+          Nw.I = Inp.Commit.N
+          and then Nw.D = Tab'Length
+          and then not Nw.Objs_Dirty
+          and then not Nw.Stopped
+          and then (for all J in Tab'Range => Nw.Known (Tab (J).Dir)))
        and then (if Nw.I /= Old.I then Nw.I = Old.I + 1 and then Old.Phase = Ph_C_Rename and then O = O_Ok)
        and then (if Nw.D /= Old.D then Nw.D = Old.D + 1 and then Old.Phase = Ph_C_Sync_Dir and then O = O_Ok)
        and then (if Ins.Kind = K_Rename and then Ins.Role = R_Obj_Temp then Nw.D = 0 and then Nw.I < Inp.Commit.N)
@@ -506,6 +688,62 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then (if Old.Frame_Dirty and then not Nw.Frame_Dirty
                  then O = O_Ok and then Old.Phase in Ph_C_Sync_Rec | Ph_U_Sync));
 
+   --  The order of the steps of a file and of a record: each phase comes only after the one before it, with its OK
+   --  where the outcome matters. A file is written before it is synced, synced before it is closed, closed before it is
+   --  renamed, and switched to only after its names are synced; the record is written, synced and published in that
+   --  order.
+   function Rule_Order (Old : Context; Nw : Context; O : Outcome_Kind) return Boolean
+   is (case Nw.Phase is
+         when Ph_O_Truncate                      => Old.Phase = Ph_O_Remove and then O = O_Ok,
+         when Ph_O_Sync                          => Old.Phase in Ph_O_Remove | Ph_O_Truncate and then O = O_Ok,
+         when Ph_O_Sync_Log                      => Old.Phase = Ph_O_Sync and then O = O_Ok,
+         when Ph_O_Publish                       => Old.Phase = Ph_O_Sync_Log and then O = O_Ok,
+         when Ph_O_Head                          => Old.Phase = Ph_O_Publish,
+         when Ph_C_Write                         => Old.Phase = Ph_C_Create and then O = O_Ok,
+         when Ph_C_Sync                          => Old.Phase = Ph_C_Write and then O = O_Ok,
+         when Ph_C_Close                         => Old.Phase = Ph_C_Sync and then O = O_Ok,
+         when Ph_C_Rename                        => Old.Phase = Ph_C_Close and then O = O_Ok,
+         when Ph_R_Create | Ph_P_Create          => Old.Phase = Ph_C_Point_Objects and then O = O_Ok,
+         when Ph_R_Write                         => Old.Phase = Ph_R_Create and then O = O_Ok,
+         when Ph_R_Sync                          => Old.Phase = Ph_R_Write and then O = O_Ok,
+         when Ph_R_Sync_Log                      => Old.Phase = Ph_R_Sync and then O = O_Ok,
+         when Ph_R_Switch                        => Old.Phase = Ph_R_Sync_Log and then O = O_Ok,
+         when Ph_P_Write                         => Old.Phase = Ph_P_Create and then O = O_Ok,
+         when Ph_P_Sync                          => Old.Phase = Ph_P_Write and then O = O_Ok,
+         when Ph_P_Rename                        => Old.Phase = Ph_P_Sync and then O = O_Ok,
+         when Ph_P_Switch                        => Old.Phase = Ph_P_Rename and then O = O_Ok,
+         when Ph_P_Sync_Log                      => Old.Phase = Ph_P_Switch,
+         when Ph_P_Sync_Root                     => Old.Phase = Ph_P_Sync_Log and then O = O_Ok,
+         when Ph_C_Frame                         =>
+           Old.Phase in Ph_C_Point_Objects | Ph_R_Switch | Ph_P_Sync_Root and then O = O_Ok,
+         when Ph_C_Point_Written                 => Old.Phase = Ph_C_Frame and then O = O_Ok,
+         when Ph_C_Sync_Rec                      => Old.Phase = Ph_C_Point_Written and then O = O_Ok,
+         when Ph_C_Point_Synced                  => Old.Phase = Ph_C_Sync_Rec and then O = O_Ok,
+         when Ph_C_Publish                       => Old.Phase = Ph_C_Point_Synced,
+         when Ph_C_Point_Published               => Old.Phase = Ph_C_Publish,
+         when Ph_C_Head                          => Old.Phase = Ph_C_Point_Published,
+         when Ph_U_Sync                          => Old.Phase = Ph_U_Truncate and then O = O_Ok,
+         when Ph_X_Head_Sync                     => Old.Phase = Ph_X_Head_Write and then O = O_Ok,
+         when others                             => True);
+
+   --  The segment that the next record goes in, and where it ends, change only where the commit makes a segment (a
+   --  rollover or a replacement switches to it) or publishes a record: the frame, and the cut of an undo, are at the
+   --  end of the records.
+   function Seg_Kept (Old : Context; Nw : Context; Inp : Inputs) return Boolean
+   is (Nw.Seg_Gen = Old.Seg_Gen
+       and then (if Old.Phase /= Ph_R_Switch then Nw.Seg_Index = Old.Seg_Index and then Nw.Seg_First = Old.Seg_First)
+       and then (if Old.Phase not in Ph_R_Switch | Ph_P_Switch | Ph_C_Publish
+                 then Nw.Seg_End = Old.Seg_End and then Nw.Seg_Recs = Old.Seg_Recs and then Nw.Seg_Ver = Old.Seg_Ver)
+       and then (case Old.Phase is
+                   when Ph_R_Switch  =>
+                     Nw.Seg_Index = Old.Seg_Index + 1
+                     and then Nw.Seg_First = Inp.Commit.Seq
+                     and then Nw.Seg_End = Header_Len
+                     and then not Nw.Seg_Recs,
+                   when Ph_P_Switch  => Nw.Seg_End = Header_Len and then not Nw.Seg_Recs,
+                   when Ph_C_Publish => Nw.Seg_End - Old.Seg_End = Inp.Commit.Frame_Len and then Nw.Seg_Recs,
+                   when others       => True));
+
    function Step_Post
      (Old : Context; Nw : Context; Inp : Inputs; Tab : Dir_Table; O : Outcome_Kind; Ins : Instr) return Boolean
    is (Valid_Ctx (Nw, Inp, Tab)
@@ -515,7 +753,11 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then Rule_5b (Old, Nw, Inp, Tab, O, Ins)
        and then Rule_5c (Old, Nw, O, Ins)
        and then Rule_Commit_Point (Old, Nw, O, Ins)
-       and then (if Ins.Kind in K_Done | K_Fail | K_Stop then Nw.Phase = Ph_Idle else Nw.Phase /= Ph_Idle));
+       and then Rule_Order (Old, Nw, O)
+       and then Seg_Kept (Old, Nw, Inp)
+       and then (if Ins.Kind in K_Done | K_Fail | K_Stop
+                 then Nw.Phase = Ph_Idle and then Ins = Term (Ins.Kind)
+                 else Nw.Phase /= Ph_Idle and then Ins = Instr_Of (Nw, Inp, Tab)));
 
    --  Open begins, with the segment that the next record goes in: the instruction is the first of its cleanup.
    procedure Begin_Open (C : out Context; Inp : Inputs; O : Open_In; Ins : out Instr)
@@ -526,6 +768,7 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then not C.Stopped
        and then Ins.Kind in K_Remove | K_Truncate | K_Sync
        and then C.Phase /= Ph_Idle
+       and then Ins = Instr_Of (C, Inp, Empty_Table)
        and then C.Seg_Gen = O.Gen
        and then C.Seg_Index = O.Index
        and then C.Seg_First = O.First
@@ -551,7 +794,10 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Stopped = (C'Old.Stopped or else Inp.Commit.Go_Stopped)
        and then (if C.Stopped
                  then Ins.Kind = K_Stop and then C.Phase = Ph_Idle
-                 else Ins.Kind in K_Mkdir | K_Create | K_Sync_Dir | K_Point and then C.Phase /= Ph_Idle)
+                 else
+                   Ins.Kind in K_Mkdir | K_Create | K_Sync_Dir | K_Point
+                   and then C.Phase /= Ph_Idle
+                   and then Ins = Instr_Of (C, Inp, Tab))
        and then not Is_Frame (Ins)
        and then C.Known = C'Old.Known
        and then C.Seg_Gen = C'Old.Seg_Gen
@@ -570,7 +816,10 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Stopped = (C'Old.Stopped or else Go_Stopped)
        and then (if C.Stopped
                  then Ins.Kind = K_Done and then C.Phase = Ph_Idle
-                 else Ins.Kind = K_Head_Write and then C.Phase = Ph_X_Head_Write)
+                 else
+                   Ins.Kind = K_Head_Write
+                   and then C.Phase = Ph_X_Head_Write
+                   and then Ins = Instr_Of (C, Inp, Empty_Table))
        and then C.Known = C'Old.Known
        and then C.Seg_Gen = C'Old.Seg_Gen
        and then C.Seg_Index = C'Old.Seg_Index

@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+	"unsafe"
 )
 
 type stats struct {
@@ -42,13 +43,15 @@ func (c *checker) drive(w *Writer, first Instr, r *rand.Rand, pf float64) Instr 
 	return got
 }
 
-func randomOpen(r *rand.Rand) OpenIn {
+// randomOpen makes the segment that Open leaves: of the version current, or of the other of the versions 1 and 2, which
+// is the previous one or a newer one.
+func randomOpen(r *rand.Rand, current uint32) OpenIn {
 	in := OpenIn{
 		Gen: uint64(1 + r.IntN(5)), Index: uint64(1 + r.IntN(5)), FirstSeq: uint64(1 + r.IntN(1000)),
-		EndOff: uint64(64 + r.IntN(9000)), Cut: -1, Version: 1, HasRecords: r.IntN(5) > 0,
+		EndOff: uint64(65 + r.IntN(9000)), Cut: -1, Version: current, HasRecords: r.IntN(5) > 0,
 	}
 	if r.IntN(4) == 0 {
-		in.Version = 2
+		in.Version = 3 - current
 	}
 	if !in.HasRecords {
 		in.EndOff = 64
@@ -102,10 +105,11 @@ func TestWriteRandom(t *testing.T) {
 	var st stats
 	for round := range rounds {
 		r := rand.New(rand.NewPCG(uint64(round), 77))
-		c := newChecker(t, fmt.Sprintf("round %d", round))
-		in := randomOpen(r)
+		p := Params{Current: uint32(1 + r.IntN(2)), MaxBody: wp.MaxBody}
+		c := newChecker(t, fmt.Sprintf("round %d", round), p.Current)
+		in := randomOpen(r, p.Current)
 		pf := []float64{0, 0.02, 0.05, 0.12}[r.IntN(4)]
-		w, first := OpenWriter(wp, in)
+		w, first := OpenWriter(p, in)
 		c.cur, c.end, c.recs, c.ver = seg{in.Gen, in.Index, in.FirstSeq}, int64(in.EndOff), in.HasRecords, in.Version
 		c.begin("open", CommitIn{}, nil)
 		st.opens++
@@ -151,12 +155,12 @@ func TestWriteRandom(t *testing.T) {
 				}
 			case k < 90:
 				st.adopts++
-				a := AdoptIn{Gen: c.cur.gen + 1, Index: uint64(1 + r.IntN(4)), FirstSeq: uint64(1 + r.IntN(100000)), Version: 1, EndOff: 64}
+				a := AdoptIn{Gen: c.cur.gen + 1, Index: uint64(1 + r.IntN(4)), FirstSeq: uint64(1 + r.IntN(100000)), Version: p.Current, EndOff: 64}
 				if r.IntN(2) == 0 {
-					a.EndOff, a.HasRecords = uint64(64+r.IntN(5000)), true
+					a.EndOff, a.HasRecords = uint64(65+r.IntN(5000)), true
 				}
 				if r.IntN(4) == 0 {
-					a.Version = 2
+					a.Version = 3 - p.Current
 				}
 				w.Adopt(a)
 				c.cur, c.end, c.recs, c.ver, c.hdr, c.name = seg{a.Gen, a.Index, a.FirstSeq}, int64(a.EndOff), a.HasRecords, a.Version, true, true
@@ -226,25 +230,139 @@ func sealWriter(w []uint64, p Params) {
 	w[len(w)-1] = h
 }
 
+// rawCommit and rawDirs are the words of the inputs of a commit as the raw calls take them.
+func rawCommit(c CommitIn) []uint64 {
+	return []uint64{c.N, c.FrameLen, c.Seq, uint64(c.Limit), uint64(cFlag(c.Stopped))}
+}
+
+func rawDirs(dirs []DirEntry) []uint64 {
+	var out []uint64
+	for _, d := range dirs {
+		out = append(out, d.First, uint64(d.Dir))
+	}
+	return out
+}
+
+func wordsPtr(s []uint64) unsafe.Pointer {
+	if len(s) == 0 {
+		return nil
+	}
+	return unsafe.Pointer(&s[0])
+}
+
 // TestGuardsForgedWrite changes the words of contexts that the core made, as a context of another program would
-// differ, and seals them: the core must refuse them or go on, but never read outside its bounds (a check that fails in
-// the core aborts the process).
+// differ, and seals them: the core must refuse each (WR_BAD_CALL, a zero instruction, the context as it was) or go on
+// (WR_OK, an instruction), and never read outside its bounds (a check that fails in the core aborts the process). A
+// word just past its range is always refused.
 func TestGuardsForgedWrite(t *testing.T) {
+	p := wp
+	insSize := abi(21)
+	accepted, refused := 0, 0
+	// call makes a call on the words of a context and checks what it did.
+	call := func(name string, ctx []uint64, wantRefused bool, f func(ctx, ins unsafe.Pointer) int) {
+		t.Helper()
+		before := slices.Clone(ctx)
+		ins := sentinel(insSize)
+		switch st := f(wordsPtr(ctx), wordsPtr(ins)); {
+		case st == statusOK && !wantRefused:
+			accepted++
+			if zeroPrefix(ins, insSize) {
+				t.Errorf("%s: accepted, with a zero instruction", name)
+			}
+		case st == statusBadCall:
+			refused++
+			if !zeroPrefix(ins, insSize) || !slices.Equal(ctx, before) {
+				t.Errorf("%s: refused, with an instruction (zero %v) or a changed context (unchanged %v)", name,
+					zeroPrefix(ins, insSize), slices.Equal(ctx, before))
+			}
+		default:
+			t.Errorf("%s: status %d, want a refusal: %v", name, st, wantRefused)
+		}
+	}
+	// the entries that take a context; cin and dirs are the inputs of the commit that it is in, or nil
+	next := func(name string, ctx, cin, dirs []uint64, outcome uint32, wantRefused bool) {
+		t.Helper()
+		call(name+", next", ctx, wantRefused, func(ctx, ins unsafe.Pointer) int {
+			return writeNextRaw(ctx, &p, wordsPtr(cin), wordsPtr(dirs), uint64(len(dirs)/2), outcome, ins)
+		})
+	}
+	begin := func(name string, ctx, cin, dirs []uint64, wantRefused bool) {
+		t.Helper()
+		call(name+", begin", ctx, wantRefused, func(ctx, ins unsafe.Pointer) int {
+			return writeCommitRaw(ctx, &p, wordsPtr(cin), wordsPtr(dirs), uint64(len(dirs)/2), ins)
+		})
+	}
+	closeIt := func(name string, ctx []uint64, wantRefused bool) {
+		t.Helper()
+		call(name+", close", ctx, wantRefused, func(ctx, ins unsafe.Pointer) int { return writeCloseRaw(ctx, &p, 0, ins) })
+	}
+
+	// A word of a sealed context just past its range: the phase after the last (Close's head sync), the work role, the
+	// flags, the reserved words, and the number of a commit in a context that is not in one.
+	closing := openOK(t, stdOpen)
+	closing.BeginClose(false)
+	closing.Next(OutcomeOK)
+	if closing.words()[0] != phXHeadSync {
+		t.Fatalf("the phase of Close's head sync is %d", closing.words()[0])
+	}
+	idle := openOK(t, stdOpen).words()
+	opening, _ := OpenWriter(p, stdOpen)
+	opened := opening.words()
+	running := openOK(t, stdOpen)
+	cin, dirs := commitIn(2, bigLimit), []DirEntry{{0x0a, 0}, {0x0b, 1}}
+	running.BeginCommit(cin, dirs)
+	inCommit := running.words()
+	cinW, dirsW := rawCommit(cin), rawDirs(dirs)
+	sealed := func(words []uint64, edit func(w []uint64)) []uint64 {
+		f := slices.Clone(words)
+		edit(f)
+		sealWriter(f, p)
+		return f
+	}
+	for _, e := range []struct {
+		name string
+		edit func(w []uint64)
+	}{
+		{"the phase one past the last", func(w []uint64) { w[0] = phXHeadSync + 1 }},
+		{"the work role one past the last", func(w []uint64) { w[12] = uint64(roleCount) }},
+		{"a flag one past the last", func(w []uint64) { w[1] |= 1 << 11 }},
+		{"reserved word 18", func(w []uint64) { w[18] = 1 }},
+		{"reserved word 40", func(w []uint64) { w[40] = 1 << 20 }},
+		{"reserved word 62", func(w []uint64) { w[62] = 1 << 63 }},
+	} {
+		closeIt(e.name, sealed(idle, e.edit), true)
+		begin(e.name, sealed(idle, e.edit), cinW, dirsW, true)
+		next(e.name+", in a commit", sealed(inCommit, e.edit), cinW, dirsW, 0, true)
+		next(e.name+", in Open", sealed(opened, e.edit), nil, nil, 0, true)
+		f := sealed(idle, e.edit)
+		before := slices.Clone(f)
+		if st := writeAdoptRaw(wordsPtr(f), &p, wordsPtr([]uint64{3, 1, 900, 64, 1})); st != statusBadCall || !slices.Equal(f, before) {
+			t.Errorf("%s, adopt: status %d", e.name, st)
+		}
+	}
+	number := func(w []uint64) { w[17] = 1 }
+	closeIt("a commit's number in an idle context", sealed(idle, number), true)
+	begin("a commit's number in an idle context", sealed(idle, number), cinW, dirsW, true)
+	next("a commit's number in Open", sealed(opened, number), nil, nil, 0, true)
+
+	// Words of every shape, changed at random.
 	values := []uint64{0, 1, 2, 7, 8, 63, 64, 65, 255, 256, 1 << 20, 1 << 32, 1<<60 - 1, 1 << 60, 1<<60 + 1, 1 << 62, 1<<62 + 1, 1<<63 - 1, 1 << 63,
 		^uint64(0) - 1, ^uint64(0)}
 	rng := rand.New(rand.NewPCG(5, 6))
 	type snap struct {
-		words []uint64
-		cin   CommitIn
-		dirs  []DirEntry
-		w     *Writer
+		words     []uint64
+		cin, dirs []uint64 // the inputs of the commit that the context is in, or nil
 	}
 	var snaps []snap
 	for _, sh := range shapes() {
 		w := sh.writer(t)
 		first := w.BeginCommit(sh.cin, sh.dirs)
 		take := func() {
-			snaps = append(snaps, snap{words: w.words(), cin: sh.cin, dirs: sh.dirs, w: &Writer{p: w.p, commit: w.commit, dirs: slices.Clone(w.dirs)}})
+			s := snap{words: w.words()}
+			if w.commit != nil {
+				s.cin, s.dirs = rawCommit(sh.cin), rawDirs(sh.dirs)
+			}
+			snaps = append(snaps, s)
 		}
 		take()
 		for got := first; !terminal(got.Kind); {
@@ -252,7 +370,6 @@ func TestGuardsForgedWrite(t *testing.T) {
 			take()
 		}
 	}
-	accepted, refused := 0, 0
 	for _, s := range snaps {
 		same := slices.Clone(s.words)
 		sealWriter(same, wp)
@@ -272,28 +389,10 @@ func TestGuardsForgedWrite(t *testing.T) {
 				}
 			}
 			sealWriter(words, wp)
-			f := &Writer{p: s.w.p, commit: s.w.commit, dirs: s.w.dirs}
-			f.setWords(words)
-			if _, ok := f.tryNext(Outcome(rng.IntN(3))); ok {
-				accepted++
-			} else {
-				refused++
-			}
 			// the same forged words, in the calls that begin an operation
-			f = &Writer{p: s.w.p}
-			f.setWords(words)
-			if _, ok := f.tryBeginCommit(s.cin, s.dirs); ok {
-				accepted++
-			} else {
-				refused++
-			}
-			f = &Writer{p: s.w.p}
-			f.setWords(words)
-			func() {
-				defer func() { _ = recover() }() // BeginClose panics on a refusal
-				f.BeginClose(false)
-				accepted++
-			}()
+			next("forged", slices.Clone(words), s.cin, s.dirs, uint32(rng.IntN(3)), false)
+			begin("forged", slices.Clone(words), cinW, dirsW, false)
+			closeIt("forged", slices.Clone(words), false)
 		}
 	}
 	t.Logf("%d forged contexts refused, %d went on", refused, accepted)

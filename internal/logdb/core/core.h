@@ -543,9 +543,10 @@ int wr_salvage_next(wr_salvage *c, const uint8_t *b, size_t n, const wr_params *
  * object i of the commit, the directory of objects/ with a byte, the current segment, the new segment by gen, seg and
  * first_seq, the temporary file of a segment, log/, the engine's directory, head); Go keeps the names, the salts and
  * the bytes. wr_writer holds scalars and no pointer; the calls return WR_BAD_CALL (a NULL pointer, a length or a number
- * out of its range, a context that the core did not write for these params, one that the call cannot use, inputs that
- * differ from those of the commit that the context is in, a table that is not one: the instruction is zero then, and
- * the context is as it was; wr_write_open zeroes it) or WR_OK.
+ * out of its range, or that contradict each other (has_records, end_off and cut), a context that the core did not write
+ * for these params, one that the call cannot use, inputs that differ from those of the commit that the context is in, a
+ * table that is not one: the instruction is zero then, and the context is as it was; wr_write_open zeroes it) or
+ * WR_OK.
  */
 typedef struct {
 	uint64_t w[64];
@@ -629,7 +630,10 @@ typedef struct {
 	int64_t size;
 } wr_instr;
 
-/* The segment that the next record goes in, as Open leaves it (end_off is cut if there is a cut), and the cleanup. */
+/*
+ * The segment that the next record goes in, as Open leaves it (end_off is cut if there is a cut, which the call
+ * checks), and the cleanup. has_records is 1 exactly when end_off is past the 64 bytes of the header.
+ */
 typedef struct {
 	uint64_t gen;
 	uint64_t index;
@@ -665,7 +669,10 @@ typedef struct {
 	uint32_t reserved;
 } wr_dir_entry;
 
-/* The segment that maintenance has left, which Go has synced with its name. */
+/*
+ * The segment that maintenance has left, which Go has synced with its name. has_records is 1 exactly when end_off is
+ * past the header.
+ */
 typedef struct {
 	uint64_t gen;
 	uint64_t index;
@@ -692,8 +699,8 @@ int wr_write_close(wr_writer *w, const wr_params *p, int stopped, wr_instr *ins)
 int wr_write_adopt(wr_writer *w, const wr_params *p, const wr_adopt_in *in);
 
 /*
- * The outcome of the instruction that is waiting, and the next one. in and dirs are those of the commit that w is in,
- * and NULL (ndirs 0) in the other operations.
+ * The outcome of the instruction that is waiting, and the next one. in and dirs are those of the commit that w is in;
+ * in is NULL and ndirs 0 in the other operations (dirs is not read then).
  */
 int wr_write_next(wr_writer *w, const wr_params *p, const wr_commit_in *in, const wr_dir_entry *dirs, size_t ndirs,
 	uint32_t outcome, wr_instr *ins);

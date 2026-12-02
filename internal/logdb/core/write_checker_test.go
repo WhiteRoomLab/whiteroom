@@ -20,8 +20,9 @@ type checker struct {
 	end     int64
 	recs    bool
 	ver     uint32
-	hdr     bool // the header of the current segment is durable
-	name    bool // and its name
+	current uint32 // the version of the segments that this program makes
+	hdr     bool   // the header of the current segment is durable
+	name    bool   // and its name
 	known   map[uint8]bool
 
 	op string // "open", "commit", "close", or ""
@@ -66,8 +67,8 @@ func (c *checker) errorf(format string, args ...any) {
 	c.t.Fatalf("%s: %s\nthe last instructions:\n%s", c.label, fmt.Sprintf(format, args...), strings.Join(tail, "\n"))
 }
 
-func newChecker(t *testing.T, label string) *checker {
-	return &checker{t: t, label: label, known: map[uint8]bool{}, synced: map[fileKey]bool{}}
+func newChecker(t *testing.T, label string, current uint32) *checker {
+	return &checker{t: t, label: label, current: current, known: map[uint8]bool{}, synced: map[fileKey]bool{}}
 }
 
 // begin starts an operation: what the checker is told of it.
@@ -193,9 +194,9 @@ func (c *checker) switchSeg(ins Instr) {
 		if !c.workName {
 			c.errorf("a switch to a new segment whose name was not synced")
 		}
-		c.cur, c.end, c.recs, c.ver, c.hdr, c.name = c.work, 64, false, 1, true, true
+		c.cur, c.end, c.recs, c.ver, c.hdr, c.name = c.work, 64, false, c.current, true, true
 	} else {
-		c.cur, c.end, c.recs, c.ver, c.hdr, c.name = c.work, 64, false, 1, true, false
+		c.cur, c.end, c.recs, c.ver, c.hdr, c.name = c.work, 64, false, c.current, true, false
 	}
 	c.switched = true
 }
@@ -321,7 +322,7 @@ func (c *checker) answeredSyncDir(ins Instr, fails bool) {
 // frame goes in it.
 func (c *checker) expectAfterObjects(next Instr) {
 	c.t.Helper()
-	old := c.ver != 1
+	old := c.ver != c.current
 	want := InstrWrite // the frame
 	if old || (c.recs && c.end+int64(c.cin.FrameLen) > c.cin.Limit) {
 		want = InstrCreate

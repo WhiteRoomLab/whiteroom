@@ -16,6 +16,10 @@ with Core.Write_Model;
 --    Rule_K5a:    the rename to the checkpoint comes only when the temporary file was closed after an OK sync with
 --                 nothing written since (Tmp_Synced: set by the OK sync, and no write comes after it); the sync of
 --                 the engine's directory comes only after the rename; the mark, and Done, only after its OK outcome.
+--    Rule_K_Flags: the file is made, and open, only by the OK create and closed only by a close; what was done (made,
+--                 renamed, directory synced) is never undone; the removal is chosen by a failed outcome; the end is
+--                 Fail only after a failed outcome or in the cleanup that removes, Stop only when nothing has failed,
+--                 and Done only after the sync of the directory.
 --  That Go does what the instructions say, and what the outcomes mean (a sync that returned OK makes the file durable;
 --  a failed sync makes nothing durable), is not proved: it is the model of the file system (docs 3.5, 3.6). So is the
 --  stop between the writes that make up the body, which Go's writer of the body asks for before each of them.
@@ -201,6 +205,25 @@ package Core.Ckpt_Order with SPARK_Mode, Pure is
        and then (if Ins.Kind in K_Done | K_Fail | K_Stop then Nw.Phase = Ph_K_Idle else Nw.Phase /= Ph_K_Idle)
        and then (if Ins.Kind = K_Stop then Nw.Stopped and then not Nw.Sync_Failed));
 
+   --  What the flags of the file and the kind of an end follow: the file is made, and open, only by the OK create, and
+   --  closed only by a close; what was done is not undone; the removal is chosen by a failed outcome; the end is Fail
+   --  only after a failed outcome or in the cleanup that removes, Stop only when nothing has failed (after an OK
+   --  outcome, the hook that is ignored, or the cleanup that stops), and Done only after the sync of the directory.
+   function Rule_K_Flags (Old : Ckpt_Context; Nw : Ckpt_Context; O : Outcome_Kind; Ins : Instr) return Boolean
+   is ((if Old.Open and then not Nw.Open then Old.Phase in Ph_K_Close | Ph_K_Cl_Close)
+       and then (if Nw.Open and then not Old.Open then Old.Phase = Ph_K_Create and then O = O_Ok)
+       and then (if Nw.Created and then not Old.Created then Old.Phase = Ph_K_Create and then O = O_Ok)
+       and then (if Old.Created then Nw.Created)
+       and then (if Old.Renamed then Nw.Renamed)
+       and then (if Old.Dir_Synced then Nw.Dir_Synced)
+       and then (if Nw.Clean_Remove and then not Old.Clean_Remove then O /= O_Ok)
+       and then (if Ins.Kind = K_Fail then O /= O_Ok or else Old.Clean_Remove)
+       and then (if Ins.Kind = K_Stop
+                 then
+                   not Old.Clean_Remove
+                   and then (O = O_Ok or else Old.Phase in Ph_K_Point_Renamed | Ph_K_Cl_Close))
+       and then (if Nw.Dir_Synced and then Nw.Phase = Ph_K_Idle then Ins.Kind = K_Done));
+
    function Ckpt_Post
      (Old : Ckpt_Context; Nw : Ckpt_Context; O : Outcome_Kind; S : Boolean; Ins : Instr) return Boolean
    is (Valid_Ckpt (Nw)
@@ -208,6 +231,7 @@ package Core.Ckpt_Order with SPARK_Mode, Pure is
        and then Rule_K6 (Old, Nw, S, Ins)
        and then Rule_K6_Sync (Old, Nw, O, Ins)
        and then Rule_K5a (Old, Nw, O, Ins)
+       and then Rule_K_Flags (Old, Nw, O, Ins)
        and then Rule_K_Ends (Nw, Ins));
 
    --  A checkpoint begins; S says whether the writer has stopped, which ends it without I/O.
@@ -217,6 +241,7 @@ package Core.Ckpt_Order with SPARK_Mode, Pure is
        Valid_Ckpt (C)
        and then Rule_K6 (Null_Ckpt, C, S, Ins)
        and then Rule_K5a (Null_Ckpt, C, O_Ok, Ins)
+       and then Rule_K_Flags (Null_Ckpt, C, O_Ok, Ins)
        and then Rule_K_Ends (C, Ins)
        and then C.Stopped = S
        and then (if S

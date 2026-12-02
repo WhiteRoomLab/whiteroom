@@ -4,6 +4,8 @@ package core
 
 import (
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"testing"
@@ -562,6 +564,27 @@ func TestWriteKnownDirs(t *testing.T) {
 	if got := w.BeginCommit(commitIn(1, bigLimit), one); got != end(InstrStop) {
 		t.Errorf("a commit after a stop: %+v", got)
 	}
+
+	// A directory is known by its whole byte: when b is known, b+64, b+128 and b+192 are not (the 256 flags are packed in
+	// four words of the context), and a commit makes exactly those three.
+	for i := range 256 {
+		b := uint8(i)
+		w := openOK(t, stdOpen)
+		if k := runAll(w, w.BeginCommit(commitIn(1, bigLimit), []DirEntry{{b, 0}})); k != InstrDone {
+			t.Fatalf("byte %02x: the first commit ends with %d", b, k)
+		}
+		others := []uint8{b + 64, b + 128, b + 192}
+		got := w.BeginCommit(commitIn(4, bigLimit), []DirEntry{{b, 0}, {others[0], 1}, {others[1], 2}, {others[2], 3}})
+		var made []uint8
+		for ; !terminal(got.Kind); got = w.Next(OutcomeOK) {
+			if got.Kind == InstrMkdir {
+				made = append(made, uint8(got.Index))
+			}
+		}
+		if got.Kind != InstrDone || !slices.Equal(made, others) {
+			t.Fatalf("byte %02x: the second commit made %x and ended with %d, want %x", b, made, got.Kind, others)
+		}
+	}
 }
 
 func TestWriteClose(t *testing.T) {
@@ -639,6 +662,34 @@ func TestWriteAdopt(t *testing.T) {
 	}
 }
 
+// A segment of the version before this program's, as an upgrade leaves it (Version 1, Current 2: the other tests use a
+// newer segment): with no record it is replaced, with records the commit goes on in a new segment.
+func TestWritePreviousVersion(t *testing.T) {
+	p := Params{Current: 2, MaxBody: wp.MaxBody}
+	s5 := seg{2, 5, 100}
+	s6 := seg{2, 6, seq}
+	for _, c := range []struct {
+		name string
+		in   OpenIn
+		segs []step
+		fseg seg
+	}{
+		{"no record: replaced", OpenIn{Gen: 2, Index: 5, FirstSeq: 100, EndOff: 64, Cut: -1, Version: 1}, okSteps(
+			s5.on(InstrCreate, RoleSegTemp), s5.header(RoleSegTemp), s5.on(InstrSync, RoleSegTemp), s5.on(InstrRename, RoleSegTemp),
+			s5.on(InstrSwitch, RoleSegTemp), plain(InstrSyncDir, RoleLog), plain(InstrSyncDir, RoleRoot)), s5},
+		{"records: a new segment", OpenIn{Gen: 2, Index: 5, FirstSeq: 100, EndOff: 4096, Cut: -1, Version: 1, HasRecords: true}, okSteps(
+			s6.on(InstrCreate, RoleNewSeg), s6.header(RoleNewSeg), s6.on(InstrSync, RoleNewSeg), plain(InstrSyncDir, RoleLog),
+			s6.on(InstrSwitch, RoleNewSeg)), s6},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, first := OpenWriter(p, c.in)
+			play(t, w, first, openSteps(c.in), false)
+			first = w.BeginCommit(commitIn(0, bigLimit), nil)
+			play(t, w, first, cat(okSteps(point(PointObjects)), c.segs, record(c.fseg, 64, frameSize)), false)
+		})
+	}
+}
+
 // The order of the instructions of commits that follow each other.
 func TestWriteCommits(t *testing.T) {
 	s5 := seg{2, 5, 100}
@@ -701,7 +752,9 @@ func TestGuardsWrite(t *testing.T) {
 		return s
 	}
 	zero := func(s []uint64) bool { return !slices.ContainsFunc(s, func(w uint64) bool { return w != 0 }) }
-	openIn := func() []uint64 { return []uint64{2, 5, 100, 4096, ^uint64(0), 0, 1} } // cut -1, torn 0, version 1, no records flag
+	// An Open that has a cut of -1, no torn segment, and version 1, and with records (recs).
+	const recs = 1 | 1<<32
+	openIn := func() []uint64 { return []uint64{2, 5, 100, 4096, ^uint64(0), 0, recs} }
 	commitW := func(n, frame, seq uint64, limit int64, stopped uint64) []uint64 {
 		return []uint64{n, frame, seq, uint64(limit), stopped}
 	}
@@ -750,17 +803,22 @@ func TestGuardsWrite(t *testing.T) {
 		name string
 		in   []uint64
 	}{
-		{"generation 0", []uint64{0, 5, 100, 4096, ^uint64(0), 0, 1}},
-		{"index 0", []uint64{2, 0, 100, 4096, ^uint64(0), 0, 1}},
-		{"index 2^62+1", []uint64{2, 1<<62 + 1, 100, 4096, ^uint64(0), 0, 1}},
-		{"an end under the header", []uint64{2, 5, 100, 63, ^uint64(0), 0, 1}},
-		{"an end over 2^60", []uint64{2, 5, 100, 1<<60 + 1, ^uint64(0), 0, 1}},
-		{"a cut under -1", []uint64{2, 5, 100, 4096, ^uint64(1), 0, 1}},
-		{"a cut under the header", []uint64{2, 5, 100, 4096, 63, 0, 1}},
-		{"a cut over 2^60", []uint64{2, 5, 100, 4096, 1<<60 + 1, 0, 1}},
-		{"a torn index over 2^62", []uint64{2, 5, 100, 4096, ^uint64(0), 1<<62 + 1, 1}},
-		{"version 0", []uint64{2, 5, 100, 4096, ^uint64(0), 0, 0}},
+		{"generation 0", []uint64{0, 5, 100, 4096, ^uint64(0), 0, recs}},
+		{"index 0", []uint64{2, 0, 100, 4096, ^uint64(0), 0, recs}},
+		{"index 2^62+1", []uint64{2, 1<<62 + 1, 100, 4096, ^uint64(0), 0, recs}},
+		{"an end under the header", []uint64{2, 5, 100, 63, ^uint64(0), 0, recs}},
+		{"an end over 2^60", []uint64{2, 5, 100, 1<<60 + 1, ^uint64(0), 0, recs}},
+		{"an end over 2^62", []uint64{2, 5, 100, 1<<62 + 1, ^uint64(0), 0, recs}},
+		{"an end of 2^64-1", []uint64{2, 5, 100, ^uint64(0), ^uint64(0), 0, recs}},
+		{"a cut under -1", []uint64{2, 5, 100, 4096, ^uint64(1), 0, recs}},
+		{"a cut under the header", []uint64{2, 5, 100, 4096, 63, 0, recs}},
+		{"a cut over 2^60", []uint64{2, 5, 100, 4096, 1<<60 + 1, 0, recs}},
+		{"a torn index over 2^62", []uint64{2, 5, 100, 4096, ^uint64(0), 1<<62 + 1, recs}},
+		{"version 0", []uint64{2, 5, 100, 4096, ^uint64(0), 0, 1 << 32}},
 		{"a flag of 2", []uint64{2, 5, 100, 4096, ^uint64(0), 0, 1 | 2<<32}},
+		{"records and an end at the header", []uint64{2, 5, 100, 64, ^uint64(0), 0, recs}},
+		{"no records and an end past the header", []uint64{2, 5, 100, 4096, ^uint64(0), 0, 1}},
+		{"a cut that is not the end", []uint64{2, 5, 100, 4096, 3000, 0, recs}},
 	} {
 		refill(cw)
 		ins := sentinel()
@@ -848,17 +906,38 @@ func TestGuardsWrite(t *testing.T) {
 		{"a directory over 255", idleW, cp, cinW, dirW([2]uint64{0x0a, 0}, [2]uint64{256, 1}), 2, false},
 		{"a reserved word of an entry", idleW, cp, cinW, []uint64{0, 0x0a | 1<<32, 1, 0x0b}, 2, false},
 		{"an index over 2^60", idleW, cp, cinW, dirW([2]uint64{0x0a, 0}, [2]uint64{0x0b, 1<<60 + 1}), 2, false},
+		{"an index over 2^62", idleW, cp, cinW, dirW([2]uint64{0x0a, 0}, [2]uint64{0x0b, 1<<62 + 1}), 2, false},
+		{"an index of 2^64-1", idleW, cp, cinW, dirW([2]uint64{0x0a, 0}, [2]uint64{0x0b, ^uint64(0)}), 2, false},
 	} {
 		commit(c.name, slices.Clone(c.ctx), c.p, c.in, c.d, c.n, c.nilI)
 	}
-	// A context that ends too near the end of the offsets for the frame.
+	// A context that ends too near the end of the offsets for the frame, and one at the edge: a frame that ends at 2^60
+	// fits, one byte more does not.
 	for _, c := range []struct {
-		name string
-		cin  []uint64
-	}{{"a frame that does not fit the offsets", commitW(0, 1<<32, seq, bigLimit, 0)}} {
-		w := openOK(t, OpenIn{Gen: 2, Index: 5, FirstSeq: 100, EndOff: 1<<60 - 1, Cut: -1, Version: 1, HasRecords: true})
+		name   string
+		endOff uint64
+		cin    []uint64
+		fits   bool
+	}{
+		{"a frame that does not fit the offsets", 1<<60 - 1, commitW(0, 1<<32, seq, bigLimit, 0), false},
+		{"a frame that ends at 2^60", 1<<60 - frameSize, commitW(0, frameSize, seq, bigLimit, 0), true},
+		{"a frame that ends past 2^60", 1<<60 - frameSize + 1, commitW(0, frameSize, seq, bigLimit, 0), false},
+	} {
+		w := openOK(t, OpenIn{Gen: 2, Index: 5, FirstSeq: 100, EndOff: c.endOff, Cut: -1, Version: 1, HasRecords: true})
+		if c.fits {
+			ins := sentinel()
+			if st := writeCommitRaw(ptr(words(w)), cp, ptr(c.cin), nil, 0, ptr(ins)); st != statusOK || zero(ins) {
+				t.Errorf("commit, %s: %d", c.name, st)
+			}
+			continue
+		}
 		commit(c.name, words(w), cp, c.cin, nil, 0, false)
 	}
+	// A segment whose index is past 2^62: no commit begins in it (a rollover would pass the bound of the proof).
+	pastIndex := slices.Clone(idleW)
+	pastIndex[3] = 1<<62 + 1
+	sealWriter(pastIndex, p)
+	commit("a segment index of 2^62+1", pastIndex, cp, cinW, dW, 2, false)
 
 	// close
 	closeCall := func(name string, ctx []uint64, p *Params, stopped int32, insNil bool) {
@@ -903,9 +982,13 @@ func TestGuardsWrite(t *testing.T) {
 	adoptCall("generation 0", slices.Clone(idleW), cp, []uint64{0, 1, 900, 64, 1})
 	adoptCall("index 0", slices.Clone(idleW), cp, []uint64{3, 0, 900, 64, 1})
 	adoptCall("an end under the header", slices.Clone(idleW), cp, []uint64{3, 1, 900, 63, 1})
-	adoptCall("an end over 2^60", slices.Clone(idleW), cp, []uint64{3, 1, 900, 1<<60 + 1, 1})
+	adoptCall("an end over 2^60", slices.Clone(idleW), cp, []uint64{3, 1, 900, 1<<60 + 1, recs})
+	adoptCall("an end over 2^62", slices.Clone(idleW), cp, []uint64{3, 1, 900, 1<<62 + 1, recs})
+	adoptCall("an end of 2^64-1", slices.Clone(idleW), cp, []uint64{3, 1, 900, ^uint64(0), recs})
 	adoptCall("version 0", slices.Clone(idleW), cp, []uint64{3, 1, 900, 64, 0})
 	adoptCall("a flag of 2", slices.Clone(idleW), cp, []uint64{3, 1, 900, 64, 1 | 2<<32})
+	adoptCall("records and an end at the header", slices.Clone(idleW), cp, []uint64{3, 1, 900, 64, recs})
+	adoptCall("no records and an end past the header", slices.Clone(idleW), cp, []uint64{3, 1, 900, 4096, 1})
 
 	// next
 	next := func(name string, ctx []uint64, p *Params, in []uint64, d []uint64, n uint64, outcome uint32, insNil bool) {
@@ -955,6 +1038,11 @@ func TestGuardsWrite(t *testing.T) {
 	next("a longer table", commitWords, cp, cinW, dirW([2]uint64{0x0a, 0}, [2]uint64{0x0b, 1}, [2]uint64{0x0c, 1}), 3, 0, false)
 	next("a repeated directory", commitWords, cp, cinW, dirW([2]uint64{0x0a, 0}, [2]uint64{0x0a, 1}), 2, 0, false)
 	next("a reserved word", commitWords, cp, commitW(2, frameSize, seq, bigLimit, 1<<32), dW, 2, 0, false)
+	// The same directories with another first object of one of them: a table that is valid, and another input.
+	three := openOK(t, stdOpen)
+	three.BeginCommit(commitIn(3, bigLimit), []DirEntry{{0x0a, 0}, {0x0b, 1}})
+	next("the first object of a directory moved", words(three), cp, commitW(3, frameSize, seq, bigLimit, 0),
+		dirW([2]uint64{0x0a, 0}, [2]uint64{0x0b, 2}), 2, 0, false)
 	// The inputs of a commit where there is none.
 	openCtx := words(openOK2(t))
 	next("a commit's input in an Open", openCtx, cp, cinW, nil, 0, 0, false)
@@ -1016,7 +1104,8 @@ func openOK2(t *testing.T) *Writer {
 	return w
 }
 
-// The constants of the binding are those of the core: the kinds, the roles, the writes and the points.
+// The constants of the binding are those of the core: the kinds, the roles, the writes and the points, and every code of
+// core.h that names one of them (the contract of the C ABI) is the binding's constant.
 func TestWriteCodes(t *testing.T) {
 	for _, s := range abiSizes() {
 		if s.ada != s.cgo {
@@ -1025,5 +1114,17 @@ func TestWriteCodes(t *testing.T) {
 	}
 	if instrKindCount != 19 || roleCount != 12 || whatCount != 6 || pointCount != 8 {
 		t.Errorf("the counts: %d %d %d %d", instrKindCount, roleCount, whatCount, pointCount)
+	}
+	for _, c := range writeCodes() {
+		if c.header != c.goVal {
+			t.Errorf("%s is %d in core.h, %d in the binding", c.name, c.header, c.goVal)
+		}
+	}
+	h, err := os.ReadFile("core.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, want := len(regexp.MustCompile(`(?m)^#define WR_[IRWPO]_[A-Z_]+ `).FindAll(h, -1)), len(writeCodes()); n != want {
+		t.Errorf("core.h has %d codes of the instructions, the table of the test has %d", n, want)
 	}
 }

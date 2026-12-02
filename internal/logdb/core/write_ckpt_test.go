@@ -191,6 +191,31 @@ func postErr(old, nw kctx, o Outcome, s bool, ins Instr) string {
 	if ins.Kind == InstrStop && (!nw.stopped || nw.syncFailed) {
 		return "a stop that should not be"
 	}
+	// the flags of the file and the kind of an end (Rule_K_Flags)
+	if old.open && !nw.open && old.phase != kClose && old.phase != kClClose {
+		return "the file was closed, but not by a close"
+	}
+	if nw.open && !old.open && (old.phase != kCreate || o != OutcomeOK) {
+		return "the file is open, but not by its create"
+	}
+	if nw.created && !old.created && (old.phase != kCreate || o != OutcomeOK) {
+		return "the file is made, but not by its create"
+	}
+	if (old.created && !nw.created) || (old.renamed && !nw.renamed) || (old.dirSynced && !nw.dirSynced) {
+		return "what was done is forgotten"
+	}
+	if nw.cleanRemove && !old.cleanRemove && o == OutcomeOK {
+		return "the removal is chosen by an outcome that is Ok"
+	}
+	if ins.Kind == InstrFail && o == OutcomeOK && !old.cleanRemove {
+		return "a failure after an outcome that is Ok, outside the cleanup that removes"
+	}
+	if ins.Kind == InstrStop && (old.cleanRemove || (o != OutcomeOK && old.phase != kPointRenamed && old.phase != kClClose)) {
+		return "a stop after a failed outcome, or in the cleanup that removes"
+	}
+	if nw.dirSynced && nw.phase == kIdle && ins.Kind != InstrDone {
+		return "an end other than done after the sync of the directory"
+	}
 	return ""
 }
 

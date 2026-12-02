@@ -10,12 +10,14 @@ import (
 // The numbers of the phases (the positions in Core.Write_Order.Phase_Kind) that word 0 of a context has.
 const (
 	phCMkdir          = 7
+	phCSyncDir        = 14
 	phPSyncLog        = 26
 	phPSyncRoot       = 27
 	phCFrame          = 28
 	phCPointPublished = 33
 	phCHead           = 34
 	phClRemove        = 38
+	phXHeadSync       = 40
 )
 
 // TestGuardsInvariantsWrite refuses contexts that the core could not have made, though their words are in range and
@@ -33,19 +35,23 @@ func TestGuardsInvariantsWrite(t *testing.T) {
 
 	edits := []struct {
 		name    string
-		applies func(ph uint64) bool
+		applies func(ph, dirs uint64) bool
 		edit    func(w []uint64, n, dirs uint64)
 	}{
-		{"stopped", func(uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[1] |= 1 }},
-		{"header not durable", func(uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[1] &^= 4 }},
-		{"name not durable", func(ph uint64) bool { return ph != phPSyncLog && ph != phPSyncRoot },
+		{"stopped", func(_, _ uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[1] |= 1 }},
+		{"header not durable", func(_, _ uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[1] &^= 4 }},
+		{"name not durable", func(ph, _ uint64) bool { return ph != phPSyncLog && ph != phPSyncRoot },
 			func(w []uint64, _, _ uint64) { w[1] &^= 8 }},
-		{"no room for the frame", func(ph uint64) bool { return ph != phCPointPublished && ph != phCHead },
+		{"no room for the frame", func(ph, _ uint64) bool { return ph != phCPointPublished && ph != phCHead },
 			func(w []uint64, _, _ uint64) { w[5] = 1<<60 - 10 }},
-		{"more objects done than there are", func(uint64) bool { return true }, func(w []uint64, n, _ uint64) { w[9] = n + 1 }},
-		{"more entries started than there are", func(uint64) bool { return true }, func(w []uint64, _, d uint64) { w[10] = d + 1 }},
-		{"more directories synced than there are", func(uint64) bool { return true }, func(w []uint64, _, d uint64) { w[11] = d + 1 }},
-		{"a segment index over 2^62+1", func(uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[3] = 1<<62 + 2 }},
+		{"more objects done than there are", func(_, _ uint64) bool { return true }, func(w []uint64, n, _ uint64) { w[9] = n + 1 }},
+		{"more entries started than there are", func(_, _ uint64) bool { return true }, func(w []uint64, _, d uint64) { w[10] = d + 1 }},
+		{"more directories synced than there are", func(_, _ uint64) bool { return true }, func(w []uint64, _, d uint64) { w[11] = d + 1 }},
+		{"a segment index over 2^62+1", func(_, _ uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[3] = 1<<62 + 2 }},
+		{"records that the end does not say", func(_, _ uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[1] ^= 2 }},
+		{"an end under the header", func(_, _ uint64) bool { return true }, func(w []uint64, _, _ uint64) { w[5] = 10; w[1] |= 2 }},
+		{"a started directory that is not known", func(ph, dirs uint64) bool { return ph >= phCSyncDir && dirs > 0 },
+			func(w []uint64, _, _ uint64) { w[13], w[14], w[15], w[16] = 0, 0, 0, 0 }},
 	}
 	refused, accepted := 0, 0
 	for _, sh := range shapes() {
@@ -61,7 +67,7 @@ func TestGuardsInvariantsWrite(t *testing.T) {
 					t.Fatalf("%s: the context of the phase %d is refused", sh.name, ph)
 				}
 				for _, e := range edits {
-					if !e.applies(ph) {
+					if !e.applies(ph, uint64(len(sh.dirs))) {
 						continue
 					}
 					forged := slices.Clone(words)

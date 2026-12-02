@@ -383,6 +383,67 @@ func abiWrite() []abiSize {
 	}
 }
 
+// codePair is a code of core.h and the binding's constant for it.
+type codePair struct {
+	name          string
+	header, goVal uint64
+}
+
+// writeCodes pairs every code of core.h that the instructions use (WR_I_, WR_R_, WR_W_, WR_P_, WR_O_: the positions in
+// Core.Write_Model) with the constant of the binding.
+func writeCodes() []codePair {
+	return []codePair{
+		{"WR_I_NONE", uint64(C.WR_I_NONE), uint64(InstrNone)},
+		{"WR_I_CREATE", uint64(C.WR_I_CREATE), uint64(InstrCreate)},
+		{"WR_I_WRITE", uint64(C.WR_I_WRITE), uint64(InstrWrite)},
+		{"WR_I_SYNC", uint64(C.WR_I_SYNC), uint64(InstrSync)},
+		{"WR_I_CLOSE", uint64(C.WR_I_CLOSE), uint64(InstrClose)},
+		{"WR_I_RENAME", uint64(C.WR_I_RENAME), uint64(InstrRename)},
+		{"WR_I_REMOVE", uint64(C.WR_I_REMOVE), uint64(InstrRemove)},
+		{"WR_I_TRUNCATE", uint64(C.WR_I_TRUNCATE), uint64(InstrTruncate)},
+		{"WR_I_MKDIR", uint64(C.WR_I_MKDIR), uint64(InstrMkdir)},
+		{"WR_I_SYNC_DIR", uint64(C.WR_I_SYNC_DIR), uint64(InstrSyncDir)},
+		{"WR_I_HEAD_WRITE", uint64(C.WR_I_HEAD_WRITE), uint64(InstrHeadWrite)},
+		{"WR_I_HEAD_SYNC", uint64(C.WR_I_HEAD_SYNC), uint64(InstrHeadSync)},
+		{"WR_I_POINT", uint64(C.WR_I_POINT), uint64(InstrPoint)},
+		{"WR_I_SWITCH", uint64(C.WR_I_SWITCH), uint64(InstrSwitch)},
+		{"WR_I_PUBLISH", uint64(C.WR_I_PUBLISH), uint64(InstrPublish)},
+		{"WR_I_DONE", uint64(C.WR_I_DONE), uint64(InstrDone)},
+		{"WR_I_FAIL", uint64(C.WR_I_FAIL), uint64(InstrFail)},
+		{"WR_I_STOP", uint64(C.WR_I_STOP), uint64(InstrStop)},
+		{"WR_I_MARK", uint64(C.WR_I_MARK), uint64(InstrMark)},
+		{"WR_R_NONE", uint64(C.WR_R_NONE), uint64(RoleNone)},
+		{"WR_R_OBJ_TEMP", uint64(C.WR_R_OBJ_TEMP), uint64(RoleObjTemp)},
+		{"WR_R_OBJ_DIR", uint64(C.WR_R_OBJ_DIR), uint64(RoleObjDir)},
+		{"WR_R_OBJECTS", uint64(C.WR_R_OBJECTS), uint64(RoleObjects)},
+		{"WR_R_CUR_SEG", uint64(C.WR_R_CUR_SEG), uint64(RoleCurSeg)},
+		{"WR_R_NEW_SEG", uint64(C.WR_R_NEW_SEG), uint64(RoleNewSeg)},
+		{"WR_R_SEG_TEMP", uint64(C.WR_R_SEG_TEMP), uint64(RoleSegTemp)},
+		{"WR_R_TORN_SEG", uint64(C.WR_R_TORN_SEG), uint64(RoleTornSeg)},
+		{"WR_R_LOG", uint64(C.WR_R_LOG), uint64(RoleLog)},
+		{"WR_R_ROOT", uint64(C.WR_R_ROOT), uint64(RoleRoot)},
+		{"WR_R_HEAD", uint64(C.WR_R_HEAD), uint64(RoleHead)},
+		{"WR_R_CKP_TEMP", uint64(C.WR_R_CKP_TEMP), uint64(RoleCkpTemp)},
+		{"WR_W_NONE", uint64(C.WR_W_NONE), uint64(WhatNone)},
+		{"WR_W_OBJ_DATA", uint64(C.WR_W_OBJ_DATA), uint64(WhatObjData)},
+		{"WR_W_SEG_HEADER", uint64(C.WR_W_SEG_HEADER), uint64(WhatSegHeader)},
+		{"WR_W_FRAME", uint64(C.WR_W_FRAME), uint64(WhatFrame)},
+		{"WR_W_CKP_BODY", uint64(C.WR_W_CKP_BODY), uint64(WhatCkpBody)},
+		{"WR_W_CKP_HEADER", uint64(C.WR_W_CKP_HEADER), uint64(WhatCkpHeader)},
+		{"WR_P_NONE", uint64(C.WR_P_NONE), uint64(PointNone)},
+		{"WR_P_OBJECTS", uint64(C.WR_P_OBJECTS), uint64(PointObjects)},
+		{"WR_P_WRITTEN", uint64(C.WR_P_WRITTEN), uint64(PointWritten)},
+		{"WR_P_SYNCED", uint64(C.WR_P_SYNCED), uint64(PointSynced)},
+		{"WR_P_PUBLISHED", uint64(C.WR_P_PUBLISHED), uint64(PointPublished)},
+		{"WR_P_CKP_SYNCED", uint64(C.WR_P_CKP_SYNCED), uint64(PointCkpSynced)},
+		{"WR_P_CKP_RENAMED", uint64(C.WR_P_CKP_RENAMED), uint64(PointCkpRenamed)},
+		{"WR_P_CKP_DONE", uint64(C.WR_P_CKP_DONE), uint64(PointCkpDone)},
+		{"WR_O_OK", uint64(C.WR_O_OK), uint64(OutcomeOK)},
+		{"WR_O_FAILED", uint64(C.WR_O_FAILED), uint64(OutcomeFailed)},
+		{"WR_O_ABORTED", uint64(C.WR_O_ABORTED), uint64(OutcomeAborted)},
+	}
+}
+
 // words returns the context as the core keeps it, and setWords makes it what w says: for the tests that forge a context.
 func (w *Writer) words() []uint64 {
 	out := make([]uint64, len(w.w.w))

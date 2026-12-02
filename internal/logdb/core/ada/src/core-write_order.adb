@@ -1,43 +1,4 @@
 package body Core.Write_Order with SPARK_Mode is
-   ----------------------------------------------------------------------------------------------------------------
-   --  The instructions.
-
-   function Obj_Ins (K : Instr_Kind; I : Offset) return Instr
-   is (Instr'(Kind => K, Role => R_Obj_Temp, Index => U64 (I), others => <>));
-
-   function Plain (K : Instr_Kind; R : Role_Kind) return Instr
-   is (Instr'(Kind => K, Role => R, others => <>));
-
-   --  An instruction on the segment that the next record goes in.
-   function Cur_Ins (C : Context; K : Instr_Kind) return Instr
-   is (Instr'(Kind => K, Role => R_Cur_Seg, Gen => C.Seg_Gen, Seg => C.Seg_Index, First => C.Seg_First, others => <>));
-
-   function Dir_Ins (K : Instr_Kind; E : Dir_Entry) return Instr
-   is (Instr'(Kind => K, Role => R_Obj_Dir, Index => U64 (E.Dir), others => <>));
-
-   function Term (K : Instr_Kind) return Instr
-   is (Instr'(Kind => K, others => <>));
-
-   --  The segment of a rollover, or the temporary file of a replacement of the current one.
-   function Seg_Ins (C : Context; Inp : Inputs; K : Instr_Kind; R : Role_Kind) return Instr
-   is (if R = R_New_Seg
-       then
-         Instr'(Kind => K, Role => R, Gen => C.Seg_Gen, Seg => C.Seg_Index + 1, First => Inp.Commit.Seq, others => <>)
-       else Instr'(Kind => K, Role => R, Gen => C.Seg_Gen, Seg => C.Seg_Index, First => C.Seg_First, others => <>));
-
-   function Header_Ins (C : Context; Inp : Inputs; R : Role_Kind) return Instr
-   is (Instr'(Seg_Ins (C, Inp, K_Write, R) with delta What => W_Seg_Header, Size => Header_Len));
-
-   --  An instruction on the file under work that Go does not look at the outcome of.
-   function Work_Ins (C : Context; Inp : Inputs; K : Instr_Kind) return Instr
-   is (case C.Work is
-         when R_Obj_Temp               => Obj_Ins (K, C.I),
-         when R_New_Seg | R_Seg_Temp   => Seg_Ins (C, Inp, K, C.Work),
-         when others                   => Term (K));
-
-   function Cleanup_Ins (C : Context; Inp : Inputs; K : Instr_Kind) return Instr
-   is (Instr'(Work_Ins (C, Inp, K) with delta Ignore => True));
-
    --  The fields that a step that changes only the work of a commit leaves.
    function Kept (Old : Context; Nw : Context) return Boolean
    is (Nw.Stopped = Old.Stopped
@@ -88,7 +49,8 @@ package body Core.Write_Order with SPARK_Mode is
        and then Pre_Frame (C)
        and then Work_Ok (C, Inp, Tab)
        and then C.Stopped = S
-       and then (if S then not Remove),
+       and then (if S then not Remove)
+       and then Started_Ok (C, Tab, True),
      Post =>
        C = (C'Old with delta Phase => Ph_Cl_Close, Clean_Remove => Remove, Clean_Stop => S)
        and then Ins = Cleanup_Ins (C'Old, Inp, K_Close);
@@ -112,7 +74,8 @@ package body Core.Write_Order with SPARK_Mode is
        and then Commit_Ok (C, Inp, Tab)
        and then Live_Room (C, Inp)
        and then Pre_Frame (C)
-       and then Work_Ok (C, Inp, Tab),
+       and then Work_Ok (C, Inp, Tab)
+       and then Started_Ok (C, Tab, True),
      Post =>
        C = (C'Old with delta Phase => Ph_Cl_Remove, Clean_Remove => False, Clean_Stop => False)
        and then Ins = Cleanup_Ins (C'Old, Inp, K_Remove);
@@ -146,24 +109,15 @@ package body Core.Write_Order with SPARK_Mode is
      Post =>
        C = (C'Old with delta Phase => Ph_C_Frame, Frame_Dirty => True, Rec_Synced => False)
        and then Is_Frame (Ins)
-       and then Ins.Role = R_Cur_Seg;
+       and then Ins.Role = R_Cur_Seg
+       and then Ins = Instr_Of (C, Inp, Empty_Table);
 
    procedure Emit_Frame (C : in out Context; Inp : Inputs; Ins : out Instr) is
    begin
       C.Phase := Ph_C_Frame;
       C.Frame_Dirty := True;
       C.Rec_Synced := False;
-      Ins :=
-        Instr'
-          (Kind => K_Write,
-           Role => R_Cur_Seg,
-           What => W_Frame,
-           Off  => C.Seg_End,
-           Size => Inp.Commit.Frame_Len,
-           Gen  => C.Seg_Gen,
-           Seg  => C.Seg_Index,
-           First => C.Seg_First,
-           others => <>);
+      Ins := Frame_Ins (C, Inp);
    end Emit_Frame;
 
    --  The segment is replaced by one of this program's version: its temporary file is made.
@@ -209,11 +163,13 @@ package body Core.Write_Order with SPARK_Mode is
        and then Live_Room (C, Inp)
        and then Objs_Done (C, Inp, Tab)
        and then No_Frame (C)
-       and then (if C.Seg_Recs then C.Seg_Index <= Max_Seg_Index),
+       and then (if C.Seg_Recs then C.Seg_Index <= Max_Seg_Index)
+       and then Started_Ok (C, Tab, True),
      Post =>
        Valid_Ctx (C, Inp, Tab)
        and then Kept (C'Old, C)
-       and then C.Phase /= Ph_Idle
+       and then C.Phase in Ph_R_Create | Ph_C_Frame
+       and then Ins = Instr_Of (C, Inp, Tab)
        and then ((Ins.Kind = K_Create
                   and then Ins.Role = R_New_Seg
                   and then Kept_Frame (C'Old, C)
@@ -242,11 +198,13 @@ package body Core.Write_Order with SPARK_Mode is
        and then Commit_Ok (C, Inp, Tab)
        and then Live_Room (C, Inp)
        and then Objs_Done (C, Inp, Tab)
-       and then Pre_Frame (C),
+       and then Pre_Frame (C)
+       and then Started_Ok (C, Tab, True),
      Post =>
        Valid_Ctx (C, Inp, Tab)
        and then Kept (C'Old, C)
-       and then C.Phase /= Ph_Idle
+       and then C.Phase in Ph_R_Create | Ph_P_Create | Ph_C_Frame
+       and then Ins = Instr_Of (C, Inp, Tab)
        and then ((Ins.Kind = K_Create
                   and then Ins.Role in R_New_Seg | R_Seg_Temp
                   and then Kept_Frame (C'Old, C)
@@ -280,12 +238,14 @@ package body Core.Write_Order with SPARK_Mode is
        and then Live_Room (C, Inp)
        and then Pre_Frame (C)
        and then C.I = Inp.Commit.N
-       and then C.D = 0,
+       and then C.D = 0
+       and then Started_Ok (C, Tab, False),
      Post =>
        Valid_Ctx (C, Inp, Tab)
        and then Kept (C'Old, C)
        and then Kept_Frame (C'Old, C)
-       and then C.Phase /= Ph_Idle
+       and then C.Phase in Ph_C_Sync_Objects | Ph_C_Sync_Dir | Ph_C_Point_Objects
+       and then Ins = Instr_Of (C, Inp, Tab)
        and then Ins.Kind in K_Sync_Dir | K_Point
        and then (if Ins.Kind = K_Sync_Dir and then Ins.Role = R_Obj_Dir then not C.Objs_Dirty);
 
@@ -300,7 +260,7 @@ package body Core.Write_Order with SPARK_Mode is
          Ins := Dir_Ins (K_Sync_Dir, Tab (0));
       else
          C.Phase := Ph_C_Point_Objects;
-         Ins := Instr'(Kind => K_Point, Point => P_Objects, others => <>);
+         Ins := Point_Ins (P_Objects, False);
       end if;
    end After_Objects;
 
@@ -313,7 +273,8 @@ package body Core.Write_Order with SPARK_Mode is
        and then Commit_Ok (C, Inp, Tab)
        and then Live_Room (C, Inp)
        and then Pre_Frame (C)
-       and then C.D = 0,
+       and then C.D = 0
+       and then Started_Ok (C, Tab, False),
      Post =>
        Valid_Ctx (C, Inp, Tab)
        and then C.Stopped = C'Old.Stopped
@@ -333,7 +294,8 @@ package body Core.Write_Order with SPARK_Mode is
        and then (if C'Old.Objs_Dirty then C.Objs_Dirty)
        and then (if C.Work_Synced then C'Old.Work_Synced)
        and then (if C.Log_Synced then C'Old.Log_Synced)
-       and then C.Phase /= Ph_Idle
+       and then C.Phase in Ph_C_Mkdir | Ph_C_Create | Ph_C_Sync_Objects | Ph_C_Sync_Dir | Ph_C_Point_Objects
+       and then Ins = Instr_Of (C, Inp, Tab)
        and then Ins.Kind in K_Mkdir | K_Create | K_Sync_Dir | K_Point
        and then (if Ins.Kind = K_Mkdir then C.Objs_Dirty)
        and then (if Ins.Kind = K_Create then not C.Work_Synced and then not C.Log_Synced)
