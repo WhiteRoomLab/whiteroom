@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
 )
@@ -106,14 +108,33 @@ func TestDriverSeam(t *testing.T) {
 }
 
 // TestDriverNamedOnce parses the files of the package that are not tests: the field driver of Options is named once, in
-// the function that reads it. The forbidigo rule does not see the key of a composite literal.
+// the function that reads it, and the field drv of DB only in the functions that set it and read it. No composite literal
+// of Options or DB leaves out its keys, which could set them without naming them. The forbidigo rule does not see the
+// key of a composite literal, nor drv.
 func TestDriverNamedOnce(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	fset := token.NewFileSet()
-	var found []string
+	found := map[string][]string{}
+	var unkeyed []string
+	// isSeam reports whether e is the type of a struct that has a field of the seam, or a pointer to it.
+	isSeam := func(e ast.Expr) bool {
+		if star, ok := e.(*ast.StarExpr); ok {
+			e = star.X
+		}
+		id, ok := e.(*ast.Ident)
+		return ok && (id.Name == "Options" || id.Name == "DB")
+	}
+	// leavesKeys reports whether lit lists the fields of a struct without their names.
+	leavesKeys := func(lit *ast.CompositeLit) bool {
+		if len(lit.Elts) == 0 {
+			return false
+		}
+		_, keyed := lit.Elts[0].(*ast.KeyValueExpr)
+		return !keyed
+	}
 	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -127,6 +148,10 @@ func TestDriverNamedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, decl := range f.Decls {
+			where := name + ":"
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				where += fn.Name.Name
+			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				var id *ast.Ident
 				switch n := n.(type) {
@@ -134,20 +159,54 @@ func TestDriverNamedOnce(t *testing.T) {
 					id = n.Sel
 				case *ast.KeyValueExpr:
 					id, _ = n.Key.(*ast.Ident)
-				}
-				if id != nil && id.Name == "driver" {
-					where := name + ":"
-					if fn, ok := decl.(*ast.FuncDecl); ok {
-						where += fn.Name.Name
+				case *ast.CompositeLit:
+					// The elements of a literal of a slice, an array or a map of such structs have no type of their own.
+					var elems []ast.Expr
+					switch typ := n.Type.(type) {
+					case *ast.ArrayType:
+						if isSeam(typ.Elt) {
+							elems = n.Elts
+						}
+					case *ast.MapType:
+						if isSeam(typ.Value) {
+							elems = n.Elts
+						}
+					default:
+						if n.Type != nil && isSeam(n.Type) && leavesKeys(n) {
+							unkeyed = append(unkeyed, fmt.Sprintf("%s (%v)", where, fset.Position(n.Pos())))
+						}
 					}
-					found = append(found, fmt.Sprintf("%s (%v)", where, fset.Position(id.Pos())))
+					for _, e := range elems {
+						if kv, ok := e.(*ast.KeyValueExpr); ok {
+							e = kv.Value
+						}
+						if lit, ok := e.(*ast.CompositeLit); ok && lit.Type == nil && leavesKeys(lit) {
+							unkeyed = append(unkeyed, fmt.Sprintf("%s (%v)", where, fset.Position(lit.Pos())))
+						}
+					}
+				}
+				if id != nil && (id.Name == "driver" || id.Name == "drv") {
+					found[id.Name] = append(found[id.Name], fmt.Sprintf("%s (%v)", where, fset.Position(id.Pos())))
 				}
 				return true
 			})
 		}
 	}
-	if len(found) != 1 || !strings.HasPrefix(found[0], "db.go:open ") {
-		t.Errorf("the field driver is named at %q, want only in db.go:open", found)
+	for name, want := range map[string][]string{
+		"driver": {"db.go:open"},
+		"drv":    {"db.go:open", "driver.go:writer", "driver.go:writer"},
+	} {
+		var got []string
+		for _, place := range found[name] {
+			got = append(got, strings.Fields(place)[0])
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("the field %s is named at %q, want only in %q", name, found[name], want)
+		}
+	}
+	if len(unkeyed) > 0 {
+		t.Errorf("composite literals of Options or DB that leave out their keys: %q", unkeyed)
 	}
 }
 
@@ -362,6 +421,58 @@ func checkpointFailureAfterStop(t *testing.T, e engine) {
 	}
 	if got := len(ckpTemps(fsys)); got != 1 {
 		t.Errorf("%d temporary files of checkpoints, want 1", got)
+	}
+}
+
+// TestCheckpointStopRacesUpdate starts a checkpoint in the background and fails the sync of the record of the next Update,
+// with nothing that orders the two goroutines: the tests above hand over through channels, which order the stop before
+// the next read of the checkpoint, so that -race cannot see a flag of the stop that is not atomic. The checkpoint ends
+// before the stop or returns its error, and removes no file after it.
+func TestCheckpointStopRacesUpdate(t *testing.T) {
+	checkpointStopRacesUpdate(t, goEngine)
+}
+
+func checkpointStopRacesUpdate(t *testing.T, e engine) {
+	ctx := context.Background()
+	overlapped := 0
+	for round := range 20 {
+		fsys, db := newSim(t, e.options(Options{CheckpointBytes: 100 << 10, Hook: func(p string) error {
+			if p == "checkpoint:begin" {
+				time.Sleep(time.Duration(round%5) * 300 * time.Microsecond)
+			}
+			return nil
+		}}))
+		for k := range 3 {
+			putKey(t, db, 1, fmt.Sprintf("big%d", k), strings.Repeat("b", 40<<10))
+		}
+		var stopped atomic.Bool
+		var removedAfter atomic.Int64
+		fsys.Inject(simfs.Fault{Err: errors.New("never"), Match: func(op simfs.Op) bool {
+			if op.Kind == simfs.OpRemove && strings.HasPrefix(op.Path, ".tmp-checkpoint-") && stopped.Load() {
+				removedAfter.Add(1)
+			}
+			return false
+		}})
+		fsys.Inject(simfs.Fault{Match: on(simfs.OpSync, seg1), Err: syscall.EIO, Drop: true, Times: 1})
+		err := db.Update(ctx, putF(1, "lost", "x"))
+		if !errors.Is(err, ErrFailed) {
+			t.Fatalf("round %d: the Update whose sync fails returned %v", round, err)
+		}
+		stopped.Store(true)
+		db.ckptWG.Wait()
+		if s := db.Stats(); s.CheckpointErrors > 0 {
+			overlapped++
+			if s.LastCheckpointError != err.Error() {
+				t.Errorf("round %d: the checkpoint failed with %q, not with the error of the stop", round, s.LastCheckpointError)
+			}
+		}
+		if n := removedAfter.Load(); n > 0 {
+			t.Errorf("round %d: the checkpoint removed %d files after the stop", round, n)
+		}
+		closeDB(t, db)
+	}
+	if overlapped == 0 {
+		t.Error("no checkpoint was running when the store stopped")
 	}
 }
 

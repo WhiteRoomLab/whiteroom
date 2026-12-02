@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/cryptotest"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
 // opKey is a counted operation of simfs as the comparison of two engines sees it.
@@ -35,16 +41,20 @@ func (o opKey) String() string {
 }
 
 // stage is what a run did to a store, as far as the comparison of two engines looks: the error of each step, the
-// counted operations and the hook points in order, and the files that reads see, the files that a crash that loses
-// everything not durable leaves, and the changes that are not durable.
+// counted operations and the hook points in order, the opens, the makings of directories and the Closes that simfs does
+// not count, the files that reads see, the files that a crash that loses everything not durable leaves, the modes of
+// them and of the directories, and the changes that are not durable.
 type stage struct {
-	name    string
-	steps   []string
-	ops     []opKey
-	hooks   []string
-	visible map[string]string
-	durable map[string]string
-	pending []string
+	name         string
+	steps        []string
+	ops          []opKey
+	hooks        []string
+	calls        []string
+	visible      map[string]string
+	durable      map[string]string
+	modes        map[string]string
+	durableModes map[string]string
+	pending      []string
 }
 
 // hookLog collects the hook points of a case.
@@ -67,16 +77,123 @@ func (h *hookLog) take() []string {
 	return points
 }
 
-// tracker follows the file system of a run, which a restart replaces, and records its counted operations.
+// callLog collects what a run does that the counted operations of simfs do not show: the flags and the mode of each
+// OpenFile and Mkdir, and each Close of a file that OpenFile has made, in order.
+type callLog struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (l *callLog) add(call string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, call)
+}
+
+func (l *callLog) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.calls)
+}
+
+// tracingFS is an FS that adds the opens, the makings of directories and the Closes of the files that it opens to a
+// callLog.
+type tracingFS struct {
+	vfs.FS
+	log *callLog
+}
+
+type tracingFile struct {
+	vfs.File
+	name string
+	log  *callLog
+}
+
+func (f tracingFS) OpenFile(name string, flag int, perm fs.FileMode) (vfs.File, error) {
+	f.log.add(fmt.Sprintf("open %s %s %#o", name, flagText(flag), perm))
+	file, err := f.FS.OpenFile(name, flag, perm)
+	if err != nil {
+		return file, err
+	}
+	return tracingFile{file, name, f.log}, nil
+}
+
+func (f tracingFS) Mkdir(name string, perm fs.FileMode) error {
+	f.log.add(fmt.Sprintf("mkdir %s %#o", name, perm))
+	return f.FS.Mkdir(name, perm)
+}
+
+func (f tracingFile) Close() error {
+	f.log.add("close " + f.name)
+	return f.File.Close()
+}
+
+func flagText(flag int) string {
+	s := "RDONLY"
+	switch flag & (os.O_WRONLY | os.O_RDWR) {
+	case os.O_WRONLY:
+		s = "WRONLY"
+	case os.O_RDWR:
+		s = "RDWR"
+	}
+	for _, f := range []struct {
+		flag int
+		name string
+	}{{os.O_CREATE, "CREATE"}, {os.O_EXCL, "EXCL"}, {os.O_TRUNC, "TRUNC"}} {
+		if flag&f.flag != 0 {
+			s += "|" + f.name
+		}
+		flag &^= f.flag
+	}
+	if flag &^= os.O_WRONLY | os.O_RDWR; flag != 0 {
+		s += fmt.Sprintf("|%#x", flag)
+	}
+	return s
+}
+
+// modeMap returns the mode of every file and directory of fsys, as Lstat gives it, by its path.
+func modeMap(fsys vfs.FS) map[string]string {
+	m := map[string]string{}
+	var walk func(dir string)
+	walk = func(dir string) {
+		entries, err := fsys.ReadDir(dir)
+		if err != nil {
+			m[dir] = "ReadDir: " + err.Error()
+			return
+		}
+		for _, e := range entries {
+			p := path.Join(dir, e.Name())
+			info, err := fsys.Lstat(p)
+			if err != nil {
+				m[p] = "Lstat: " + err.Error()
+				continue
+			}
+			m[p] = info.Mode().String()
+			if info.IsDir() {
+				walk(p)
+			}
+		}
+	}
+	walk(".")
+	return m
+}
+
+// tracker follows the file system of a run, which a restart replaces, and records its counted operations and its calls.
 type tracker struct {
 	fsys   *simfs.FS
 	record func() []simfs.Op
 	ops    []opKey
 	hooks  *hookLog
+	calls  *callLog
 }
 
 func newTracker(fsys *simfs.FS, hooks *hookLog) *tracker {
-	return &tracker{fsys: fsys, record: recordOps(fsys), hooks: hooks}
+	return &tracker{fsys: fsys, record: recordOps(fsys), hooks: hooks, calls: new(callLog)}
+}
+
+// fs returns the file system that a run opens the store with: the current one of the tracker, with its calls logged.
+func (tr *tracker) fs() vfs.FS {
+	return tracingFS{FS: tr.fsys, log: tr.calls}
 }
 
 func (tr *tracker) flush() {
@@ -103,8 +220,9 @@ func (tr *tracker) stage(name string, steps []string) stage {
 	for _, p := range tr.fsys.Pending() {
 		pending = append(pending, p.String())
 	}
-	return stage{name: name, steps: steps, ops: tr.ops, hooks: tr.hooks.take(), visible: fileMap(tr.fsys),
-		durable: fileMap(tr.fsys.Crash(loseAll)), pending: pending}
+	visible, durable := copyFS(tr.fsys), tr.fsys.Crash(loseAll) // copies, which a crash point does not stop
+	return stage{name: name, steps: steps, ops: tr.ops, hooks: tr.hooks.take(), calls: tr.calls.all(), visible: fileMap(tr.fsys),
+		durable: fileMap(durable), modes: modeMap(visible), durableModes: modeMap(durable), pending: pending}
 }
 
 // engineCase is a run that two engines make from copies of the same base: prepare, if not nil, makes the crash point or
@@ -112,7 +230,7 @@ func (tr *tracker) stage(name string, steps []string) stage {
 type engineCase struct {
 	name    string
 	prepare func(fsys *simfs.FS)
-	hook    func() func(point string) error // if not nil, makes the hook of each run, to run after the one that records
+	hook    func(tr *tracker) func(point string) error // if not nil, makes the hook of each run, to run after the one that records
 	run     func(tr *tracker, o Options) []string
 }
 
@@ -125,7 +243,7 @@ func statsText(db *DB) string {
 func runPlain(steps []step) func(tr *tracker, o Options) []string {
 	return func(tr *tracker, o Options) []string {
 		var stats string
-		res := runStepsEnding(tr.fsys, o, steps, nil, func(db *DB) { stats = statsText(db) })
+		res := runStepsEnding(tr.fs(), o, steps, nil, func(db *DB) { stats = statsText(db) })
 		return []string{fmt.Sprintf("%d steps done, then:\n%v", res.done, res.err), stats}
 	}
 }
@@ -145,7 +263,7 @@ func runThrough(steps []step, at int, restart bool) func(tr *tracker, o Options)
 			s := &steps[i]
 			var err error
 			if s.kind == stepOpen {
-				db, err = Open(tr.fsys, o)
+				db, err = Open(tr.fs(), o)
 			} else {
 				err = s.do(db)
 			}
@@ -154,7 +272,7 @@ func runThrough(steps []step, at int, restart bool) func(tr *tracker, o Options)
 				if restart {
 					tr.restart()
 				}
-				if db, err = Open(tr.fsys, o); err != nil {
+				if db, err = Open(tr.fs(), o); err != nil {
 					return append(texts, fmt.Sprintf("open again:\n%v", err))
 				}
 			}
@@ -176,10 +294,11 @@ func observeCase(t *testing.T, e engine, o Options, base *simfs.FS, k *engineCas
 	t.Helper()
 	cryptotest.SetGlobalRandom(t, 1)
 	hooks := new(hookLog)
+	tr := newTracker(copyFS(base), hooks)
 	o = e.options(o)
 	forward := o.Hook
 	if k.hook != nil {
-		forward = k.hook()
+		forward = k.hook(tr)
 	}
 	o.Hook = func(p string) error {
 		hooks.add(p)
@@ -188,7 +307,6 @@ func observeCase(t *testing.T, e engine, o Options, base *simfs.FS, k *engineCas
 		}
 		return nil
 	}
-	tr := newTracker(copyFS(base), hooks)
 	if k.prepare != nil {
 		k.prepare(tr.fsys)
 	}
@@ -196,7 +314,7 @@ func observeCase(t *testing.T, e engine, o Options, base *simfs.FS, k *engineCas
 
 	tr = newTracker(tr.fsys.Crash(loseAll), hooks)
 	var texts []string
-	db, err := Open(tr.fsys, o)
+	db, err := Open(tr.fs(), o)
 	texts = append(texts, fmt.Sprintf("open:\n%v", err))
 	if err == nil {
 		texts = append(texts, fmt.Sprintf("close:\n%v", db.Close()))
@@ -259,6 +377,30 @@ func diffTree(what string, a, b map[string]string) string {
 	return ""
 }
 
+// diffModes describes the first difference between the modes of the files and directories of a and b of what, or returns "".
+func diffModes(what string, a, b map[string]string) string {
+	names := slices.Sorted(maps.Keys(a))
+	for name := range b {
+		if _, ok := a[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		x, okA := a[name]
+		y, okB := b[name]
+		switch {
+		case !okA:
+			return fmt.Sprintf("%s: %s is only in B (%s)", what, name, y)
+		case !okB:
+			return fmt.Sprintf("%s: %s is only in A (%s)", what, name, x)
+		case x != y:
+			return fmt.Sprintf("%s: %s has the mode %s in A and %s in B", what, name, x, y)
+		}
+	}
+	return ""
+}
+
 // diffStages describes the first difference between the stages a and b, or returns "".
 func diffStages(a, b []stage) string {
 	if len(a) != len(b) {
@@ -270,8 +412,11 @@ func diffStages(a, b []stage) string {
 			diffList("the steps", x.steps, y.steps),
 			diffList("the counted operations", x.ops, y.ops),
 			diffList("the hook points", x.hooks, y.hooks),
+			diffList("the opens, the makings of directories and the Closes", x.calls, y.calls),
 			diffTree("the files that reads see", x.visible, y.visible),
 			diffTree("the files that a crash leaves", x.durable, y.durable),
+			diffModes("the modes that reads see", x.modes, y.modes),
+			diffModes("the modes that a crash leaves", x.durableModes, y.durableModes),
 			diffList("the changes that are not durable", x.pending, y.pending),
 		} {
 			if d != "" {
@@ -406,10 +551,126 @@ func (c *comparison) compare(t *testing.T, k *engineCase, base *simfs.FS, o Opti
 	}
 }
 
+// compareCheckpointStops runs the engines on the scenarios of the three tests of the stop of a checkpoint
+// (checkpointStopsAfterFailedSync, checkpointStopsAtEachOperation and checkpointFailureAfterStop), which look at one
+// engine each, and fails at the first difference in the counted operations, the hook points, the errors, the counts, or
+// the files: the stop of the store is what ends a checkpoint, and the core, not Go, has to see the stop.
+func compareCheckpointStops(t *testing.T, a, b engine) {
+	ctx := context.Background()
+	c := &comparison{a: a, b: b, every: 1, cases: map[string]int{}}
+	cases := 0
+	compare := func(name string, base *simfs.FS, o Options, run func(tr *tracker, o Options) []string) {
+		cases++
+		k := &engineCase{name: name, run: run}
+		t.Run(name, func(t *testing.T) { c.compare(t, k, base, o) })
+	}
+	// checkpoint runs an Update and then a checkpoint of its state, after plant has planted the stop, and returns how
+	// many counted operations the checkpoint makes if counted is not nil.
+	checkpoint := func(plant func(db *DB, tr *tracker), counted *int) func(tr *tracker, o Options) []string {
+		return func(tr *tracker, o Options) []string {
+			db, err := Open(tr.fs(), o)
+			if err != nil {
+				return []string{fmt.Sprintf("open:\n%v", err)}
+			}
+			defer func() { _ = db.Close() }()
+			texts := []string{fmt.Sprintf("update:\n%v", db.Update(ctx, putF(1, "b", "2")))}
+			first := tr.fsys.Counted()
+			plant(db, tr)
+			db.ckptMu.Lock()
+			err = db.checkpointLocked(db.cur.Load())
+			db.ckptMu.Unlock()
+			if counted != nil {
+				*counted = tr.fsys.Counted() - first
+			}
+			return append(texts, fmt.Sprintf("checkpoint:\n%v\nmark %+v", err, db.ckp), statsText(db))
+		}
+	}
+	stopsAfter := func(after int) func(db *DB, tr *tracker) {
+		return func(db *DB, tr *tracker) {
+			first := tr.fsys.Counted()
+			if after < 0 {
+				_ = db.fail(errors.New("planted"))
+				return
+			}
+			tr.fsys.Inject(simfs.Fault{Err: errors.New("never"), Match: func(op simfs.Op) bool {
+				if op.N == first+1+after {
+					_ = db.fail(errors.New("planted"))
+				}
+				return false
+			}})
+		}
+	}
+	o := Options{CheckpointBytes: -1}
+	base, _ := newBase(t, o, &update{puts: []keyValue{setKey(1, "a", "1"), setKey(1, "big", strings.Repeat("b", 100<<10))}})
+	var counted int
+	tr := newTracker(copyFS(base), new(hookLog))
+	checkpoint(stopsAfter(1<<30), &counted)(tr, goEngine.options(o))
+	for after := -1; after < counted; after++ {
+		compare(fmt.Sprintf("stop after %d operations", after+1), base, o, checkpoint(stopsAfter(after), nil))
+	}
+	compare("failure after the stop", base, o, checkpoint(func(db *DB, tr *tracker) {
+		tr.fsys.Inject(simfs.Fault{Err: syscall.EIO, Times: 1, Match: func(op simfs.Op) bool {
+			if op.Kind != simfs.OpSync || !strings.HasPrefix(op.Path, ".tmp-checkpoint-") {
+				return false
+			}
+			_ = db.fail(errors.New("planted"))
+			return true
+		}})
+	}, nil))
+
+	// While a checkpoint that an Update has started waits at point, the next Update's sync fails and the store stops.
+	waits := func(point string, fails bool) func(tr *tracker, o Options) []string {
+		return func(tr *tracker, o Options) []string {
+			reached, release := make(chan struct{}, 1), make(chan struct{})
+			var once sync.Once
+			free := func() { once.Do(func() { close(release) }) }
+			defer free()
+			record := o.Hook
+			o.Hook = func(p string) error {
+				err := record(p)
+				if p == point {
+					reached <- struct{}{}
+					<-release
+					if fails {
+						return errors.New("the hook fails")
+					}
+				}
+				return err
+			}
+			db, err := Open(tr.fs(), o)
+			if err != nil {
+				return []string{fmt.Sprintf("open:\n%v", err)}
+			}
+			defer func() { _ = db.Close() }()
+			texts := []string{fmt.Sprintf("update:\n%v", db.Update(ctx, putF(1, "k", strings.Repeat("v", 30))))}
+			select {
+			case <-reached:
+			case <-time.After(10 * time.Second):
+				return append(texts, "the checkpoint did not reach "+point)
+			}
+			tr.fsys.Inject(simfs.Fault{Match: on(simfs.OpSync, seg1), Err: syscall.EIO, Drop: true, Times: 1})
+			texts = append(texts, fmt.Sprintf("update whose sync fails:\n%v", db.Update(ctx, putF(1, "lost", "x"))))
+			free()
+			db.ckptWG.Wait()
+			return append(texts, statsText(db))
+		}
+	}
+	o = Options{CheckpointBytes: 1}
+	empty, _ := newBase(t, o)
+	for _, w := range []struct {
+		point string
+		fails bool // the hook returns an error, which the engine ignores at this point
+	}{{"checkpoint:begin", true}, {"checkpoint:synced", false}, {"checkpoint:renamed", true}} {
+		compare("stop while the checkpoint waits at "+w.point, empty, o, waits(w.point, w.fails))
+	}
+	t.Logf("%s and %s: %d stops of a checkpoint; %d operations compared", a.name, b.name, cases, c.ops)
+}
+
 // TestEnginesSelf runs the comparison of two engines with the Go engine on both sides. It passes only if a run is
 // deterministic: the same salts, names of temporary files, bytes, operations and errors.
 func TestEnginesSelf(t *testing.T) {
 	compareEngines(t, goEngine, goEngine)
+	compareCheckpointStops(t, goEngine, goEngine)
 }
 
 // changedDriver is the Go driver, except for the write paths that the tests give another one.
@@ -469,6 +730,12 @@ func TestEnginesDetectDifferences(t *testing.T) {
 				return err
 			}}
 		}), "the hook points"},
+		{"a file that is not closed", changed("open", func(db *DB, d goDriver) changedDriver {
+			return changedDriver{writeDriver: d, closeHeadFn: func(st *state) error {
+				_, err := db.fsys.OpenFile("head", os.O_RDWR, 0)
+				return errors.Join(d.closeHead(st), err)
+			}}
+		}), "the opens, the makings of directories and the Closes"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if d := diffStages(same, observeCase(t, c.e, o, base, clean)); !strings.Contains(d, c.want) {
@@ -506,6 +773,11 @@ func TestEnginesDetectDifferences(t *testing.T) {
 		}{
 			{"a file that reads see", func(s *stage) { s.visible["head"] += "x" }, "the files that reads see: head has"},
 			{"a file that a crash leaves", func(s *stage) { delete(s.durable, "head") }, "the files that a crash leaves: head is only in A"},
+			{"a Close", func(s *stage) { s.calls = append(slices.Clone(s.calls), "close head") },
+				"the opens, the makings of directories and the Closes"},
+			{"a mode that reads see", func(s *stage) { s.modes["head"] = "-rw-r--r--" }, "the modes that reads see: head has the mode"},
+			{"a mode of a directory that a crash leaves", func(s *stage) { s.durableModes["log"] = "drwxr-xr-x" },
+				"the modes that a crash leaves: log has the mode"},
 			{"a change that is not durable", func(s *stage) { s.pending = append(slices.Clone(s.pending), "entry x") },
 				"the changes that are not durable"},
 			{"a file after the recovery", func(s *stage) { s.visible["head"] = "" }, "in the stage recovery, the files that reads see"},
@@ -514,6 +786,7 @@ func TestEnginesDetectDifferences(t *testing.T) {
 				other := slices.Clone(same)
 				for i := range other {
 					other[i].visible, other[i].durable = maps.Clone(other[i].visible), maps.Clone(other[i].durable)
+					other[i].modes, other[i].durableModes = maps.Clone(other[i].modes), maps.Clone(other[i].durableModes)
 				}
 				i := 0
 				if strings.Contains(c.want, "recovery") {

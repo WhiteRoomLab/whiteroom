@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
@@ -70,6 +71,10 @@ func TestCoreCheckpointStopsAtEachOperation(t *testing.T) {
 func TestCoreCheckpointFailureAfterStop(t *testing.T) {
 	coreCheckpointStops(t, checkpointFailureAfterStop, []string{"checkpoint fail", "checkpoint close ckptemp (ignored)"},
 		[]string{"checkpoint remove ckptemp (ignored)", "checkpoint stop"})
+}
+
+func TestCoreCheckpointStopRacesUpdate(t *testing.T) {
+	coreCheckpointStops(t, checkpointStopRacesUpdate, nil, []string{"checkpoint remove ckptemp (ignored)"})
 }
 
 // coreCheckpointStops runs a test of the stop of a checkpoint on the core engine, and checks that the core gave the
@@ -141,11 +146,16 @@ func TestCoreSegmentLimits(t *testing.T) {
 	compareSegmentLimits(t, goEngine, coreEngine)
 }
 
-// instrTally counts the instructions of the core that a run does, by the operation and what the instruction is.
+// instrTally counts the instructions of the core that a run does, by the operation and what the instruction is, and the
+// ends of the operations, by what has failed or been aborted before.
 type instrTally struct {
-	mu sync.Mutex
-	n  map[string]int
+	mu    sync.Mutex
+	n     map[string]int
+	exits map[string]int
+	trail [len(runModes)][]string // by operation: what has failed or been aborted in the one that runs
 }
+
+var runModes = [...]string{"open", "commit", "close", "checkpoint"}
 
 func instrKey(mode runMode, ins core.Instr) string {
 	kinds := [...]string{"none", "create", "write", "sync", "close", "rename", "remove", "truncate", "mkdir", "syncdir",
@@ -154,7 +164,7 @@ func instrKey(mode runMode, ins core.Instr) string {
 		"ckptemp"}
 	whats := [...]string{"", "data", "header", "frame", "ckpbody", "ckpheader"}
 	points := [...]string{"", "objects", "written", "synced", "published", "ckpsynced", "ckprenamed", "ckpdone"}
-	parts := []string{[...]string{"open", "commit", "close", "checkpoint"}[mode], kinds[ins.Kind]}
+	parts := []string{runModes[mode], kinds[ins.Kind]}
 	if ins.Role != core.RoleNone {
 		parts = append(parts, roles[ins.Role])
 	}
@@ -171,32 +181,48 @@ func instrKey(mode runMode, ins core.Instr) string {
 	return key
 }
 
-func (c *instrTally) seen(mode runMode, ins core.Instr) {
+func (c *instrTally) seen(mode runMode, ins core.Instr, out core.Outcome) {
+	key := instrKey(mode, ins)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.n == nil {
-		c.n = map[string]int{}
+		c.n, c.exits = map[string]int{}, map[string]int{}
 	}
-	c.n[instrKey(mode, ins)]++
+	c.n[key]++
+	if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
+		if trail := c.trail[mode]; len(trail) > 0 {
+			key += " after " + strings.Join(trail, ", ")
+		}
+		c.exits[key]++
+		c.trail[mode] = nil
+	} else if out != core.OutcomeOK {
+		c.trail[mode] = append(c.trail[mode], key+" => "+[...]string{"ok", "failed", "aborted"}[out])
+	}
 }
 
 // TestCoreSameFiles runs the cases of the crash and fault matrices, and the cases in which the hook of a commit fails, on
 // the Go engine and on the core engine, and finds no difference in the counted operations, the hook points, the errors,
-// the counts of the store, or the files. It also checks that the cases make the core give every instruction of the write
-// order, and every end.
+// the counts of the store, the opens, the Closes and the modes of the files, or the files. It also checks that the cases
+// make the core give every instruction of the write order, and every end that is not a failure of one instruction.
 func TestCoreSameFiles(t *testing.T) {
 	tally := new(instrTally)
 	e := coreEngineSeeing(tally.seen)
 	compareEngines(t, goEngine, e)
 	compareHookAborts(t, goEngine, e)
 	compareCloseFails(t, goEngine, e)
+	compareCheckpointStops(t, goEngine, e)
 	keys := slices.Sorted(maps.Keys(tally.n))
 	t.Logf("%d different instructions", len(keys))
 	for _, k := range keys {
 		t.Logf("%7d %s", tally.n[k], k)
 	}
-	if t.Failed() || matrixSize(1, 4, 1) != 1 {
-		return // with -race, only some of the cases run
+	exits := slices.Sorted(maps.Keys(tally.exits))
+	t.Logf("%d different ends", len(exits))
+	for _, k := range exits {
+		t.Logf("%7d %s", tally.exits[k], k)
+	}
+	if t.Failed() {
+		return
 	}
 	for _, want := range []string{
 		"open remove tornseg", "open truncate curseg", "open sync curseg", "open syncdir log", "open publish",
@@ -215,10 +241,20 @@ func TestCoreSameFiles(t *testing.T) {
 		"checkpoint sync ckptemp", "checkpoint close ckptemp", "checkpoint point ckpsynced", "checkpoint rename ckptemp",
 		"checkpoint point ckprenamed (ignored)", "checkpoint syncdir root", "checkpoint mark",
 		"checkpoint point ckpdone (ignored)", "checkpoint done", "checkpoint close ckptemp (ignored)",
-		"checkpoint remove ckptemp (ignored)", "checkpoint fail",
+		"checkpoint remove ckptemp (ignored)", "checkpoint fail", "checkpoint stop",
 	} {
 		if tally.n[want] == 0 {
 			t.Errorf("the cases make the core give no instruction %q", want)
+		}
+	}
+	// The ends that the instructions alone do not show: the undo of a record whose hook has aborted fails, and a checkpoint stops.
+	for _, want := range []string{
+		"commit stop after commit point written => aborted, commit truncate curseg => failed",
+		"commit stop after commit point written => aborted, commit sync curseg => failed",
+		"checkpoint stop",
+	} {
+		if tally.exits[want] == 0 {
+			t.Errorf("the cases make the core end no operation in the way %q", want)
 		}
 	}
 }
@@ -251,8 +287,8 @@ func hookCalls(base *simfs.FS, o Options, steps []step) []hookAt {
 }
 
 // abortAt returns the maker of the hook that fails at the call h.
-func abortAt(h hookAt) func() func(string) error {
-	return func() func(string) error {
+func abortAt(h hookAt) func(*tracker) func(string) error {
+	return func(*tracker) func(string) error {
 		seen := 0
 		return func(p string) error {
 			if p != h.point {
@@ -267,11 +303,38 @@ func abortAt(h hookAt) func() func(string) error {
 	}
 }
 
+// undoFails returns the maker of the hook that fails at the call h of update:written, and then makes the next operation
+// of kind on a segment fail: the truncate or the sync of the undo of the record, which stops the store. The segment is one
+// of the log, or the file of a replaced one, which keeps the name of its temporary file. hit, if not nil, is called with
+// whether that is a replacement for each operation that fails.
+func undoFails(h hookAt, kind simfs.OpKind, hit func(replaced bool)) func(*tracker) func(string) error {
+	return func(tr *tracker) func(string) error {
+		abort := abortAt(h)(tr)
+		return func(p string) error {
+			err := abort(p)
+			if err != nil {
+				tr.fsys.Inject(simfs.Fault{Err: syscall.EIO, Times: 1, Match: func(op simfs.Op) bool {
+					replaced := strings.HasPrefix(op.Path, tempSegmentPrefix)
+					if op.Kind != kind || !replaced && !strings.HasPrefix(op.Path, "log/") {
+						return false
+					}
+					if hit != nil {
+						hit(replaced)
+					}
+					return true
+				}})
+			}
+			return err
+		}
+	}
+}
+
 // compareScenarios runs the engines a and b on the cases that plan makes for each scenario of the matrices and of the
 // upgrade steps, in each placement, and fails at the first difference. A case that has what in its description is one of
-// those that it counts. It does not run in parallel with other tests.
-func compareScenarios(t *testing.T, a, b engine, what string, plan func(sc *scenario, base *simfs.FS, o Options) []*engineCase) {
-	c := &comparison{a: a, b: b, every: matrixSize(1, 4, 1), cases: map[string]int{}}
+// those that it counts. It runs every every-th case (the matrices do so with -race). It does not run in parallel
+// with other tests.
+func compareScenarios(t *testing.T, a, b engine, what string, every int, plan func(sc *scenario, base *simfs.FS, o Options) []*engineCase) {
+	c := &comparison{a: a, b: b, every: every, cases: map[string]int{}}
 	t.Cleanup(func() {
 		t.Logf("%s and %s: %d of %d cases with %s (every %d); %d operations compared", a.name, b.name, c.cases[what], c.n,
 			what, c.every, c.ops)
@@ -322,10 +385,11 @@ func compareScenarios(t *testing.T, a, b engine, what string, plan func(sc *scen
 
 // compareHookAborts runs the engines with an error of the hook of a commit or of a checkpoint, at each of its calls: the
 // commit fails at update:objects and at update:written, and the checkpoint at checkpoint:synced, and the others cannot
-// fail them. A step goes on after the failure.
+// fail them. A step goes on after the failure. It also fails the truncate, and then the sync, of the undo of a record
+// that update:written aborts, in the segments of the log and in the replacements of an empty one.
 func compareHookAborts(t *testing.T, a, b engine) {
 	t.Run("hooks", func(t *testing.T) {
-		compareScenarios(t, a, b, "a hook that fails", func(sc *scenario, base *simfs.FS, o Options) []*engineCase {
+		compareScenarios(t, a, b, "a hook that fails", matrixSize(1, 4, 1), func(sc *scenario, base *simfs.FS, o Options) []*engineCase {
 			var cases []*engineCase
 			for _, h := range hookCalls(base, o, sc.steps) {
 				cases = append(cases, &engineCase{name: fmt.Sprintf("%s#%d", h.point, h.nth), hook: abortAt(h),
@@ -333,6 +397,35 @@ func compareHookAborts(t *testing.T, a, b engine) {
 			}
 			return cases
 		})
+	})
+	t.Run("undos", func(t *testing.T) {
+		kinds := [...]simfs.OpKind{simfs.OpTruncate, simfs.OpSync}
+		var hits [len(kinds)][2]atomic.Int64 // by the kind of the operation, and whether the segment is a replacement
+		// All of them, with -race too: they are few, and every fourth of pairs of them would be the same one of each.
+		compareScenarios(t, a, b, "an aborted record whose undo fails", 1, func(sc *scenario, base *simfs.FS, o Options) []*engineCase {
+			var cases []*engineCase
+			for _, h := range hookCalls(base, o, sc.steps) {
+				if h.point != "update:written" {
+					continue
+				}
+				for i, kind := range kinds {
+					cases = append(cases, &engineCase{name: fmt.Sprintf("%s#%d/undo-%v", h.point, h.nth, kind),
+						hook: undoFails(h, kind, func(replaced bool) { hits[i][btoi(replaced)].Add(1) }),
+						run:  runThrough(sc.steps, h.step, false)})
+				}
+			}
+			return cases
+		})
+		if t.Failed() {
+			return
+		}
+		for i, kind := range kinds {
+			for r := range hits[i] {
+				if hits[i][r].Load() == 0 {
+					t.Errorf("no %v of the undo of a record fails in a segment with replacement %v", kind, r == 1)
+				}
+			}
+		}
 	})
 }
 
@@ -367,13 +460,13 @@ func (f closeFailFile) Close() error {
 
 var errCloseFails = errors.New("the Close fails")
 
-// runCloseFails runs the steps as runPlain does, on an FS whose n-th Close fails, and returns how many Closes it has made.
+// runCloseFails runs the steps as runPlain does, on an FS whose n-th Close fails.
 func runCloseFails(steps []step, n int64) func(tr *tracker, o Options) []string {
 	return func(tr *tracker, o Options) []string {
-		fsys := closeFailFS{FS: tr.fsys, n: n, calls: new(atomic.Int64)}
+		fsys := closeFailFS{FS: tr.fs(), n: n, calls: new(atomic.Int64)}
 		var stats string
 		res := runStepsEnding(fsys, o, steps, nil, func(db *DB) { stats = statsText(db) })
-		return []string{fmt.Sprintf("%d steps done, then:\n%v", res.done, res.err), stats, fmt.Sprintf("%d closes", fsys.calls.Load())}
+		return []string{fmt.Sprintf("%d steps done, then:\n%v", res.done, res.err), stats}
 	}
 }
 
@@ -388,7 +481,7 @@ func closeCount(base *simfs.FS, o Options, steps []step) int64 {
 // each Close that a run makes.
 func compareCloseFails(t *testing.T, a, b engine) {
 	t.Run("closes", func(t *testing.T) {
-		compareScenarios(t, a, b, "a Close that fails", func(sc *scenario, base *simfs.FS, o Options) []*engineCase {
+		compareScenarios(t, a, b, "a Close that fails", matrixSize(1, 4, 1), func(sc *scenario, base *simfs.FS, o Options) []*engineCase {
 			var cases []*engineCase
 			for n := range closeCount(base, o, sc.steps) {
 				cases = append(cases, &engineCase{name: fmt.Sprintf("close=%d", n), run: runCloseFails(sc.steps, n)})
@@ -399,24 +492,44 @@ func compareCloseFails(t *testing.T, a, b engine) {
 }
 
 // compareSegmentLimits runs the engines with each limit of the size of a segment in a range in which each of the Updates
-// of a run goes in the segment, or in a new one, or comes just to its end.
+// of a run goes in the segment, or in a new one, or comes just to its end: on a store that has a record, and on a store
+// of version 1 that has none, whose only segment Compact replaces, so that the first Update finds a segment without a
+// record, in which a record that does not fit goes all the same.
 func compareSegmentLimits(t *testing.T, a, b engine) {
 	o := Options{CheckpointBytes: -1, SyncCheckpoints: true}
-	base, _ := newBase(t, o, &update{puts: []keyValue{setKey(1, "base", value("base ", 40))}})
-	steps := []step{openStep(),
+	updates := []step{
 		updateStep("1", &update{puts: []keyValue{setKey(1, "a", value("a ", 70))}}),
 		updateStep("2", &update{puts: []keyValue{setKey(1, "b", value("b ", 50)), setKey(2, "c", "c")}, events: []string{"e"}}),
 		updateStep("3", &update{puts: []keyValue{setKey(1, "d", value("d ", 90))}}),
 		closeStep()}
+	records, _ := newBase(t, o, &update{puts: []keyValue{setKey(1, "base", value("base ", 40))}})
+	empty, _ := newBase(t, o)
 	c := &comparison{a: a, b: b, every: 1, cases: map[string]int{}}
-	for limit := int64(100); limit <= 640; limit++ {
-		o.SegmentBytes = limit
-		k := &engineCase{name: fmt.Sprintf("limit=%d", limit), run: runPlain(steps)}
-		if !t.Run(k.name, func(t *testing.T) { c.compare(t, k, base, o) }) {
-			return
-		}
+	limits := 0
+	for _, s := range []struct {
+		name    string
+		base    *simfs.FS
+		steps   []step
+		upgrade bool // the run is of version 2, on a store of version 1
+	}{
+		{"records", records, append([]step{openStep()}, updates...), false},
+		{"compacted", empty, append([]step{openStep(), {name: "compact", kind: stepCompact}}, updates...), true},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			if s.upgrade {
+				withFormatVersion(t, 2)
+			}
+			for limit := int64(100); limit <= 640; limit++ {
+				o.SegmentBytes = limit
+				k := &engineCase{name: fmt.Sprintf("limit=%d", limit), run: runPlain(s.steps)}
+				if !t.Run(k.name, func(t *testing.T) { c.compare(t, k, s.base, o) }) {
+					return
+				}
+				limits++
+			}
+		})
 	}
-	t.Logf("%s and %s: 541 limits of the size of a segment; %d operations compared", a.name, b.name, c.ops)
+	t.Logf("%s and %s: %d limits of the size of a segment; %d operations compared", a.name, b.name, limits, c.ops)
 }
 
 // recordClean runs steps from base with the Go engine, and returns the counted operations of the run, and what the fault
@@ -493,7 +606,8 @@ func writeProgram(prog []byte) []step {
 // one of the scenarios of the matrices and of the upgrade steps; place, the placement of the objects, and if bit 2 is
 // set, a program of version 2 on a store of version 1; segSize and ckpSize, the size of a segment and when a checkpoint
 // is made, for the program; at and fault, the operation and the fault of faultsFor, or a crash after it, or a hook of a
-// commit that fails, or a Close that fails, or none: fault%5 says which, and fault/5 picks among the faults of faultsFor.
+// commit that fails, with the truncate or the sync of its undo if it fails after the write of the record, or a Close that
+// fails, or none: fault%5 says which, and fault/5 picks among the faults of faultsFor, or the failure of the undo.
 func FuzzCoreWrite(f *testing.F) {
 	scenarios := len(matrixScenarios()) + len(upgradeScenarios())
 	for kind := range uint8(1 + scenarios) {
@@ -509,6 +623,7 @@ func FuzzCoreWrite(f *testing.F) {
 		{2, 3, 2, 12, 2, 5, 2, 7, 4, 0, 2, 3, 2, 15, 4, 0, 6, 0, 2, 4, 4, 0},
 		{7, 1, 7, 0, 7, 1, 7, 0, 4, 0, 6, 0, 0, 3, 4, 0},
 		{0, 1, 3, 0, 4, 0, 4, 0, 1, 1, 4, 0},
+		{6, 0, 7, 1, 4, 0},
 	} {
 		for place := range uint8(3) {
 			for which := range uint8(5) {
@@ -583,6 +698,9 @@ func FuzzCoreWrite(f *testing.F) {
 			if calls := hookCalls(base, o, steps); len(calls) > 0 {
 				h := calls[int(at)%len(calls)]
 				k = &engineCase{name: fmt.Sprintf("%s#%d", h.point, h.nth), hook: abortAt(h), run: runThrough(steps, h.step, false)}
+				if kinds := [...]simfs.OpKind{simfs.OpTruncate, simfs.OpSync}; h.point == "update:written" && sub%3 > 0 {
+					k.hook = undoFails(h, kinds[sub%3-1], nil)
+				}
 			}
 		case which == 3:
 			if n := closeCount(base, o, steps); n > 0 {

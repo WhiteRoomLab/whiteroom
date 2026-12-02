@@ -20,9 +20,10 @@ import (
 // Go driver.
 var coreEngine = coreEngineSeeing(nil)
 
-// coreEngineSeeing is coreEngine that calls seen, if not nil, with the operation and each instruction of the core that
-// it does, before it does it. seen may be called from more than one goroutine.
-func coreEngineSeeing(seen func(runMode, core.Instr)) engine {
+// coreEngineSeeing is coreEngine that calls seen, if not nil, with the operation, each instruction of the core that it
+// does, and what came of it, after it has done it; an end comes with the outcome OK. seen may be called from more than
+// one goroutine.
+func coreEngineSeeing(seen func(runMode, core.Instr, core.Outcome)) engine {
 	return engine{name: "core", apply: func(o *Options) {
 		o.driver = func(db *DB) writeDriver { return &coreDriver{goDriver: goDriver{db}, seen: seen} }
 	}}
@@ -35,7 +36,7 @@ type coreDriver struct {
 	goDriver
 	w    *core.Writer
 	seg  *segment
-	seen func(runMode, core.Instr)
+	seen func(runMode, core.Instr, core.Outcome)
 }
 
 // driverBug stops a test whose driver finds that the core and the engine mean something else by the same thing: it is a
@@ -169,10 +170,8 @@ type writeRun struct {
 // run does what the core says until it ends, and returns the kind of its end.
 func (x *writeRun) run(ins core.Instr) core.InstrKind {
 	for {
-		if x.d.seen != nil {
-			x.d.seen(x.mode, ins)
-		}
 		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
+			x.saw(ins, core.OutcomeOK)
 			return k
 		}
 		out := core.OutcomeOK
@@ -188,7 +187,14 @@ func (x *writeRun) run(ins core.Instr) core.InstrKind {
 				x.last = err
 			}
 		}
+		x.saw(ins, out)
 		ins = x.d.w.Next(out)
+	}
+}
+
+func (x *writeRun) saw(ins core.Instr, out core.Outcome) {
+	if x.d.seen != nil {
+		x.d.seen(x.mode, ins, out)
 	}
 }
 
@@ -240,6 +246,13 @@ func (x *writeRun) exec(ins core.Instr) error {
 		return db.fsys.Remove(x.removeName(ins))
 	case core.InstrTruncate:
 		x.curSeg(ins)
+		want := int64(db.seg.end) // the undo of a record
+		if x.mode == modeOpen {
+			want = int64(x.r.cut)
+		}
+		if ins.Off != want {
+			driverBug("the core cuts the segment at %d, the engine at %d", ins.Off, want)
+		}
 		return db.seg.f.Truncate(ins.Off)
 	case core.InstrMkdir:
 		dir := objDirName(ins.Index)
@@ -254,6 +267,7 @@ func (x *writeRun) exec(ins core.Instr) error {
 	case core.InstrSyncDir:
 		return x.syncDir(ins)
 	case core.InstrHeadWrite:
+		onHead(ins)
 		st := db.cur.Load()
 		if x.mode == modeClose {
 			st = x.st
@@ -264,6 +278,7 @@ func (x *writeRun) exec(ins core.Instr) error {
 		}
 		return err
 	case core.InstrHeadSync:
+		onHead(ins)
 		return db.head.f.Sync()
 	case core.InstrPoint:
 		return db.hook(pointName(ins.Point))
@@ -277,6 +292,13 @@ func (x *writeRun) exec(ins core.Instr) error {
 	}
 	driverBug("an instruction of the kind %d", ins.Kind)
 	return nil
+}
+
+// onHead checks that the instruction is about the head, which the engine keeps open.
+func onHead(ins core.Instr) {
+	if ins.Role != core.RoleHead {
+		driverBug("the instruction %d on the role %d, where the head is meant", ins.Kind, ins.Role)
+	}
 }
 
 func pointName(p core.Point) string {
@@ -560,7 +582,7 @@ func (x *writeRun) publish() {
 type ckptRun struct {
 	db   *DB
 	st   *state
-	seen func(runMode, core.Instr)
+	seen func(runMode, core.Instr, core.Outcome)
 	w    *core.CkptWriter
 
 	f     vfs.File
@@ -574,10 +596,8 @@ type ckptRun struct {
 // stopped by then.
 func (x *ckptRun) run(ins core.Instr) core.InstrKind {
 	for {
-		if x.seen != nil {
-			x.seen(modeCheckpoint, ins)
-		}
 		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
+			x.saw(ins, core.OutcomeOK)
 			return k
 		}
 		out := core.OutcomeOK
@@ -590,7 +610,14 @@ func (x *ckptRun) run(ins core.Instr) core.InstrKind {
 				x.first = err
 			}
 		}
+		x.saw(ins, out)
 		ins = x.w.Next(out, x.db.stopErr() != nil)
+	}
+}
+
+func (x *ckptRun) saw(ins core.Instr, out core.Outcome) {
+	if x.seen != nil {
+		x.seen(modeCheckpoint, ins, out)
 	}
 }
 
