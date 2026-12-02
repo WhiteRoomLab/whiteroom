@@ -112,14 +112,21 @@ func (tr *tracker) stage(name string, steps []string) stage {
 type engineCase struct {
 	name    string
 	prepare func(fsys *simfs.FS)
+	hook    func() func(point string) error // if not nil, makes the hook of each run, to run after the one that records
 	run     func(tr *tracker, o Options) []string
+}
+
+// statsText is what the comparison of two engines sees of the counts of a store at the end of a run.
+func statsText(db *DB) string {
+	return fmt.Sprintf("stats:\n%+v", db.Stats())
 }
 
 // runPlain runs the steps until one fails, as the crash matrices do.
 func runPlain(steps []step) func(tr *tracker, o Options) []string {
 	return func(tr *tracker, o Options) []string {
-		res := runSteps(tr.fsys, o, steps, nil)
-		return []string{fmt.Sprintf("%d steps done, then:\n%v", res.done, res.err)}
+		var stats string
+		res := runStepsEnding(tr.fsys, o, steps, nil, func(db *DB) { stats = statsText(db) })
+		return []string{fmt.Sprintf("%d steps done, then:\n%v", res.done, res.err), stats}
 	}
 }
 
@@ -155,6 +162,7 @@ func runThrough(steps []step, at int, restart bool) func(tr *tracker, o Options)
 				texts = append(texts, fmt.Sprintf("probe:\n%v", db.Update(context.Background(), probe.run)))
 			}
 			if s.kind == stepClose {
+				texts = append(texts, statsText(db))
 				db = nil
 			}
 		}
@@ -170,6 +178,9 @@ func observeCase(t *testing.T, e engine, o Options, base *simfs.FS, k *engineCas
 	hooks := new(hookLog)
 	o = e.options(o)
 	forward := o.Hook
+	if k.hook != nil {
+		forward = k.hook()
+	}
 	o.Hook = func(p string) error {
 		hooks.add(p)
 		if forward != nil {

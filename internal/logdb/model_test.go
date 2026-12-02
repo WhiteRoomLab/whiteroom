@@ -134,9 +134,17 @@ func (r result) String() string {
 // runSteps runs steps, which begin with stepOpen and end with stepClose, on the store in fsys, which it opens with o,
 // until one fails, calling before, if not nil, before each. It closes a store that it has opened.
 func runSteps(fsys vfs.FS, o Options, steps []step, before func(i int)) result {
+	return runStepsEnding(fsys, o, steps, before, nil)
+}
+
+// runStepsEnding is runSteps that calls ending, if not nil, with the store when the run ends, before it closes it.
+func runStepsEnding(fsys vfs.FS, o Options, steps []step, before func(i int), ending func(db *DB)) result {
 	var db *DB
 	defer func() {
 		if db != nil {
+			if ending != nil {
+				ending(db)
+			}
 			_ = db.Close()
 		}
 	}()
