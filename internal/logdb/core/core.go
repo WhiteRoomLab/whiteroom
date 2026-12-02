@@ -593,7 +593,7 @@ type abiSize struct {
 }
 
 func abiSizes() []abiSize {
-	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints(), abiDecide(), abiSalvage())
+	return slices.Concat(abiBase(), abiRecords(), abiCheckpoints(), abiDecide(), abiSalvage(), abiWrite())
 }
 
 func abiBase() []abiSize {

@@ -194,6 +194,16 @@ typedef struct {
 #define WR_ABI_SALVAGE 17
 #define WR_ABI_SALVAGE_SEGMENT 18
 #define WR_ABI_SALVAGE_EVENT 19
+#define WR_ABI_WRITER 20
+#define WR_ABI_INSTR 21
+#define WR_ABI_OPEN_IN 22
+#define WR_ABI_COMMIT_IN 23
+#define WR_ABI_DIR_ENTRY 24
+#define WR_ABI_ADOPT_IN 25
+#define WR_ABI_INSTR_KINDS 26 /* the number of kinds, roles, writes and points, not sizes */
+#define WR_ABI_ROLES 27
+#define WR_ABI_WHATS 28
+#define WR_ABI_POINTS 29
 
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
@@ -524,5 +534,160 @@ int wr_salvage_segment(wr_salvage *c, const uint8_t *b, size_t n, const wr_param
 
 /* The next event of the scan of the segment b, which wr_salvage_segment made the context for. */
 int wr_salvage_next(wr_salvage *c, const uint8_t *b, size_t n, const wr_params *p, wr_salvage_event *ev);
+
+/*
+ * The write order (Core.Write_Order): the core returns the next instruction of the engine's writes (commit.go,
+ * segment.go, recover.go apply, Close's head), Go does what it says and answers with the outcome, and the context that
+ * the core fills in is all that is kept between two calls. The core names no file: it names roles and numbers (the
+ * object i of the commit, the directory of objects/ with a byte, the current segment, the new segment by gen, seg and
+ * first_seq, the temporary file of a segment, log/, the engine's directory, head); Go keeps the names, the salts and
+ * the bytes. wr_writer holds scalars and no pointer; the calls return WR_BAD_CALL (a NULL pointer, a length or a number
+ * out of its range, a context that the core did not write for these params, one that the call cannot use, inputs that
+ * differ from those of the commit that the context is in, a table that is not one: the instruction is zero then, and
+ * the context is as it was; wr_write_open zeroes it) or WR_OK.
+ */
+typedef struct {
+	uint64_t w[64];
+} wr_writer;
+
+/* The kinds of instruction, in the order of Core.Write_Model.Instr_Kind. */
+#define WR_I_NONE 0
+#define WR_I_CREATE 1     /* makes the file of role (an object: index; a segment: gen, seg, first_seq) */
+#define WR_I_WRITE 2      /* what, at off, size bytes (size 0: all of the object's header and data) */
+#define WR_I_SYNC 3
+#define WR_I_CLOSE 4
+#define WR_I_RENAME 5     /* the temporary file of role to its name: an object's, or the current segment's */
+#define WR_I_REMOVE 6
+#define WR_I_TRUNCATE 7  /* the segment to off */
+#define WR_I_MKDIR 8      /* the directory of objects/ with the byte index (Go makes "exists" an OK) */
+#define WR_I_SYNC_DIR 9
+#define WR_I_HEAD_WRITE 10
+#define WR_I_HEAD_SYNC 11
+#define WR_I_POINT 12     /* Go calls the hook point; an error is the outcome WR_O_ABORTED */
+#define WR_I_SWITCH 13    /* Go goes on in the segment of role: the new one, or the replacement */
+#define WR_I_PUBLISH 14   /* Go publishes the state */
+#define WR_I_DONE 15
+#define WR_I_FAIL 16      /* the operation's first error */
+#define WR_I_STOP 17      /* stopped: the last error is the cause, or the stop that came before */
+
+/* The roles of the files, in the order of Core.Write_Model.Role_Kind. */
+#define WR_R_NONE 0
+#define WR_R_OBJ_TEMP 1   /* the temporary file of the object index of the commit */
+#define WR_R_OBJ_DIR 2    /* the directory of objects/ with the byte index */
+#define WR_R_OBJECTS 3
+#define WR_R_CUR_SEG 4    /* the segment that the next record goes in */
+#define WR_R_NEW_SEG 5    /* the segment of a rollover: gen, seg, first_seq */
+#define WR_R_SEG_TEMP 6  /* the temporary file of a replacement of the current segment */
+#define WR_R_TORN_SEG 7  /* the torn last segment that Open removes: gen, seg */
+#define WR_R_LOG 8
+#define WR_R_ROOT 9       /* the engine's directory */
+#define WR_R_HEAD 10
+
+/* What a write writes, in the order of Core.Write_Model.What_Kind. */
+#define WR_W_NONE 0
+#define WR_W_OBJ_DATA 1   /* the object's header and data */
+#define WR_W_SEG_HEADER 2 /* the header of the segment gen, seg, first_seq */
+#define WR_W_FRAME 3      /* the frame of the record, at the end of the current segment */
+
+/* The points of the hooks, in the order of Core.Write_Model.Point_Kind: "update:objects" and the others. */
+#define WR_P_NONE 0
+#define WR_P_OBJECTS 1
+#define WR_P_WRITTEN 2
+#define WR_P_SYNCED 3
+#define WR_P_PUBLISHED 4
+
+/* What Go answers: the I/O went well, it failed, or the hook of a point returned an error (only for a point). */
+#define WR_O_OK 0
+#define WR_O_FAILED 1
+#define WR_O_ABORTED 2
+
+/*
+ * An instruction. ignore is 1 if Go does not look at the outcome (but answers, with WR_O_OK or WR_O_FAILED, or for a
+ * point WR_O_OK or WR_O_ABORTED); count is 1 if a failed outcome is counted (a head write). A marker (SWITCH, PUBLISH)
+ * is answered WR_O_OK. After DONE, FAIL or STOP no call of wr_write_next is valid.
+ */
+typedef struct {
+	uint32_t kind;
+	uint32_t role;
+	uint32_t what;
+	uint32_t point;
+	uint32_t ignore;
+	uint32_t count;
+	uint64_t index;
+	uint64_t gen;
+	uint64_t seg;
+	uint64_t first_seq;
+	int64_t off;
+	int64_t size;
+} wr_instr;
+
+/* The segment that the next record goes in, as Open leaves it (end_off is cut if there is a cut), and the cleanup. */
+typedef struct {
+	uint64_t gen;
+	uint64_t index;
+	uint64_t first_seq;
+	uint64_t end_off;
+	int64_t cut;  /* -1: none */
+	uint64_t torn; /* the index of a torn last segment to remove, or 0 */
+	uint32_t version;
+	uint32_t has_records;
+} wr_open_in;
+
+/*
+ * What Go passes with every call of a commit: its object files in the order of tx.ops, the length of its frame, its
+ * sequence number, the limit of a segment, and whether Go's engine has stopped. reserved is 0.
+ */
+typedef struct {
+	uint64_t n;
+	uint64_t frame_len;
+	uint64_t seq;
+	int64_t limit;
+	uint32_t stopped;
+	uint32_t reserved;
+} wr_commit_in;
+
+/*
+ * The directories of a commit's object files, in the order of the first object in each: the byte of the directory
+ * (objects/xx) and the index of the first object of the commit in it. At most 256 entries, each byte once; none if n
+ * is 0, else the first entry has the object 0 and the others strictly later ones, all before n. reserved is 0.
+ */
+typedef struct {
+	uint64_t first;
+	uint32_t dir;
+	uint32_t reserved;
+} wr_dir_entry;
+
+/* The segment that maintenance has left, which Go has synced with its name. */
+typedef struct {
+	uint64_t gen;
+	uint64_t index;
+	uint64_t first_seq;
+	uint64_t end_off;
+	uint32_t version;
+	uint32_t has_records;
+} wr_adopt_in;
+
+/* Begins Open's cleanup: [remove the torn segment] [truncate at the cut] sync the segment, sync log/, publish, head. */
+int wr_write_open(wr_writer *w, const wr_params *p, const wr_open_in *in, wr_instr *ins);
+
+/*
+ * Begins a commit; w has no operation running. The core has the table of the directories, and Go passes it with every
+ * call of the commit. If the context or Go has stopped, the instruction is STOP, with no I/O.
+ */
+int wr_write_commit(wr_writer *w, const wr_params *p, const wr_commit_in *in, const wr_dir_entry *dirs, size_t ndirs,
+	wr_instr *ins);
+
+/* Begins Close's head; stopped is 1 if Go's engine has stopped. If it or the context has, the instruction is DONE. */
+int wr_write_close(wr_writer *w, const wr_params *p, int stopped, wr_instr *ins);
+
+/* The context goes on in the segment that maintenance has left; w has no operation running. Stopped stays. */
+int wr_write_adopt(wr_writer *w, const wr_params *p, const wr_adopt_in *in);
+
+/*
+ * The outcome of the instruction that is waiting, and the next one. in and dirs are those of the commit that w is in,
+ * and NULL (ndirs 0) in the other operations.
+ */
+int wr_write_next(wr_writer *w, const wr_params *p, const wr_commit_in *in, const wr_dir_entry *dirs, size_t ndirs,
+	uint32_t outcome, wr_instr *ins);
 
 #endif
