@@ -27,6 +27,10 @@ func pointText(ops []simfs.Op, k int) string {
 // opens the crash first finds the same state, and an Update after Open is durable without Close. A case is
 // TestCrashMatrix/<placement>/<scenario>/k=<crash point>/<model>.
 func TestCrashMatrix(t *testing.T) {
+	crashMatrix(t, goEngine)
+}
+
+func crashMatrix(t *testing.T, e engine) {
 	withBaseBytes(t, 400) // base records of a few ops each, in more than one segment
 	subsets := matrixSize(16, 4, 256)
 	var mu sync.Mutex // the scenarios run in parallel: each has a world of its own
@@ -38,7 +42,7 @@ func TestCrashMatrix(t *testing.T) {
 	for _, pl := range matrixPlacements {
 		t.Run(pl.name, func(t *testing.T) {
 			t.Parallel()
-			o := matrixOptions(pl.p)
+			o := e.options(matrixOptions(pl.p))
 			for _, sc := range matrixScenarios() {
 				t.Run(sc.name, func(t *testing.T) {
 					t.Parallel()

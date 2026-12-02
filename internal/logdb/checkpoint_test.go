@@ -95,6 +95,9 @@ func ckpTemp(kind simfs.OpKind) func(simfs.Op) bool {
 	return func(op simfs.Op) bool { return op.Kind == kind && strings.HasPrefix(op.Path, ".tmp-checkpoint-") }
 }
 
+// noStop is the stop of a checkpoint that nothing stops.
+func noStop() error { return nil }
+
 // wait waits for ch, or fails the test after 10 s.
 func wait[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
@@ -301,7 +304,7 @@ func setCkpObject(t *testing.T, fsys vfs.FS, hash [32]byte, fn func(loc *objLoc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(writeCheckpoint(f, st), f.Close()); err != nil {
+	if err := errors.Join(writeCheckpoint(f, st, noStop), f.Close()); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -134,9 +134,17 @@ func (r result) String() string {
 // runSteps runs steps, which begin with stepOpen and end with stepClose, on the store in fsys, which it opens with o,
 // until one fails, calling before, if not nil, before each. It closes a store that it has opened.
 func runSteps(fsys vfs.FS, o Options, steps []step, before func(i int)) result {
+	return runStepsEnding(fsys, o, steps, before, nil)
+}
+
+// runStepsEnding is runSteps that calls ending, if not nil, with the store when the run ends, before it closes it.
+func runStepsEnding(fsys vfs.FS, o Options, steps []step, before func(i int), ending func(db *DB)) result {
 	var db *DB
 	defer func() {
 		if db != nil {
+			if ending != nil {
+				ending(db)
+			}
 			_ = db.Close()
 		}
 	}()
@@ -639,6 +647,24 @@ func (sc *scenario) states(base *model) []*model {
 		states = append(states, states[i].after(&sc.steps[i]))
 	}
 	return states
+}
+
+// engine is a way to run the write paths of the engine under the matrices: its name, and what it sets in Options. The
+// Go engine sets nothing. The matrices are helpers named after their tests (crashMatrix, faultMatrix, ...) that take an
+// engine, so that a test of another engine runs the same matrix.
+type engine struct {
+	name  string
+	apply func(*Options)
+}
+
+var goEngine = engine{name: "go"}
+
+// options returns o with the write driver of e.
+func (e engine) options(o Options) Options {
+	if e.apply != nil {
+		e.apply(&o)
+	}
+	return o
 }
 
 // matrixOptions returns the options of the matrices for a placement: segments of 2048 bytes, and checkpoints that the

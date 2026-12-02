@@ -1,9 +1,12 @@
 package logdb
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"sync"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
@@ -180,8 +183,11 @@ func (h *handles) close() error {
 
 func (h *handles) closeFiles() error {
 	var errs []error
-	for _, e := range h.files {
-		errs = append(errs, e.f.Close())
+	ids := slices.SortedFunc(maps.Keys(h.files), func(a, b segID) int {
+		return cmp.Or(cmp.Compare(a.gen, b.gen), cmp.Compare(a.index, b.index))
+	})
+	for _, id := range ids {
+		errs = append(errs, h.files[id].f.Close())
 	}
 	for _, f := range h.old {
 		errs = append(errs, f.Close())
