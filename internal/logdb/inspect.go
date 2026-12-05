@@ -81,7 +81,7 @@ func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error
 	if hp, stop := in.checkHead(r.st); hp != nil && !found(*hp) || stop {
 		return nil
 	}
-	db := &DB{fsys: fsys, sem: make(chan struct{}, 1), handles: newHandles(fsys)}
+	db := &DB{fsys: fsys, sem: make(chan struct{}, 1), handles: newHandles(fsys), codec: in.im.codec}
 	db.cur.Store(r.st)
 	defer func() { _ = db.handles.close() }()
 	return db.VerifyEach(ctx, found)
@@ -122,7 +122,7 @@ func (in *Inspection) checkHead(st *state) (*Problem, bool) {
 	f, err := in.fsys.Open("head")
 	var h headSlot
 	if err == nil {
-		h, _, err = readHead(f, p)
+		h, _, err = readHead(in.im.codec, f, p)
 		_ = f.Close()
 	}
 	if err != nil {

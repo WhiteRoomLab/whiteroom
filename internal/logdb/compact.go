@@ -159,7 +159,7 @@ func (c *compaction) writeBase(ctx context.Context) error {
 	if err := c.upgradeFiles(ctx); err != nil {
 		return err
 	}
-	seg, err := createSegment(c.db.fsys, c.st.gen, 1, c.st.seq)
+	seg, err := createSegment(c.db.codec, c.db.fsys, c.st.gen, 1, c.st.seq)
 	if err != nil {
 		return err
 	}
@@ -323,7 +323,7 @@ func (c *compaction) addEvents(ctx context.Context) error {
 	if c.events != nil {
 		err = c.events(ctx, func(p *op) error { return c.addEvent(ctx, p) })
 	} else {
-		err = readLog(ctx, c.db.handles, c.old, func(lr logRecord) (bool, error) {
+		err = readLog(ctx, c.db.codec, c.db.handles, c.old, func(lr logRecord) (bool, error) {
 			for i := range lr.rec.ops {
 				if p := &lr.rec.ops[i]; p.code == opEvent {
 					if err := c.addEvent(ctx, p); err != nil {
@@ -380,7 +380,7 @@ func (c *compaction) flush(ctx context.Context) error {
 		return err
 	}
 	rec := record{typ: recBase, seq: c.st.seq, part: c.part, ops: c.ops}
-	if err := c.write(appendBase(nil, c.st.seq, c.part, c.ops), &rec, false); err != nil {
+	if err := c.write(c.db.codec.appendBase(nil, c.st.seq, c.part, c.ops), &rec, false); err != nil {
 		return err
 	}
 	c.part++
@@ -398,7 +398,7 @@ func (c *compaction) writeEnd() error {
 	e := baseEnd{parts: c.part, keys: fromInt(keys), objects: fromInt(c.st.objects.Len()), events: c.st.events,
 		nextEvent: max(c.old.nextEvent, c.st.nextEvent)}
 	rec := record{typ: recBaseEnd, seq: c.st.seq, end: e}
-	if err := c.write(appendBaseEnd(nil, c.st.seq, e), &rec, true); err != nil {
+	if err := c.write(c.db.codec.appendBaseEnd(nil, c.st.seq, e), &rec, true); err != nil {
 		return err
 	}
 	if err := c.last().f.Sync(); err != nil {
@@ -423,7 +423,7 @@ func (c *compaction) write(body []byte, rec *record, end bool) error {
 		}
 	}
 	seg := c.last()
-	frame := appendFrame(make([]byte, 0, n), seg.salt, body)
+	frame := c.db.codec.appendFrame(make([]byte, 0, n), seg.salt, body)
 	if reason := c.st.applyRecord(c.own, rec, seg.index, seg.end); reason != "" {
 		panic(fmt.Sprintf("logdb: a base that recovery would refuse: %s", reason))
 	}
@@ -447,7 +447,7 @@ func (c *compaction) rollover() error {
 	if err := seg.f.Sync(); err != nil {
 		return c.db.fail(err)
 	}
-	next, err := createSegment(c.db.fsys, seg.gen, seg.index+1, c.st.seq)
+	next, err := createSegment(c.db.codec, c.db.fsys, seg.gen, seg.index+1, c.st.seq)
 	if err != nil {
 		return err
 	}

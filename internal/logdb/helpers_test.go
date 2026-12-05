@@ -338,7 +338,7 @@ func readHeadFile(t *testing.T, fsys vfs.FS) headSlot {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	s, _, err := readHead(f, path.Join(fsys.Name(), "head"))
+	s, _, err := readHead(goCodec{}, f, path.Join(fsys.Name(), "head"))
 	if err != nil {
 		t.Fatal(err)
 	}

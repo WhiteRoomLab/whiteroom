@@ -159,7 +159,7 @@ func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, 
 	if err := readAt(f, b, 0, p); err != nil {
 		return nil, 0, err
 	}
-	v, err := parseObjHeader(p, b)
+	v, err := db.codec.parseObjHeader(p, b)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -192,7 +192,7 @@ func (db *DB) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, error
 	if n < len(head) && err != nil && !errors.Is(err, io.EOF) {
 		return nil, false, err
 	}
-	v, err := parseObjHeader(p, head[:n])
+	v, err := db.codec.parseObjHeader(p, head[:n])
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):

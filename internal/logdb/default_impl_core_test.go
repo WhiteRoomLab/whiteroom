@@ -19,6 +19,9 @@ func TestDefaultDecidesWithCore(t *testing.T) {
 		reflect.ValueOf(im.scanGeneration).Pointer() != reflect.ValueOf(coreScanGeneration).Pointer() {
 		t.Fatal("the default impl does not decide and scan with the core")
 	}
+	if _, ok := im.codec.(coreCodec); !ok {
+		t.Fatalf("the default impl encodes and decodes with %T, not the core", im.codec)
+	}
 	base, dumps := build(t, Options{}, 2)
 	full := fileData(t, base, seg1)
 	setFile(t, base, seg1, append(slices.Clone(full), make([]byte, 100)...))

@@ -109,7 +109,7 @@ func (db *DB) copyTo(ctx context.Context, dst vfs.FS, st *state) error {
 	if err != nil {
 		return err
 	}
-	if err := createFile(dst, "head", appendHeadSlot(appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
+	if err := createFile(dst, "head", db.codec.appendHeadSlot(db.codec.appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
 		return err
 	}
 	for _, dir := range append(slices.Sorted(maps.Keys(dirs)), "objects", "lock", "log", ".") {
@@ -147,7 +147,7 @@ func (db *DB) copyCheckpoint(dst vfs.FS, st *state) error {
 	case err != nil:
 		return err
 	}
-	h, _, err := parseCheckpoint(p, b)
+	h, _, err := db.codec.parseCheckpoint(p, b)
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
@@ -166,7 +166,7 @@ func (db *DB) copyCheckpoint(dst vfs.FS, st *state) error {
 		return err
 	}
 	ck := &checkpoint{path: p, h: h}
-	if _, n, err := ck.pairs(path.Join(db.fsys.Name(), segName(h.gen, h.seg)), sb); n == 0 || err != nil {
+	if _, n, err := ck.pairs(db.codec, path.Join(db.fsys.Name(), segName(h.gen, h.seg)), sb); n == 0 || err != nil {
 		return err
 	}
 	return createFile(dst, "checkpoint", b)

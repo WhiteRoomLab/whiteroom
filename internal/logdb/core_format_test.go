@@ -35,18 +35,6 @@ func sameOutcome(t *testing.T, what string, b []byte, goErr, coreErr error) {
 	}
 }
 
-// The encoders of Go write the version of the program for a header of version 0.
-func segOfCore(h core.SegHeader) segHeader {
-	return segHeader{version: h.Version, gen: genNum(h.Gen), index: segNum(h.Index), firstSeq: seqNum(h.FirstSeq), salt: h.Salt}
-}
-
-func slotOfCore(s core.HeadSlot) headSlot {
-	return headSlot{
-		version: s.Version, counter: s.Counter, gen: genNum(s.Gen), seg: segNum(s.Seg), end: segOff(s.EndOff),
-		seq: seqNum(s.Seq), crc: s.RecCRC,
-	}
-}
-
 // compareSegHeader runs parseSegHeader and the core on b for the generation and the index, and compares what they
 // return and what the encoders write for it. It returns whether the header was accepted.
 func compareSegHeader(t *testing.T, b []byte, gen, index uint64) bool {

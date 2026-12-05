@@ -90,7 +90,7 @@ func (d *coreDriver) commit(tx *Tx) error {
 			number++
 		}
 	}
-	body := appendCommit(nil, seq, tx.ops)
+	body := db.codec.appendCommit(nil, seq, tx.ops)
 	if len(body) > maxCommit() {
 		return tooLarge(len(body))
 	}
@@ -718,7 +718,7 @@ func (x *ckptRun) write(ins core.Instr) error {
 		if ins.Off != 0 || ins.Size != 0 {
 			driverBug("the core writes the body of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
 		}
-		n, crc, err := writeCheckpointBody(x.f, st, x.db.stopErr)
+		n, crc, err := x.db.codec.writeCheckpointBody(x.f, st, x.db.stopErr)
 		x.n, x.crc = n, crc
 		return err
 	case core.WhatCkpHeader:

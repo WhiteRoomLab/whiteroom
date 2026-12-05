@@ -85,7 +85,7 @@ func (db *DB) commit(tx *Tx) error {
 			number++
 		}
 	}
-	body := appendCommit(nil, seq, tx.ops)
+	body := db.codec.appendCommit(nil, seq, tx.ops)
 	if len(body) > maxCommit() {
 		return tooLarge(len(body))
 	}
@@ -114,7 +114,7 @@ func (db *DB) commit(tx *Tx) error {
 		}
 	}
 	seg := db.seg
-	frame := appendFrame(make([]byte, 0, n), seg.salt, body)
+	frame := db.codec.appendFrame(make([]byte, 0, n), seg.salt, body)
 	st := db.next(tx, seg, frame)
 	if err := seg.append(frame); err != nil {
 		return db.undo(err)
@@ -210,7 +210,7 @@ func (db *DB) writeObjectFile(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	b := append(appendObjHeader(make([]byte, 0, objHeaderSize+len(data)), currentVersion()), data...)
+	b := append(db.codec.appendObjHeader(make([]byte, 0, objHeaderSize+len(data)), currentVersion()), data...)
 	if err := writeAt(f, b, 0); err != nil {
 		_ = f.Close()
 		_ = db.fsys.Remove(tmp)
@@ -235,7 +235,7 @@ func (db *DB) writeObjectFile(name string, data []byte) error {
 // durable before a record goes in it. The file of the old segment stays open for reads. It is also how a store of the
 // previous version goes on, in a segment of this program's version.
 func (db *DB) rollover(first seqNum) error {
-	seg, err := createSegment(db.fsys, db.seg.gen, db.seg.index+1, first)
+	seg, err := createSegment(db.codec, db.fsys, db.seg.gen, db.seg.index+1, first)
 	if err != nil {
 		return err
 	}

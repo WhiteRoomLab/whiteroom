@@ -343,7 +343,7 @@ func FuzzCheckpoint(f *testing.F) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := errors.Join(writeCheckpoint(file, st, noStop), file.Close()); err != nil {
+				if err := errors.Join(writeCheckpoint(goCodec{}, file, st, noStop), file.Close()); err != nil {
 					t.Fatal(err)
 				}
 				// The program writes its own version, and signs the header for it.

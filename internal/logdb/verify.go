@@ -76,7 +76,7 @@ func (db *DB) verifyEach(ctx context.Context, found func(Problem, error) bool) e
 	st := db.cur.Load()
 	log := &state{gen: st.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
 	own := new(owner)
-	err := readLog(ctx, db.handles, st, func(r logRecord) (bool, error) {
+	err := readLog(ctx, db.codec, db.handles, st, func(r logRecord) (bool, error) {
 		if reason := log.applyRecord(own, &r.rec, r.seg, r.off); reason != "" {
 			return false, &CorruptError{Path: r.p, Offset: int64(r.off), Reason: reason}
 		}
