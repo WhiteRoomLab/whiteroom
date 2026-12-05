@@ -99,6 +99,11 @@ func coreRecord(body []byte, ev core.Event, ops []core.Op) (record, error) {
 	rec := record{typ: recType(ev.Typ), seq: seqNum(ev.Seq), part: ev.Part, end: baseEnd{
 		parts: ev.Ends.Parts, keys: ev.Ends.Keys, objects: ev.Ends.Objects, events: ev.Ends.Events, nextEvent: ev.Ends.NextEvent,
 	}}
+	return coreRecordOps(body, rec, ops)
+}
+
+// coreRecordOps adds to rec, whose header is known, the ops that the cursor of the core reads in its body.
+func coreRecordOps(body []byte, rec record, ops []core.Op) (record, error) {
 	cur, info, f := core.BeginOps(body)
 	if f != nil {
 		return rec, fmt.Errorf("core: the cursor refuses the body of a record that was handed out: %s", coreWhy(f, body))

@@ -10,13 +10,14 @@ import (
 
 const wantDefaultImpl = "core"
 
-// TestDefaultDecidesWithCore checks that a build with the core opens a store by the decisions of the core, and finds
-// what the Go engine finds in a store with a torn tail.
+// TestDefaultDecidesWithCore checks that a build with the core opens a store and scans it for a repair by the decisions
+// of the core, and finds what the Go engine finds in a store with a torn tail.
 func TestDefaultDecidesWithCore(t *testing.T) {
 	im := defaultImpl()
 	if reflect.ValueOf(im.decide).Pointer() != reflect.ValueOf(coreDecide).Pointer() ||
-		reflect.ValueOf(im.readCheckpoint).Pointer() != reflect.ValueOf(coreReadCheckpoint).Pointer() {
-		t.Fatal("the default impl does not decide with the core")
+		reflect.ValueOf(im.readCheckpoint).Pointer() != reflect.ValueOf(coreReadCheckpoint).Pointer() ||
+		reflect.ValueOf(im.scanGeneration).Pointer() != reflect.ValueOf(coreScanGeneration).Pointer() {
+		t.Fatal("the default impl does not decide and scan with the core")
 	}
 	base, dumps := build(t, Options{}, 2)
 	full := fileData(t, base, seg1)

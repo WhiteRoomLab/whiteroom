@@ -158,7 +158,7 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 			_ = release() // f has panicked
 		}
 	}()
-	s, err := analyze(ctx, fsys, o, db)
+	s, err := analyze(ctx, fsys, o, db, o.pickImpl())
 	if err == nil {
 		err = f(s)
 	}
@@ -486,8 +486,8 @@ func (s *Salvager) makeHead() error {
 }
 
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
-func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, error) {
-	ck, why, err := readCheckpoint(fsys)
+func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Salvager, error) {
+	ck, why, err := im.readCheckpoint(fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +504,7 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 	var ignored []uint64
 	var res *genResult
 	for i := len(gens) - 1; i >= 0 && res == nil; i-- {
-		r, err := scanGeneration(ctx, fsys, gens[i], ck)
+		r, err := im.scanGeneration(ctx, fsys, gens[i], ck)
 		switch {
 		case err != nil:
 			return nil, err

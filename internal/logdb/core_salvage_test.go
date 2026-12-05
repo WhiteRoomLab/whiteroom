@@ -12,7 +12,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
-	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -39,266 +39,141 @@ func orderOf(q salvageSeq) core.Order {
 	return core.Order{Seq: uint64(q.seq), Base: q.base, Part: q.part}
 }
 
-func ckpFitHeader(h ckpHeader) core.CkpHeader {
-	return core.CkpHeader{
-		Version: h.version, RecCRC: h.recCRC, Gen: uint64(h.gen), Seq: uint64(h.seq), Seg: uint64(h.seg), Off: uint64(h.off),
-		BodyLen: uint64(h.bodyLen), BodyCRC: h.bodyCRC,
-	}
-}
-
-// coreCheckpointFit is checkpointFit with the decisions of the core: Go reads the segment of the checkpoint.
-func coreCheckpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error) {
-	h := ck.h
-	i := slices.IndexFunc(g.segs, func(s segFile) bool { return s.index == h.seg })
-	if i < 0 {
-		use, n, f := core.CheckpointFit(coreParams(), false, nil, ckpFitHeader(h))
-		if f != nil {
-			return false, 0, fmt.Errorf("the core fails without a segment: %+v", f)
-		}
-		return use, n, nil
-	}
-	if err := ctx.Err(); err != nil {
-		return false, 0, err
-	}
-	b, err := readRange(fsys, g.segs[i].name, 0, -1, false)
-	if err != nil {
-		return false, 0, err
-	}
-	use, n, f := core.CheckpointFit(coreParams(), true, b, ckpFitHeader(h))
-	if f != nil {
-		return false, 0, coreError(path.Join(fsys.Name(), g.segs[i].name), f, b)
-	}
-	return use, n, nil
-}
-
-// coreScanGeneration is scanGeneration with the decisions of the core, and the bookkeeping of Go: the generation loop,
-// the records and the spans are Go's, as the methods of logScan that it reuses. Every step of the core is also checked
-// against what Go decides at the same place, and a difference is a coreMismatch.
-func coreScanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error) {
-	named := ck != nil && ck.h.gen == g.gen
-	res := &genResult{}
-	var n int
-	if named {
-		var err error
-		if res.useCk, n, err = coreCheckpointFit(ctx, fsys, g, ck); err != nil {
-			return nil, err
-		}
-		res.paired = res.useCk && n > 0
-		seen(fmt.Sprintf("checkpoint named, used %v, paired %v", res.useCk, res.paired))
-	}
-	st := &state{gen: g.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
-	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), "log"), q: salvageSeq{gen: g.gen, base: g.gen > 1},
-		useCk: res.useCk, segs: map[segNum]segMeta{}}
-	if res.useCk {
-		*st = *ck.st
-		st.end = ck.h.off + segOff(n)
-		sc.ckSeq, sc.ckNext = ck.h.seq, ck.st.nextEvent
-	}
-	count := 0
-	sc.apply = func(rec *record, index segNum, off segOff, n int, crc uint32) string {
-		if count++; count%1024 == 0 {
-			if sc.stop = ctx.Err(); sc.stop != nil {
-				return ""
+// compareProbe makes the functions that the scan of the core calls where Go decides the same thing with its own code: the
+// header of a segment, and what is at each position. A difference is a coreMismatch. It counts what it met in
+// coreSalvageSeen.
+func compareProbe() *scanProbe {
+	var goRec record
+	return &scanProbe{
+		fit: func(useCk, paired bool) { seen(fmt.Sprintf("checkpoint named, used %v, paired %v", useCk, paired)) },
+		header: func(sc *logScan, p string, b []byte, s segFile, last bool, info core.SegmentInfo) error {
+			// What salvage.go decides about the header, with its own functions.
+			_, rescued, herr := decodeHeader(p, b, sc.gen, s.index)
+			var ve *VersionError
+			var ce *CorruptError
+			var want core.Decision
+			switch {
+			case errors.As(herr, &ve):
+				if !info.IsVersion || info.Fail.Version() != ve.Version {
+					return mismatch("%s: Go refuses the version %d, the core says %+v", p, ve.Version, info)
+				}
+				return nil
+			case errors.As(herr, &ce):
+				want = core.DecisionGapWhole
+				if last && allZero(b[min(len(b), segHeaderSize):]) && (s.index > 1 || sc.q.base) {
+					want = core.DecisionTornSegment
+				}
+			case herr != nil:
+				return herr
+			case rescued:
+				want = core.DecisionRescued
+			case s.index == 1 && sc.q.base && sc.q.seq == 0:
+				want = core.DecisionFirst
+			default:
+				want = core.DecisionScan
 			}
-		}
-		next := *st
-		next.tables = maps.Clone(st.tables)
-		if reason := next.applyRecord(new(owner), rec, index, off); reason != "" {
-			return reason
-		}
-		next.seq, next.seg, next.off, next.end, next.lastCRC = rec.seq, index, off, off+segOff(n), crc
-		*st = next
-		return ""
-	}
-	res.sc, res.st = sc, st
-	maxIdx := segNum(0)
-	if len(g.segs) > 0 {
-		maxIdx = g.segs[len(g.segs)-1].index
-	}
-	if res.useCk {
-		maxIdx = max(maxIdx, ck.h.seg)
-	}
-	cs := core.NewSalvage(uint64(g.gen), res.useCk, uint64(sc.ckSeq))
-	missing := uint64(0)
-	next, i := segNum(1), 0
-	for next <= maxIdx {
-		if i < len(g.segs) && g.segs[i].index == next {
-			if err := coreReadSegment(ctx, fsys, sc, cs, g.segs[i], next == maxIdx); err != nil {
-				return nil, err
+			if info.IsVersion || info.Decision != want {
+				return mismatch("%s: Go decides %d, the core %+v", p, want, info)
 			}
-			i++
-			next++
-			continue
-		}
-		end := maxIdx
-		if i < len(g.segs) {
-			end = g.segs[i].index - 1
-		}
-		if missing += uint64(end-next) + 1; missing > maxMissingSegments {
-			return nil, corruptFile(sc.dir, "too many missing segments")
-		}
-		for ; next <= end; next++ {
-			sc.gap(path.Join(fsys.Name(), segName(g.gen, next)), -1, 0, "missing segment")
-		}
-	}
-	sc.finish()
-	res.complete = g.gen == 1 || named || sc.sawEnd
-	return res, nil
-}
-
-// coreReadSegment is readSegment with the decision of the core about the header, and the scan of the core.
-func coreReadSegment(ctx context.Context, fsys vfs.FS, sc *logScan, cs *core.Salvage, s segFile, last bool) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	b, err := readRange(fsys, s.name, 0, -1, false)
-	if err != nil {
-		return err
-	}
-	p := path.Join(fsys.Name(), s.name)
-	info := cs.Segment(coreParams(), b, uint64(s.index), last)
-
-	// What salvage.go decides about the header, with its own functions.
-	h, rescued, herr := decodeHeader(p, b, sc.gen, s.index)
-	var ve *VersionError
-	var ce *CorruptError
-	var want core.Decision
-	switch {
-	case errors.As(herr, &ve):
-		if !info.IsVersion || info.Fail.Version() != ve.Version {
-			return mismatch("%s: Go refuses the version %d, the core says %+v", p, ve.Version, info)
-		}
-		return herr
-	case errors.As(herr, &ce):
-		want = core.DecisionGapWhole
-		if last && allZero(b[min(len(b), segHeaderSize):]) && (s.index > 1 || sc.q.base) {
-			want = core.DecisionTornSegment
-		}
-	case herr != nil:
-		return herr
-	case rescued:
-		want = core.DecisionRescued
-	case s.index == 1 && sc.q.base && sc.q.seq == 0:
-		want = core.DecisionFirst
-	default:
-		want = core.DecisionScan
-	}
-	if info.IsVersion || info.Decision != want {
-		return mismatch("%s: Go decides %d, the core %+v", p, want, info)
-	}
-	seen(fmt.Sprintf("header decision %d", want))
-	switch want {
-	case core.DecisionTornSegment:
-		sc.tornSeg = s.name
-		return nil
-	case core.DecisionGapWhole:
-		if got := info.Fail.Reason(b); got != ce.Reason {
-			return mismatch("%s: the reason of the header is %q, the core says %q", p, ce.Reason, got)
-		}
-		sc.gap(p, 0, int64(len(b)), ce.Reason)
-		return nil
-	case core.DecisionRescued:
-		sc.addSpan(p, 0, segHeaderSize, "bad header CRC", false)
-	case core.DecisionFirst:
-		sc.q.seq = h.firstSeq
-	case core.DecisionScan, core.DecisionVersion: // a version that is not read has returned
-	}
-	if info.Salt != h.salt || (!rescued && info.FirstSeq != uint64(h.firstSeq)) {
-		return mismatch("%s: the salt is %d and the first sequence number %d, the core says %+v", p, h.salt, h.firstSeq, info)
-	}
-	if o := cs.Order(); o != orderOf(sc.q) {
-		return mismatch("%s: the order after the header is %+v, the core has %+v", p, sc.q, o)
-	}
-	sc.segs[s.index] = segMeta{name: s.name, salt: h.salt}
-	if err := coreScanBytes(sc, cs, s.index, p, b, h.salt, last); err != nil {
-		return err
-	}
-	return sc.stop
-}
-
-// coreScanBytes is scanBytes: the core says what is at each position, which is compared with what readFrame, accepts
-// and findNext say, and Go's methods take the events.
-func coreScanBytes(sc *logScan, cs *core.Salvage, index segNum, p string, b []byte, salt uint64, last bool) error {
-	sc.endPath, sc.endOff = p, segOff(len(b))
-	pos := segOff(segHeaderSize)
-	for sc.stop == nil {
-		ev := cs.Next(coreParams(), b)
-		seen(fmt.Sprintf("event %d", ev.Kind))
-		if ev.Kind == core.ScanRecord {
-			seen(fmt.Sprintf("record lost %v pad %v base %v", ev.Lost, ev.Pad > 0, ev.WasBase))
-		}
-		if ev.Kind == core.ScanTorn || ev.Kind == core.ScanGapToEnd {
-			seen(fmt.Sprintf("event %d, last %v, own lost %v", ev.Kind, last, sc.ownLost()))
-		}
-		if ev.Kind == core.ScanEnd {
-			if pos < segOff(len(b)) {
-				return mismatch("%s: the core ends the segment at %d, Go reads on from %d of %d", p, ev.Off, pos, len(b))
+			seen(fmt.Sprintf("header decision %d", want))
+			if want == core.DecisionGapWhole {
+				if got := info.Fail.Reason(b); got != ce.Reason {
+					return mismatch("%s: the reason of the header is %q, the core says %q", p, ce.Reason, got)
+				}
 			}
 			return nil
-		}
-		if pos >= segOff(len(b)) {
-			return mismatch("%s: the core has an event of the kind %d at the end of the segment", p, ev.Kind)
-		}
-		if segOff(ev.Off) != pos {
-			return mismatch("%s: the core's event of the kind %d is at %d, Go is at %d", p, ev.Kind, ev.Off, pos)
-		}
-		rec, n, pad, _, reason := readFrame(b[pos:], salt)
-		lost := false
-		if reason == "" {
-			lost, reason = sc.accepts(&rec)
-		}
-		if ev.Kind == core.ScanRecord {
-			if reason != "" {
-				return mismatch("%s: the core reads a record at %d, Go says %q", p, pos, reason)
+		},
+		headed: func(sc *logScan, cs *core.Salvage, p string, b []byte, s segFile, info core.SegmentInfo) error {
+			h, rescued, _ := decodeHeader(p, b, sc.gen, s.index)
+			if info.Salt != h.salt || (!rescued && info.FirstSeq != uint64(h.firstSeq)) {
+				return mismatch("%s: the salt is %d and the first sequence number %d, the core says %+v", p, h.salt, h.firstSeq, info)
 			}
-			if err := sameRecord(sc, &rec, n, pad, lost, b[pos:], ev); err != nil {
-				return fmt.Errorf("%s offset %d: %w", p, pos, err)
+			if o := cs.Order(); o != orderOf(sc.q) {
+				return mismatch("%s: the order after the header is %+v, the core has %+v", p, sc.q, o)
 			}
-			sc.record(index, p, pos, n, pad, &rec, binary.LittleEndian.Uint32(b[pos+4:]), ev.Lost)
-			pos += segOff(n)
+			seen(fmt.Sprintf("header taken, decision %d", info.Decision))
+			return nil
+		},
+		event: func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.ScanEvent) error {
+			seen(fmt.Sprintf("event %d", ev.Kind))
+			if ev.Kind == core.ScanRecord {
+				seen(fmt.Sprintf("record lost %v pad %v base %v", ev.Lost, ev.Pad > 0, ev.WasBase))
+			}
+			if ev.Kind == core.ScanTorn || ev.Kind == core.ScanGapToEnd {
+				seen(fmt.Sprintf("event %d, last %v, own lost %v", ev.Kind, last, sc.ownLost()))
+			}
+			if ev.Kind == core.ScanEnd {
+				if pos < segOff(len(b)) {
+					return mismatch("%s: the core ends the segment at %d, Go reads on from %d of %d", p, ev.Off, pos, len(b))
+				}
+				return nil
+			}
+			if pos >= segOff(len(b)) {
+				return mismatch("%s: the core has an event of the kind %d at the end of the segment", p, ev.Kind)
+			}
+			if segOff(ev.Off) != pos {
+				return mismatch("%s: the core's event of the kind %d is at %d, Go is at %d", p, ev.Kind, ev.Off, pos)
+			}
+			rec, n, pad, _, reason := readFrame(b[pos:], salt)
+			lost := false
+			if reason == "" {
+				lost, reason = sc.accepts(&rec)
+			}
+			if ev.Kind == core.ScanRecord {
+				if reason != "" {
+					return mismatch("%s: the core reads a record at %d, Go says %q", p, pos, reason)
+				}
+				goRec = rec
+				if err := sameRecord(sc, &rec, n, pad, lost, b[pos:], ev); err != nil {
+					return fmt.Errorf("%s offset %d: %w", p, pos, err)
+				}
+				return nil
+			}
+			if reason == "" {
+				return mismatch("%s: the core says the kind %d at %d, Go reads a record", p, ev.Kind, pos)
+			}
+			if got := ev.Why.Reason(b); got != reason {
+				return mismatch("%s offset %d: the reason is %q, the core says %q", p, pos, reason, got)
+			}
 			if o := orderOf(sc.q); o != ev.Order || sc.lastEv != ev.LastEvent {
-				return mismatch("%s offset %d: after the record the order is %+v and the last event %d, the core has %+v and %d",
-					p, pos, sc.q, sc.lastEv, ev.Order, ev.LastEvent)
+				return mismatch("%s offset %d: the order is %+v and the last event %d, the core has %+v and %d", p, pos, sc.q,
+					sc.lastEv, ev.Order, ev.LastEvent)
 			}
-			continue
-		}
-		if reason == "" {
-			return mismatch("%s: the core says the kind %d at %d, Go reads a record", p, ev.Kind, pos)
-		}
-		if got := ev.Why.Reason(b); got != reason {
-			return mismatch("%s offset %d: the reason is %q, the core says %q", p, pos, reason, got)
-		}
-		if o := orderOf(sc.q); o != ev.Order || sc.lastEv != ev.LastEvent {
-			return mismatch("%s offset %d: the order is %+v and the last event %d, the core has %+v and %d", p, pos, sc.q,
-				sc.lastEv, ev.Order, ev.LastEvent)
-		}
-		at := sc.findNext(b, pos, salt)
-		switch {
-		case ev.Kind == core.ScanGap:
-			if at < 0 || uint64(at-pos) != ev.Len {
-				return mismatch("%s offset %d: Go finds the next record at %d, the core after %d bytes", p, pos, at, ev.Len)
-			}
-			sc.gap(p, int64(pos), int64(at-pos), reason)
-			pos = at
-		case at >= 0:
-			return mismatch("%s offset %d: Go finds the next record at %d, the core says the kind %d", p, pos, at, ev.Kind)
-		case last && mayBeTorn(reason) && !sc.ownLost():
-			if ev.Kind != core.ScanTorn {
-				return mismatch("%s offset %d: Go cuts here (%q), the core says the kind %d", p, pos, reason, ev.Kind)
-			}
-			if !sc.cut {
-				sc.torn = &tornTail{name: path.Join("log", path.Base(p)), off: pos}
+			at := sc.findNext(b, pos, salt)
+			switch {
+			case ev.Kind == core.ScanGap:
+				if at < 0 || uint64(at-pos) != ev.Len {
+					return mismatch("%s offset %d: Go finds the next record at %d, the core after %d bytes", p, pos, at, ev.Len)
+				}
+			case at >= 0:
+				return mismatch("%s offset %d: Go finds the next record at %d, the core says the kind %d", p, pos, at, ev.Kind)
+			case last && mayBeTorn(reason) && !sc.ownLost():
+				if ev.Kind != core.ScanTorn {
+					return mismatch("%s offset %d: Go cuts here (%q), the core says the kind %d", p, pos, reason, ev.Kind)
+				}
+			default:
+				if ev.Kind != core.ScanGapToEnd || ev.Len != uint64(segOff(len(b))-pos) {
+					return mismatch("%s offset %d: Go has damage up to the end (%q), the core says %+v", p, pos, reason, ev)
+				}
 			}
 			return nil
-		default:
-			if ev.Kind != core.ScanGapToEnd || ev.Len != uint64(segOff(len(b))-pos) {
-				return mismatch("%s offset %d: Go has damage up to the end (%q), the core says %+v", p, pos, reason, ev)
+		},
+		after: func(sc *logScan, p string, pos segOff, ev core.ScanEvent, rec *record) error {
+			want, got := goRec, *rec
+			if len(want.ops) == 0 && len(got.ops) == 0 { // no ops: nil or empty
+				want.ops, got.ops = nil, nil
 			}
-			sc.gap(p, int64(pos), int64(segOff(len(b))-pos), reason)
+			if !reflect.DeepEqual(want, got) {
+				return mismatch("%s offset %d: Go decodes the record %+v, the core's cursor %+v", p, pos, goRec, *rec)
+			}
+			if o := orderOf(sc.q); o != ev.Order || sc.lastEv != ev.LastEvent {
+				return mismatch("%s offset %d: after the record the order is %+v and the last event %d, the core has %+v and %d", p,
+					pos, sc.q, sc.lastEv, ev.Order, ev.LastEvent)
+			}
+			seen("record taken")
 			return nil
-		}
+		},
 	}
-	return nil
 }
 
 // sameRecord compares the record event of the core with what Go decodes at the same place.
@@ -375,38 +250,50 @@ func errorSummary(err error) string {
 	return fmt.Sprintf("%T %v", err, err)
 }
 
-// compareScans runs scanGeneration and coreScanGeneration on every generation that analyze scans, and fails if they
+// compareScans runs scanGeneration and the scan of the core, with compareProbe, on every generation that analyze scans, and fails if they
 // differ.
 func compareScans(t *testing.T, what string, fsys vfs.FS) {
 	t.Helper()
 	ctx := context.Background()
-	load := func() (*checkpoint, []generation, bool) {
-		ck, _, err := readCheckpoint(fsys)
+	// Go reads the checkpoint with its own function for the scan of Go, and the core with its own for the scans of the core.
+	readers := []func(vfs.FS) (*checkpoint, string, error){goImpl.readCheckpoint, coreImpl.readCheckpoint, coreImpl.readCheckpoint}
+	cks := make([]*checkpoint, len(readers))
+	var why string
+	var errs string
+	for i, read := range readers {
+		ck, w, err := read(fsys)
+		if i > 0 && (errorSummary(err) != errs || w != why || (ck == nil) != (cks[0] == nil)) {
+			t.Fatalf("%s: Go reads the checkpoint as %q and %q, the core as %q and %q", what, why, errs, w, errorSummary(err))
+		}
+		if i == 0 {
+			why, errs = w, errorSummary(err)
+		}
 		if err != nil {
-			return nil, nil, false
+			return
 		}
-		segs, err := listSegments(fsys)
-		if err != nil {
-			return nil, nil, false
-		}
-		gens := generations(segs)
-		if ck != nil && !slices.ContainsFunc(gens, func(g generation) bool { return g.gen == ck.h.gen }) {
-			gens = append(gens, generation{gen: ck.h.gen})
-			slices.SortFunc(gens, func(a, b generation) int { return cmp.Compare(a.gen, b.gen) })
-		}
-		return ck, gens, true
+		cks[i] = ck
 	}
-	ckGo, gens, ok := load()
-	if !ok {
+	segs, err := listSegments(fsys)
+	if err != nil {
 		return
 	}
-	ckCore, _, _ := load()
+	gens := generations(segs)
+	if ck := cks[0]; ck != nil && !slices.ContainsFunc(gens, func(g generation) bool { return g.gen == ck.h.gen }) {
+		gens = append(gens, generation{gen: ck.h.gen})
+		slices.SortFunc(gens, func(a, b generation) int { return cmp.Compare(a.gen, b.gen) })
+	}
 	for i := len(gens) - 1; i >= 0; i-- {
-		want, wantErr := scanGeneration(ctx, fsys, gens[i], ckGo)
-		got, gotErr := coreScanGeneration(ctx, fsys, gens[i], ckCore)
+		want, wantErr := scanGeneration(ctx, fsys, gens[i], cks[0])
+		got, gotErr := coreScanProbed(ctx, fsys, gens[i], cks[1], compareProbe())
 		var cm *coreMismatch
 		if errors.As(gotErr, &cm) {
 			t.Fatalf("%s, generation %d: %v\nGo: %v", what, gens[i].gen, gotErr, errorSummary(wantErr))
+		}
+		// What Salvage runs: the scan of the core without the functions of the test.
+		plain, plainErr := coreScanGeneration(ctx, fsys, gens[i], cks[2])
+		if errorSummary(gotErr) != errorSummary(plainErr) {
+			t.Fatalf("%s, generation %d: the probed scan of the core fails with %q, the plain one with %q", what, gens[i].gen,
+				errorSummary(gotErr), errorSummary(plainErr))
 		}
 		if errorSummary(wantErr) != errorSummary(gotErr) {
 			t.Fatalf("%s, generation %d: Go fails with %q, the core with %q", what, gens[i].gen, errorSummary(wantErr), errorSummary(gotErr))
@@ -414,8 +301,12 @@ func compareScans(t *testing.T, what string, fsys vfs.FS) {
 		if wantErr != nil {
 			return
 		}
-		if w, g := scanSummary(want), scanSummary(got); w != g {
+		w, g := scanSummary(want), scanSummary(got)
+		if w != g {
 			t.Fatalf("%s, generation %d:\nGo\n%s\nthe core\n%s", what, gens[i].gen, w, g)
+		}
+		if p := scanSummary(plain); p != g {
+			t.Fatalf("%s, generation %d:\nthe probed scan of the core\n%s\nthe plain one\n%s", what, gens[i].gen, g, p)
 		}
 		if want.complete {
 			return
@@ -493,7 +384,8 @@ func TestCoreSalvageMatrix(t *testing.T) {
 		"event 0", "event 1", "event 2", "event 3", "event 4", "header decision 0", "header decision 1", "header decision 2",
 		"header decision 3", "header decision 4", "record lost true pad false base false", "record lost false pad true base false",
 		"record lost false pad false base true", "event 3, last true, own lost false", "event 4, last false, own lost false",
-		"checkpoint named, used true, paired true",
+		"checkpoint named, used true, paired true", "header taken, decision 0", "header taken, decision 1", "header taken, decision 2",
+		"record taken",
 	} {
 		if coreSalvageSeen[what] == 0 {
 			t.Errorf("the damage never met %q", what)
@@ -571,7 +463,8 @@ func TestCoreSalvageCases(t *testing.T) {
 		"event 1", "event 2", "event 3", "event 4", "header decision 0", "header decision 1", "header decision 2",
 		"header decision 4", "record lost true pad false base false", "record lost true pad false base true",
 		"event 3, last true, own lost false", "event 4, last true, own lost true", "checkpoint named, used true, paired true",
-		"checkpoint named, used true, paired false", "checkpoint named, used false, paired false",
+		"checkpoint named, used true, paired false", "checkpoint named, used false, paired false", "header taken, decision 0",
+		"header taken, decision 1", "header taken, decision 2", "record taken",
 	} {
 		if coreSalvageSeen[what] == 0 {
 			t.Errorf("the cases never met %q", what)

@@ -130,6 +130,32 @@ func salvage(t *testing.T, fsys vfs.FS, o Options) *salvaged {
 	return res
 }
 
+// TestSalvageThroughImpl checks that Salvage reads the checkpoint and scans the generations with the impl of its
+// options, which a build with the core makes the core's by default.
+func TestSalvageThroughImpl(t *testing.T) {
+	s := newSStore(t, salvageOptions, 9, 6)
+	var checkpoints, scans int
+	base := defaultImpl()
+	counting := *base
+	counting.readCheckpoint = func(fsys vfs.FS) (*checkpoint, string, error) {
+		checkpoints++
+		return base.readCheckpoint(fsys)
+	}
+	counting.scanGeneration = func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error) {
+		scans++
+		return base.scanGeneration(ctx, fsys, g, ck)
+	}
+	o := s.o
+	o.impl = &counting
+	got := salvage(t, s.copy(), o)
+	if checkpoints != 1 || scans < 1 {
+		t.Errorf("Salvage reads %d checkpoints and scans %d generations, want 1 and at least 1", checkpoints, scans)
+	}
+	if !got.plan.Empty() || got.state != s.states[9] || got.eventLines() != s.events[9] {
+		t.Errorf("the plan of a store that is sound: %+v", got.plan)
+	}
+}
+
 // sStore is a closed store of n commits of change, with the dumps of the state and of the events after each.
 type sStore struct {
 	fsys   *simfs.FS

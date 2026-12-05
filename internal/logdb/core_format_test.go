@@ -18,19 +18,6 @@ func withVersion(v uint32) core.Params {
 	return core.Params{Current: v, MaxBody: uint32(maxBody)}
 }
 
-// coreError makes the error that the engine returns for the failure f of the core, for the file at path that holds b.
-func coreError(path string, f *core.Failure, b []byte) error {
-	switch {
-	case f == nil:
-		return nil
-	case f.Kind == core.KindVersion:
-		return &VersionError{Path: path, Version: f.Version(), Known: currentVersion()}
-	case f.Kind == core.KindCorrupt:
-		return &CorruptError{Path: path, Offset: f.Offset, Reason: f.Reason(b)}
-	}
-	return fmt.Errorf("failure %+v", f)
-}
-
 // sameOutcome checks that the engine and the core refuse in the same way: both accept, or the errors have the same
 // type, fields and text.
 func sameOutcome(t *testing.T, what string, b []byte, goErr, coreErr error) {
