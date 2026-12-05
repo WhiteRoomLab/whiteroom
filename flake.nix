@@ -64,6 +64,7 @@
       });
 
       # The check of internal/store with dm-log-writes (docs 3.5), in virtual machines: `nix build -L .#dmlog`.
+      # The store runs on the core: the build of the test binary runs build.sh (./internal has it and ada/).
       # It needs KVM, and CI does not build it. Only x86_64-linux has run it.
       packages.x86_64-linux.dmlog =
         let

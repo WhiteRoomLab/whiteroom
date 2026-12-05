@@ -16,19 +16,27 @@
 let
   inherit (pkgs) lib;
 
-  # The test binary of internal/store, static: the workload and the check.
-  storeTest = pkgs.stdenvNoCC.mkDerivation {
+  # The test binary of internal/store, linked with cgo and the core (tag whiteroom_core): the workload and the check.
+  # The virtual machine sees /nix/store, so the binary finds its libraries there. GNAT goes last in PATH: cgo keeps
+  # the gcc of stdenv.
+  storeTest = pkgs.stdenv.mkDerivation {
     name = "whiteroom-store-test";
     inherit src;
-    nativeBuildInputs = [ go ];
+    nativeBuildInputs = [
+      go
+      pkgs.gnat15Packages.gprbuild
+    ];
     env = {
-      CGO_ENABLED = "0";
+      CGO_ENABLED = "1";
       GOTOOLCHAIN = "local";
       GOPROXY = "off";
     };
     buildPhase = ''
       export HOME=$TMPDIR
-      go test -c -o $out/bin/store.test ./internal/store
+      export PATH="$PATH:${pkgs.gnat15Packages.gnat}/bin"
+      sh internal/logdb/core/build.sh
+      mkdir -p $out/bin
+      go test -c -tags whiteroom_core -o $out/bin/store.test ./internal/store
     '';
     dontInstall = true;
     dontFixup = true;
