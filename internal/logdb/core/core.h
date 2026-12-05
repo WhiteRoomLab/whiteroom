@@ -209,6 +209,13 @@ typedef struct {
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
 
+/* The same in software only (slicing-by-8). wr_crc32c uses the hardware for a big buffer, if the CPU has it. */
+int wr_crc32c_soft(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
+
+/* The hardware CRC (SSE4.2) alone, in C (ada/c/crc_hw.c): sets *out and returns 1, or returns 0 if the CPU has none
+ * (always on other CPUs than x86-64) or p or out is NULL. The caller checks n. */
+int wr_crc32c_hw(uint32_t init, const uint8_t *p, size_t n, uint32_t *out);
+
 /* *out is the oldest format version the program reads, for the current version in p. */
 int wr_oldest(const wr_params *p, uint32_t *out);
 

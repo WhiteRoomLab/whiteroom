@@ -162,6 +162,10 @@ package Core.C_API with SPARK_Mode => Off is
    function Crc32c (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_crc32c";
 
+   --  Crc32c in software only (slicing-by-8): the tests of the two ways.
+   function Crc32c_Soft (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_crc32c_soft";
+
    function Oldest (P : System.Address; Result : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_oldest";
 

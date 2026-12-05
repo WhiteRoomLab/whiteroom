@@ -500,6 +500,24 @@ func crcRaw(p unsafe.Pointer, n uint64, init uint32, out *uint32) int {
 	return int(C.wr_crc32c((*C.uint8_t)(p), C.size_t(n), C.uint32_t(init), (*C.uint32_t)(out)))
 }
 
+// crc32cSoft and crc32cHW are CRC32C by one way only, for the tests; crc32cHW says whether the CPU has the hardware CRC.
+func crc32cSoft(init uint32, b []byte) uint32 {
+	var out uint32
+	if crcSoftRaw(unsafe.Pointer(unsafe.SliceData(b)), uint64(len(b)), init, &out) != statusOK {
+		panic("core: wr_crc32c_soft refused a valid call")
+	}
+	return out
+}
+
+func crc32cHW(init uint32, b []byte) (uint32, bool) {
+	var out uint32
+	return out, C.wr_crc32c_hw(C.uint32_t(init), (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(b))), C.size_t(len(b)), (*C.uint32_t)(&out)) == 1
+}
+
+func crcSoftRaw(p unsafe.Pointer, n uint64, init uint32, out *uint32) int {
+	return int(C.wr_crc32c_soft((*C.uint8_t)(p), C.size_t(n), C.uint32_t(init), (*C.uint32_t)(out)))
+}
+
 func oldestRaw(p *Params, out *uint32) int {
 	if p == nil {
 		return int(C.wr_oldest(nil, (*C.uint32_t)(out)))
