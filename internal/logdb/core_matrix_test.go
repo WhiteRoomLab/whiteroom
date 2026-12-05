@@ -56,6 +56,21 @@ func TestCoreWritersWriteTheVersion(t *testing.T) {
 	writersWriteTheVersion(t, coreEngine)
 }
 
+// The compaction that writes the files of objects again, on the engine of the core: it has as many crash points and faults
+// as the Go engine's (the tests check it).
+
+func TestCoreCrashCompactRewrite(t *testing.T) {
+	crashCompactRewrite(t, coreEngine)
+}
+
+func TestCoreFaultCompactRewrite(t *testing.T) {
+	faultCompactRewrite(t, coreEngine)
+}
+
+func TestCoreCompactRewriteFailures(t *testing.T) {
+	compactRewriteFailures(t, coreEngine)
+}
+
 // The checkpoint, which stops once the writer has stopped, on the engine of the core: the three tests of the Go engine.
 
 func TestCoreCheckpointStopsAfterFailedSync(t *testing.T) {
@@ -99,6 +114,36 @@ func coreCheckpointStops(t *testing.T, run func(*testing.T, engine), want, unwan
 		if tally.n[k] != 0 {
 			t.Errorf("the core gave the instruction %q %d times", k, tally.n[k])
 		}
+	}
+}
+
+// TestCoreCommitSeesTheStop checks that the core is told whether the engine has stopped: a commit that a store that has
+// failed is given (Update does not give it one) ends at once with the failure, and writes nothing. The Go driver does not
+// look, so this is the core's own.
+func TestCoreCommitSeesTheStop(t *testing.T) {
+	fsys, db := newSim(t, coreEngine.options(Options{CheckpointBytes: -1}))
+	putKey(t, db, 1, "a", "1")
+	record := recordOps(fsys)
+	before := fileMap(fsys)
+	stopped := db.fail(errors.New("planted"))
+	if !errors.Is(stopped, ErrFailed) {
+		t.Fatalf("fail returned %v", stopped)
+	}
+	tx := &Tx{db: db, st: db.cur.Load(), write: true, owner: new(owner)}
+	if err := tx.run(putF(1, "b", "2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.writer().commit(tx); !errors.Is(err, db.failed) {
+		t.Errorf("the commit returned %v, want the failure %v", err, db.failed)
+	}
+	for _, op := range record() {
+		if op.N > 0 {
+			t.Errorf("the commit of a store that has stopped made the operation %v", op)
+		}
+	}
+	checkFilesUnchanged(t, fsys, before)
+	if got := seqOf(t, db); got != 1 {
+		t.Errorf("the sequence is %d, want 1", got)
 	}
 }
 

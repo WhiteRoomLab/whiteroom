@@ -418,11 +418,16 @@ func inMemory(t *testing.T, db *DB) string {
 // Close is removed, so that Open replays the log. The salts are those of the seed 1, so that a failing input fails
 // again. It must be called while the program has its own version.
 func newFuzzStore(t *testing.T, compacted, noCheckpoint, mixed bool) *fuzzStore {
+	return newFuzzStoreWith(t, fuzzOptions, compacted, noCheckpoint, mixed)
+}
+
+// newFuzzStoreWith is newFuzzStore with the options o, which may name the engine that writes the store.
+func newFuzzStoreWith(t *testing.T, o Options, compacted, noCheckpoint, mixed bool) *fuzzStore {
 	t.Helper()
 	cryptotest.SetGlobalRandom(t, 1)
 	withBaseBytes(t, 300)
 	fsys := simfs.New(simDir)
-	db, err := Create(fsys, fuzzOptions)
+	db, err := Create(fsys, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +438,7 @@ func newFuzzStore(t *testing.T, compacted, noCheckpoint, mixed bool) *fuzzStore 
 		if mixed && i == 6 {
 			closeDB(t, db)
 			restore = setFormatVersion(2)
-			db = reopen(t, fsys, fuzzOptions)
+			db = reopen(t, fsys, o)
 		}
 		change(t, db, i)
 		s.states, s.events = append(s.states, inMemory(t, db)), append(s.events, eventLines(t, db))

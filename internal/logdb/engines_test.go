@@ -234,9 +234,21 @@ type engineCase struct {
 	run     func(tr *tracker, o Options) []string
 }
 
-// statsText is what the comparison of two engines sees of the counts of a store at the end of a run.
+// statsText is what the comparison of two engines sees of the counts of a store at the end of a run, and of what it keeps
+// and does not show (internalsOf).
 func statsText(db *DB) string {
-	return fmt.Sprintf("stats:\n%+v", db.Stats())
+	return fmt.Sprintf("stats:\n%+v\n%s", db.Stats(), internalsOf(db))
+}
+
+// internalsOf is what the engine keeps of the store that Open has recovered or a step has changed, and does not show: the
+// segment that the next record goes in, the state that its readers see, and what it knows to be durable.
+func internalsOf(db *DB) string {
+	s, st := db.seg, db.cur.Load()
+	return fmt.Sprintf("segment %s version %d generation %d index %d first sequence %d salt %x end %d records %d\n"+
+		"state: generation %d sequence %d segment %d offset %d end %d last CRC %x next event %d events %d log bytes %d segments %d\n"+
+		"log bytes %d, checkpoint %+v, directories of objects %v", s.name, s.version, s.gen, s.index, s.firstSeq, s.salt, s.end,
+		s.records, st.gen, st.seq, st.seg, st.off, st.end, st.lastCRC, st.nextEvent, st.events, st.logBytes, st.segments,
+		db.logBytes, db.ckp, slices.Sorted(maps.Keys(db.objDirs)))
 }
 
 // runPlain runs the steps until one fails, as the crash matrices do.
