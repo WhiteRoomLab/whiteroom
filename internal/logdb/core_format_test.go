@@ -13,11 +13,6 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
 )
 
-// coreParams are what Go passes to the core with every call that decodes.
-func coreParams() core.Params {
-	return core.Params{Current: currentVersion(), MaxBody: uint32(maxBody)}
-}
-
 // withVersion is the parameters that write the version v.
 func withVersion(v uint32) core.Params {
 	return core.Params{Current: v, MaxBody: uint32(maxBody)}

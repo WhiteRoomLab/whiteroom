@@ -705,7 +705,7 @@ func TestEnginesDetectDifferences(t *testing.T) {
 	run := runClean(t, &sc, base, o, states[len(states)-1])
 	changed := func(name string, f func(db *DB, d goDriver) changedDriver) engine {
 		return engine{name: name, apply: func(o *Options) {
-			o.driver = func(db *DB) writeDriver { return f(db, goDriver{db}) }
+			o.impl = &impl{name: name, newDriver: func(db *DB) writeDriver { return f(db, goDriver{db}) }}
 		}}
 	}
 	clean := &engineCase{name: "clean", run: runPlain(sc.steps)}

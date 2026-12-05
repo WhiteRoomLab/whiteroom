@@ -1,7 +1,8 @@
 package logdb
 
-// writeDriver runs the write paths of a DB. The Go driver runs the code of the engine; the tests of the core swap in
-// another one through the unexported field driver of Options.
+// writeDriver runs the write paths of a DB. The Go driver runs the code of the engine; the core's runs the instructions
+// of the core. The impl of the DB makes it: the default of the build, or what the tests set in the unexported field impl
+// of Options.
 type writeDriver interface {
 	// commit makes the transaction tx, which has ops, durable and publishes it (DB.commit).
 	commit(tx *Tx) error
@@ -13,7 +14,8 @@ type writeDriver interface {
 	closeHead(st *state) error
 }
 
-// goDriver is the write driver of the engine: it calls the code that the engine has always run.
+// goDriver is the write driver of the engine: it calls the code that the engine has always run. goImpl makes it, and the
+// driver of the core builds on it.
 type goDriver struct {
 	db *DB
 }

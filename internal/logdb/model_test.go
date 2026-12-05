@@ -650,16 +650,17 @@ func (sc *scenario) states(base *model) []*model {
 }
 
 // engine is a way to run the write paths of the engine under the matrices: its name, and what it sets in Options. The
-// Go engine sets nothing. The matrices are helpers named after their tests (crashMatrix, faultMatrix, ...) that take an
-// engine, so that a test of another engine runs the same matrix.
+// Go engine sets goImpl, which a build with the tag whiteroom_core would not choose. The matrices are helpers named
+// after their tests (crashMatrix, faultMatrix, ...) that take an engine, so that a test of another engine runs the same
+// matrix.
 type engine struct {
 	name  string
 	apply func(*Options)
 }
 
-var goEngine = engine{name: "go"}
+var goEngine = engine{name: "go", apply: func(o *Options) { o.impl = goImpl }}
 
-// options returns o with the write driver of e.
+// options returns o with the impl of e.
 func (e engine) options(o Options) Options {
 	if e.apply != nil {
 		e.apply(&o)

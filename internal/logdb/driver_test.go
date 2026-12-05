@@ -57,7 +57,7 @@ func (s spyDriver) closeHead(st *state) error {
 func spyEngine(calls *[]string) engine {
 	mu := new(sync.Mutex)
 	return engine{name: "spy", apply: func(o *Options) {
-		o.driver = func(db *DB) writeDriver { return spyDriver{goDriver{db}, mu, calls} }
+		o.impl = &impl{name: "spy", newDriver: func(db *DB) writeDriver { return spyDriver{goDriver{db}, mu, calls} }}
 	}}
 }
 
@@ -107,10 +107,25 @@ func TestDriverSeam(t *testing.T) {
 	}
 }
 
-// TestDriverNamedOnce parses the files of the package that are not tests: the field driver of Options is named once, in
-// the function that reads it, and the field drv of DB only in the functions that set it and read it. No composite literal
-// of Options or DB leaves out its keys, which could set them without naming them. The forbidigo rule does not see the
-// key of a composite literal, nor drv.
+// TestDefaultImpl checks that a DB whose options name no impl runs the default of the build.
+func TestDefaultImpl(t *testing.T) {
+	_, db := newSim(t, Options{})
+	if got := db.using.name; got != wantDefaultImpl {
+		t.Errorf("the default impl is %q, want %q", got, wantDefaultImpl)
+	}
+	if _, ok := db.writer().(goDriver); ok != (wantDefaultImpl == "go") {
+		t.Errorf("the driver of the default impl is %T", db.writer())
+	}
+	_, db = newSim(t, goEngine.options(Options{}))
+	if got := db.using.name; got != "go" {
+		t.Errorf("the impl of goEngine is %q, want go", got)
+	}
+}
+
+// TestDriverNamedOnce parses the files of the package that are not tests: the field impl of Options is named once, in
+// the function that reads it; the field using of DB only in open, which sets it; and the field drv of DB only in the
+// functions that set it and read it. No composite literal of Options or DB leaves out its keys, which could set them
+// without naming them. The forbidigo rule does not see the key of a composite literal, nor using and drv.
 func TestDriverNamedOnce(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
@@ -185,7 +200,7 @@ func TestDriverNamedOnce(t *testing.T) {
 						}
 					}
 				}
-				if id != nil && (id.Name == "driver" || id.Name == "drv") {
+				if id != nil && (id.Name == "impl" || id.Name == "using" || id.Name == "drv") {
 					found[id.Name] = append(found[id.Name], fmt.Sprintf("%s (%v)", where, fset.Position(id.Pos())))
 				}
 				return true
@@ -193,8 +208,9 @@ func TestDriverNamedOnce(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]string{
-		"driver": {"db.go:open"},
-		"drv":    {"db.go:open", "driver.go:writer", "driver.go:writer"},
+		"impl":  {"db.go:pickImpl"},
+		"using": {"db.go:open"},
+		"drv":   {"db.go:open", "driver.go:writer", "driver.go:writer"},
 	} {
 		var got []string
 		for _, place := range found[name] {

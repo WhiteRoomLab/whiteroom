@@ -29,8 +29,17 @@ type Options struct {
 	// is that of Open.
 	Accept func(tx *Tx) error
 
-	// driver, if not nil, makes the write driver of the DB that Open builds, for the tests of the core. Only open reads it.
-	driver func(*DB) writeDriver
+	// impl, if not nil, is what the DB that Open builds runs, instead of the default of the build: the tests of the
+	// engines set it. Only pickImpl reads it.
+	impl *impl
+}
+
+// pickImpl returns what a DB opened with o runs.
+func (o *Options) pickImpl() *impl {
+	if im := o.impl; im != nil { //nolint:forbidigo // the one place that reads impl: tests set it
+		return im
+	}
+	return defaultImpl()
 }
 
 // fill checks o and sets the defaults of the fields that are zero.
@@ -80,6 +89,7 @@ type DB struct {
 	headErrors atomic.Int64
 	handles    *handles
 	rd         *reader     // of OpenReader, or nil
+	using      *impl       // nil for a DB that open does not build
 	drv        writeDriver // nil: the Go driver, as for a DB that open does not build
 
 	// Checkpoints: one is written at a time, with ckptMu. ckptRuns is set while an automatic one runs, which ckptWG
@@ -210,11 +220,10 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 	}
 	h = newHandles(fsys)
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
+	im := o.pickImpl()
 	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), info: r.info, handles: h, ckp: r.ckp, seg: r.seg,
-		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog}
-	if newDriver := o.driver; newDriver != nil { //nolint:forbidigo // the one place that reads driver: tests set it
-		db.drv = newDriver(db)
-	}
+		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog, using: im}
+	db.drv = im.newDriver(db)
 	if o.Accept != nil {
 		if err := (&Tx{db: db, st: r.st}).run(o.Accept); err != nil {
 			return nil, err

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 
@@ -15,21 +16,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
-// coreEngine runs the write paths of the engine as the instructions of the core: the core says which file operation or
-// hook comes next, and the driver does what it says, with the same calls, flags, offsets and reads of crypto/rand as the
-// Go driver.
-var coreEngine = coreEngineSeeing(nil)
-
-// coreEngineSeeing is coreEngine that calls seen, if not nil, with the operation, each instruction of the core that it
-// does, and what came of it, after it has done it; an end comes with the outcome OK. seen may be called from more than
-// one goroutine.
-func coreEngineSeeing(seen func(runMode, core.Instr, core.Outcome)) engine {
-	return engine{name: "core", apply: func(o *Options) {
-		o.driver = func(db *DB) writeDriver { return &coreDriver{goDriver: goDriver{db}, seen: seen} }
-	}}
-}
-
-// coreDriver is the write driver of a DB of coreEngine. It keeps the writer of the core, which holds the context that
+// coreDriver is the write driver of a DB that runs on the core. It keeps the writer of the core, which holds the context that
 // the core fills in between two calls, and the segment that the context has. A checkpoint has a context of its own, made
 // for each one, so that the checkpoint, which runs beside the commits, shares nothing with the writer.
 type coreDriver struct {
@@ -39,10 +26,34 @@ type coreDriver struct {
 	seen func(runMode, core.Instr, core.Outcome)
 }
 
-// driverBug stops a test whose driver finds that the core and the engine mean something else by the same thing: it is a
-// failure of the test, not an error of the engine.
+// driverBug stops the program when the core and the engine mean something else by the same thing: it is a bug of the
+// program, not an error of the store.
 func driverBug(format string, args ...any) {
 	panic("logdb: core driver: " + fmt.Sprintf(format, args...))
+}
+
+// nonNeg returns n, which the core takes as unsigned, and which the engine never makes negative.
+func nonNeg(n int64) uint64 {
+	if n < 0 {
+		driverBug("the negative size %d", n)
+	}
+	return uint64(n)
+}
+
+// smallInt returns u, an index of the core, as an int.
+func smallInt(u uint64) int {
+	if u > math.MaxInt32 {
+		driverBug("the index %d", u)
+	}
+	return int(u)
+}
+
+// coreParams are what Go passes to the core with every call that decodes.
+func coreParams() core.Params {
+	if maxBody < 0 || maxBody > math.MaxUint32 {
+		driverBug("the bound of a body, %d, is no 32-bit size", maxBody)
+	}
+	return core.Params{Current: currentVersion(), MaxBody: uint32(maxBody)}
 }
 
 func (d *coreDriver) open(r *recovery) error {
@@ -51,7 +62,7 @@ func (d *coreDriver) open(r *recovery) error {
 		driverBug("open: the segment of the DB is not that of the recovery")
 	}
 	in := core.OpenIn{Gen: uint64(r.seg.gen), Index: uint64(r.seg.index), FirstSeq: uint64(r.seg.firstSeq),
-		EndOff: uint64(r.seg.end), Cut: int64(r.cut), Version: r.seg.version, HasRecords: r.seg.records > 0}
+		EndOff: nonNeg(int64(r.seg.end)), Cut: int64(r.cut), Version: r.seg.version, HasRecords: r.seg.records > 0}
 	if r.cut >= 0 && r.cut != r.seg.end {
 		driverBug("open: the cut %d is not the end %d of the segment", r.cut, r.seg.end)
 	}
@@ -97,7 +108,7 @@ func (d *coreDriver) commit(tx *Tx) error {
 		x.hashes = append(x.hashes, p.hash)
 	}
 	x.temps = make([]tempFile, len(x.hashes))
-	ins := d.w.BeginCommit(core.CommitIn{N: uint64(len(x.hashes)), FrameLen: uint64(x.frameLen), Seq: uint64(seq),
+	ins := d.w.BeginCommit(core.CommitIn{N: uint64(len(x.hashes)), FrameLen: nonNeg(x.frameLen), Seq: uint64(seq),
 		Limit: db.o.SegmentBytes, Stopped: db.failed != nil}, x.dirs)
 	return x.end(x.run(ins))
 }
@@ -120,7 +131,7 @@ func (d *coreDriver) adopt() {
 	if s == d.seg {
 		return
 	}
-	d.w.Adopt(core.AdoptIn{Gen: uint64(s.gen), Index: uint64(s.index), FirstSeq: uint64(s.firstSeq), EndOff: uint64(s.end),
+	d.w.Adopt(core.AdoptIn{Gen: uint64(s.gen), Index: uint64(s.index), FirstSeq: uint64(s.firstSeq), EndOff: nonNeg(int64(s.end)),
 		Version: s.version, HasRecords: s.records > 0})
 	d.seg = s
 }
@@ -259,7 +270,7 @@ func (x *writeRun) exec(ins core.Instr) error {
 		if db.objDirs[dir] {
 			driverBug("the core makes %s, which the engine knows is durable", dir)
 		}
-		x.mkdir = int(ins.Index)
+		x.mkdir = smallInt(ins.Index)
 		if err := db.fsys.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
@@ -350,7 +361,7 @@ func (x *writeRun) object(ins core.Instr) int {
 	if ins.Index >= uint64(len(x.hashes)) {
 		driverBug("the object %d of a commit of %d files", ins.Index, len(x.hashes))
 	}
-	return int(ins.Index)
+	return smallInt(ins.Index)
 }
 
 // file returns the open file that ins is about.
@@ -384,7 +395,7 @@ func (x *writeRun) create(ins core.Instr) error {
 		// durable, and no other file after one.
 		want := -1
 		for _, e := range x.dirs {
-			if e.First == uint64(i) && !db.objDirs[dir] {
+			if e.First == ins.Index && !db.objDirs[dir] {
 				want = int(e.Dir)
 			}
 		}
@@ -712,7 +723,7 @@ func (x *ckptRun) write(ins core.Instr) error {
 		return err
 	case core.WhatCkpHeader:
 		h := core.PutCkpHeader(coreParams(), core.CkpHeader{Version: currentVersion(), RecCRC: st.lastCRC, Gen: uint64(st.gen),
-			Seq: uint64(st.seq), Seg: uint64(st.seg), Off: uint64(st.off), BodyLen: uint64(x.n), BodyCRC: x.crc})
+			Seq: uint64(st.seq), Seg: uint64(st.seg), Off: nonNeg(int64(st.off)), BodyLen: nonNeg(x.n), BodyCRC: x.crc})
 		if ins.Off != 0 || ins.Size != int64(len(h)) {
 			driverBug("the core writes the header of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
 		}

@@ -83,9 +83,10 @@ linters:
           files:
             - $all
             - "!$test"
+            - "!**/internal/logdb/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-              desc: 核は、まだテストだけが使う（本番は Go のエンジンのまま。#112 で差し替える。3.6の「進める順」）
+              desc: 核を import してよいのは、エンジンの本番のコード（internal/logdb の、タグ whiteroom_core のファイル）と、internal/logdb のテストだけ。ほかは、エンジンを通す（3.6）
         to-dmlog:
           list-mode: lax
           files:
@@ -461,6 +462,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
         logdb-test:
           list-mode: strict
@@ -637,9 +639,9 @@ linters:
         - pattern: ^logdb\.formatOverride$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが変える（形の版の移行のテストの版。本番の版は formatVersion）
-        - pattern: ^logdb\.Options\.driver$
+        - pattern: ^logdb\.Options\.impl$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが変える（核の書く道のテストが、DB の書く道を差し替える。本番の書く道は Go のコード）
+          msg: テストだけが変える（エンジンの比べのテストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
         - pattern: ^logdb\.SetFormatVersion$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが使う（ほかのパッケージのテストが、テストだけの形の版にする）
