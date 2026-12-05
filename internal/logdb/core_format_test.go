@@ -60,13 +60,6 @@ func slotOfCore(s core.HeadSlot) headSlot {
 	}
 }
 
-func ckpOfCore(h core.CkpHeader) ckpHeader {
-	return ckpHeader{
-		version: h.Version, gen: genNum(h.Gen), seq: seqNum(h.Seq), seg: segNum(h.Seg), off: segOff(h.Off),
-		recCRC: h.RecCRC, bodyLen: int64(h.BodyLen), bodyCRC: h.BodyCRC,
-	}
-}
-
 // compareSegHeader runs parseSegHeader and the core on b for the generation and the index, and compares what they
 // return and what the encoders write for it. It returns whether the header was accepted.
 func compareSegHeader(t *testing.T, b []byte, gen, index uint64) bool {

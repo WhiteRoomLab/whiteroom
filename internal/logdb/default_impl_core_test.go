@@ -2,4 +2,31 @@
 
 package logdb
 
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
 const wantDefaultImpl = "core"
+
+// TestDefaultDecidesWithCore checks that a build with the core opens a store by the decisions of the core, and finds
+// what the Go engine finds in a store with a torn tail.
+func TestDefaultDecidesWithCore(t *testing.T) {
+	im := defaultImpl()
+	if reflect.ValueOf(im.decide).Pointer() != reflect.ValueOf(coreDecide).Pointer() ||
+		reflect.ValueOf(im.readCheckpoint).Pointer() != reflect.ValueOf(coreReadCheckpoint).Pointer() {
+		t.Fatal("the default impl does not decide with the core")
+	}
+	base, dumps := build(t, Options{}, 2)
+	full := fileData(t, base, seg1)
+	setFile(t, base, seg1, append(slices.Clone(full), make([]byte, 100)...))
+	byCore := reopen(t, copyFS(base), Options{})
+	byGo := reopen(t, copyFS(base), goEngine.options(Options{}))
+	if got, want := byCore.Recovery(), byGo.Recovery(); !equalInfo(got, want) {
+		t.Errorf("Recovery by the core %+v, by the Go engine %+v", got, want)
+	}
+	if got := dump(t, byCore); got != dump(t, byGo) || got != dumps[2] {
+		t.Errorf("dump by the core:\n%s\nwant:\n%s", got, dumps[2])
+	}
+}

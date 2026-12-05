@@ -214,13 +214,13 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 		}
 		_ = unlock()
 	}()
-	r, err := recoverLog(fsys)
+	im := o.pickImpl()
+	r, err := recoverLog(fsys, im)
 	if err != nil {
 		return nil, err
 	}
 	h = newHandles(fsys)
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
-	im := o.pickImpl()
 	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), info: r.info, handles: h, ckp: r.ckp, seg: r.seg,
 		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog, using: im}
 	db.drv = im.newDriver(db)

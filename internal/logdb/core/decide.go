@@ -79,6 +79,7 @@ type Event struct {
 // inputs with every call.
 type Decider struct {
 	d    C.wr_decide
+	ev   C.wr_decide_event
 	p    C.wr_params
 	ck   *C.wr_ckp_header
 	lim  *C.wr_head_slot
@@ -142,17 +143,16 @@ func (d *Decider) Next(buf []byte, absent bool) Event {
 }
 
 func (d *Decider) tryNext(buf []byte, absent bool) (Event, bool) {
-	var ev C.wr_decide_event
 	a := C.int(0)
 	if absent {
 		a = 1
 	}
 	st := C.wr_decide_next(&d.d, &d.p, d.ck, d.lim, segsPtr(d.segs), C.size_t(len(d.segs)), bytesPtr(buf), C.size_t(len(buf)),
-		a, &ev)
+		a, &d.ev)
 	if st != C.WR_OK {
 		return Event{}, false
 	}
-	return eventOf(&ev), true
+	return eventOf(&d.ev), true
 }
 
 func eventOf(e *C.wr_decide_event) Event {

@@ -292,9 +292,9 @@ func (r *recovery) close() {
 }
 
 // recoverLog reads the log, the checkpoint and the head of the store in fsys, whose locks the writer holds, decides
-// what Open recovers, and opens the files that it goes on with.
-func recoverLog(fsys vfs.FS) (*recovery, error) {
-	r, err := decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+// what Open recovers, with the decide of im, and opens the files that it goes on with.
+func recoverLog(fsys vfs.FS, im *impl) (*recovery, error) {
+	r, err := im.decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
 		return readRange(fsys, s.name, off, end, false)
 	})
 	if err != nil {

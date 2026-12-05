@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
 // spyDriver is the Go driver that records which write paths run through the seam.
@@ -57,7 +58,9 @@ func (s spyDriver) closeHead(st *state) error {
 func spyEngine(calls *[]string) engine {
 	mu := new(sync.Mutex)
 	return engine{name: "spy", apply: func(o *Options) {
-		o.impl = &impl{name: "spy", newDriver: func(db *DB) writeDriver { return spyDriver{goDriver{db}, mu, calls} }}
+		im := *goImpl
+		im.name, im.newDriver = "spy", func(db *DB) writeDriver { return spyDriver{goDriver{db}, mu, calls} }
+		o.impl = &im
 	}}
 }
 
@@ -120,6 +123,51 @@ func TestDefaultImpl(t *testing.T) {
 	if got := db.using.name; got != "go" {
 		t.Errorf("the impl of goEngine is %q, want go", got)
 	}
+}
+
+// TestDecideThroughImpl checks that Open, OpenReader (with and without a writer that runs) and the Check of Inspect
+// decide with the decide of the impl of their options, once each.
+func TestDecideThroughImpl(t *testing.T) {
+	ctx := context.Background()
+	fsys, db := newSim(t, Options{})
+	if err := db.Update(ctx, putF(1, "a", "1")); err != nil {
+		t.Fatal(err)
+	}
+	closeDB(t, db)
+	var calls []bool // whether the call had a limit
+	base := defaultImpl()
+	counting := *base
+	counting.decide = func(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
+		calls = append(calls, lim != nil)
+		return base.decide(fsys, lim, read)
+	}
+	o := Options{impl: &counting}
+	check := func(what string, want ...bool) {
+		t.Helper()
+		if !slices.Equal(calls, want) {
+			t.Errorf("%s decides with limits %v, want %v", what, calls, want)
+		}
+		calls = nil
+	}
+	rd := openReader(t, fsys, o)
+	check("OpenReader without a writer", false)
+	closeDB(t, rd)
+	db = reopen(t, fsys, o)
+	check("Open", false)
+	rd = openReader(t, fsys, o)
+	check("OpenReader beside a writer", true)
+	closeDB(t, rd)
+	closeDB(t, db)
+	err := Inspect(ctx, fsys, o, func(in *Inspection) error {
+		return in.Check(ctx, func(p Problem) bool {
+			t.Errorf("a problem in a store that was closed: %+v", p)
+			return true
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("Check", false)
 }
 
 // TestDriverNamedOnce parses the files of the package that are not tests: the field impl of Options is named once, in

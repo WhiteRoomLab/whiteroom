@@ -13,6 +13,7 @@ import (
 // Inspection is the store while Inspect runs, which no other process has open.
 type Inspection struct {
 	fsys vfs.FS
+	im   *impl
 }
 
 // Inspect waits, until ctx ends, for the other processes that have the store in fsys open to close it, and keeps those
@@ -39,7 +40,7 @@ func Inspect(ctx context.Context, fsys vfs.FS, o Options, f func(*Inspection) er
 			_ = unlock() // f has panicked
 		}
 	}()
-	err = f(&Inspection{fsys: fsys})
+	err = f(&Inspection{fsys: fsys, im: o.pickImpl()})
 	released = true
 	if uerr := unlock(); uerr != nil {
 		return errors.Join(err, uerr)
@@ -59,7 +60,7 @@ func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error
 		return err
 	}
 	fsys := in.fsys
-	r, err := decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+	r, err := in.im.decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
