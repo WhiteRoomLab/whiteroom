@@ -4,7 +4,7 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs, ... }:
     let
       inherit (nixpkgs) lib;
       # No x86_64-darwin: nixos-unstable has dropped it.
@@ -63,24 +63,51 @@
         };
       });
 
-      # The check of internal/store with dm-log-writes (docs 3.5), in virtual machines: `nix build -L .#dmlog`.
-      # The store runs on the core: the build of the test binary runs build.sh (./internal has it and ada/).
-      # It needs KVM, and CI does not build it. Only x86_64-linux has run it.
-      packages.x86_64-linux.dmlog =
+      packages =
         let
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          # The release (docs 9.2): `nix build .#release` is the archive, `nix build .#release-smoke` runs its executables.
+          releaseOf =
+            pkgs:
+            import ./release/release.nix {
+              inherit pkgs;
+              go = goOf pkgs;
+              src = lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.unions [
+                  ./go.mod
+                  ./cmd
+                  ./internal
+                ];
+              };
+              version = lib.trim (builtins.readFile ./release/VERSION);
+              rev = self.rev or self.dirtyRev or "dirty";
+              lastModified = self.lastModified or 1;
+            };
         in
-        import ./internal/logdb/dmlog/vm.nix {
-          inherit pkgs;
-          go = goOf pkgs;
-          src = lib.fileset.toSource {
-            root = ./.;
-            fileset = lib.fileset.unions [
-              ./go.mod
-              ./internal
-            ];
+        lib.recursiveUpdate
+          (lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
+            system: releaseOf nixpkgs.legacyPackages.${system}
+          ))
+          {
+            # The check of internal/store with dm-log-writes (docs 3.5), in virtual machines: `nix build -L .#dmlog`.
+            # The store runs on the core: the build of the test binary runs build.sh (./internal has it and ada/).
+            # It needs KVM, and CI does not build it. Only x86_64-linux has run it.
+            x86_64-linux.dmlog =
+              let
+                pkgs = nixpkgs.legacyPackages.x86_64-linux;
+              in
+              import ./internal/logdb/dmlog/vm.nix {
+                inherit pkgs;
+                go = goOf pkgs;
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./go.mod
+                    ./internal
+                  ];
+                };
+              };
           };
-        };
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
     };

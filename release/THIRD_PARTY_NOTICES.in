@@ -1,0 +1,25 @@
+Third-party notices of whiteroom @VERSION@
+
+whiteroom is licensed under the Apache License 2.0 (the file LICENSE). It uses no third-party Go module. The
+executables of this archive contain the works below, whose licenses follow, each in a section that starts with the
+line of its name between two lines of equals signs.
+
+  Go @GO_VERSION@
+      In: whiteroom, whiteroom-db.
+      The standard library and the runtime of Go, compiled into both executables (BSD-3-Clause).
+  Unicode Character Database
+      In: whiteroom.
+      The tables of internal/nfc, derived from the Unicode Character Database (Unicode License v3).
+  WHATWG HTML Standard
+      In: whiteroom.
+      The table of the character references of internal/html, derived from the HTML Standard (CC BY 4.0).
+  musl @MUSL_VERSION@
+      In: whiteroom-db.
+      The C library that whiteroom-db is linked with statically (MIT).
+  GCC Runtime Library Exception
+      In: whiteroom-db.
+      The start-up files and the support library of GCC @GCC_VERSION@ (libgcc), linked statically with whiteroom-db
+      under the GCC Runtime Library Exception.
+
+whiteroom is built with no cgo, and whiteroom-db with the Ada/SPARK core of this repository (Apache License 2.0)
+and musl.
