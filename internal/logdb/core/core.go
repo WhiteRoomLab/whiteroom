@@ -514,6 +514,11 @@ func crc32cHW(init uint32, b []byte) (uint32, bool) {
 	return out, C.wr_crc32c_hw(C.uint32_t(init), (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(b))), C.size_t(len(b)), (*C.uint32_t)(&out)) == 1
 }
 
+// crc32cHWWith is wr_crc32c_hw for a given feature word; it returns the path taken (0 none, 1 one stream, 2 interleaved).
+func crc32cHWWith(word, init uint32, b []byte, out *uint32) int {
+	return int(C.wr_crc32c_hw_with(C.uint32_t(word), C.uint32_t(init), (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(b))), C.size_t(len(b)), (*C.uint32_t)(out)))
+}
+
 func crcSoftRaw(p unsafe.Pointer, n uint64, init uint32, out *uint32) int {
 	return int(C.wr_crc32c_soft((*C.uint8_t)(p), C.size_t(n), C.uint32_t(init), (*C.uint32_t)(out)))
 }

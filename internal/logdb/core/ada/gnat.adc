@@ -8,9 +8,10 @@ pragma Restrictions (No_Exception_Handlers);
 pragma Restrictions (No_Streams);
 pragma Restrictions (No_Floating_Point);
 pragma Restrictions (No_Dependence => Ada.Text_IO);
---  No_Recursion is not set: the framing of a record body (Core.Records.Walk) and the order of keys
---  (Core.Checkpoints.Lex_Le_From) are stated by ghost functions that call themselves, and the compiler checks ghost
---  code too. They are not compiled; no function that is compiled calls itself.
+--  No_Recursion is not set: the framing of a record body (Core.Records.Walk), the order of keys
+--  (Core.Checkpoints.Lex_Le_From) and the reference model of the CRC (Core.Crc.Bits.Zn and Fold, and the lemmas about
+--  them) are stated by ghost functions and procedures that call themselves, and the compiler checks ghost code too.
+--  They are not compiled; no function that is compiled calls itself.
 
 --  Every unit is proved unless it says SPARK_Mode Off; source_test.go lists the ones that may.
 pragma SPARK_Mode (On);

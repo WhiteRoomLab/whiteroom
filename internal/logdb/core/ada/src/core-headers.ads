@@ -25,7 +25,7 @@ package Core.Headers with SPARK_Mode, Pure is
    Max_Int64 : constant U64 := 2**63 - 1;
 
    --  The CRC-32C of the 60 bytes that hold the words W0 .. W6 and V7, each little-endian. It is a function of the
-   --  numbers: two buffers that hold the same words have the same CRC, which the provers cannot tell of two slices.
+   --  numbers: two buffers that hold the same words have the same CRC.
    function Words_Crc (W0, W1, W2, W3, W4, W5, W6 : U64; V7 : U32) return U32;
 
    --  The CRC of the 60 bytes at O.

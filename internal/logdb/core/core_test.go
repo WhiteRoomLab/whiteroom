@@ -51,29 +51,85 @@ func hwMin(t *testing.T) int {
 	return n
 }
 
-func hasSSE42(t *testing.T) bool {
+// cpuFlags says whether /proc/cpuinfo lists the flags (the "flags" line on amd64, "Features" on arm64); on other
+// architectures none is true.
+func cpuFlags(t testing.TB, names ...string) []bool {
 	t.Helper()
-	if runtime.GOARCH != "amd64" {
-		return false
+	has := make([]bool, len(names))
+	var key string
+	switch runtime.GOARCH {
+	case "amd64":
+		key = "flags"
+	case "arm64":
+		key = "Features"
+	default:
+		return has
 	}
 	b, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
 		t.Skipf("no /proc/cpuinfo: %v", err)
 	}
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "flags") {
-			return slices.Contains(strings.Fields(line), "sse4_2")
+		if strings.HasPrefix(line, key) {
+			fields := strings.Fields(line)
+			for i, name := range names {
+				has[i] = slices.Contains(fields, name)
+			}
+			break
 		}
 	}
-	return false
+	return has
+}
+
+// hwWord describes the feature word of crc_hw.c on this architecture: the bit that turns the hardware on (CPUID leaf 1
+// ECX SSE4.2 on amd64; HWCAP_CRC32 on arm64), the bit that adds the interleaved path (PCLMULQDQ; arm64 has none), and
+// the /proc/cpuinfo names of the two. On other architectures all are zero.
+type hwWord struct {
+	plain, wide         uint32
+	plainFlag, wideFlag string
+}
+
+func hwWordOf() hwWord {
+	switch runtime.GOARCH {
+	case "amd64":
+		return hwWord{1 << 20, 1 << 1, "sse4_2", "pclmulqdq"}
+	case "arm64":
+		return hwWord{plain: 1 << 7, plainFlag: "crc32"}
+	}
+	return hwWord{}
+}
+
+// hasHW says whether the CPU has the hardware that crc_hw.c turns on by the plain bit; hasWide, the interleaved path.
+func hasHW(t testing.TB) bool {
+	w := hwWordOf()
+	return w.plainFlag != "" && cpuFlags(t, w.plainFlag)[0]
+}
+
+func hasWide(t testing.TB) bool {
+	w := hwWordOf()
+	return w.wideFlag != "" && hasHW(t) && cpuFlags(t, w.wideFlag)[0]
+}
+
+func TestCRCCheckValue(t *testing.T) {
+	const want = 0xE3069283
+	in := []byte("123456789")
+	if got := crc32.Checksum(in, castagnoli); got != want {
+		t.Fatalf("hash/crc32: %08x, want %08x", got, want)
+	}
+	if got := CRC32C(0, in); got != want {
+		t.Fatalf("CRC32C: %08x, want %08x", got, want)
+	}
+	if got := crc32cSoft(0, in); got != want {
+		t.Fatalf("software: %08x, want %08x", got, want)
+	}
 }
 
 func TestCRC(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	hw := hasSSE42(t)
+	hw := hasHW(t)
 	if hw {
 		if _, ok := crc32cHW(0, []byte("x")); !ok {
-			t.Fatal("the CPU has SSE4.2 but wr_crc32c_hw did not use it")
+			t.Fatal("the CPU has the hardware CRC but wr_crc32c_hw did not use it")
 		}
 	}
 	// All ways give hash/crc32's value: CRC32C (which picks by length), software, and the hardware if the CPU has it.
@@ -119,6 +175,7 @@ func TestCRC(t *testing.T) {
 			t.Fatalf("continued %d and %d: %08x, want %08x", n[0], n[1], got, want)
 		}
 	}
+	checkHWPaths(t, r)
 	if st := crcSoftRaw(nil, 1, 0, new(uint32)); st != statusBadCall {
 		t.Errorf("software with NULL: status %d", st)
 	}
@@ -127,12 +184,99 @@ func TestCRC(t *testing.T) {
 	}
 }
 
+// checkHWPaths drives each hardware path of crc_hw.c, and every wrong bit, by the feature word (wr_crc32c_hw_with).
+// A path runs only if the CPU has what it uses; a word that names a bit the CPU lacks must not reach its instructions.
+func checkHWPaths(t *testing.T, r *rand.Rand) {
+	t.Helper()
+	hw := hwWordOf()
+	data := randBytes(r, 1<<20+32)
+	const sentinel = 0xdeadbeef
+	run := func(word uint32, b []byte, init uint32) (uint32, int) {
+		t.Helper()
+		var out uint32
+		path := crc32cHWWith(word, init, b, &out)
+		return out, path
+	}
+	if hw.plain == 0 {
+		for _, word := range []uint32{0, 1, 1 << 7, 1 << 20, 1<<20 | 1<<1, ^uint32(0)} {
+			if _, path := run(word, data[:64], 0); path != 0 {
+				t.Errorf("word %08x: path %d, want 0 (no hardware path on %s)", word, path, runtime.GOARCH)
+			}
+		}
+		if _, ok := crc32cHW(0, data[:64]); ok {
+			t.Errorf("wr_crc32c_hw used the hardware on %s", runtime.GOARCH)
+		}
+		return
+	}
+	// Without the plain bit in the word, nothing is done and nothing is written, whatever the other bits say.
+	for k := range 32 {
+		if 1<<k == hw.plain {
+			continue
+		}
+		for _, word := range []uint32{1 << k, ^uint32(0) &^ hw.plain &^ (1 << k)} {
+			out := uint32(sentinel)
+			if path := crc32cHWWith(word, 7, data[:64], &out); path != 0 || out != sentinel {
+				t.Errorf("word %08x: path %d, out %08x, want 0 and untouched", word, path, out)
+			}
+		}
+	}
+	if !hasHW(t) {
+		return
+	}
+	want := func(b []byte, init uint32) uint32 { return crc32.Update(init, castagnoli, b) }
+	// The plain bit and any other bit but the wide one: the one-stream path.
+	for k := range 32 {
+		if 1<<k == hw.plain || 1<<k == hw.wide {
+			continue
+		}
+		if got, path := run(hw.plain|1<<k, data[:100], 5); path != 1 || got != want(data[:100], 5) {
+			t.Errorf("word %08x: path %d, crc %08x, want path 1 and %08x", hw.plain|1<<k, path, got, want(data[:100], 5))
+		}
+	}
+	type wordPath struct {
+		word uint32
+		path int
+	}
+	words := []wordPath{{hw.plain, 1}, {^uint32(0) &^ hw.wide, 1}}
+	if hasWide(t) {
+		words = append(words, wordPath{hw.plain | hw.wide, 2}, wordPath{^uint32(0), 2})
+	}
+	minLen := hwMin(t)
+	for _, w := range words {
+		for n := 1; n <= 3*3*hwBlock+17; n++ {
+			init := r.Uint32()
+			if got, path := run(w.word, data[:n], init); path != w.path || got != want(data[:n], init) {
+				t.Fatalf("word %08x, length %d: path %d, crc %08x, want path %d and %08x", w.word, n, path, got, w.path, want(data[:n], init))
+			}
+		}
+		lengths := []int{minLen - 1, minLen, minLen + 1, 1 << 20, 1<<20 - 1, 3 * hwBlock, 3*hwBlock - 1, 3*hwBlock + 1}
+		for range 30 {
+			lengths = append(lengths, r.IntN(1<<17), minLen-8+r.IntN(17))
+		}
+		for _, n := range lengths {
+			off := r.IntN(32)
+			init := r.Uint32()
+			b := data[off : off+n]
+			if got, path := run(w.word, b, init); path != w.path || got != want(b, init) {
+				t.Fatalf("word %08x, length %d at %d: path %d, crc %08x, want path %d and %08x", w.word, n, off, path, got, w.path, want(b, init))
+			}
+		}
+	}
+	if _, path := run(hw.plain|hw.wide, nil, 0); path != 0 {
+		t.Errorf("nil slice: path %d, want 0", path)
+	}
+}
+
+// hwBlock is the length of a stream of the interleaved path (CRC_BLOCK in crc_hw.c).
+const hwBlock = 512
+
 // libc names that the compiler may call on its own (block moves, the stack protector), the two that the check handlers
-// call, and the linker's table.
+// call, getauxval (the hardware CRC on arm64 asks the kernel's HWCAP word), and the linker's table.
 var allowedUndefined = []string{
 	"_GLOBAL_OFFSET_TABLE_",
 	"__stack_chk_fail",
 	"abort",
+	"getauxval",
 	"memcmp",
 	"memcpy",
 	"memmove",
@@ -180,7 +324,7 @@ func TestSymbols(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"wr_crc32c", "wr_crc32c_soft", "wr_crc32c_hw", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
+		"wr_crc32c", "wr_crc32c_soft", "wr_crc32c_hw", "wr_crc32c_hw_with", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
 		"wr_seg_header_put", "wr_head_slot_parse", "wr_head_parse", "wr_head_slot_put", "wr_obj_header_parse",
 		"wr_obj_header_put", "wr_ckp_header_parse", "wr_ckp_parse", "wr_ckp_header_put", "wr_frame_parse", "wr_frame_put",
 		"wr_body_parse", "wr_ops_begin", "wr_ops_next", "wr_body_put_start", "wr_base_end_put", "wr_op_size", "wr_op_put",
@@ -345,13 +489,42 @@ func benchCRC(b *testing.B, n int, f func([]byte) uint32) {
 func coreCRC(b []byte) uint32 { return CRC32C(0, b) }
 func goCRC(b []byte) uint32   { return crc32.Checksum(b, castagnoli) }
 
+// benchCRCHw measures the hardware CRC by one path, chosen by the feature word: wide=false takes the one-stream path (the
+// word without the interleaved bit), wide=true the CPU's own word.
+func benchCRCHw(b *testing.B, n int, wide bool) {
+	hw := hwWordOf()
+	if !hasHW(b) || wide && !hasWide(b) {
+		b.Skip("the CPU lacks the path")
+	}
+	word := hw.plain
+	if wide {
+		word |= hw.wide
+	}
+	buf := randBytes(rand.New(rand.NewPCG(3, 4)), n)
+	var out uint32
+	b.SetBytes(int64(n))
+	for b.Loop() {
+		if crc32cHWWith(word, 0, buf, &out) == 0 {
+			b.Fatal("no path")
+		}
+		sink += uint64(out)
+	}
+}
+
+func BenchmarkCRCHw1_64K(b *testing.B) { benchCRCHw(b, 64<<10, false) }
+func BenchmarkCRCHw1_1M(b *testing.B)  { benchCRCHw(b, 1<<20, false) }
+func BenchmarkCRCHw3_64K(b *testing.B) { benchCRCHw(b, 64<<10, true) }
+func BenchmarkCRCHw3_1M(b *testing.B)  { benchCRCHw(b, 1<<20, true) }
+
 func BenchmarkCRC64(b *testing.B)    { benchCRC(b, 64, coreCRC) }
 func BenchmarkCRC4K(b *testing.B)    { benchCRC(b, 4096, coreCRC) }
 func BenchmarkCRC8K(b *testing.B)    { benchCRC(b, 8<<10, coreCRC) }
+func BenchmarkCRC16K(b *testing.B)   { benchCRC(b, 16<<10, coreCRC) }
 func BenchmarkCRC64K(b *testing.B)   { benchCRC(b, 64<<10, coreCRC) }
 func BenchmarkCRC1M(b *testing.B)    { benchCRC(b, 1<<20, coreCRC) }
 func BenchmarkGoCRC64(b *testing.B)  { benchCRC(b, 64, goCRC) }
 func BenchmarkGoCRC4K(b *testing.B)  { benchCRC(b, 4096, goCRC) }
 func BenchmarkGoCRC8K(b *testing.B)  { benchCRC(b, 8<<10, goCRC) }
+func BenchmarkGoCRC16K(b *testing.B) { benchCRC(b, 16<<10, goCRC) }
 func BenchmarkGoCRC64K(b *testing.B) { benchCRC(b, 64<<10, goCRC) }
 func BenchmarkGoCRC1M(b *testing.B)  { benchCRC(b, 1<<20, goCRC) }
