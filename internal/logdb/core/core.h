@@ -345,10 +345,10 @@ int wr_ckp_object_put(uint8_t *out, size_t cap, const uint8_t *hash, size_t hlen
 
 /*
  * The read decisions of recover.go (decide) as a step protocol. Go lists log/ and passes the segments, sorted by
- * (gen, index), both from 1; the checkpoint (NULL if there is none or it is damaged) and the head of the writer that
- * runs beside a reader (lim; NULL for a writer); and, with every call, the bytes that the last event of the kind
- * WR_EV_READ asked for. The core keeps no pointer: wr_decide holds scalars, and a call that is not given the inputs
- * that the context was made for, or bytes that are not those asked for, is a bad call (WR_BAD_CALL): the whole event
+ * (gen, index), both from 1; the checkpoint (NULL if there is none or it is damaged); and, with every call, the bytes
+ * that the last event of the kind WR_EV_READ asked for. The core keeps no pointer: wr_decide holds scalars, and a call
+ * that is not given the inputs that the context was made for, or bytes that are not those asked for, is a bad call
+ * (WR_BAD_CALL): the whole event
  * struct is zeroed (the kind 0, and every field 0, read_to and cut too), and the context is as it was (wr_decide_begin
  * zeroes the context). absent is 1 only for the read of the first 64 bytes of segment 1 (head_read), with len 0: the
  * file is missing, or shrank while it was read (io.ErrUnexpectedEOF); a shorter file passes the bytes that it has.
@@ -425,10 +425,9 @@ typedef struct {
 	wr_failure fail;
 } wr_decide_event;
 
-int wr_decide_begin(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_head_slot *lim,
-	const wr_seg_name *segs, size_t nsegs);
-int wr_decide_next(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_head_slot *lim,
-	const wr_seg_name *segs, size_t nsegs, const uint8_t *buf, size_t len, int absent, wr_decide_event *ev);
+int wr_decide_begin(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_seg_name *segs, size_t nsegs);
+int wr_decide_next(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_seg_name *segs, size_t nsegs,
+	const uint8_t *buf, size_t len, int absent, wr_decide_event *ev);
 
 /* The size in bytes of the struct the code names, as Ada lays it out; 0 for an unknown code. */
 uint64_t wr_abi(uint32_t what);

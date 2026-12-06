@@ -46,8 +46,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
 
    Check_Word : constant := Context_Words - 1;
 
-   --  The words that Go does not look at: a field of the context in each, then zeros, then the check.
-   Used_Words : constant := 36;
+   --  The words that Go does not look at: a field of the context in each, then zeros, then the check. Word 5 and
+   --  the bits 2 to 4 of word 6 are zero too: they held the state of a scan that a head bounded.
+   Used_Words : constant := 35;
 
    Seed : constant U64 := 16#CBF2_9CE4_8422_2325#;
 
@@ -71,19 +72,11 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
    end Pack_Signed;
 
    --  The inputs, as Go passes them with every call. False if one is not valid.
-   function Read_Inputs
-     (P : System.Address; Ck : System.Address; Lim : System.Address; Inp : out Inputs) return Boolean;
+   function Read_Inputs (P : System.Address; Ck : System.Address; Inp : out Inputs) return Boolean;
 
-   function Read_Inputs
-     (P : System.Address; Ck : System.Address; Lim : System.Address; Inp : out Inputs) return Boolean
-   is
+   function Read_Inputs (P : System.Address; Ck : System.Address; Inp : out Inputs) return Boolean is
    begin
-      Inp :=
-        (P       => (Current => 1, Max_Body => 9),
-         Has_Ck  => False,
-         Ck      => Headers.Null_Ckp,
-         Has_Lim => False,
-         Lim     => Headers.Null_Slot);
+      Inp := (P => (Current => 1, Max_Body => 9), Has_Ck => False, Ck => Headers.Null_Ckp);
       if P = System.Null_Address then
          return False;
       end if;
@@ -108,21 +101,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
                Body_Crc => U32 (In_K.Body_Crc));
          end;
       end if;
-      if Lim /= System.Null_Address then
-         declare
-            In_L : constant C_Head_Slot with Import, Address => Lim;
-         begin
-            Inp.Has_Lim := True;
-            Inp.Lim :=
-              (Version => U32 (In_L.Version),
-               Counter => U64 (In_L.Counter),
-               Gen     => U64 (In_L.Gen),
-               Seg     => U64 (In_L.Seg),
-               End_Off => U64 (In_L.End_Off),
-               Seq     => U64 (In_L.Seq),
-               Rec_Crc => U32 (In_L.Rec_Crc));
-         end;
-      end if;
       return Valid_Inputs (Inp);
    end Read_Inputs;
 
@@ -137,20 +115,12 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       H := Mix (H, U64 (Inp.P.Current));
       H := Mix (H, U64 (Inp.P.Max_Body));
       H := Mix (H, (if Inp.Has_Ck then 1 else 0));
-      H := Mix (H, (if Inp.Has_Lim then 1 else 0));
       if Inp.Has_Ck then
          H := Mix (H, Inp.Ck.Gen);
          H := Mix (H, Inp.Ck.Seq);
          H := Mix (H, Inp.Ck.Seg);
          H := Mix (H, Inp.Ck.Off);
          H := Mix (H, U64 (Inp.Ck.Rec_Crc));
-      end if;
-      if Inp.Has_Lim then
-         H := Mix (H, Inp.Lim.Gen);
-         H := Mix (H, Inp.Lim.Seg);
-         H := Mix (H, Inp.Lim.End_Off);
-         H := Mix (H, Inp.Lim.Seq);
-         H := Mix (H, U64 (Inp.Lim.Rec_Crc));
       end if;
       H := Mix (H, U64 (Segs'Length));
       for I in Segs'Range loop
@@ -176,13 +146,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       W (2) := Unsigned_64 (C.Gen);
       W (3) := Pack (C.Lo);
       W (4) := Pack (C.Count);
-      W (5) := Unsigned_64 (C.Gap);
       W (6) :=
         Flag (C.Ours)
         + 2 * Flag (C.Via_Ck)
-        + 4 * Flag (C.Capped)
-        + 8 * Flag (C.Base_Only)
-        + 16 * Flag (C.Shortcut)
         + 32 * Flag (C.Stopped)
         + 64 * Flag (C.Q.Base);
       W (7) := Pack (C.Scan_Cnt);
@@ -213,7 +179,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       W (32) := Pack (C.Pend_Body);
       W (33) := Unsigned_64 (C.Pend_Crc);
       W (34) := Pack (C.Ck_Idx);
-      W (35) := Pack (C.Lim_Idx);
       for I in 0 .. Check_Word - 1 loop
          H := Mix (H, U64 (W (I)));
       end loop;
@@ -273,7 +238,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
          end if;
       end loop;
       if W (0) > Unsigned_64 (Phase_Kind'Pos (Phase_Kind'Last))
+        or else W (5) /= 0
         or else W (6) >= 128
+        or else (W (6) / 4) mod 8 /= 0
         or else W (29) > Unsigned_64 (Ckp_Status'Pos (Ckp_Status'Last))
       then
          return False;
@@ -283,12 +250,8 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       C.Gen := U64 (W (2));
       C.Lo := Off_Of (W (3));
       C.Count := Off_Of (W (4));
-      C.Gap := U64 (W (5));
       C.Ours := (W (6) / 1) mod 2 = 1;
       C.Via_Ck := (W (6) / 2) mod 2 = 1;
-      C.Capped := (W (6) / 4) mod 2 = 1;
-      C.Base_Only := (W (6) / 8) mod 2 = 1;
-      C.Shortcut := (W (6) / 16) mod 2 = 1;
       C.Stopped := (W (6) / 32) mod 2 = 1;
       C.Scan_Cnt := Off_Of (W (7));
       C.I := Off_Of (W (8));
@@ -316,7 +279,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       C.Pend_Body := Off_Of (W (32));
       C.Pend_Crc := U32_Of (W (33));
       C.Ck_Idx := Off_Of (W (34));
-      C.Lim_Idx := Off_Of (W (35));
       return Ok;
    end Of_Words;
 
@@ -415,7 +377,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
      (D    : System.Address;
       P    : System.Address;
       Ck   : System.Address;
-      Lim  : System.Address;
       Segs : System.Address;
       N    : C.size_t)
       return C.int
@@ -435,7 +396,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       end;
       if N > Lists.Max_List
         or else (N > 0 and then Segs = System.Null_Address)
-        or else not Read_Inputs (P, Ck, Lim, Inp)
+        or else not Read_Inputs (P, Ck, Inp)
       then
          return Status_Bad_Call;
       end if;
@@ -484,7 +445,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
      (D      : System.Address;
       P      : System.Address;
       Ck     : System.Address;
-      Lim    : System.Address;
       Segs   : System.Address;
       N      : C.size_t;
       B      : System.Address;
@@ -507,7 +467,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
         or else Len > Max_Len
         or else (Len > 0 and then B = System.Null_Address)
         or else (Absent /= 0 and then Absent /= 1)
-        or else not Read_Inputs (P, Ck, Lim, Inp)
+        or else not Read_Inputs (P, Ck, Inp)
       then
          return Status_Bad_Call;
       end if;

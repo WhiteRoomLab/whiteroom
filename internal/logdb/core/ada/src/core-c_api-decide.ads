@@ -45,7 +45,6 @@ package Core.C_API.Decide with SPARK_Mode => Off is
      (D    : System.Address;
       P    : System.Address;
       Ck   : System.Address;
-      Lim  : System.Address;
       Segs : System.Address;
       N    : C.size_t)
       return C.int
@@ -55,7 +54,6 @@ package Core.C_API.Decide with SPARK_Mode => Off is
      (D      : System.Address;
       P      : System.Address;
       Ck     : System.Address;
-      Lim    : System.Address;
       Segs   : System.Address;
       N      : C.size_t;
       B      : System.Address;

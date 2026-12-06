@@ -280,7 +280,7 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	if ck != nil {
 		ckh = coreCkpHeader(ck.h)
 	}
-	dec := core.BeginDecision(coreParams(), ckh, nil, names)
+	dec := core.BeginDecision(coreParams(), ckh, names)
 	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
 	scratch := new(bodyScratch)
 	var (

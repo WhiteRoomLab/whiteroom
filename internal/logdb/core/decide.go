@@ -82,23 +82,21 @@ type Decider struct {
 	ev   C.wr_decide_event
 	p    C.wr_params
 	ck   *C.wr_ckp_header
-	lim  *C.wr_head_slot
 	segs []C.wr_seg_name
 }
 
 // BeginDecision starts the decision for the segments segs of log/ (in the order of generation and index), the
-// checkpoint ck (nil if there is none, or it is damaged), and the head lim of the writer that runs beside a reader (nil
-// for a writer), under the parameters p. It panics if the core refuses them: a list that is not sorted, or a checkpoint
-// or a head that no decoder of the core gave.
-func BeginDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) *Decider {
-	d, ok := tryDecision(p, ck, lim, segs)
+// checkpoint ck (nil if there is none, or it is damaged), under the parameters p. It panics if the core refuses them: a
+// list that is not sorted, or a checkpoint that no decoder of the core gave.
+func BeginDecision(p Params, ck *CkpHeader, segs []SegName) *Decider {
+	d, ok := tryDecision(p, ck, segs)
 	if !ok {
 		panic("core: wr_decide_begin refused a valid call")
 	}
 	return d
 }
 
-func tryDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) (*Decider, bool) {
+func tryDecision(p Params, ck *CkpHeader, segs []SegName) (*Decider, bool) {
 	d := &Decider{p: cParams(p), segs: make([]C.wr_seg_name, len(segs))}
 	for i, s := range segs {
 		d.segs[i] = C.wr_seg_name{gen: C.uint64_t(s.Gen), index: C.uint64_t(s.Index)}
@@ -110,14 +108,7 @@ func tryDecision(p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) (*Decid
 			body_crc: C.uint32_t(ck.BodyCRC),
 		}
 	}
-	if lim != nil {
-		d.lim = &C.wr_head_slot{
-			counter: C.uint64_t(lim.Counter), gen: C.uint64_t(lim.Gen), seg: C.uint64_t(lim.Seg),
-			end_off: C.uint64_t(lim.EndOff), seq: C.uint64_t(lim.Seq), version: C.uint32_t(lim.Version),
-			rec_crc: C.uint32_t(lim.RecCRC),
-		}
-	}
-	if C.wr_decide_begin(&d.d, &d.p, d.ck, d.lim, segsPtr(d.segs), C.size_t(len(d.segs))) != C.WR_OK {
+	if C.wr_decide_begin(&d.d, &d.p, d.ck, segsPtr(d.segs), C.size_t(len(d.segs))) != C.WR_OK {
 		return nil, false
 	}
 	return d, true
@@ -147,7 +138,7 @@ func (d *Decider) tryNext(buf []byte, absent bool) (Event, bool) {
 	if absent {
 		a = 1
 	}
-	st := C.wr_decide_next(&d.d, &d.p, d.ck, d.lim, segsPtr(d.segs), C.size_t(len(d.segs)), bytesPtr(buf), C.size_t(len(buf)),
+	st := C.wr_decide_next(&d.d, &d.p, d.ck, segsPtr(d.segs), C.size_t(len(d.segs)), bytesPtr(buf), C.size_t(len(buf)),
 		a, &d.ev)
 	if st != C.WR_OK {
 		return Event{}, false
@@ -183,18 +174,18 @@ func segPath(gen, index uint64) string { return SegPath(gen, index) }
 
 // The raw calls make a call as it is given, so that tests can make bad ones: a pointer is NULL if nil.
 
-func decideBeginRaw(d unsafe.Pointer, p *Params, ck, lim, segs unsafe.Pointer, n uint64) int {
+func decideBeginRaw(d unsafe.Pointer, p *Params, ck, segs unsafe.Pointer, n uint64) int {
 	return withParams(p, func(cp *C.wr_params) int {
-		return int(C.wr_decide_begin((*C.wr_decide)(d), cp, (*C.wr_ckp_header)(ck), (*C.wr_head_slot)(lim),
-			(*C.wr_seg_name)(segs), C.size_t(n)))
+		return int(C.wr_decide_begin((*C.wr_decide)(d), cp, (*C.wr_ckp_header)(ck), (*C.wr_seg_name)(segs),
+			C.size_t(n)))
 	})
 }
 
-func decideNextRaw(d unsafe.Pointer, p *Params, ck, lim, segs unsafe.Pointer, n uint64, buf unsafe.Pointer, l uint64,
+func decideNextRaw(d unsafe.Pointer, p *Params, ck, segs unsafe.Pointer, n uint64, buf unsafe.Pointer, l uint64,
 	absent int32, ev unsafe.Pointer) int {
 	return withParams(p, func(cp *C.wr_params) int {
-		return int(C.wr_decide_next((*C.wr_decide)(d), cp, (*C.wr_ckp_header)(ck), (*C.wr_head_slot)(lim),
-			(*C.wr_seg_name)(segs), C.size_t(n), (*C.uint8_t)(buf), C.size_t(l), C.int(absent), (*C.wr_decide_event)(ev)))
+		return int(C.wr_decide_next((*C.wr_decide)(d), cp, (*C.wr_ckp_header)(ck), (*C.wr_seg_name)(segs),
+			C.size_t(n), (*C.uint8_t)(buf), C.size_t(l), C.int(absent), (*C.wr_decide_event)(ev)))
 	})
 }
 
