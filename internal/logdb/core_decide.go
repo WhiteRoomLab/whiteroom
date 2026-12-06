@@ -263,7 +263,7 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 
 // coreDecide is decide with the decisions of the core: it lists log/, reads the files and applies the records, and the
 // core decides which generation, where the log ends and what is damage.
-func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
+func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	ck, why, err := coreReadCheckpoint(fsys)
 	if err != nil {
 		return nil, err
@@ -280,17 +280,16 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 	if ck != nil {
 		ckh = coreCkpHeader(ck.h)
 	}
-	dec := core.BeginDecision(coreParams(), ckh, coreHead(lim), names)
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read, lim: lim}
+	dec := core.BeginDecision(coreParams(), ckh, nil, names)
+	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
 	scratch := new(bodyScratch)
 	var (
-		buf     []byte
-		absent  bool
-		st      *state
-		own     *owner
-		seg     *segment
-		applied []segNum
-		gen     genNum
+		buf    []byte
+		absent bool
+		st     *state
+		own    *owner
+		seg    *segment
+		gen    genNum
 	)
 	for {
 		ev := dec.Next(buf, absent)
@@ -318,10 +317,10 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 		case core.EventGeneration:
 			gen = genNum(ev.Gen)
 			st = &state{gen: gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
-			own, applied = new(owner), nil
+			own = new(owner)
 		case core.EventFromCheckpoint:
 			gen = genNum(ev.Gen)
-			st, own, applied = ck.st, ck.own, nil
+			st, own = ck.st, ck.own
 			st.end = segOff(ev.Pos)
 			for i := segNum(1); i < segNum(ev.Seg); i++ {
 				info, err := lstatEntry(fsys, segName(gen, i), false)
@@ -343,9 +342,6 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 			}
 			st.seq, st.seg, st.off, st.lastCRC = rec.seq, segNum(ev.Seg), off, ev.Crc
 			st.end = off + segOff(ev.FrameLen)
-			if len(applied) == 0 || applied[len(applied)-1] != segNum(ev.Seg) {
-				applied = append(applied, segNum(ev.Seg))
-			}
 		case core.EventSegmentEnd:
 			seg = &segment{name: segName(gen, segNum(ev.Seg)), version: ev.Version, gen: gen, index: segNum(ev.Seg),
 				firstSeq: seqNum(ev.FirstSeq), salt: ev.Salt, end: segOff(ev.Pos), records: fromCoreInt(ev.Records)}
@@ -358,9 +354,6 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 			if ev.Remove > 0 {
 				r.remove = segName(gen, segNum(ev.Remove))
 				r.info.RemovedSegment = path.Join(fsys.Name(), r.remove)
-			}
-			if lim == nil || uint64(lim.gen) != ev.Gen {
-				r.applied = applied
 			}
 			switch ev.Ckp {
 			case core.CkpUsed:

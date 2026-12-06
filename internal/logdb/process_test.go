@@ -90,8 +90,7 @@ var pairRewrite = Rewrite{Value: func(table uint32, _, value []byte) ([]byte, bo
 // envLogOpts. In the mode loop, it makes the Updates of pairF after the last one in the store, until it is
 // killed; in point, it opens the store and blocks at the hook point of its options in a checkpoint (an Update and
 // Checkpoint, or Updates until an automatic one begins) or a compaction (Maintain and Compact with pairRewrite); in
-// reader, it opens a reader and checks the pair in Views until it is killed, printing each new n that it sees; in
-// holdreader, it keeps a reader open until it is killed. On its own, it does nothing.
+// holdwriter, it keeps the store open until it is killed. On its own, it does nothing.
 func TestLogHelperProcess(t *testing.T) {
 	mode := os.Getenv(envLogMode)
 	if mode == "" {
@@ -155,41 +154,8 @@ func TestLogHelperProcess(t *testing.T) {
 		if err = db.Update(ctx, pairF(n+1)); err == nil {
 			err = db.Checkpoint()
 		}
-	case "reader":
-		rd, err := OpenReader(fsys, o)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = rd.Close() }()
-		fmt.Println(logMarker + "ready")
-		seen := 0
-		for {
-			err := rd.View(ctx, func(tx *Tx) error {
-				n, err := readPair(tx)
-				switch {
-				case err != nil:
-					return err
-				case n < seen:
-					return fmt.Errorf("the pair of %d after that of %d", n, seen)
-				case n > seen:
-					fmt.Println(logMarker + "seen " + strconv.Itoa(n))
-				}
-				seen = n
-				return nil
-			})
-			if err != nil {
-				fmt.Println(logMarker + "violation: " + err.Error())
-				time.Sleep(time.Minute)
-				t.Fatal("not killed")
-			}
-			time.Sleep(time.Millisecond)
-		}
-	case "holdreader":
-		rd, err := OpenReader(fsys, o)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = rd.Close() }()
+	case "holdwriter":
+		reopen(t, fsys, o)
 		fmt.Println(logMarker + "hold")
 		time.Sleep(time.Minute)
 	}
@@ -513,55 +479,11 @@ func getKey(t *testing.T, db *DB, table uint32, key string) ([]byte, bool) {
 	return v, ok
 }
 
-// TestReadersWhileWriting runs three readers in other processes, which check the pair in Views, while the test makes
-// 300 Updates in segments of 4096 bytes with automatic checkpoints: no reader sees a pair that differs, or goes back,
-// and each sees a commit before the last one, and then the last one.
-func TestReadersWhileWriting(t *testing.T) {
-	const updates = 300
-	ho := helperOpts{Placement: Hybrid, Threshold: 100, SegmentBytes: 4096, CheckpointBytes: 8192}
-	dir := newPairStore(t, ho.options(), 0)
-	var readers []*logHelper
-	for range 3 {
-		readers = append(readers, startLogHelper(t, dir, "reader", ho, "ready"))
-	}
-	db := reopen(t, osFS(t, dir), ho.options())
-	for n := 1; n <= updates; n++ {
-		if err := db.Update(context.Background(), pairF(n)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	last := "seen " + strconv.Itoa(updates)
-	for i, h := range readers {
-		h.waitFor(t, 10*time.Second, func(marks []string) bool {
-			return slices.Contains(marks, last) || slices.ContainsFunc(marks, isViolation)
-		})
-		h.kill(t)
-		h.mu.Lock()
-		marks := slices.Clone(h.marks)
-		h.mu.Unlock()
-		if v := slices.IndexFunc(marks, isViolation); v >= 0 {
-			t.Errorf("reader %d: %s", i, marks[v])
-		}
-		if len(marks) < 3 { // ready, a commit before the last one, and the last one
-			t.Errorf("reader %d has seen %q", i, marks)
-		}
-		t.Logf("reader %d has seen %d commits", i, len(marks)-1)
-	}
-	closeDB(t, db)
-	if stats := db.Stats(); stats.Segments < 3 {
-		t.Errorf("%d segments, want rollovers", stats.Segments)
-	}
-}
-
-func isViolation(mark string) bool {
-	return strings.HasPrefix(mark, "violation: ")
-}
-
-// TestKilledReaderReleasesMaintenance kills a reader in another process while Maintain waits for it: Maintain then
+// TestKilledWriterReleasesMaintenance kills a writer in another process while Maintain waits for it: Maintain then
 // goes on within 2 seconds.
-func TestKilledReaderReleasesMaintenance(t *testing.T) {
+func TestKilledWriterReleasesMaintenance(t *testing.T) {
 	dir := newPairStore(t, Options{}, 1)
-	h := startLogHelper(t, dir, "holdreader", helperOpts{}, "hold")
+	h := startLogHelper(t, dir, "holdwriter", helperOpts{}, "hold")
 	fsys := osFS(t, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -577,7 +499,7 @@ func TestKilledReaderReleasesMaintenance(t *testing.T) {
 	waitLocked(t, fsys, "lock/entry")
 	select {
 	case err := <-done:
-		t.Fatalf("Maintain has returned %v while the reader has the store open", err)
+		t.Fatalf("Maintain has returned %v while the writer has the store open", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	h.kill(t)

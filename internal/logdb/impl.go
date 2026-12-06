@@ -13,7 +13,7 @@ type impl struct {
 	codec
 	name           string
 	newDriver      func(*DB) writeDriver
-	decide         func(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error)
+	decide         func(fsys vfs.FS, read readFunc) (*recovery, error)
 	readCheckpoint func(fsys vfs.FS) (*checkpoint, string, error)
 	scanGeneration func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error)
 }

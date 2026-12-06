@@ -3,13 +3,11 @@ package logdb
 import (
 	"errors"
 	"fmt"
-	"path"
-	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
-// headWriter writes the file head for the readers: a slot for each update, in turn, with WriteAt and no Sync.
+// headWriter writes the file head, for Inspect: a slot for each update, in turn, with WriteAt and no Sync.
 type headWriter struct {
 	c       codec
 	f       vfs.File
@@ -27,7 +25,7 @@ func (h *headWriter) write(st *state) error {
 		if err := h.f.Truncate(headSize); err != nil {
 			return err
 		}
-		// The counters go on, so that a reader that sees one new slot and one old one takes the new one.
+		// The counters go on, so that a check that sees one new slot and one old one takes the new one.
 		first, second := headOf(st, h.counter), headOf(st, h.counter+1)
 		if h.counter%2 == 1 {
 			first, second = second, first
@@ -65,25 +63,7 @@ func readHead(c codec, f vfs.File, path string) (headSlot, bool, error) {
 	return s, older, err
 }
 
-// readHeadAgain is readHead for a reader, while a writer may write f: if neither slot is valid, as when the writer
-// writes the file again whole, it tries 3 times more, 1 ms apart.
-func readHeadAgain(c codec, f vfs.File, p string) (headSlot, error) {
-	for i := 0; ; i++ {
-		s, _, err := readHead(c, f, p)
-		var ce *CorruptError
-		if i == 3 || !errors.As(err, &ce) {
-			return s, err
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 // atHead reports whether the last record of st is the one that the slot h of head names.
 func atHead(st *state, h headSlot) bool {
 	return st.gen == h.gen && st.seq == h.seq && st.seg == h.seg && st.end == h.end && st.lastCRC == h.crc
-}
-
-// headMismatch is the error of a reader that does not find in the log the record that head names.
-func headMismatch(fsys vfs.FS) error {
-	return corruptFile(path.Join(fsys.Name(), "head"), "the log does not match head")
 }

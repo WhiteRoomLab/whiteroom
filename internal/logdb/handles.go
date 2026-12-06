@@ -139,17 +139,6 @@ func (h *handles) open(gen genNum, index segNum) (*handle, error) {
 	return e, nil
 }
 
-// drop closes the file of the segment index of generation gen, if the handles have it, and forgets it.
-func (h *handles) drop(gen genNum, index segNum) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	id := segID{gen, index}
-	if e := h.files[id]; e != nil {
-		_ = e.f.Close()
-		delete(h.files, id)
-	}
-}
-
 // enter counts a View that begins, unless Close has been called.
 func (h *handles) enter() bool {
 	h.mu.Lock()

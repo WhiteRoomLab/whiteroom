@@ -420,20 +420,6 @@ func checkContinues(db *DB, crashed *simfs.FS, o Options, m *model) error {
 	return nil
 }
 
-// checkReader opens a reader on crashed, a store after a crash that no writer has opened, which must have the state of
-// m, as the writer recovers it.
-func checkReader(crashed *simfs.FS, m *model) error {
-	rd, err := OpenReader(crashed, Options{})
-	if err != nil {
-		return fmt.Errorf("OpenReader: %w", err)
-	}
-	defer func() { _ = rd.Close() }()
-	if _, err := checkState(rd, m); err != nil {
-		return fmt.Errorf("the reader: %w", err)
-	}
-	return nil
-}
-
 // tally counts what the recoveries of a matrix have found.
 type tally map[string]int
 

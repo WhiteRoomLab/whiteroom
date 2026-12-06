@@ -54,7 +54,7 @@ func waitLocked(t *testing.T, fsys vfs.FS, name string) {
 	t.Fatalf("%s is not locked", name)
 }
 
-// TestMaintainWaits: Maintain waits for the writer and the readers to close, until its context ends.
+// TestMaintainWaits: Maintain waits for the writer to close, until its context ends.
 func TestMaintainWaits(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -65,7 +65,6 @@ func TestMaintainWaits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	putKey(t, db, 1, "a", "1")
-	rd := openReader(t, osFS(t, dir), Options{})
 	var called atomic.Bool
 	f := func(m *Maintenance) error {
 		called.Store(true)
@@ -86,28 +85,25 @@ func TestMaintainWaits(t *testing.T) {
 		}
 		return err
 	}
-	for _, closeOne := range []func(){func() { closeDB(t, db) }, func() {}} {
-		if err := short(); !errors.Is(err, context.DeadlineExceeded) || called.Load() {
-			t.Errorf("Maintain while the store is open: %v, f called: %v", err, called.Load())
-		}
-		closeOne()
+	if err := short(); !errors.Is(err, context.DeadlineExceeded) || called.Load() {
+		t.Errorf("Maintain while the store is open: %v, f called: %v", err, called.Load())
 	}
-	// It waits for lock/writer too, which a reader that probes holds.
-	closeDB(t, rd)
+	closeDB(t, db)
+	// It waits for lock/writer too.
 	release := lockFile(t, fsys, "lock/writer", vfs.Shared)
 	if err := short(); !errors.Is(err, context.DeadlineExceeded) || called.Load() {
 		t.Errorf("Maintain while lock/writer is held: %v, f called: %v", err, called.Load())
 	}
 	release()
-	rd = openReader(t, osFS(t, dir), Options{})
+	writer := reopen(t, osFS(t, dir), Options{})
 	done := make(chan error, 1)
 	go func() { done <- Maintain(ctx, fsys, Options{}, f) }()
 	select {
 	case err := <-done:
-		t.Fatalf("Maintain did not wait for the reader: %v", err)
+		t.Fatalf("Maintain did not wait for the writer: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	closeDB(t, rd)
+	closeDB(t, writer)
 	if err := wait(t, done, "Maintain"); err != nil || !called.Load() {
 		t.Errorf("Maintain: %v, f called: %v", err, called.Load())
 	}
@@ -120,8 +116,8 @@ func TestMaintainWaits(t *testing.T) {
 	closeDB(t, reopen(t, fsys, Options{WriterWait: time.Millisecond}))
 }
 
-// TestOpenDuringMaintenance: while Maintain runs, or waits for the processes that have the store open, the others fail
-// at once.
+// TestOpenDuringMaintenance: while Maintain runs, or waits for the process that has the store open, the others fail at
+// once.
 func TestOpenDuringMaintenance(t *testing.T) {
 	ctx := context.Background()
 	fsys, db := newSim(t, Options{})
@@ -137,22 +133,18 @@ func TestOpenDuringMaintenance(t *testing.T) {
 		t.Helper()
 		_, err := Open(fsys, Options{WriterWait: time.Second})
 		refused("Open", err)
-		_, err = OpenReader(fsys, Options{})
-		refused("OpenReader", err)
-		_, err = Backup(ctx, fsys, simfs.New("/backup"), nil)
-		refused("Backup", err)
 	}
 	maintain(t, fsys, Options{}, func(*Maintenance) error {
 		openers()
 		return nil
 	})
-	rd := openReader(t, fsys, Options{})
+	writer := reopen(t, fsys, Options{})
 	done := make(chan error, 1)
 	go func() { done <- Maintain(ctx, fsys, Options{}, func(*Maintenance) error { return nil }) }()
 	waitLocked(t, fsys, "lock/entry")
 	openers()
-	checkDump(t, rd, "1/a=1") // the reader that is open goes on
-	closeDB(t, rd)
+	checkDump(t, writer, "1/a=1") // the writer that is open goes on
+	closeDB(t, writer)
 	if err := wait(t, done, "Maintain"); err != nil {
 		t.Error(err)
 	}
@@ -681,9 +673,9 @@ func oldCommit(seq seqNum) []byte {
 	return appendCommit(nil, seq, []op{{code: opPut, table: 1, key: "old", value: []byte("x")}})
 }
 
-// TestNoDeadlock opens writers, readers and maintenance on one store at once, again and again, with short waits: every
-// call returns, with nil or with one of the errors of a store that another process has open. With two writers, the one
-// that waits for the other holds lock/entry, which can keep maintenance out; with one, every kind gets its turn.
+// TestNoDeadlock opens writers and maintenance on one store at once, again and again, with short waits: every call
+// returns, with nil or with one of the errors of a store that another process has open. With two writers, the one that
+// waits for the other holds lock/entry, which can keep maintenance out; with one, every kind gets its turn.
 func TestNoDeadlock(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Create(osFS(t, dir), Options{})
@@ -692,35 +684,35 @@ func TestNoDeadlock(t *testing.T) {
 	}
 	putKey(t, db, 1, "n", "0")
 	closeDB(t, db)
-	done := make(chan [3]int64)
+	done := make(chan [2]int64)
 	go func() {
 		churn(t, dir, 2, time.Second)
 		done <- churn(t, dir, 1, time.Second)
 	}()
-	var ok [3]int64
+	var ok [2]int64
 	select {
 	case ok = <-done:
 	case <-time.After(20 * time.Second):
 		buf := make([]byte, 1<<20)
 		t.Fatalf("deadlock:\n%s", buf[:runtime.Stack(buf, true)])
 	}
-	for i, what := range []string{"writer", "reader", "maintenance"} {
+	for i, what := range []string{"writer", "maintenance"} {
 		if ok[i] == 0 {
 			t.Errorf("no %s opened with one writer", what)
 		}
 	}
 }
 
-// churn runs writers loops of writers, two of readers and one of maintenance on the store in dir for d, and returns
-// how many of each have opened.
-func churn(t *testing.T, dir string, writers int, d time.Duration) [3]int64 {
+// churn runs writers loops of writers and one of maintenance on the store in dir for d, and returns how many of each have
+// opened.
+func churn(t *testing.T, dir string, writers int, d time.Duration) [2]int64 {
 	ctx := context.Background()
 	expected := func(err error) bool {
 		return err == nil || errors.Is(err, context.DeadlineExceeded) || err.Error() == dir+": maintenance is running" ||
 			err.Error() == dir+": another process holds the writer lock"
 	}
 	var wg sync.WaitGroup
-	var ok [3]atomic.Int64
+	var ok [2]atomic.Int64
 	stop := time.Now().Add(d)
 	loop := func(kind int, f func(fsys vfs.FS) error) {
 		wg.Go(func() {
@@ -752,16 +744,7 @@ func churn(t *testing.T, dir string, writers int, d time.Duration) [3]int64 {
 			return errors.Join(db.Update(ctx, putF(1, "n", "1")), db.Close())
 		})
 	}
-	for range 2 {
-		loop(1, func(fsys vfs.FS) error {
-			db, err := OpenReader(fsys, Options{})
-			if err != nil {
-				return err
-			}
-			return errors.Join(db.View(ctx, func(*Tx) error { return nil }), db.Close())
-		})
-	}
-	loop(2, func(fsys vfs.FS) error {
+	loop(1, func(fsys vfs.FS) error {
 		c, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		defer cancel()
 		return Maintain(c, fsys, Options{}, func(m *Maintenance) error {
@@ -770,6 +753,6 @@ func churn(t *testing.T, dir string, writers int, d time.Duration) [3]int64 {
 		})
 	})
 	wg.Wait()
-	t.Logf("%d writers: writers %d, readers %d, maintenance %d", writers, ok[0].Load(), ok[1].Load(), ok[2].Load())
-	return [3]int64{ok[0].Load(), ok[1].Load(), ok[2].Load()}
+	t.Logf("%d writers: writers %d, maintenance %d", writers, ok[0].Load(), ok[1].Load())
+	return [2]int64{ok[0].Load(), ok[1].Load()}
 }

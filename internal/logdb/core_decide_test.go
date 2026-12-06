@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,10 +29,6 @@ func sameRecovery(a, b *recovery) string {
 	add("remove", a.remove, b.remove)
 	add("ckp", a.ckp, b.ckp)
 	add("ckpLog", a.ckpLog, b.ckpLog)
-	add("applied", len(a.applied), len(b.applied))
-	if len(a.applied) == len(b.applied) && !slices.Equal(a.applied, b.applied) {
-		diffs = append(diffs, fmt.Sprintf("applied: Go %v, core %v", a.applied, b.applied))
-	}
 	sa, sb := *a.seg, *b.seg
 	sa.f, sb.f = nil, nil
 	add("seg", sa, sb)
@@ -58,11 +53,8 @@ func sameRecovery(a, b *recovery) string {
 var decideTally = map[string]int{}
 
 // tallyOf names how a decision ends.
-func tallyOf(lim *headSlot, r *recovery, err error) string {
+func tallyOf(r *recovery, err error) string {
 	mode := "writer"
-	if lim != nil {
-		mode = "reader"
-	}
 	if err != nil {
 		var ce *CorruptError
 		var ve *VersionError
@@ -91,12 +83,6 @@ func tallyOf(lim *headSlot, r *recovery, err error) string {
 	if r.info.Generation > 1 {
 		out += ", generation 2 or more"
 	}
-	if lim != nil && uint64(lim.gen) < r.info.Generation {
-		out += ", base only"
-	}
-	if lim != nil && uint64(lim.gen) == r.info.Generation && r.ckp.gen != 0 {
-		out += ", capped from the checkpoint"
-	}
 	return out
 }
 
@@ -114,98 +100,35 @@ func logTally(t *testing.T, want ...string) {
 	}
 }
 
-// compareDecide runs decide and coreDecide on the store in fsys, with the limit lim, which is a reader's head, or nil,
-// and reads the files with read, and checks that they fail in the same way (the same error, of the same type) or find
-// the same.
-func compareDecide(t *testing.T, fsys vfs.FS, lim *headSlot, read readFunc, what string) {
+// compareDecide runs decide and coreDecide on the store in fsys, reads the files with read, and checks that they fail in
+// the same way (the same error, of the same type) or find the same.
+func compareDecide(t *testing.T, fsys vfs.FS, read readFunc, what string) {
 	t.Helper()
-	a, errA := decide(fsys, lim, read)
-	b, errB := coreDecide(fsys, lim, read)
-	decideTally[tallyOf(lim, a, errA)]++
+	a, errA := decide(fsys, read)
+	b, errB := coreDecide(fsys, read)
+	decideTally[tallyOf(a, errA)]++
 	if (errA == nil) != (errB == nil) {
-		t.Fatalf("%s (program %d, head %+v): decide %v (%T), the core %v (%T)", what, currentVersion(), lim, errA, errA, errB, errB)
+		t.Fatalf("%s (program %d): decide %v (%T), the core %v (%T)", what, currentVersion(), errA, errA, errB, errB)
 	}
 	if errA != nil {
 		if reflect.TypeOf(errA) != reflect.TypeOf(errB) || errA.Error() != errB.Error() || !reflect.DeepEqual(errA, errB) {
-			t.Fatalf("%s (program %d, head %+v): decide %v (%T), the core %v (%T)", what, currentVersion(), lim, errA, errA, errB, errB)
+			t.Fatalf("%s (program %d): decide %v (%T), the core %v (%T)", what, currentVersion(), errA, errA, errB, errB)
 		}
 		return
 	}
 	if d := sameRecovery(a, b); d != "" {
-		t.Fatalf("%s (program %d, head %+v): the core finds something else than decide:\n%s", what, currentVersion(), lim, d)
+		t.Fatalf("%s (program %d): the core finds something else than decide:\n%s", what, currentVersion(), d)
 	}
 }
 
-// storeHead returns the head of the store in fsys, or nil if it cannot be read.
-func storeHead(fsys vfs.FS) *headSlot {
-	f, err := fsys.Open("head")
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = f.Close() }()
-	s, _, err := readHead(goCodec{}, f, path.Join(fsys.Name(), "head"))
-	if err != nil {
-		return nil
-	}
-	return &s
-}
-
-// limitsOf returns the heads that a reader may take as its limit: the store's, and others that are near it, which
-// reach the other decisions: a later or an earlier record, another generation or segment, another CRC.
-func limitsOf(fsys vfs.FS, rng *rand.Rand) []*headSlot {
-	h := storeHead(fsys)
-	if h == nil {
-		return nil
-	}
-	out := []*headSlot{h}
-	if rng == nil {
-		return out
-	}
-	for range 2 {
-		m := *h
-		switch rng.IntN(7) {
-		case 0:
-			m.seq++
-		case 1:
-			if m.seq > 0 {
-				m.seq--
-			}
-		case 2:
-			m.gen++
-		case 3:
-			if m.gen > 1 {
-				m.gen--
-			}
-		case 4:
-			m.seg++
-		case 5:
-			if m.seg > 1 {
-				m.seg--
-			}
-		case 6:
-			m.crc ^= 1
-			if rng.IntN(2) == 0 {
-				m.end = max(segHeaderSize, m.end-8)
-			}
-		}
-		out = append(out, &m)
-	}
-	return out
-}
-
-// compareDecideAll compares decide and coreDecide on the store in fsys as a writer reads it, and as a reader reads it
-// with the heads that limitsOf gives, in the program that is current and in the programs 1, 2 and 3.
-func compareDecideAll(t *testing.T, fsys *simfs.FS, rng *rand.Rand, what string) {
+// compareDecideAll compares decide and coreDecide on the store in fsys, in the program that is current and in the
+// programs 1, 2 and 3.
+func compareDecideAll(t *testing.T, fsys *simfs.FS, what string) {
 	t.Helper()
 	run := func() {
-		compareDecide(t, fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+		compareDecide(t, fsys, func(s segFile, off, end segOff) ([]byte, error) {
 			return readRange(fsys, s.name, off, end, false)
-		}, what+", as a writer")
-		for _, lim := range limitsOf(fsys, rng) {
-			compareDecide(t, fsys, lim, func(s segFile, off, end segOff) ([]byte, error) {
-				return readRange(fsys, s.name, off, end, true)
-			}, what+", as a reader")
-		}
+		}, what)
 	}
 	run()
 	eachProgram(run)
@@ -247,7 +170,7 @@ func damageImage(t *testing.T, base *simfs.FS, names []string, rng *rand.Rand) (
 }
 
 // TestCoreDecideMatrix damages the stores of the matrices of FuzzOpen and of the salvage in the ways of FuzzOpen, and
-// checks that the core decides as decide does: for the writer and for a reader, in each program. 200 damages of each
+// checks that the core decides as decide does, in each program. 200 damages of each
 // store, or 20,000 in the long mode.
 func TestCoreDecideMatrix(t *testing.T) {
 	images := matrixImages(t)
@@ -264,7 +187,7 @@ func TestCoreDecideMatrix(t *testing.T) {
 			restore = setFormatVersion(2)
 		}
 		fsys, what := damageImage(t, img.fsys, img.names, rng)
-		compareDecideAll(t, fsys, rng, fmt.Sprintf("image %d, %s", n%len(images), what))
+		compareDecideAll(t, fsys, fmt.Sprintf("image %d, %s", n%len(images), what))
 		restore()
 	}
 	// The stores themselves, undamaged.
@@ -273,13 +196,12 @@ func TestCoreDecideMatrix(t *testing.T) {
 		if img.mixed {
 			restore = setFormatVersion(2)
 		}
-		compareDecideAll(t, copyFS(img.fsys), rng, fmt.Sprintf("image %d undamaged", i))
+		compareDecideAll(t, copyFS(img.fsys), fmt.Sprintf("image %d undamaged", i))
 		restore()
 	}
 	logTally(t, "writer found, checkpoint used", "writer found, checkpoint none", "writer found, checkpoint damaged",
-		", cut", ", removed", "generation 2 or more", "reader found", "writer version", "reader version",
-		"writer corrupt: bad record CRC", "writer corrupt: missing segment", "writer corrupt: the log does not have",
-		"reader corrupt: the log does not match head", ", base only", ", capped from the checkpoint")
+		", cut", ", removed", "generation 2 or more", "writer version",
+		"writer corrupt: bad record CRC", "writer corrupt: missing segment", "writer corrupt: the log does not have")
 }
 
 // FuzzCoreDecide damages one file of one of the stores of FuzzOpen and checks that the core decides as decide does.
@@ -315,7 +237,7 @@ func FuzzCoreDecide(f *testing.F) {
 		} else {
 			setFile(t, fsys, name, b)
 		}
-		compareDecideAll(t, fsys, rand.New(rand.NewPCG(uint64(off), uint64(len(data)))), name)
+		compareDecideAll(t, fsys, name)
 	})
 }
 
@@ -324,7 +246,6 @@ func TestCoreDecideCrashImages(t *testing.T) {
 	withBaseBytes(t, 400)
 	subsets := matrixSize(16, 4, 256)
 	clear(decideTally)
-	rng := rand.New(rand.NewPCG(41, 43))
 	images := 0
 	for _, pl := range matrixPlacements {
 		o := matrixOptions(pl.p)
@@ -340,20 +261,19 @@ func TestCoreDecideCrashImages(t *testing.T) {
 				fsys.CrashAt(k)
 				_ = runSteps(fsys, o, sc.steps, nil)
 				for _, cm := range crashModels(fsys.Pending(), subsets) {
-					compareDecideAll(t, fsys.Crash(cm), rng, fmt.Sprintf("%s/%s/k=%d/%s", pl.name, sc.name, k, cm.Name))
+					compareDecideAll(t, fsys.Crash(cm), fmt.Sprintf("%s/%s/k=%d/%s", pl.name, sc.name, k, cm.Name))
 					images++
 				}
 			}
 		}
 	}
 	t.Logf("%d crash images", images)
-	logTally(t, "writer found, checkpoint used", ", cut", ", removed", ", ignored", "reader found", ", base only",
-		", capped from the checkpoint")
+	logTally(t, "writer found, checkpoint used", ", cut", ", removed", ", ignored")
 }
 
 // TestCoreDecideCases runs the stores of generations that the tests of recovery make: a base with its end or without,
 // incomplete generations, a checkpoint that pairs with the base-end, that does not, or of an older generation; torn
-// tails, torn segments and gaps; with a reader's head at each record.
+// tails, torn segments and gaps.
 func TestCoreDecideCases(t *testing.T) {
 	base, _ := build(t, Options{}, 3)
 	part0 := appendBase(nil, 3, 0, []op{
@@ -622,49 +542,22 @@ func TestCoreDecideCases(t *testing.T) {
 		}},
 	}
 	clear(decideTally)
-	rng := rand.New(rand.NewPCG(51, 53))
 	t.Cleanup(func() {
 		logTally(t, "writer found, checkpoint stale", ", ignored", ", cut", ", removed", "writer corrupt: a valid record follows",
 			"writer corrupt: the header names first sequence", "writer corrupt: missing segment", "writer corrupt: no complete generation",
 			"writer corrupt: names generation", "writer corrupt: the log does not have", "writer corrupt: no records",
 			"writer corrupt: a commit before the end of the base", "writer corrupt: sequence", "writer corrupt: base part",
-			"writer corrupt: the base of generation", "writer corrupt: a base record after the end", "reader corrupt: the log does not match head",
-			"reader corrupt: names generation", ", base only", ", capped from the checkpoint")
+			"writer corrupt: the base of generation", "writer corrupt: a base record after the end")
 	})
 	t.Run("an empty store", func(t *testing.T) {
 		empty, _ := build(t, Options{}, 0)
-		compareDecideAll(t, empty, rng, "an empty store")
+		compareDecideAll(t, empty, "an empty store")
 	})
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			fsys := copyFS(base)
 			c.make(fsys)
-			compareDecideAll(t, fsys, rng, c.name)
-			// A reader's head at each record of the newest generation that it names, in its segment.
-			for _, tail := range []int64{0, 8, 16, 100, 200} {
-				h := storeHead(fsys)
-				if h == nil {
-					continue
-				}
-				m := *h
-				m.end = segOff(max(int64(segHeaderSize), int64(m.end)-tail))
-				m.end &^= 7
-				compareDecide(t, fsys, &m, func(s segFile, off, end segOff) ([]byte, error) {
-					return readRange(fsys, s.name, off, end, true)
-				}, c.name+", a head that ends earlier")
-			}
-			// The heads of the generations and the segments around the store's: older, newer or not there.
-			if h := storeHead(fsys); h != nil {
-				for _, g := range []genNum{1, 2, 3} {
-					for _, n := range []segNum{1, 2, 3, 4} {
-						m := *h
-						m.gen, m.seg = g, n
-						compareDecide(t, fsys, &m, func(s segFile, off, end segOff) ([]byte, error) {
-							return readRange(fsys, s.name, off, end, true)
-						}, fmt.Sprintf("%s, a head of generation %d, segment %d", c.name, g, n))
-					}
-				}
-			}
+			compareDecideAll(t, fsys, c.name)
 		})
 	}
 }

@@ -475,8 +475,8 @@ func isRefusal(err error, removed string) bool {
 
 // FuzzOpen damages one file of a store and opens it. Open must not panic. It refuses the store with a CorruptError or
 // a VersionError (or names a missing file of the layout) and changes no file, or opens it with the tables and the
-// objects after one of its commits; then a reader sees the same, the store opens again the same way, and, if Verify
-// passes, the events and the data of the objects are those of that commit too.
+// objects after one of its commits; then the store opens again the same way, and, if Verify passes, the events and
+// the data of the objects are those of that commit too.
 func FuzzOpen(f *testing.F) {
 	for i := range uint8(32) {
 		f.Add(i, i, uint8(0), uint32(70), []byte{0xff})
@@ -515,18 +515,12 @@ func FuzzOpen(f *testing.F) {
 			setFile(t, fsys, name, b)
 		}
 		before := fileMap(fsys)
-		forReader := copyFS(fsys)
 		db, err := Open(fsys, fuzzOptions)
 		if err != nil {
 			if !isRefusal(err, removed) || !damaged {
 				t.Fatalf("Open: %v (%T), the file is damaged: %v", err, err, damaged)
 			}
 			checkFilesUnchanged(t, fsys, before)
-			if rd, err := OpenReader(forReader, Options{}); err == nil {
-				_ = rd.Close()
-			} else if !isRefusal(err, removed) {
-				t.Fatalf("OpenReader: %v (%T)", err, err)
-			}
 			return
 		}
 		info := db.Recovery()
@@ -537,14 +531,6 @@ func FuzzOpen(f *testing.F) {
 		if got := inMemory(t, db); got != want {
 			t.Fatalf("after %s was damaged, the state at the sequence %d is\n%s\nwant\n%s", name, info.Seq, got, want)
 		}
-		rd, err := OpenReader(forReader, Options{})
-		if err != nil {
-			t.Fatalf("OpenReader: %v", err)
-		}
-		if got := inMemory(t, rd); got != want {
-			t.Fatalf("the reader sees\n%s\nwant\n%s", got, want)
-		}
-		closeDB(t, rd)
 		// Open does not check the records before that of a checkpoint, nor the files of the objects: Verify does.
 		if err := db.Verify(context.Background()); err == nil {
 			if got, err := events(db); err != nil || got != base.events[info.Seq] {

@@ -13,7 +13,7 @@ type Maintenance struct {
 }
 
 // Maintain waits, until ctx ends, for the other processes that have the store in fsys open to close it, and keeps
-// those that open it from then on out: Open and OpenReader fail at once while it runs. Then it opens the store as its
+// those that open it from then on out: Open fails at once while it runs. Then it opens the store as its
 // writer, with o, calls f, and closes it; f must not use the Maintenance after it returns.
 func Maintain(ctx context.Context, fsys vfs.FS, o Options, f func(*Maintenance) error) error {
 	if err := o.fill(); err != nil {

@@ -821,25 +821,16 @@ func TestStampedStore(t *testing.T) {
 				if c.noCheckpoint {
 					dropCheckpoint(t, store)
 				}
-				open := func(fsys *simfs.FS) *DB {
-					rd, err := OpenReader(fsys, Options{})
-					if err != nil {
-						t.Fatal(err)
-					}
-					t.Cleanup(func() { _ = rd.Close() })
-					return rd
-				}
-				alone := open(copyFS(store))
+				alone := reopen(t, copyFS(store), fuzzOptions)
 				again := reopen(t, store, fuzzOptions)
-				beside := open(store) // reads only what the head of the writer names
-				for what, got := range map[string]*DB{"writer": again, "reader": alone, "reader beside the writer": beside} {
+				for what, got := range map[string]*DB{"writer": again, "writer of a copy": alone} {
 					if s := inMemory(t, got); s != want {
 						t.Errorf("%s after Open:\n%s\nwant\n%s", what, s, want)
 					}
 				}
-				if got := []uint32{again.seg.version, alone.rd.tail.version, beside.rd.tail.version}; slices.Max(got) != c.version ||
+				if got := []uint32{again.seg.version, alone.seg.version}; slices.Max(got) != c.version ||
 					slices.Min(got) != c.version {
-					t.Errorf("the last segment has the version %v for the writer and the readers, want %d", got, c.version)
+					t.Errorf("the last segment has the version %v for the writers, want %d", got, c.version)
 				}
 			})
 		}
@@ -871,7 +862,7 @@ func writersWriteTheVersion(t *testing.T, e engine) {
 				t.Fatal(err)
 			}
 			backup := simfs.New("/backup")
-			if _, err := Backup(context.Background(), fsys, backup, nil); err != nil {
+			if _, err := db.Backup(context.Background(), backup, nil); err != nil {
 				t.Fatal(err)
 			}
 			want := inMemory(t, db)

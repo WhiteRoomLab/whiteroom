@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
@@ -441,4 +442,74 @@ func fileVersion(t *testing.T, fsys vfs.FS, name string) uint32 {
 		t.Fatalf("%s has no header of the engine", name)
 	}
 	return binary.LittleEndian.Uint32(b[8:])
+}
+
+// lockFile locks name in mode, as another process does, until the test ends or the returned function is called.
+func lockFile(t *testing.T, fsys vfs.FS, name string, mode vfs.LockMode) func() {
+	t.Helper()
+	unlock, err := fsys.Lock(name, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			if err := unlock(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// appendRaw writes b at the end of the file name and does not sync it, as a writer that was killed leaves a write.
+func appendRaw(t *testing.T, fsys vfs.FS, name string, b []byte) {
+	t.Helper()
+	f, err := fsys.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt(b, fileSize(t, fsys, name)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// headFile returns the content of head with s in both slots, the later with the larger counter.
+func headFile(s headSlot) []byte {
+	s0, s1 := s, s
+	s0.counter, s1.counter = 100, 101
+	return appendHeadSlot(appendHeadSlot(nil, s0), s1)
+}
+
+func checkDump(t *testing.T, db *DB, want string) {
+	t.Helper()
+	if got := dump(t, db); got != want {
+		t.Errorf("dump:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// backupOf opens the store in src as its writer, which recovers it and writes head, and backs it up to dst as the
+// daemon does; between, if not nil, gets the position. Callers that need src unchanged pass a copy.
+func backupOf(ctx context.Context, src, dst vfs.FS, between func(Position) error) (Position, error) {
+	db, err := Open(src, Options{})
+	if err != nil {
+		return Position{}, err
+	}
+	p, err := db.Backup(ctx, dst, func(p Position, _ *Tx) error {
+		if between == nil {
+			return nil
+		}
+		return between(p)
+	})
+	if cerr := db.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return Position{}, err
+	}
+	return p, nil
 }

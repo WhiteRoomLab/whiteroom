@@ -19,7 +19,7 @@ import (
 
 // The Go engine and the engine that runs on the core open the stores that the other has written, and go on with them.
 // Each store is a scene: one engine writes it, or damages what it has written. Then two runs open it, one with each
-// engine, and make the same steps (crossRun): a reader on a copy; the writer; its Update, Checkpoint and Compact; Close;
+// engine, and make the same steps (crossRun): a writer on a copy; the writer; its Update, Checkpoint and Compact; Close;
 // and the other engine opens the result, checks that it has the state that the first one closed, goes on with it in turn,
 // and the first one opens that. The runs must have the same errors, recovery, state, counts, counted operations and
 // files.
@@ -92,22 +92,22 @@ func crossRun(first, second engine, st *crossStats) func(tr *tracker, o Options)
 		ctx := context.Background()
 		var texts []string
 		add := func(format string, args ...any) { texts = append(texts, fmt.Sprintf(format, args...)) }
-		reader := func(label string, want string) {
-			ro := Options{}
-			ro.impl = o.impl
-			rd, err := OpenReader(copyFS(tr.fsys), ro)
+		copied := func(label string, want string) {
+			co := Options{}
+			co.impl = o.impl
+			cp, err := Open(copyFS(tr.fsys), co)
 			if err != nil {
-				add("%s: OpenReader: %s", label, errText(err))
+				add("%s: Open of a copy: %s", label, errText(err))
 				return
 			}
-			defer func() { _ = rd.Close() }()
-			got, err := observe(rd)
-			add("%s: the reader sees\n%s\n%v", label, got, err)
+			defer func() { _ = cp.Close() }()
+			got, err := observe(cp)
+			add("%s: a copy has\n%s\n%v", label, got, err)
 			if want != "" {
-				add("%s: the reader sees the state of the Close: %v", label, got == want)
+				add("%s: a copy has the state of the Close: %v", label, got == want)
 			}
 		}
-		reader("before", "")
+		copied("before", "")
 		var closed string // the state that the last Close left
 		for round, e := range []engine{first, second, first} {
 			label := fmt.Sprintf("round %d", round)
@@ -155,7 +155,7 @@ func crossRun(first, second engine, st *crossStats) func(tr *tracker, o Options)
 			}
 			closed = state
 			add("%s: Close: ok\nfiles %x", label, sha256.Sum256(fileBytes(tr.fsys)))
-			reader(label+" after Close", closed)
+			copied(label+" after Close", closed)
 		}
 		return texts
 	}
@@ -190,7 +190,7 @@ func (c *crossCompare) scene(t *testing.T, s *crossScene) {
 	}
 	for _, text := range byGo[0].steps {
 		if strings.Contains(text, "the state of the Close of the other engine: false") ||
-			strings.Contains(text, "the reader sees the state of the Close: false") {
+			strings.Contains(text, "a copy has the state of the Close: false") {
 			t.Fatalf("%s %q, written by the %s engine: an engine does not find the state that the other has closed\n%s", s.kind,
 				s.name, s.writer, text)
 		}

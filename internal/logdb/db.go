@@ -17,7 +17,7 @@ type Options struct {
 	Placement    Placement     // of the data of new objects
 	Threshold    int           // Hybrid: the size from which objects go in files; 0: 64 KiB
 	SegmentBytes int64         // a record that would take a segment past it goes in a new one, unless it is the first; 0: 64 MiB
-	WriterWait   time.Duration // how long Open waits for lock/writer, which readers hold briefly; 0: 2 s
+	WriterWait   time.Duration // how long Open waits for lock/writer, which the writer that runs holds; 0: 2 s
 	// CheckpointBytes is how much the log grows before an Update starts a checkpoint; 0: 64 MiB; negative: only
 	// Checkpoint and Close write them.
 	CheckpointBytes int64
@@ -77,7 +77,7 @@ type RecoveryInfo struct {
 	IgnoredGenerations []uint64 // newer than Generation and incomplete, as a crash during a compaction leaves them
 }
 
-// DB is a store of the engine, opened by its writer, or by a reader in another process. Its methods may be called
+// DB is a store of the engine, opened by its writer. Its methods may be called
 // concurrently.
 type DB struct {
 	fsys       vfs.FS
@@ -88,7 +88,6 @@ type DB struct {
 	info       RecoveryInfo
 	headErrors atomic.Int64
 	handles    *handles
-	rd         *reader     // of OpenReader, or nil
 	using      *impl       // nil for a DB that open does not build
 	codec      codec       // of the impl that the DB runs
 	drv        writeDriver // nil: the Go driver, as for a DB that open does not build
@@ -241,9 +240,6 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 // if the last one does not have the state, and writes and syncs head. Then View and Update fail; the Views that run go
 // on until they end.
 func (db *DB) Close() error {
-	if db.rd != nil {
-		return db.rd.close(db)
-	}
 	db.sem <- struct{}{}
 	defer func() { <-db.sem }()
 	if db.closed.Load() {

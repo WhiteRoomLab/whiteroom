@@ -60,7 +60,7 @@ func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error
 		return err
 	}
 	fsys := in.fsys
-	r, err := in.im.decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+	r, err := in.im.decide(fsys, func(s segFile, off, end segOff) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
