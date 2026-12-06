@@ -274,6 +274,161 @@ func TestDriverNamedOnce(t *testing.T) {
 	}
 }
 
+// overlapNames are the functions and types of the Go engine that overlap the core, which the impl routes.
+var overlapNames = []string{
+	"decide", "readCheckpoint", "scanGeneration", "checkpointFit", "parseSegHeader", "appendSegHeader", "parseFrame",
+	"appendFrame", "parseBody", "appendCommit", "appendBase", "appendBaseEnd", "parseHead", "appendHeadSlot",
+	"parseObjHeader", "appendObjHeader", "parseCheckpoint", "appendCkpHeader", "writeCheckpointBody",
+	"goDriver", "goCodec", "goImpl",
+}
+
+// overlapAllowed lists, by file and function, the places of the production files of both builds that may name the Go
+// functions and types of overlapNames. The methods of goCodec only forward to them.
+func overlapAllowed() map[string][]string {
+	return map[string][]string{
+		// The Go impl, and the places that pick or build on it.
+		"impl.go:goImpl":           {"decide", "goCodec", "goDriver", "readCheckpoint", "scanGeneration"},
+		"impl.go:goCodec.*":        overlapNames[:19],
+		"impl_go.go:defaultImpl":   {"goImpl"},
+		"impl_core.go:coreImpl":    {"goDriver"},
+		"core_write.go:coreDriver": {"goDriver"},
+		"driver.go:DB.writer":      {"goDriver"},
+		// The Go implementations among themselves.
+		"checkpoint.go:readCheckpoint":       {"parseCheckpoint"},
+		"recover.go:decide":                  {"readCheckpoint"},
+		"recover.go:checkFirstSegment":       {"parseSegHeader"},
+		"recover.go:recovery.fromCheckpoint": {"goCodec"},
+		"recover.go:scan.segment":            {"parseBody", "parseFrame", "parseSegHeader"},
+		"recover.go:findRecord":              {"parseFrame"},
+		"salvage.go:scanGeneration":          {"checkpointFit"},
+		"salvage.go:decodeHeader":            {"parseSegHeader"},
+		"salvage.go:readFrame":               {"goCodec"},
+		// The refresh of a reader, which stays Go.
+		"reader.go:reader.toHead":    {"goCodec"},
+		"reader.go:reader.emptyTail": {"parseSegHeader"},
+	}
+}
+
+// TestOverlapOnlyThroughImpl parses the files of the package that are not tests, of both builds: the Go functions that
+// overlap the core are named only where the Go impl is made, in the Go implementations among themselves and in the
+// reader's refresh, which stays Go. Everything else goes through the impl, so that a build with the core cannot run the
+// Go code by mistake.
+func TestOverlapOnlyThroughImpl(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	found := map[string][]string{} // file:function to the names that it uses
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			where, roots := name+":", []ast.Node{}
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				where += d.Name.Name
+				if d.Recv != nil {
+					typ := d.Recv.List[0].Type
+					if star, ok := typ.(*ast.StarExpr); ok {
+						typ = star.X
+					}
+					if id, ok := typ.(*ast.Ident); ok {
+						where = name + ":" + id.Name + "." + d.Name.Name
+					}
+				}
+				roots = append(roots, d.Type)
+				if d.Body != nil {
+					roots = append(roots, d.Body)
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.ValueSpec:
+						where = name + ":" + s.Names[0].Name
+						if s.Type != nil {
+							roots = append(roots, s.Type)
+						}
+						for _, v := range s.Values {
+							roots = append(roots, v)
+						}
+					case *ast.TypeSpec:
+						where = name + ":" + s.Name.Name
+						roots = append(roots, s.Type)
+					}
+				}
+			}
+			use := func(id *ast.Ident) {
+				if slices.Contains(overlapNames, id.Name) {
+					found[where] = append(found[where], id.Name)
+				}
+			}
+			var walk func(n ast.Node) bool
+			walk = func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.Field:
+					// The names of fields and of methods of an interface are not uses.
+					ast.Inspect(n.Type, walk)
+					return false
+				case *ast.KeyValueExpr:
+					// A key is a field name, not a use.
+					if _, ok := n.Key.(*ast.Ident); ok {
+						ast.Inspect(n.Value, walk)
+						return false
+					}
+				case *ast.SelectorExpr:
+					// A method or a field after the dot goes through its value, except the embedded Go driver.
+					ast.Inspect(n.X, walk)
+					if n.Sel.Name == "goDriver" {
+						use(n.Sel)
+					}
+					return false
+				case *ast.Ident:
+					use(n)
+				}
+				return true
+			}
+			for _, root := range roots {
+				ast.Inspect(root, walk)
+			}
+		}
+	}
+	allowed := overlapAllowed()
+	for where, used := range found {
+		slices.Sort(used)
+		used = slices.Compact(used)
+		found[where] = used
+		want, ok := allowed[where]
+		if !ok && strings.HasPrefix(where, "impl.go:goCodec.") {
+			want, ok = allowed["impl.go:goCodec.*"], true
+		}
+		for _, u := range used {
+			if !ok || !slices.Contains(want, u) {
+				t.Errorf("%s names %s, which only the Go impl may: go through the impl", where, u)
+			}
+		}
+	}
+	for where, want := range allowed {
+		if strings.HasSuffix(where, ".*") {
+			continue
+		}
+		for _, w := range want {
+			if !slices.Contains(found[where], w) {
+				t.Errorf("%s does not name %s: take it off the list", where, w)
+			}
+		}
+	}
+}
+
 // TestCheckpointStopsAfterFailedSync stops a store by a failed sync of the record of an Update while an automatic
 // checkpoint, which runs beside the Updates, waits at a hook point: the checkpoint does no operation after the failure
 // and returns the error that stopped the store, and what it has left is what CollectGarbage removes after a restart.
