@@ -115,12 +115,6 @@ jobs:
       - name: test the binding
         run: nix develop .#core -c go test -race -count=1 -tags whiteroom_core ./internal/logdb/core
 
-      - name: bench the CRC (temporary)
-        run: |
-          grep -m1 -i 'model name\|CPU part' /proc/cpuinfo || true
-          grep -m1 Features /proc/cpuinfo || true
-          nix develop .#core -c go test -run '^$' -bench 'CRC' -benchtime=1s -count=3 -tags whiteroom_core ./internal/logdb/core
-
   # The same steps as core-tests, run on aarch64 (docs 9.4).
   core-tests-arm64:
     runs-on: ubuntu-24.04-arm
