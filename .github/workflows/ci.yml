@@ -93,6 +93,11 @@ jobs:
           ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
           ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
 
+      - name: daemon engine
+        run: >-
+          nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
+          && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
+
   prove:
     runs-on: ubuntu-latest
     steps:

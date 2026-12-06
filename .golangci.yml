@@ -86,7 +86,7 @@ linters:
             - "!**/internal/logdb/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-              desc: 核を import してよいのは、エンジンの本番のコード（internal/logdb の、タグ whiteroom_core のファイル）と、internal/logdb のテストだけ。ほかは、エンジンを通す（3.6）
+              desc: 核は、エンジンの本番のコード（internal/logdb の、タグ whiteroom_core のファイル）が、タグ whiteroom_core のビルドで使う（#112 で、エンジンを核に差し替えた）。import してよいのは、そのファイルと、internal/logdb のテストだけで、ほかは、エンジンを通す（3.6）
         to-dmlog:
           list-mode: lax
           files:

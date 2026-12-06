@@ -18,6 +18,10 @@ type impl struct {
 	scanGeneration func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error)
 }
 
+// Engine returns the name of the engine that a DB opened in this build runs: "core" in a build with the tag whiteroom_core
+// for linux with cgo, "go" otherwise.
+func Engine() string { return defaultImpl().name }
+
 var goImpl = &impl{
 	codec: goCodec{}, name: "go", newDriver: func(db *DB) writeDriver { return goDriver{db} }, decide: decide,
 	readCheckpoint: readCheckpoint, scanGeneration: scanGeneration,

@@ -25,6 +25,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 const waitLimit = 20 * time.Second
@@ -137,7 +138,7 @@ func (s *daemon) tick() {
 
 // startLine is what serve says when it serves, for the user uid.
 func (d dirs) startLine(uid int) string {
-	return fmt.Sprintf("serving the data directory %s on the sockets in %s (writer: user %d)\n", d.data, d.socks, uid)
+	return fmt.Sprintf("serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", d.data, d.socks, uid, logdb.Engine())
 }
 
 func openClient(t testing.TB, socks string, role dbwire.Role, o dbclient.Options) *dbclient.Client {

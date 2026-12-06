@@ -303,7 +303,7 @@ func runServe(ctx context.Context, args []string, e env) int {
 		Options: dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}, Limits: s.limits, Logf: logger.Printf},
 		Heads:   e.stderr, Ticks: e.ticks,
 		Ready: func() {
-			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d)\n", s.data, s.db, s.writerUID)
+			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", s.data, s.db, s.writerUID, logdb.Engine())
 		},
 	})
 	if err != nil {

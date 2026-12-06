@@ -138,6 +138,9 @@ func buildExecutables(t *testing.T, dir, tmp string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	args := []string{"build", "-o", dir + string(filepath.Separator)}
+	if coreBuildTag != "" {
+		args = append(args, "-tags", coreBuildTag)
+	}
 	if raceBuild {
 		args = append(args, "-race")
 	}
@@ -280,7 +283,7 @@ func TestProcesses(t *testing.T) {
 		t.Errorf("whiteroom-db init printed %q, want %q", stdout, want)
 	}
 	daemon := startProc(t, "whiteroom-db", whiteroomDB, procTmp, nil, "serve", "-config", cfg)
-	if line := daemon.firstLine(t); !strings.HasPrefix(line, "serving the data directory "+data+" on the sockets in "+run+" (writer: user ") {
+	if line := daemon.firstLine(t); !strings.HasPrefix(line, "serving the data directory "+data+" on the sockets in "+run+" (writer: user ") || !strings.HasSuffix(line, "; engine: "+daemonEngine+")\n") {
 		t.Fatalf("whiteroom-db serve printed %q first", line)
 	}
 
@@ -334,7 +337,7 @@ func TestProcesses(t *testing.T) {
 		t.Errorf("whiteroom-db check on the copy printed %q, and on stderr %q, want %q", stdout, stderr, want)
 	}
 	second := startProc(t, "whiteroom-db", whiteroomDB, procTmp, nil, "serve", "-config", cfg, "-data", copyDir, "-db", run2)
-	if line := second.firstLine(t); !strings.HasPrefix(line, "serving the data directory "+copyDir+" on the sockets in "+run2+" (") {
+	if line := second.firstLine(t); !strings.HasPrefix(line, "serving the data directory "+copyDir+" on the sockets in "+run2+" (") || !strings.HasSuffix(line, "; engine: "+daemonEngine+")\n") {
 		t.Fatalf("the second whiteroom-db serve printed %q first", line)
 	}
 	stdout, stderr = command("whiteroom", whiteroom, strings.NewReader(printed), "doctor", "-config", cfg, "-db", run2, "-heads", "-")

@@ -299,13 +299,13 @@ func TestUsage(t *testing.T) {
 		code           int
 		stdout, stderr string
 	}{
-		{nil, 2, "", usage},
+		{nil, 2, "", usageText()},
 		{[]string{"nope"}, 2, "", unknown},
 		{[]string{"x"}, 2, "", "whiteroom-db: unknown command \"x\"\nRun \"whiteroom-db help\" for usage.\n"},
-		{[]string{"help"}, 0, usage, ""},
-		{[]string{"-h"}, 0, usage, ""},
-		{[]string{"-help"}, 0, usage, ""},
-		{[]string{"--help"}, 0, usage, ""},
+		{[]string{"help"}, 0, usageText(), ""},
+		{[]string{"-h"}, 0, usageText(), ""},
+		{[]string{"-help"}, 0, usageText(), ""},
+		{[]string{"--help"}, 0, usageText(), ""},
 		{[]string{"serve", "-x"}, 2, "", "flag provided but not defined: -x\n" + help["serve"]},
 		{[]string{"serve", "-max-readers", "x"}, 2, "", "invalid value \"x\" for flag -max-readers: parse error\n" + help["serve"]},
 		{[]string{"serve", "-stall", "x"}, 2, "", "invalid value \"x\" for flag -stall: parse error\n" + help["serve"]},
