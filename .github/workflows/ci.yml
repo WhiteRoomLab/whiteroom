@@ -98,6 +98,52 @@ jobs:
           nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
           && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
 
+  # The same steps as core, run on aarch64 (docs 9.4).
+  core-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: build
+        run: nix develop .#core -c sh internal/logdb/core/build.sh
+
+      - name: vet
+        run: nix develop .#core -c go vet -tags whiteroom_core ./...
+
+      - name: test the binding
+        run: nix develop .#core -c go test -race -count=1 -tags whiteroom_core ./internal/logdb/core
+
+      # Temporary: measured once, removed with the docs change.
+      - name: crc speed (temporary)
+        run: |
+          grep -m1 -E 'model name|Model name|CPU part' /proc/cpuinfo || true
+          lscpu | grep -E 'Model name|Vendor' || true
+          nix develop .#core -c go test -run '^$' -bench 'CRC(64K|1M)$' -benchtime 1s -count 3 -tags whiteroom_core ./internal/logdb/core
+
+  # The same steps as core-tests, run on aarch64 (docs 9.4).
+  core-tests-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: build
+        run: nix develop .#core -c sh internal/logdb/core/build.sh
+
+      - name: test
+        run: >-
+          nix develop .#core -c go test -race -count=1 -timeout 20m -tags whiteroom_core
+          ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
+          ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
+
+      - name: daemon engine
+        run: >-
+          nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
+          && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
+
   prove:
     runs-on: ubuntu-latest
     steps:
