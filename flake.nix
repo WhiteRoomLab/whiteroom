@@ -65,7 +65,7 @@
 
       packages =
         let
-          # The release (docs 9.2): `nix build .#release` is the archive, `nix build .#release-smoke` runs its executables.
+          # The release (docs 9.4): `nix build .#release` is the archive, `nix build .#release-smoke` runs its executables.
           releaseOf =
             pkgs:
             import ./release/release.nix {
@@ -80,7 +80,7 @@
                 ];
               };
               version = lib.trim (builtins.readFile ./release/VERSION);
-              rev = self.rev or self.dirtyRev or "dirty";
+              rev = self.rev or self.dirtyRev or "unknown";
               lastModified = self.lastModified or 1;
             };
         in

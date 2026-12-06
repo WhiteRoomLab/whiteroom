@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"runtime/debug"
 )
@@ -29,8 +31,12 @@ func vcsRevision() string {
 	if !ok {
 		return ""
 	}
+	return revision(info.Settings)
+}
+
+func revision(settings []debug.BuildSetting) string {
 	rev, dirty := "", false
-	for _, s := range info.Settings {
+	for _, s := range settings {
 		switch s.Key {
 		case "vcs.revision":
 			rev = s.Value
@@ -44,10 +50,26 @@ func vcsRevision() string {
 	return rev
 }
 
+const versionUsage = `Usage: whiteroom version
+
+Print the version and the commit of this build.
+`
+
 func runVersion(args []string, e env) int {
-	if len(args) > 0 {
-		printf(e.stderr, "whiteroom version: unexpected argument %q: the command takes no arguments\n", args[0])
+	flags := flag.NewFlagSet("whiteroom version", flag.ContinueOnError)
+	flags.SetOutput(e.stderr)
+	flags.Usage = func() {
+		printf(flags.Output(), "%s", versionUsage)
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
+	}
+	if flags.NArg() > 0 {
+		return usageError(flags, "unexpected argument %q: the command takes no arguments", flags.Arg(0))
 	}
 	printf(e.stdout, "%s\n", versionLine())
 	return 0

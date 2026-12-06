@@ -1,4 +1,4 @@
-# The release of whiteroom (docs 9.2): static executables, and the archive of them with the license and the notices.
+# The release of whiteroom (docs 9.4): static executables, and the archive of them with the license and the notices.
 # flake.nix makes the four packages of it for x86_64-linux and aarch64-linux; a build of one system is on that system:
 #
 #	nix build .#release         whiteroom-VERSION-linux-ARCH.tar.gz
@@ -57,11 +57,19 @@ let
       export PATH="$PATH:${pkgs.gnat15Packages.gnat}/bin"
       sh internal/logdb/core/build.sh
       CC=${muslCC} go build -trimpath -tags 'whiteroom_core osusergo netgo' \
-        -ldflags '-linkmode external -extldflags -static ${versionFlags}' -o whiteroom-db ./cmd/whiteroom-db
-      if readelf -lW whiteroom-db | grep -q INTERP; then
+        -ldflags '-linkmode external -extldflags "-static -Wl,-z,stack-size=8388608" ${versionFlags}' \
+        -o whiteroom-db ./cmd/whiteroom-db
+      readelf -lW whiteroom-db >ph
+      readelf -d whiteroom-db >dyn 2>&1 || true
+      if grep -q INTERP ph || ! grep -q "There is no dynamic section" dyn; then
         echo "whiteroom-db is not static" >&2
         exit 1
       fi
+      # musl takes the stack of its threads from the memsz of PT_GNU_STACK (its default is 128 KiB): 8 MiB, as in glibc.
+      awk '$1 == "GNU_STACK" && $6 == "0x800000" { ok = 1 } END { exit !ok }' ph || {
+        echo "the stack of whiteroom-db is not 8 MiB" >&2
+        exit 1
+      }
       test "$(./whiteroom-db help | head -n 1)" = "engine: core"
       test "$(./whiteroom-db version)" = ${lib.escapeShellArg versionLine.whiteroom-db}
       runHook postBuild
@@ -88,7 +96,9 @@ let
       runHook preBuild
       export HOME=$TMPDIR
       go build -trimpath -ldflags '${versionFlags}' -o whiteroom ./cmd/whiteroom
-      if readelf -lW whiteroom | grep -q INTERP; then
+      readelf -lW whiteroom >ph
+      readelf -d whiteroom >dyn 2>&1 || true
+      if grep -q INTERP ph || ! grep -q "There is no dynamic section" dyn; then
         echo "whiteroom is not static" >&2
         exit 1
       fi
@@ -141,20 +151,23 @@ let
         sed -e 's/@VERSION@/${version}/' -e 's/@GO_VERSION@/${go.version}/' \
           -e 's/@MUSL_VERSION@/${musl.musl.version}/' -e 's/@GCC_VERSION@/${gcc.version}/' \
           ${./THIRD_PARTY_NOTICES.in} >notices
+        # The text of each section is not empty and has its sentinel before it is added, and the heading is in the notices.
         ${lib.concatMapStrings (s: ''
+          ${s.text} >section
+          test -s section || { echo ${lib.escapeShellArg "the text of ${s.title} is empty"} >&2; exit 1; }
+          grep -qF ${lib.escapeShellArg s.sentinel} section || {
+            echo ${lib.escapeShellArg "the text of ${s.title} has not its sentinel"} >&2
+            exit 1
+          }
           {
             echo
             echo ================================================================================
             echo ${lib.escapeShellArg s.title}
             echo ================================================================================
             echo
-            ${s.text}
+            cat section
           } >>notices
-        '') sections}
-        # Each section has its heading, and its text, which is not empty.
-        ${lib.concatMapStrings (s: ''
           grep -qxF ${lib.escapeShellArg s.title} notices
-          grep -qF ${lib.escapeShellArg s.sentinel} notices
         '') sections}
         grep -q "@[A-Z_]\+@" notices && { echo "a placeholder is left in the notices" >&2; exit 1; }
         install -D notices $out/THIRD_PARTY_NOTICES
@@ -237,10 +250,12 @@ let
         EOF
         export TMPDIR=$work/tmp
 
-        $bin/whiteroom-db init -config config.yaml
+        # Each command that waits has a limit, and the output of the daemon is on the standard error if the test fails.
+        t="timeout 120"
+        $t $bin/whiteroom-db init -config config.yaml
         $bin/whiteroom-db serve -config config.yaml >serve.out 2>serve.err &
         daemon=$!
-        trap 'kill $daemon 2>/dev/null || true' EXIT
+        trap 'kill $daemon 2>/dev/null || true; for f in serve.err serve.out; do echo "== $f" >&2; cat $f >&2; done' EXIT
         for _ in $(seq 100); do
           [ -s serve.out ] && break
           kill -0 $daemon
@@ -251,15 +266,19 @@ let
 
         # The password is the first line of the standard input.
         echo 'violet kettle harbour lantern' |
-          $bin/whiteroom init -config config.yaml -login admin -name 'Site Admin' -email admin@example.com $work/site
+          $t $bin/whiteroom init -config config.yaml -login admin -name 'Site Admin' -email admin@example.com $work/site
 
         test "$($bin/whiteroom version)" = ${lib.escapeShellArg versionLine.whiteroom}
         test "$($bin/whiteroom-db version)" = ${lib.escapeShellArg versionLine.whiteroom-db}
 
+        # wait is a builtin, which timeout cannot run: a watchdog kills a daemon that does not stop.
         kill -TERM $daemon
+        { sleep 120; kill -KILL $daemon 2>/dev/null; } &
+        watchdog=$!
         wait $daemon
+        kill $watchdog 2>/dev/null || true
         trap - EXIT
-        $bin/whiteroom-db check -data $work/data
+        $t $bin/whiteroom-db check -data $work/data
 
         mkdir $out
         cp serve.out $out/

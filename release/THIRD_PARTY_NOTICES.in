@@ -7,6 +7,7 @@ line of its name between two lines of equals signs.
   Go @GO_VERSION@
       In: whiteroom, whiteroom-db.
       The standard library and the runtime of Go, compiled into both executables (BSD-3-Clause).
+      whiteroom also has the time zone data of Go (time/tzdata), which is the IANA time zone database (public domain).
   Unicode Character Database
       In: whiteroom.
       The tables of internal/nfc, derived from the Unicode Character Database (Unicode License v3).

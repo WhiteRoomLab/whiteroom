@@ -7,21 +7,31 @@ on:
 permissions:
   contents: read
 
+# The actions are pinned to the commit of their version: this workflow publishes, and a moved tag would run in it.
 jobs:
   build:
     strategy:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
       - name: tag matches release/VERSION
         env:
           TAG: ${{ github.ref_name }}
         run: test "$TAG" = "v$(cat release/VERSION)"
+
+      - name: tag commit is on main
+        env:
+          SHA: ${{ github.sha }}
+        run: git merge-base --is-ancestor "$SHA" origin/main
 
       - name: build and smoke test
         run: nix build -L .#release .#release-smoke
@@ -31,7 +41,7 @@ jobs:
           mkdir dist
           cp "$(nix build --no-link --print-out-paths .#release)"/*.tar.gz dist/
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.runner }}
           path: dist/*.tar.gz
@@ -41,22 +51,31 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
 
+      - name: archives are the two of this tag
+        env:
+          TAG: ${{ github.ref_name }}
+        working-directory: dist
+        run: |
+          printf '%s\n' "whiteroom-${TAG#v}-linux-amd64.tar.gz" "whiteroom-${TAG#v}-linux-arm64.tar.gz" >want
+          ls *.tar.gz | diff -u want -
+
       - name: checksums
         working-directory: dist
         run: sha256sum *.tar.gz > SHA256SUMS
 
-      - uses: actions/attest@v4
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
             dist/*.tar.gz
@@ -68,7 +87,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
-          notes="Verify the provenance: gh attestation verify <file> -R $REPO
+          notes="Verify the provenance: gh attestation verify <file> -R $REPO --signer-workflow $REPO/.github/workflows/release.yml --source-ref refs/tags/$TAG
           Verify the checksums: sha256sum -c SHA256SUMS --ignore-missing"
           gh release create "$TAG" --repo "$REPO" --draft --title "$TAG" --notes "$notes" \
             dist/*.tar.gz dist/SHA256SUMS

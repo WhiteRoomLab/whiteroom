@@ -31,8 +31,12 @@ func vcsRevision() string {
 	if !ok {
 		return ""
 	}
+	return revision(info.Settings)
+}
+
+func revision(settings []debug.BuildSetting) string {
 	rev, dirty := "", false
-	for _, s := range info.Settings {
+	for _, s := range settings {
 		switch s.Key {
 		case "vcs.revision":
 			rev = s.Value
@@ -46,10 +50,15 @@ func vcsRevision() string {
 	return rev
 }
 
+const versionUsage = `Usage: whiteroom-db version
+
+Print the version, the commit and the engine of this build.
+`
+
 func runVersion(args []string, e env) int {
-	if len(args) > 0 {
-		printf(e.stderr, "whiteroom-db version: unexpected argument %q: the command takes no arguments\n", args[0])
-		return 2
+	flags := newFlagSet("whiteroom-db version", versionUsage, e.stderr)
+	if code, ok := parse(flags, args); !ok {
+		return code
 	}
 	printf(e.stdout, "%s\n", versionLine())
 	return 0
