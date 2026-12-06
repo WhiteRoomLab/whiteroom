@@ -82,8 +82,8 @@ func cpuFlags(t testing.TB, names ...string) []bool {
 }
 
 // hwWord describes the feature word of crc_hw.c on this architecture: the bit that turns the hardware on (CPUID leaf 1
-// ECX SSE4.2 on amd64; HWCAP_CRC32 on arm64), the bit that adds the interleaved path (PCLMULQDQ; HWCAP_PMULL), and the
-// /proc/cpuinfo names of the two. On other architectures all are zero.
+// ECX SSE4.2 on amd64; HWCAP_CRC32 on arm64), the bit that adds the interleaved path (PCLMULQDQ; arm64 has none), and
+// the /proc/cpuinfo names of the two. On other architectures all are zero.
 type hwWord struct {
 	plain, wide         uint32
 	plainFlag, wideFlag string
@@ -94,7 +94,7 @@ func hwWordOf() hwWord {
 	case "amd64":
 		return hwWord{1 << 20, 1 << 1, "sse4_2", "pclmulqdq"}
 	case "arm64":
-		return hwWord{1 << 7, 1 << 4, "crc32", "pmull"}
+		return hwWord{plain: 1 << 7, plainFlag: "crc32"}
 	}
 	return hwWord{}
 }
