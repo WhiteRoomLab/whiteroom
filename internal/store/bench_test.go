@@ -37,6 +37,7 @@ const (
 	envBenchDir    = "WHITEROOM_BENCH_DIR"    // where the data directories are made; os.TempDir() if it is empty
 	envBenchSmoke  = "WHITEROOM_BENCH_SMOKE"  // 1: the set smoke, once per backend
 	envBenchHelper = "WHITEROOM_BENCH_HELPER" // the job of TestBenchHelper, in JSON
+	envBenchLayers = "WHITEROOM_BENCH_LAYERS" // the backends to run, by name, separated by commas; all three if empty
 )
 
 const (
@@ -595,6 +596,18 @@ func TestBenchmarks(t *testing.T) {
 	if raceEnabled {
 		t.Fatal("the benchmarks need a test binary without -race")
 	}
+	if layers := os.Getenv(envBenchLayers); layers != "" {
+		all := benchBackends
+		t.Cleanup(func() { benchBackends = all })
+		benchBackends = nil
+		for _, name := range strings.Split(layers, ",") {
+			i := slices.IndexFunc(all, func(tb testBackend) bool { return tb.name == name })
+			if i < 0 {
+				t.Fatalf("%s names the unknown backend %q", envBenchLayers, name)
+			}
+			benchBackends = append(benchBackends, all[i])
+		}
+	}
 	sets, runs := benchSets, benchRuns
 	if os.Getenv(envBenchSmoke) == "1" {
 		sets, runs = []benchSet{benchSmoke}, 1
@@ -874,7 +887,7 @@ func benchEnvironment(t *testing.T, work string, runs int) *benchEnv {
 	if kb, err := strconv.ParseInt(memory, 10, 64); err == nil {
 		env.MemoryBytes = kb << 10
 	}
-	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOFLAGS"} {
+	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOFLAGS", envBenchLayers} {
 		env.Vars[name] = os.Getenv(name)
 	}
 	env.DiskModel = benchDiskModel(env.Mount.Device)
@@ -1173,6 +1186,9 @@ func benchMarkdown(env *benchEnv, runs int, tables []benchTable) string {
 	fmt.Fprintf(&b, ". %s, Linux %s, %s (%d CPUs), %s on %s (%s).\n", env.Go, env.Kernel, env.CPU, env.CPUs,
 		env.Mount.Type, env.Mount.Device, env.DiskModel)
 	b.WriteString("\n" + benchDaemonNote + "\n")
+	if layers := env.Vars[envBenchLayers]; layers != "" {
+		fmt.Fprintf(&b, "\nBackends: %s.\n", layers)
+	}
 	for _, table := range tables {
 		f := env.Sets[table.Set]
 		fmt.Fprintf(&b, "\n## %s\n\n%d documents, %d versions, %d revisions (%d of 64 KiB or more), %d events, "+
