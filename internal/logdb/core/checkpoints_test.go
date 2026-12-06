@@ -185,6 +185,35 @@ func TestCheckpointsGo(t *testing.T) {
 	}
 }
 
+// TestCkpCursorNextAllocs checks that a cursor that has begun a body takes no allocation to read it, in calls that
+// fill out and more calls than the cursor makes of the core at once.
+func TestCkpCursorNextAllocs(t *testing.T) {
+	body, elems := bigCheckpoint()
+	cur, _, f := BeginCheckpoint(body)
+	if f != nil {
+		t.Fatal(f)
+	}
+	start := cur.c
+	out := make([]CkpItem, 50)
+	got := 0
+	walk := func() {
+		cur.c, got = start, 0
+		for {
+			n, done, f := cur.Next(Params{3, 1 << 20}, 3, body, out)
+			if f != nil {
+				t.Fatal(f)
+			}
+			got += n
+			if done {
+				return
+			}
+		}
+	}
+	if allocs := testing.AllocsPerRun(20, walk); allocs != 0 || got != len(elems) {
+		t.Fatalf("%v allocations per walk of %d elements, want 0 of %d", allocs, got, len(elems))
+	}
+}
+
 func equalItems(a, b []CkpItem) bool {
 	for i := range a {
 		if a[i] != b[i] {

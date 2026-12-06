@@ -51,8 +51,16 @@ func ckpItemOf(i *C.wr_ckp_item) CkpItem {
 
 // CkpCursor walks the body of a checkpoint, which it was made for. It does not hold the body.
 type CkpCursor struct {
-	c C.wr_ckp_cursor
+	c     C.wr_ckp_cursor
+	cf    C.wr_failure
+	cp    C.wr_params
+	got   C.size_t
+	done  C.uint32_t
+	batch [CkpBatch]C.wr_ckp_item
 }
+
+// CkpBatch is how many elements one call of the core fills; the larger it is, the fewer cgo calls a body takes.
+const CkpBatch = 1024
 
 // BeginCheckpoint reads the numbers that start the body of a checkpoint, and returns the cursor for the rest.
 func BeginCheckpoint(body []byte) (*CkpCursor, CkpHead, *Failure) {
@@ -71,23 +79,20 @@ func BeginCheckpoint(body []byte) (*CkpCursor, CkpHead, *Failure) {
 // events are valid. seg is the segment of the header of the checkpoint; p.MaxBody bounds the size of an object in a
 // record. The failure is that of decodeCheckpoint, with the elements that come before it in out.
 func (c *CkpCursor) Next(p Params, seg uint64, body []byte, out []CkpItem) (n int, done bool, f *Failure) {
-	var batch [64]C.wr_ckp_item
-	var cf C.wr_failure
-	cp := cParams(p)
+	c.cp = cParams(p)
 	for n < len(out) && !done {
-		var got C.size_t
-		var d C.uint32_t
-		st := int(C.wr_ckp_next(bytesPtr(body), C.size_t(len(body)), C.uint64_t(seg), &cp, &c.c, &batch[0],
-			C.size_t(min(len(out)-n, len(batch))), &got, &d, &cf))
+		c.cf, c.got, c.done = C.wr_failure{}, 0, 0
+		st := int(C.wr_ckp_next(bytesPtr(body), C.size_t(len(body)), C.uint64_t(seg), &c.cp, &c.c, &c.batch[0],
+			C.size_t(min(len(out)-n, len(c.batch))), &c.got, &c.done, &c.cf))
 		if st < 0 {
 			panic("core: wr_ckp_next refused a valid call")
 		}
-		for i := range int(got) {
-			out[n+i] = ckpItemOf(&batch[i])
+		for i := range int(c.got) {
+			out[n+i] = ckpItemOf(&c.batch[i])
 		}
-		n += int(got)
-		done = d != 0
-		if fail := failureOf(st, &cf); fail != nil {
+		n += int(c.got)
+		done = c.done != 0
+		if fail := failureOf(st, &c.cf); fail != nil {
 			return n, false, fail
 		}
 	}

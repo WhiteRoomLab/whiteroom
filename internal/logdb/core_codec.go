@@ -62,7 +62,7 @@ func (coreCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {
 // bodyScratch is what a decoding of a record body uses, kept between records by a pool or by a scan.
 type bodyScratch struct {
 	cur core.OpsCursor
-	ops [64]core.Op
+	ops [core.OpsBatch]core.Op
 }
 
 var bodyScratchPool = sync.Pool{New: func() any { return new(bodyScratch) }}
@@ -83,9 +83,7 @@ func (coreCodec) parseBody(b []byte) (record, string) {
 	}
 	for s.cur.Left() > 0 {
 		n, f := s.cur.Next(b, s.ops[:])
-		for _, d := range s.ops[:n] {
-			rec.ops = append(rec.ops, coreOp(b, d))
-		}
+		rec.ops = appendCoreOps(b, rec.ops, s.ops[:n])
 		if f != nil {
 			return record{}, coreWhy(f, b)
 		}
