@@ -10,7 +10,7 @@ library project Core is
    package Compiler is
       for Default_Switches ("Ada") use
         ("-O2", "-gnatn", "-gnat2022", "-fPIC", "-gnatwa", "-gnatwe", "-gnatyy", "-gnatyM120");
-      --  The one C file is the hardware CRC (docs 3.6); no instruction-set switch here, the file turns SSE4.2 on for one function.
+      --  The one C file is the hardware CRC (docs 3.6); no instruction-set switch here, each function of the file turns on its own (target attributes).
       for Default_Switches ("C") use ("-O2", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werror");
    end Compiler;
 

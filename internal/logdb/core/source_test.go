@@ -103,7 +103,7 @@ func TestSource(t *testing.T) {
 	slices.Sort(off)
 	for _, f := range off {
 		if !slices.Contains(sparkOffFiles, f) {
-			t.Errorf("%s leaves SPARK: only the C layers and the tables do (sparkOffFiles)", f)
+			t.Errorf("%s leaves SPARK: only the C layers, Core.Checks and the body of Core.Crc.Hw do (sparkOffFiles)", f)
 		}
 	}
 	for _, f := range sparkOffFiles {
@@ -161,7 +161,7 @@ func TestCSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(gpr), "-msse") || strings.Contains(string(gpr), "-march") {
-		t.Error("core.gpr turns an instruction set on for the whole of the C code: only the one function may use SSE4.2")
+		t.Error("core.gpr turns an instruction set on for the whole of the C code: only the functions with a target attribute may use its instructions")
 	}
 }
 
