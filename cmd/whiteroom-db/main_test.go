@@ -8,10 +8,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 // syncBuffer is a buffer that several goroutines may write and read: the daemon writes the heads and its log lines
@@ -506,5 +509,62 @@ func TestInitConfig(t *testing.T) {
 	t.Chdir(work)
 	if code, _, stderr := runCmd(t, "init", "-data", "made"); code != 0 {
 		t.Errorf("init without -config in a directory with files named like config files = %d, with stderr %q", code, stderr)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	suffix := "; engine: " + logdb.Engine() + ")\n"
+	code, stdout, stderr := runCmd(t, "version")
+	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "whiteroom-db devel (commit ") || !strings.HasSuffix(stdout, suffix) ||
+		strings.Count(stdout, "\n") != 1 {
+		t.Errorf("whiteroom-db version = %d, with stdout %q and stderr %q", code, stdout, stderr)
+	}
+	oldVersion, oldCommit := version, commit
+	t.Cleanup(func() { version, commit = oldVersion, oldCommit })
+	version, commit = "v1.2.3", "abc123"
+	if _, stdout, _ := runCmd(t, "version"); stdout != "whiteroom-db v1.2.3 (commit abc123"+suffix {
+		t.Errorf("whiteroom-db version with -X values = %q", stdout)
+	}
+	code, stdout, stderr = runCmd(t, "version", "extra")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, `unexpected argument "extra"`) {
+		t.Errorf("whiteroom-db version extra = %d, with stdout %q and stderr %q, want 2", code, stdout, stderr)
+	}
+	code, stdout, stderr = runCmd(t, "version", "-h")
+	if code != 0 || stdout != "" || !strings.HasPrefix(stderr, versionUsage) {
+		t.Errorf("whiteroom-db version -h = %d, with stdout %q and stderr %q, want 0 and the usage on stderr", code, stdout, stderr)
+	}
+	if !strings.Contains(usage, "\n  whiteroom-db version\n") {
+		t.Errorf("the list of the commands has no whiteroom-db version:\n%s", usage)
+	}
+}
+
+func TestRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings []debug.BuildSetting
+		want     string
+	}{
+		{"revision only", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc123"}}, "abc123"},
+		{"modified", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc123"}, {Key: "vcs.modified", Value: "true"}}, "abc123-dirty"},
+		{"not modified", []debug.BuildSetting{{Key: "vcs.modified", Value: "false"}, {Key: "vcs.revision", Value: "abc123"}}, "abc123"},
+		{"nothing", nil, ""},
+		{"empty revision, no vcs", []debug.BuildSetting{{Key: "-compiler", Value: "gc"}, {Key: "vcs.revision", Value: ""}}, ""},
+		{"modified without revision", []debug.BuildSetting{{Key: "vcs.modified", Value: "true"}}, ""},
+	} {
+		if got := revision(tc.settings); got != tc.want {
+			t.Errorf("%s: revision = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestVersionLineUnknown(t *testing.T) {
+	if vcsRevision() != "" {
+		t.Skip("the test binary has a revision stamped")
+	}
+	old := commit
+	t.Cleanup(func() { commit = old })
+	commit = ""
+	if line := versionLine(); !strings.Contains(line, "(commit unknown") {
+		t.Errorf("versionLine without a commit and without a revision = %q, want the commit unknown", line)
 	}
 }

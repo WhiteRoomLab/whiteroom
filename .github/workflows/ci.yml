@@ -98,6 +98,45 @@ jobs:
           nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
           && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
 
+  # The same steps as core, run on aarch64 (docs 9.4).
+  core-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: build
+        run: nix develop .#core -c sh internal/logdb/core/build.sh
+
+      - name: vet
+        run: nix develop .#core -c go vet -tags whiteroom_core ./...
+
+      - name: test the binding
+        run: nix develop .#core -c go test -race -count=1 -tags whiteroom_core ./internal/logdb/core
+
+  # The same steps as core-tests, run on aarch64 (docs 9.4).
+  core-tests-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: build
+        run: nix develop .#core -c sh internal/logdb/core/build.sh
+
+      - name: test
+        run: >-
+          nix develop .#core -c go test -race -count=1 -timeout 20m -tags whiteroom_core
+          ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
+          ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
+
+      - name: daemon engine
+        run: >-
+          nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
+          && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
+
   prove:
     runs-on: ubuntu-latest
     steps:
@@ -108,3 +147,30 @@ jobs:
       # No cache: the whole proof runs from scratch here; local runs reprove only the units they change.
       - name: prove
         run: nix develop .#core -c gnatprove -j0 -P internal/logdb/core/ada/core.gpr
+
+  # Tries the release build and its smoke test on both architectures without publishing (release.yml publishes on tags).
+  release:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: build and smoke test
+        run: nix build -L .#release .#release-smoke
+
+      - name: collect
+        run: |
+          mkdir dist
+          cp "$(nix build --no-link --print-out-paths .#release)"/*.tar.gz dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.runner }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
