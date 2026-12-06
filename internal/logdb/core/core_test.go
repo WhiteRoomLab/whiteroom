@@ -51,10 +51,12 @@ func hwMin(t *testing.T) int {
 	return n
 }
 
-func hasSSE42(t *testing.T) bool {
+// cpuFlags says whether /proc/cpuinfo lists the flags; on other than amd64 none is true.
+func cpuFlags(t *testing.T, names ...string) []bool {
 	t.Helper()
+	has := make([]bool, len(names))
 	if runtime.GOARCH != "amd64" {
-		return false
+		return has
 	}
 	b, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
@@ -62,11 +64,23 @@ func hasSSE42(t *testing.T) bool {
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		if strings.HasPrefix(line, "flags") {
-			return slices.Contains(strings.Fields(line), "sse4_2")
+			fields := strings.Fields(line)
+			for i, name := range names {
+				has[i] = slices.Contains(fields, name)
+			}
+			break
 		}
 	}
-	return false
+	return has
 }
+
+func hasSSE42(t *testing.T) bool { return cpuFlags(t, "sse4_2")[0] }
+
+// The CPUID leaf 1 ECX bits that crc_hw.c asks for.
+const (
+	cpuidPCLMUL = 1 << 1
+	cpuidSSE42  = 1 << 20
+)
 
 func TestCRCCheckValue(t *testing.T) {
 	const want = 0xE3069283
@@ -133,6 +147,7 @@ func TestCRC(t *testing.T) {
 			t.Fatalf("continued %d and %d: %08x, want %08x", n[0], n[1], got, want)
 		}
 	}
+	checkHWPaths(t, r)
 	if st := crcSoftRaw(nil, 1, 0, new(uint32)); st != statusBadCall {
 		t.Errorf("software with NULL: status %d", st)
 	}
@@ -140,6 +155,98 @@ func TestCRC(t *testing.T) {
 		t.Error("hardware with a nil slice: used")
 	}
 }
+
+// checkHWPaths drives each hardware path of crc_hw.c, and every wrong bit, by the feature word (wr_crc32c_hw_with).
+// A path runs only if the CPU has what it uses; a word that names a bit the CPU lacks must not reach its instructions.
+func checkHWPaths(t *testing.T, r *rand.Rand) {
+	t.Helper()
+	flags := cpuFlags(t, "sse4_2", "pclmulqdq")
+	sse, clmul := flags[0], flags[1]
+	data := randBytes(r, 1<<20+32)
+	const sentinel = 0xdeadbeef
+	run := func(word uint32, b []byte, init uint32) (uint32, int) {
+		t.Helper()
+		var out uint32
+		path := crc32cHWWith(word, init, b, &out)
+		return out, path
+	}
+	if runtime.GOARCH != "amd64" {
+		for _, word := range []uint32{0, 1, cpuidSSE42, cpuidPCLMUL, cpuidSSE42 | cpuidPCLMUL, ^uint32(0)} {
+			if _, path := run(word, data[:64], 0); path != 0 {
+				t.Errorf("word %08x: path %d, want 0 (no hardware path on %s)", word, path, runtime.GOARCH)
+			}
+		}
+		if _, ok := crc32cHW(0, data[:64]); ok {
+			t.Errorf("wr_crc32c_hw used the hardware on %s", runtime.GOARCH)
+		}
+		return
+	}
+	// Without SSE4.2 in the word, nothing is done and nothing is written, whatever the other bits say.
+	for k := range 32 {
+		if k == 20 {
+			continue
+		}
+		for _, word := range []uint32{1 << k, ^uint32(0) &^ cpuidSSE42 &^ (1 << k)} {
+			out := uint32(sentinel)
+			if path := crc32cHWWith(word, 7, data[:64], &out); path != 0 || out != sentinel {
+				t.Errorf("word %08x: path %d, out %08x, want 0 and untouched", word, path, out)
+			}
+		}
+	}
+	if !sse {
+		return
+	}
+	want := func(b []byte, init uint32) uint32 { return crc32.Update(init, castagnoli, b) }
+	// SSE4.2 and any other bit but PCLMULQDQ: the one-stream path.
+	for k := range 32 {
+		if k == 20 || k == 1 {
+			continue
+		}
+		if got, path := run(cpuidSSE42|1<<k, data[:100], 5); path != 1 || got != want(data[:100], 5) {
+			t.Errorf("word %08x: path %d, crc %08x, want path 1 and %08x", cpuidSSE42|1<<k, path, got, want(data[:100], 5))
+		}
+	}
+	words := []struct {
+		word uint32
+		path int
+	}{{cpuidSSE42, 1}, {^uint32(0) &^ cpuidPCLMUL, 1}}
+	if clmul {
+		words = append(words, struct {
+			word uint32
+			path int
+		}{cpuidSSE42 | cpuidPCLMUL, 2}, struct {
+			word uint32
+			path int
+		}{^uint32(0), 2})
+	}
+	minLen := hwMin(t)
+	for _, w := range words {
+		for n := 1; n <= 3*3*hwBlock+17; n++ {
+			init := r.Uint32()
+			if got, path := run(w.word, data[:n], init); path != w.path || got != want(data[:n], init) {
+				t.Fatalf("word %08x, length %d: path %d, crc %08x, want path %d and %08x", w.word, n, path, got, w.path, want(data[:n], init))
+			}
+		}
+		lengths := []int{minLen - 1, minLen, minLen + 1, 1 << 20, 1<<20 - 1, 3 * hwBlock, 3*hwBlock - 1, 3*hwBlock + 1}
+		for range 30 {
+			lengths = append(lengths, r.IntN(1<<17), minLen-8+r.IntN(17))
+		}
+		for _, n := range lengths {
+			off := r.IntN(32)
+			init := r.Uint32()
+			b := data[off : off+n]
+			if got, path := run(w.word, b, init); path != w.path || got != want(b, init) {
+				t.Fatalf("word %08x, length %d at %d: path %d, crc %08x, want path %d and %08x", w.word, n, off, path, got, w.path, want(b, init))
+			}
+		}
+	}
+	if _, path := run(cpuidSSE42|cpuidPCLMUL, nil, 0); path != 0 {
+		t.Errorf("nil slice: path %d, want 0", path)
+	}
+}
+
+// hwBlock is the length of a stream of the interleaved path (CRC_BLOCK in crc_hw.c).
+const hwBlock = 512
 
 // libc names that the compiler may call on its own (block moves, the stack protector), the two that the check handlers
 // call, and the linker's table.
@@ -194,7 +301,7 @@ func TestSymbols(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"wr_crc32c", "wr_crc32c_soft", "wr_crc32c_hw", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
+		"wr_crc32c", "wr_crc32c_soft", "wr_crc32c_hw", "wr_crc32c_hw_with", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
 		"wr_seg_header_put", "wr_head_slot_parse", "wr_head_parse", "wr_head_slot_put", "wr_obj_header_parse",
 		"wr_obj_header_put", "wr_ckp_header_parse", "wr_ckp_parse", "wr_ckp_header_put", "wr_frame_parse", "wr_frame_put",
 		"wr_body_parse", "wr_ops_begin", "wr_ops_next", "wr_body_put_start", "wr_base_end_put", "wr_op_size", "wr_op_put",
@@ -362,10 +469,12 @@ func goCRC(b []byte) uint32   { return crc32.Checksum(b, castagnoli) }
 func BenchmarkCRC64(b *testing.B)    { benchCRC(b, 64, coreCRC) }
 func BenchmarkCRC4K(b *testing.B)    { benchCRC(b, 4096, coreCRC) }
 func BenchmarkCRC8K(b *testing.B)    { benchCRC(b, 8<<10, coreCRC) }
+func BenchmarkCRC16K(b *testing.B)   { benchCRC(b, 16<<10, coreCRC) }
 func BenchmarkCRC64K(b *testing.B)   { benchCRC(b, 64<<10, coreCRC) }
 func BenchmarkCRC1M(b *testing.B)    { benchCRC(b, 1<<20, coreCRC) }
 func BenchmarkGoCRC64(b *testing.B)  { benchCRC(b, 64, goCRC) }
 func BenchmarkGoCRC4K(b *testing.B)  { benchCRC(b, 4096, goCRC) }
 func BenchmarkGoCRC8K(b *testing.B)  { benchCRC(b, 8<<10, goCRC) }
+func BenchmarkGoCRC16K(b *testing.B) { benchCRC(b, 16<<10, goCRC) }
 func BenchmarkGoCRC64K(b *testing.B) { benchCRC(b, 64<<10, goCRC) }
 func BenchmarkGoCRC1M(b *testing.B)  { benchCRC(b, 1<<20, goCRC) }
