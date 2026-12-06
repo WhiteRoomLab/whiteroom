@@ -101,7 +101,7 @@ type Options struct {
 	// window of reads, at most 32 KiB) may take, before the connection is cut; 0: 30 seconds, negative: no limit. A Write is
 	// cut also when the daemon reads it, but slowly: a frame of 1 MiB that it takes slower than about 30 KB per second is a
 	// stall. The reply to a Verify, a Commit, an Events, and a Backup is under it too: the daemon sends a pulse while its
-	// engine moves (a Backup, until it knows its position), so a long one is cut only when the engine, or the daemon,
+	// engine moves (a Backup sends its frames from the start), so a long one is cut only when the engine, or the daemon,
 	// stops. Not under the limit is the time between Reads and Writes.
 	Stall time.Duration
 }
@@ -630,9 +630,9 @@ func (e *localError) Error() string { return e.err.Error() }
 func (e *localError) Unwrap() error { return e.err }
 
 // exchange writes the request and reads the reply. All the Reads and Writes are under the limit of Options.Stall. A request
-// that takes as long as the store is large (Verify, Commit, which may wait for a Verify, Events, and Backup until it knows
-// its position) is not cut while the daemon sends a pulse, which the Reader skips, each time that its engine has moved. The
-// time that read takes outside the Reads is not counted.
+// that takes as long as the store is large (Verify, Commit, which may wait for a Verify, and Events) is not cut while the
+// daemon sends a pulse, which the Reader skips, each time that its engine has moved. The time that read takes outside the
+// Reads is not counted.
 func (cn *conn) exchange(kind dbwire.Kind, body func(*dbwire.Enc), read func(*dbwire.Dec) error) error {
 	cn.wr.Begin(kind)
 	e := &dbwire.Enc{W: cn.wr}

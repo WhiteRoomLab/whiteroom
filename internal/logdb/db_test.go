@@ -888,7 +888,7 @@ func TestLockErrors(t *testing.T) {
 	}
 	if _, err := Open(fsys, Options{WriterWait: time.Millisecond}); err == nil ||
 		err.Error() != simDir+": another process holds the writer lock" {
-		t.Errorf("Open while a reader probes: %v", err)
+		t.Errorf("Open while lock/writer is held: %v", err)
 	}
 	if err := unlock(); err != nil {
 		t.Fatal(err)

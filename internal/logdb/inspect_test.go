@@ -251,7 +251,7 @@ func TestInspectSound(t *testing.T) {
 					}
 					checkProblems(t, closed, inspect(t, closed, o))
 					dst := simfs.New("/copy")
-					if _, err := Backup(ctx, copyFS(fsys), dst, nil); err != nil {
+					if _, err := backupOf(ctx, copyFS(fsys), dst, nil); err != nil {
 						t.Fatal(err)
 					}
 					checkProblems(t, dst, inspect(t, dst, o))
@@ -301,7 +301,7 @@ func TestInspectBackupWhileWriting(t *testing.T) {
 		if err := os.Mkdir(dst, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Backup(ctx, osFS(t, src), osFS(t, dst), nil); err != nil {
+		if _, err := db.Backup(ctx, osFS(t, dst), nil); err != nil {
 			t.Fatal(err)
 		}
 		copies = append(copies, dst)
@@ -361,7 +361,7 @@ var skewOptions = Options{Placement: Hybrid, Threshold: 100, SegmentBytes: 300, 
 
 func newSkewStore(t *testing.T) *skewStore {
 	t.Helper()
-	src, db := newSim(t, skewOptions)
+	_, db := newSim(t, skewOptions)
 	for i := range 3 {
 		change(t, db, i)
 	}
@@ -372,7 +372,7 @@ func newSkewStore(t *testing.T) *skewStore {
 		change(t, db, i)
 	}
 	dst := simfs.New("/copy")
-	pos, err := Backup(context.Background(), src, dst, func(Position) error {
+	pos, err := db.Backup(context.Background(), dst, func(Position, *Tx) error {
 		change(t, db, 9) // the copy does not have it
 		return nil
 	})
@@ -725,8 +725,7 @@ func TestInspectLayout(t *testing.T) {
 	})
 }
 
-// TestInspectWaits: Inspect waits for the writer and the readers to close, and for maintenance to end, until its context
-// ends.
+// TestInspectWaits: Inspect waits for the writer to close, and for maintenance to end, until its context ends.
 func TestInspectWaits(t *testing.T) {
 	ctx := context.Background()
 	fsys, db := newSim(t, Options{})
@@ -757,9 +756,6 @@ func TestInspectWaits(t *testing.T) {
 	writer := reopen(t, fsys, Options{})
 	short("a writer")
 	closeDB(t, writer)
-	reader := openReader(t, fsys, Options{})
-	short("a reader")
-	closeDB(t, reader)
 	release := lockFile(t, fsys, "lock/writer", vfs.Shared)
 	short("lock/writer")
 	release()
@@ -790,21 +786,21 @@ func TestInspectWaits(t *testing.T) {
 		}
 	}
 	// It goes on once they are closed.
-	reader = openReader(t, fsys, Options{})
+	writer = reopen(t, fsys, Options{})
 	done := make(chan error, 1)
 	go func() { done <- Inspect(ctx, fsys, Options{}, f) }()
 	select {
 	case err := <-done:
-		t.Fatalf("Inspect did not wait for the reader: %v", err)
+		t.Fatalf("Inspect did not wait for the writer: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	closeDB(t, reader)
+	closeDB(t, writer)
 	if err := wait(t, done, "Inspect"); err != nil || !called.Load() {
 		t.Errorf("Inspect: %v, f called: %v", err, called.Load())
 	}
 }
 
-// TestInspectBlocksOpeners: while Inspect runs, or waits for the processes that have the store open, the others fail at
+// TestInspectBlocksOpeners: while Inspect runs, or waits for the process that has the store open, the others fail at
 // once.
 func TestInspectBlocksOpeners(t *testing.T) {
 	ctx := context.Background()
@@ -821,10 +817,6 @@ func TestInspectBlocksOpeners(t *testing.T) {
 		t.Helper()
 		_, err := Open(fsys, Options{WriterWait: time.Second})
 		refused("Open", err)
-		_, err = OpenReader(fsys, Options{})
-		refused("OpenReader", err)
-		_, err = Backup(ctx, fsys, simfs.New("/backup"), nil)
-		refused("Backup", err)
 	}
 	err := Inspect(ctx, fsys, Options{}, func(in *Inspection) error {
 		openers()
@@ -837,13 +829,13 @@ func TestInspectBlocksOpeners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := openReader(t, fsys, Options{})
+	writer := reopen(t, fsys, Options{})
 	done := make(chan error, 1)
 	go func() { done <- Inspect(ctx, fsys, Options{}, func(*Inspection) error { return nil }) }()
 	waitLocked(t, fsys, "lock/entry")
 	openers()
-	checkDump(t, reader, "1/a=1") // the reader that is open goes on
-	closeDB(t, reader)
+	checkDump(t, writer, "1/a=1") // the writer that is open goes on
+	closeDB(t, writer)
 	if err := wait(t, done, "Inspect"); err != nil {
 		t.Error(err)
 	}

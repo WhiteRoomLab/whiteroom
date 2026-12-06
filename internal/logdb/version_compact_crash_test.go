@@ -158,8 +158,8 @@ func checkRewriteRun(t *testing.T, c *upgradeCase, run *cleanRun) {
 // TestCrashCompactRewrite crashes after each counted operation of a run of Open, Compact, an Update and Close of the
 // program of version 2 on a store with files of objects of version 1, and for each crash model of what was not durable
 // then: Open must succeed with the state of the steps that returned nil, or that and the step that was running, in the old
-// generation or the new one, every object with its data, whichever of its two files it has, and pass Verify; a reader
-// finds the same state; an Update after Open is durable; and a second Compact leaves every file of the store, the files of
+// generation or the new one, every object with its data, whichever of its two files it has, and pass Verify; an Update after
+// Open is durable; and a second Compact leaves every file of the store, the files of
 // objects too, as version 2. A case is TestCrashCompactRewrite/<placement>/<scenario>/k=<crash point>/<model>.
 func TestCrashCompactRewrite(t *testing.T) {
 	crashCompactRewrite(t, goEngine)
@@ -217,9 +217,6 @@ func crashCompactRewrite(t *testing.T, e engine) {
 						defer func() { _ = db.Close() }()
 						got, err := checkInvariants(db, want...)
 						if err != nil {
-							fail("%v\nrecovery: %+v", err, db.Recovery())
-						}
-						if err := checkReader(fsys.Crash(cm), got); err != nil {
 							fail("%v\nrecovery: %+v", err, db.Recovery())
 						}
 						if err := checkContinues(db, crashed, c.o, got); err != nil {

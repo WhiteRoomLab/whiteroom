@@ -527,27 +527,8 @@ func TestPulses(t *testing.T) {
 		}
 	})
 
-	t.Run("Backup", func(t *testing.T) {
-		p := setupPulse(t, nil)
-		p.ctl.setDelay(0)
-		want := p.dump()
-		p.ctl.setDelay(slowRead)
-		r := p.connect(dbwire.RoleReader)
-		copied := simfs.New("copy")
-		reply, err := r.backup(copied)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p.pulses.Load() == 0 {
-			t.Error("no pulse was written")
-		}
-		p.ctl.setDelay(0)
-		checkCopy(t, p.fixture, reply, copied, &want)
-	})
-
-	// The pulses of a Backup are before the entry of its position: a pulse after it would cut a frame short, which is
-	// full unless it is the last, and the engine moves while the files are sent.
-	t.Run("Backup has no pulse after its position", func(t *testing.T) {
+	// A Backup has no pulse: a pulse would cut a frame short, which is full unless it is the last.
+	t.Run("Backup has no pulse", func(t *testing.T) {
 		p := setupPulse(t, nil)
 		r := p.connect(dbwire.RoleReader)
 		sent := r.send(dbwire.KindBackup, nil)
@@ -555,22 +536,19 @@ func TestPulses(t *testing.T) {
 		if err := <-sent; err != nil {
 			t.Fatal(err)
 		}
-		first := slices.IndexFunc(frames, func(fr frame) bool { return len(fr.body) > 0 })
-		if first < 1 || pulsesIn(frames[:first+1]) != first || int64(first) != p.pulses.Load() {
-			t.Fatalf("the first frame with a body is %d, with %d pulses before it, and the server wrote %d", first,
-				pulsesIn(frames[:first+1]), p.pulses.Load())
+		if n := pulsesIn(frames); n != 0 || p.pulses.Load() != 0 {
+			t.Errorf("%d pulses in %d frames, and the server wrote %d", n, len(frames), p.pulses.Load())
 		}
-		for i, fr := range frames[first : len(frames)-1] {
+		for i, fr := range frames[:len(frames)-1] {
 			if len(fr.body) != p.opts.Limits.Frame {
-				t.Errorf("frame %d after the position has %d bytes, want %d: a pulse cut it short", first+i, len(fr.body),
-					p.opts.Limits.Frame)
+				t.Errorf("frame %d has %d bytes, want %d: a pulse cut it short", i, len(fr.body), p.opts.Limits.Frame)
 			}
 		}
 	})
 
-	// A Commit waits for the Verify of another connection, which holds the engine, and a Backup waits for the Commit,
-	// which holds the gate: the engine moves, and each of them writes pulses while it waits.
-	t.Run("Commit and Backup behind a Verify", func(t *testing.T) {
+	// A Commit waits for the Verify of another connection, which holds the engine: the engine moves, and it writes pulses
+	// while it waits.
+	t.Run("Commit behind a Verify", func(t *testing.T) {
 		var armed atomic.Bool
 		entered := make(chan struct{}, 1)
 		p := setupPulse(t, func(o *Options) {
@@ -581,7 +559,7 @@ func TestPulses(t *testing.T) {
 				return nil
 			}
 		})
-		w, r, b := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader)
+		w, r := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader)
 		seq := w.mustSnapshot()
 		reads := p.ctl.reads.Load()
 		armed.Store(true)
@@ -590,26 +568,19 @@ func TestPulses(t *testing.T) {
 		eventually(t, "the Verify to read", func() bool { return p.ctl.reads.Load() > reads })
 		commit := w.replyAsync(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
 		await(t, entered, "the commit to reach its gate")
-		backup := b.replyAsync(dbwire.KindBackup, nil)
 
 		if err := <-verified; err != nil {
 			t.Errorf("Verify: %v", err)
 		}
-		for _, tc := range []struct {
-			name string
-			ch   <-chan replyOf
-		}{{"Commit", commit}, {"Backup", backup}} {
-			res := <-tc.ch
-			if res.err != nil {
-				t.Errorf("%s: %v", tc.name, res.err)
-				continue
-			}
-			if last := res.frames[len(res.frames)-1]; last.kind != dbwire.KindOK {
-				t.Errorf("%s: the last frame is a %v", tc.name, last.kind)
-			}
-			if n := pulsesIn(res.frames); n == 0 {
-				t.Errorf("%s: no pulse in %d frames", tc.name, len(res.frames))
-			}
+		res := <-commit
+		if res.err != nil {
+			t.Fatalf("Commit: %v", res.err)
+		}
+		if last := res.frames[len(res.frames)-1]; last.kind != dbwire.KindOK {
+			t.Errorf("Commit: the last frame is a %v", last.kind)
+		}
+		if n := pulsesIn(res.frames); n == 0 {
+			t.Errorf("Commit: no pulse in %d frames", len(res.frames))
 		}
 	})
 }
@@ -677,37 +648,6 @@ func TestPulseNotWhenStuck(t *testing.T) {
 		}
 	})
 
-	t.Run("Backup before its position", func(t *testing.T) {
-		var gate atomic.Int64
-		p := setupPulse(t, func(o *Options) {
-			o.Hook = func(point string) error {
-				if point == "backup:gate" {
-					gate.Add(1)
-				}
-				return nil
-			}
-		})
-		r := p.connect(dbwire.RoleReader)
-		p.quiet()
-		blocked, release := p.ctl.block("read", 2)
-		done := make(chan error, 1)
-		go func() {
-			_, err := r.backup(nil)
-			done <- err
-		}()
-		p.checkStuck(t, blocked)
-		if p.pulses.Load() == 0 {
-			t.Error("no pulse was written before the engine was stuck")
-		}
-		if gate.Load() != 0 {
-			t.Error("the Backup knew its position")
-		}
-		release()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
-	})
-
 	t.Run("Commit in a sync", func(t *testing.T) {
 		p := setupPulse(t, nil)
 		w := p.connect(dbwire.RoleWriter)
@@ -726,9 +666,9 @@ func TestPulseNotWhenStuck(t *testing.T) {
 		}
 	})
 
-	// The gate of the commit and that of the backup are hooks: no call of the engine is in progress, and the engine has not
-	// moved since the request began, so that not a pulse is written.
-	for _, point := range []string{"commit:gate", "backup:gate"} {
+	// The gate of the commit is a hook: no call of the engine is in progress, and the engine has not moved since the
+	// request began, so that not a pulse is written.
+	for _, point := range []string{"commit:gate"} {
 		t.Run("hook "+point, func(t *testing.T) {
 			var armed atomic.Bool
 			entered := make(chan struct{}, 1)
@@ -746,23 +686,14 @@ func TestPulseNotWhenStuck(t *testing.T) {
 			})
 			t.Cleanup(unblock) // before the server is closed: a hook does not see the context
 			p.ctl.setDelay(0)
-			var send func() <-chan replyOf
-			if point == "commit:gate" {
-				w := p.connect(dbwire.RoleWriter)
-				seq := w.mustSnapshot()
-				send = func() <-chan replyOf {
-					return w.replyAsync(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
-				}
-			} else {
-				r := p.connect(dbwire.RoleReader)
-				send = func() <-chan replyOf { return r.replyAsync(dbwire.KindBackup, nil) }
-			}
+			w := p.connect(dbwire.RoleWriter)
+			seq := w.mustSnapshot()
 			p.quiet()
 			armed.Store(true)
-			done := send()
+			done := w.replyAsync(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
 			await(t, entered, "the request to reach its gate")
 			p.checkStuck(t, closedChan)
-			if point == "commit:gate" && p.pulses.Load() != 0 {
+			if p.pulses.Load() != 0 {
 				t.Errorf("%d pulses were written before any call of the engine", p.pulses.Load())
 			}
 			unblock()
@@ -875,7 +806,7 @@ func TestPulseThenRefusal(t *testing.T) {
 
 // TestNoPulseAfterReply: a pulse is written into the reply that a request is answering, and never after the last frame of
 // it, which would be taken for the start of the reply to the next request: a Get has no pulse, so that none of the Gets
-// that follow Verifies, Events, or Backups that are refused, whose engine moves all the time, may have another frame than
+// that follow Verifies or Events, whose engine moves all the time, may have another frame than
 // its own.
 func TestNoPulseAfterReply(t *testing.T) {
 	// repeat sends the request n times on a connection with a snapshot, each followed by a Get. It checks that ends
@@ -919,19 +850,6 @@ func TestNoPulseAfterReply(t *testing.T) {
 		repeat(t, newPulseFixture(t, time.Millisecond, nil), 150, dbwire.KindEvents, func(fr frame) bool {
 			return fr.kind == dbwire.KindOK && fr.flags == 1
 		})
-	})
-
-	// A Backup that is refused after its pulses, at its gate: its pulser ends before the Error frame.
-	t.Run("Backup that is refused", func(t *testing.T) {
-		p := newPulseFixture(t, time.Millisecond, func(o *Options) {
-			o.Hook = func(point string) error {
-				if point == "backup:gate" {
-					return errors.New("refused at the gate")
-				}
-				return nil
-			}
-		})
-		repeat(t, p, 150, dbwire.KindBackup, func(fr frame) bool { return fr.kind == dbwire.KindError })
 	})
 }
 
@@ -1003,41 +921,6 @@ func TestPulseWriteFails(t *testing.T) {
 		p.waitSessions(0)
 		if got := p.ctl.reads.Load() - before; got > 1+2 { // the Events has fewer reads: it is stuck in the second
 			t.Errorf("the Events made %d reads after its client was gone; all of them are %d", got, full)
-		}
-	})
-
-	// The engine opens its reader without a context: the Backup ends when that has returned, at its position.
-	t.Run("Backup before its position", func(t *testing.T) {
-		var sending atomic.Int64
-		p := setupPulse(t, func(o *Options) {
-			o.Hook = func(point string) error {
-				if point == "backup:sending" {
-					sending.Add(1)
-				}
-				return nil
-			}
-		})
-		p.ctl.setDelay(0)
-		r0 := p.connect(dbwire.RoleReader)
-		if _, err := r0.backup(nil); err != nil {
-			t.Fatal(err)
-		}
-		if sending.Load() != 1 {
-			t.Fatalf("the Backup began to send %d times, want 1", sending.Load())
-		}
-		_ = r0.conn.Close()
-		p.waitSessions(0)
-
-		r, wc := p.connectCounted(dbwire.RoleReader)
-		release := p.abandon(r, wc, dbwire.KindBackup, nil, stuck)
-		release()
-		p.waitSessions(0)
-		if sending.Load() != 1 {
-			t.Error("the Backup went on to send, with its client gone")
-		}
-		// The gate and the engine are let go: a Commit goes through.
-		if _, _, err := p.connect(dbwire.RoleWriter).tryCommit(put(2, "z", "1")); err != nil {
-			t.Error(err)
 		}
 	})
 
@@ -1198,172 +1081,6 @@ func TestPulseOption(t *testing.T) {
 	if defaultPulse != 5*time.Second {
 		t.Errorf("the default pulse interval is %v, want 5s", defaultPulse)
 	}
-}
-
-// TestProgressFS: each call of the file system and of its files is counted once, when it has returned, whether it has failed
-// or not, and a Sub and a file that is opened are counted as the file system is; the calls that are not asked for are not.
-func TestProgressFS(t *testing.T) {
-	var moved atomic.Uint64
-	root := &progressFS{FS: simfs.New("data"), moved: &moved}
-	count := func(name string, want uint64, call func()) {
-		t.Helper()
-		before := moved.Load()
-		call()
-		if got := moved.Load() - before; got != want {
-			t.Errorf("%s was counted %d times, want %d", name, got, want)
-		}
-	}
-	var sub vfs.FS
-	count("Mkdir", 1, func() {
-		if err := root.Mkdir("d", 0o700); err != nil {
-			t.Fatal(err)
-		}
-	})
-	count("Mkdir that fails", 1, func() {
-		if err := root.Mkdir("d", 0o700); err == nil {
-			t.Fatal("Mkdir() of a directory that exists succeeded")
-		}
-	})
-	count("Sub", 1, func() {
-		var err error
-		if sub, err = root.Sub("d"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	count("Sub that fails", 1, func() {
-		if s, err := root.Sub("missing"); err == nil || s != nil {
-			t.Fatalf("Sub() of a directory that is missing = %v, %v", s, err)
-		}
-	})
-	count("Name", 0, func() { _ = sub.Name() })
-
-	var file vfs.File
-	count("OpenFile of the Sub", 1, func() {
-		var err error
-		if file, err = sub.OpenFile("f", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	})
-	count("Open that fails", 1, func() {
-		if f, err := sub.Open("missing"); err == nil || f != nil {
-			t.Fatalf("Open() of a file that is missing = %v, %v", f, err)
-		}
-	})
-	count("OpenFile that fails", 1, func() {
-		if f, err := root.OpenFile("d/f", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600); err == nil || f != nil {
-			t.Fatalf("OpenFile() of a file that exists = %v, %v", f, err)
-		}
-	})
-	buf := make([]byte, 8)
-	for _, tc := range []struct {
-		name string
-		call func() error
-	}{
-		{"Write", func() error { _, err := file.Write([]byte("0123456789")); return err }},
-		{"WriteAt", func() error { _, err := file.WriteAt([]byte("ab"), 2); return err }},
-		{"Sync", func() error { return file.Sync() }},
-		{"Seek", func() error { _, err := file.Seek(0, io.SeekStart); return err }},
-		{"Read", func() error { _, err := file.Read(buf); return err }},
-		{"ReadAt", func() error { _, err := file.ReadAt(buf, 1); return err }},
-		{"Stat", func() error { _, err := file.Stat(); return err }},
-		{"Truncate", func() error { return file.Truncate(4) }},
-		{"Close", func() error { return file.Close() }},
-	} {
-		count("File."+tc.name, 1, func() {
-			if err := tc.call(); err != nil {
-				t.Fatalf("%s: %v", tc.name, err)
-			}
-		})
-	}
-	count("File.Close that fails", 1, func() { _ = file.Close() })
-	var dir vfs.File
-	count("Open of a directory", 1, func() {
-		var err error
-		if dir, err = root.Open("d"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	count("File.ReadDir", 1, func() {
-		if _, err := dir.ReadDir(-1); err != nil {
-			t.Fatal(err)
-		}
-	})
-	_ = dir.Close()
-	for _, tc := range []struct {
-		name string
-		call func() error
-	}{
-		{"Lstat", func() error { _, err := root.Lstat("d/f"); return err }},
-		{"ReadDir", func() error { _, err := root.ReadDir("d"); return err }},
-		{"SyncDir", func() error { return root.SyncDir("d") }},
-		{"Lock", func() error {
-			unlock, err := root.Lock("d/f", vfs.Shared)
-			if err == nil {
-				err = unlock()
-			}
-			return err
-		}},
-		{"Rename", func() error { return root.Rename("d/f", "d/g") }},
-		{"Remove", func() error { return root.Remove("d/g") }},
-	} {
-		count("FS."+tc.name, 1, func() {
-			if err := tc.call(); err != nil {
-				t.Fatalf("%s: %v", tc.name, err)
-			}
-		})
-	}
-	count("Lstat that fails", 1, func() {
-		if _, err := root.Lstat("d/g"); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("Lstat() of a file that was removed: %v", err)
-		}
-	})
-
-	// A call that has not returned is not counted: the engine has not moved until it has.
-	t.Run("a call is counted after it has returned", func(t *testing.T) {
-		ctl := &fsControl{}
-		var moved atomic.Uint64
-		root := &progressFS{FS: &ctlFS{FS: simfs.New("data"), c: ctl}, moved: &moved}
-		f, err := root.OpenFile("f", os.O_RDWR|os.O_CREATE, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = f.Close() }()
-		if _, err := f.Write([]byte("abcdef")); err != nil {
-			t.Fatal(err)
-		}
-		for _, tc := range []struct {
-			name, op string
-			call     func() error
-		}{
-			{"ReadAt", "read", func() error { _, err := f.ReadAt(make([]byte, 2), 1); return err }},
-			{"Read", "read", func() error {
-				if _, err := f.Read(make([]byte, 2)); err != nil && !errors.Is(err, io.EOF) { // the offset is at the end
-					return err
-				}
-				return nil
-			}},
-			{"Write", "write", func() error { _, err := f.Write([]byte("x")); return err }},
-			{"WriteAt", "write", func() error { _, err := f.WriteAt([]byte("x"), 0); return err }},
-			{"Sync", "sync", func() error { return f.Sync() }},
-		} {
-			blocked, release := ctl.block(tc.op, 0)
-			before := moved.Load()
-			done := make(chan error, 1)
-			go func() { done <- tc.call() }()
-			await(t, blocked, tc.name+" to be called")
-			time.Sleep(5 * time.Millisecond)
-			if got := moved.Load() - before; got != 0 {
-				t.Errorf("%s was counted %d times before it returned", tc.name, got)
-			}
-			release()
-			if err := <-done; err != nil {
-				t.Fatalf("%s: %v", tc.name, err)
-			}
-			if got := moved.Load() - before; got != 1 {
-				t.Errorf("%s was counted %d times after it returned, want 1", tc.name, got)
-			}
-		}
-	})
 }
 
 // TestWriteFS: the write calls of the file system and of the files that it opens are counted once each, when they have
@@ -1745,9 +1462,8 @@ func TestPulserEnd(t *testing.T) {
 	})
 }
 
-// TestPulseOwnProgress: a Verify, an Events and a Backup before its position, whose own call of the engine does not
-// return, write no pulse while another connection makes the engine of the daemon move; the reply of each ends when they
-// are let go.
+// TestPulseOwnProgress: a Verify and an Events whose own call of the engine does not return, write no pulse while another
+// connection makes the engine of the daemon move; the reply of each ends when they are let go.
 func TestPulseOwnProgress(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1769,17 +1485,6 @@ func TestPulseOwnProgress(t *testing.T) {
 				done := make(chan error, 1)
 				go func() {
 					_, err := r.events()
-					done <- err
-				}()
-				return func() error { return <-done }
-			}
-		}},
-		{"Backup before its position", 2, func(p *pulseFixture) func() func() error {
-			r := p.connect(dbwire.RoleReader)
-			return func() func() error {
-				done := make(chan error, 1)
-				go func() {
-					_, err := r.backup(nil)
 					done <- err
 				}()
 				return func() error { return <-done }
@@ -1815,8 +1520,7 @@ func TestPulseOwnProgress(t *testing.T) {
 	}
 }
 
-// waiting reports whether a request of each kind is waiting: a Verify for the turn, a Commit for the turn inside the gate, a
-// Backup for the gate.
+// waiting reports whether a request of each kind is waiting: a Verify for the turn, a Commit for the turn inside the gate.
 func waiting(kinds ...string) func() bool {
 	return func() bool {
 		for _, kind := range kinds {
@@ -1826,8 +1530,6 @@ func waiting(kinds ...string) func() bool {
 				ok = blockedIn("dbserver.(*session).verifyRequest", "[select")
 			case "Commit":
 				ok = blockedIn("dbserver.(*session).update", "[select")
-			case "Backup":
-				ok = blockedIn("dbserver.(*session).backupRequest", "Mutex).lockSlow")
 			}
 			if !ok {
 				return false
@@ -1838,8 +1540,8 @@ func waiting(kinds ...string) func() bool {
 }
 
 // TestPulseWhileWaiting: a Verify stuck in the engine holds the turn of the daemon, and the requests behind it, which have no
-// call of the engine of their own to wait for, watch it: a Verify and a Commit (inside the gate) that wait for the turn, and
-// a Backup that waits for the gate. They write no pulse while other connections make the daemon move, and each writes one
+// call of the engine of their own to wait for, watch it: a Verify and a Commit (inside the gate) that wait for the turn. They
+// write no pulse while other connections make the daemon move, and each writes one
 // each time the Verify that is stuck moves. The Verify that is stuck writes none while it does not move.
 func TestPulseWhileWaiting(t *testing.T) {
 	var armed atomic.Bool
@@ -1853,8 +1555,8 @@ func TestPulseWhileWaiting(t *testing.T) {
 			return nil
 		}
 	})
-	w, ra, rb, rd, m := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader),
-		p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader)
+	w, ra, rb, m := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader),
+		p.connect(dbwire.RoleReader)
 	seq := w.mustSnapshot()
 	m.mustSnapshot()
 	p.quiet()
@@ -1867,17 +1569,16 @@ func TestPulseWhileWaiting(t *testing.T) {
 	armed.Store(true)
 	c := w.replyCounted(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
 	await(t, entered, "the commit to reach its gate")
-	d := rd.replyCounted(dbwire.KindBackup, nil) // after the Commit has the gate: it waits for the Commit, and not the other way
-	eventually(t, "the requests to wait", waiting("Verify", "Commit", "Backup"))
+	eventually(t, "the requests to wait", waiting("Verify", "Commit"))
 
 	p.checkSilent(t, m)
 	stuck := p.settled("the pulses of the Verify to stop", &a.pulses)
-	p.stepPulses(t, "read", release, 3, b, c, d)()
+	p.stepPulses(t, "read", release, 3, b, c)()
 	if got := a.pulses.Load(); got <= stuck {
 		t.Error("the Verify did not write a pulse when it moved")
 	}
 
-	checkEnded(t, map[string]*counted{"Verify": a, "Verify that waited": b, "Commit": c, "Backup": d})
+	checkEnded(t, map[string]*counted{"Verify": a, "Verify that waited": b, "Commit": c})
 	if _, _, err := w.tryCommit(put(2, "y", "1")); err != nil {
 		t.Errorf("a Commit after them: %v", err)
 	}
@@ -1937,14 +1638,13 @@ func checkNoHolders(t *testing.T, s *Server) {
 	}
 }
 
-// TestPulseBehindUpdate: a Verify that comes while the Update of a Commit runs waits for the turn, which the Update holds,
-// and a Backup waits for the gate, which the Commit holds. The Commit and the two write a pulse for each write of the files
-// of the engine that the Update makes, until it ends: the engine would make the Verify wait for the Update with no call of
-// its own to count.
+// TestPulseBehindUpdate: a Verify that comes while the Update of a Commit runs waits for the turn, which the Update holds.
+// The Commit and the Verify write a pulse for each write of the files of the engine that the Update makes, until it ends:
+// the engine would make the Verify wait for the Update with no call of its own to count.
 func TestPulseBehindUpdate(t *testing.T) {
 	p := setupPulse(t, nil)
 	p.ctl.setDelay(0)
-	w, r, b := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader)
+	w, r := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader)
 	seq := w.mustSnapshot()
 	for i := range 4 {
 		if _, err := w.putObject(strings.Repeat(fmt.Sprint(i), 600)); err != nil {
@@ -1959,10 +1659,9 @@ func TestPulseBehindUpdate(t *testing.T) {
 		t.Error("no Commit is the one whose Update writes")
 	}
 	v := r.replyCounted(dbwire.KindVerify, nil)
-	bk := b.replyCounted(dbwire.KindBackup, nil)
-	eventually(t, "the Verify and the Backup to wait", waiting("Verify", "Backup"))
-	p.stepPulses(t, "write", release, 3, c, v, bk)()
-	checkEnded(t, map[string]*counted{"Commit": c, "Verify": v, "Backup": bk})
+	eventually(t, "the Verify to wait", waiting("Verify"))
+	p.stepPulses(t, "write", release, 3, c, v)()
+	checkEnded(t, map[string]*counted{"Commit": c, "Verify": v})
 	if err := r.verify(); err != nil {
 		t.Errorf("a Verify after them: %v", err)
 	}
@@ -1970,16 +1669,14 @@ func TestPulseBehindUpdate(t *testing.T) {
 }
 
 // TestPulseBehindStuckUpdate: a Commit whose Update is stuck in a sync, or in a write, writes no pulse while other
-// connections make the daemon move, and neither does the Verify that waits for its turn or the Backup that waits for its
-// gate: they watch the Commit, and it makes no progress of its own. A Commit that waits at the gate for the reader of a
-// Backup, which is stuck, does not either.
+// connections make the daemon move, and neither does the Verify that waits for its turn: it watches the Commit, and it makes
+// no progress of its own.
 func TestPulseBehindStuckUpdate(t *testing.T) {
 	for _, op := range []string{"sync", "write"} {
 		t.Run(op, func(t *testing.T) {
 			p := setupPulse(t, nil)
 			p.ctl.setDelay(0)
-			w, r, b, m := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader),
-				p.connect(dbwire.RoleReader)
+			w, r, m := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader)
 			seq := w.mustSnapshot()
 			m.mustSnapshot()
 			p.quiet()
@@ -1987,57 +1684,16 @@ func TestPulseBehindStuckUpdate(t *testing.T) {
 			c := w.replyCounted(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
 			await(t, blocked, "the Update to block")
 			v := r.replyCounted(dbwire.KindVerify, nil)
-			bk := b.replyCounted(dbwire.KindBackup, nil)
-			eventually(t, "the Verify and the Backup to wait", waiting("Verify", "Backup"))
+			eventually(t, "the Verify to wait", waiting("Verify"))
 			p.checkSilent(t, m)
 			release()
-			checkEnded(t, map[string]*counted{"Commit": c, "Verify": v, "Backup": bk})
+			checkEnded(t, map[string]*counted{"Commit": c, "Verify": v})
 			if got := w.mustSnapshot(); got != seq+1 {
 				t.Errorf("the last sequence number is %d, want %d: the Commit was not made", got, seq+1)
 			}
 			checkNoHolders(t, p.srv)
 		})
 	}
-
-	t.Run("behind a Backup's reader", func(t *testing.T) {
-		p := setupPulse(t, nil)
-		p.ctl.setDelay(0)
-		w, b, m := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader), p.connect(dbwire.RoleReader)
-		seq := w.mustSnapshot()
-		m.mustSnapshot()
-		p.quiet()
-		blocked, release := p.ctl.block("read", 0)
-		bk := b.replyCounted(dbwire.KindBackup, nil)
-		await(t, blocked, "the reader of the Backup to block")
-		c := w.replyCounted(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
-		eventually(t, "the Commit to wait for the gate", func() bool {
-			return blockedIn("dbserver.(*session).update", "Mutex).lockSlow")
-		})
-		p.checkSilent(t, m)
-		release()
-		checkEnded(t, map[string]*counted{"Backup": bk, "Commit": c})
-		checkNoHolders(t, p.srv)
-	})
-}
-
-// TestPulseBehindBackupReader: a Commit that waits at the gate while the reader of a Backup opens writes a pulse for each
-// call of the files of the engine that the reader makes: it watches the Backup that holds the gate.
-func TestPulseBehindBackupReader(t *testing.T) {
-	p := setupPulse(t, nil)
-	p.ctl.setDelay(0)
-	w, b := p.connect(dbwire.RoleWriter), p.connect(dbwire.RoleReader)
-	seq := w.mustSnapshot()
-	p.quiet()
-	blocked, release := p.ctl.block("read", 0)
-	bk := b.replyCounted(dbwire.KindBackup, nil)
-	await(t, blocked, "the reader of the Backup to block")
-	c := w.replyCounted(dbwire.KindCommit, commitBody(seq, put(2, "z", "1"), event("z")))
-	eventually(t, "the Commit to wait for the gate", func() bool {
-		return blockedIn("dbserver.(*session).update", "Mutex).lockSlow")
-	})
-	p.stepPulses(t, "read", release, 3, c)()
-	checkEnded(t, map[string]*counted{"Backup": bk, "Commit": c})
-	checkNoHolders(t, p.srv)
 }
 
 // TestVerifyTurn: a Verify that waits for the turn does not see that its connection is closed while the Verify that has the

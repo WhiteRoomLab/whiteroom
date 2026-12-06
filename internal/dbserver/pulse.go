@@ -15,128 +15,6 @@ import (
 // defaultPulse is Options.Pulse when it is 0.
 const defaultPulse = 5 * time.Second
 
-// progressFS is the FS that the reader of a Backup runs on. It adds 1 to moved after each call of the FS and of its files
-// has returned, whether it failed or not, and passes each call down as it came: the reader has moved if moved has.
-type progressFS struct {
-	vfs.FS
-	moved *atomic.Uint64
-}
-
-func (p *progressFS) wrap(f vfs.File, err error) (vfs.File, error) {
-	p.moved.Add(1)
-	if err != nil {
-		return nil, err
-	}
-	return &progressFile{File: f, moved: p.moved}, nil
-}
-
-func (p *progressFS) Open(name string) (vfs.File, error) {
-	return p.wrap(p.FS.Open(name))
-}
-
-func (p *progressFS) OpenFile(name string, flag int, perm fs.FileMode) (vfs.File, error) {
-	return p.wrap(p.FS.OpenFile(name, flag, perm))
-}
-
-func (p *progressFS) Mkdir(name string, perm fs.FileMode) error {
-	defer p.moved.Add(1)
-	return p.FS.Mkdir(name, perm)
-}
-
-func (p *progressFS) Remove(name string) error {
-	defer p.moved.Add(1)
-	return p.FS.Remove(name)
-}
-
-func (p *progressFS) Rename(oldname, newname string) error {
-	defer p.moved.Add(1)
-	return p.FS.Rename(oldname, newname)
-}
-
-func (p *progressFS) Lstat(name string) (fs.FileInfo, error) {
-	defer p.moved.Add(1)
-	return p.FS.Lstat(name)
-}
-
-func (p *progressFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	defer p.moved.Add(1)
-	return p.FS.ReadDir(name)
-}
-
-func (p *progressFS) SyncDir(name string) error {
-	defer p.moved.Add(1)
-	return p.FS.SyncDir(name)
-}
-
-func (p *progressFS) Sub(name string) (vfs.FS, error) {
-	defer p.moved.Add(1)
-	sub, err := p.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &progressFS{FS: sub, moved: p.moved}, nil
-}
-
-func (p *progressFS) Lock(name string, mode vfs.LockMode) (func() error, error) {
-	defer p.moved.Add(1)
-	return p.FS.Lock(name, mode)
-}
-
-type progressFile struct {
-	vfs.File
-	moved *atomic.Uint64
-}
-
-func (f *progressFile) Read(b []byte) (int, error) {
-	defer f.moved.Add(1)
-	return f.File.Read(b)
-}
-
-func (f *progressFile) ReadAt(b []byte, off int64) (int, error) {
-	defer f.moved.Add(1)
-	return f.File.ReadAt(b, off)
-}
-
-func (f *progressFile) Write(b []byte) (int, error) {
-	defer f.moved.Add(1)
-	return f.File.Write(b)
-}
-
-func (f *progressFile) WriteAt(b []byte, off int64) (int, error) {
-	defer f.moved.Add(1)
-	return f.File.WriteAt(b, off)
-}
-
-func (f *progressFile) Seek(offset int64, whence int) (int64, error) {
-	defer f.moved.Add(1)
-	return f.File.Seek(offset, whence)
-}
-
-func (f *progressFile) Close() error {
-	defer f.moved.Add(1)
-	return f.File.Close()
-}
-
-func (f *progressFile) Sync() error {
-	defer f.moved.Add(1)
-	return f.File.Sync()
-}
-
-func (f *progressFile) Truncate(size int64) error {
-	defer f.moved.Add(1)
-	return f.File.Truncate(size)
-}
-
-func (f *progressFile) Stat() (fs.FileInfo, error) {
-	defer f.moved.Add(1)
-	return f.File.Stat()
-}
-
-func (f *progressFile) ReadDir(n int) ([]fs.DirEntry, error) {
-	defer f.moved.Add(1)
-	return f.File.ReadDir(n)
-}
-
 // writeFS is the FS that the engine runs on. After each write call of the engine has returned (OpenFile, Mkdir, Remove,
 // Rename and SyncDir, and Write, WriteAt, Sync and Truncate of a file that it has opened with OpenFile), whether it failed
 // or not, it adds 1 to the count that to points at, if any: that of the Commit whose Update holds the turn. The calls of
@@ -295,7 +173,7 @@ func (x progressCtx) Err() error {
 // ctx returns the context for the engine calls of the request, which count into its own count.
 func (p *pulser) ctx() context.Context { return progressCtx{p.c.ctx, &p.own} }
 
-// maxChain bounds the walk along the holders: a Backup waits for a Commit, which waits for a Verify.
+// maxChain bounds the walk along the holders: a Commit waits for a Commit, which waits for a Verify.
 const maxChain = 4
 
 // head returns the request at the end of the chain of waits from p, or false while a holder is between two requests.

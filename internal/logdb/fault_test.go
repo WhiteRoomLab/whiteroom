@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
 // namedFault is a fault of TestFaultMatrix: one, or two that a fault and the undo that it causes meet.
@@ -370,8 +369,7 @@ var readFaultBases = []struct {
 
 // TestReadFaultsDuringOpen makes each operation of Open that only reads fail with EIO, once, in stores where Open
 // has a record to sync, a tail to cut, a segment to remove or a generation to ignore: Open fails, and no file has
-// changed, in what reads see or in what is durable. The same for OpenReader, with and without a writer that runs. A
-// case is TestReadFaultsDuringOpen/<store>/<opener>/op=<n>-<kind>.
+// changed, in what reads see or in what is durable. A case is TestReadFaultsDuringOpen/<store>/open/op=<n>-<kind>.
 func TestReadFaultsDuringOpen(t *testing.T) {
 	readFaultsDuringOpen(t, goEngine)
 }
@@ -380,13 +378,10 @@ func readFaultsDuringOpen(t *testing.T, e engine) {
 	withBaseBytes(t, 400)
 	o := e.options(matrixOptions(Hybrid))
 	openers := []struct {
-		name   string
-		writer bool // a writer runs: the test holds lock/writer
-		open   func(fsys *simfs.FS) (*DB, error)
+		name string
+		open func(fsys *simfs.FS) (*DB, error)
 	}{
-		{"open", false, func(fsys *simfs.FS) (*DB, error) { return Open(fsys, o) }},
-		{"reader", false, func(fsys *simfs.FS) (*DB, error) { return OpenReader(fsys, o) }},
-		{"reader-with-a-writer", true, func(fsys *simfs.FS) (*DB, error) { return OpenReader(fsys, o) }},
+		{"open", func(fsys *simfs.FS) (*DB, error) { return Open(fsys, o) }},
 	}
 	total := 0
 	for _, b := range readFaultBases {
@@ -398,9 +393,6 @@ func readFaultsDuringOpen(t *testing.T, e engine) {
 						fsys := copyFS(base)
 						if b.cache != nil {
 							b.cache(t, fsys)
-						}
-						if op.writer {
-							lockFile(t, fsys, "lock/writer", vfs.Exclusive)
 						}
 						return fsys
 					}

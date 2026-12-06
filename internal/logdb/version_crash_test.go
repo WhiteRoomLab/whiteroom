@@ -234,7 +234,7 @@ func checkUpgradeRun(t *testing.T, c *upgradeCase, run *cleanRun) {
 // (the first Update after the upgrade makes the step to a segment of version 2, by a rollover or by the replacement of an
 // empty last segment); then, for each crash model of what was not durable then, Open of version 2 must succeed with the
 // state of the steps that returned nil, or that and the step that was running, every object with its data, and pass
-// Verify; a reader that opens the crash finds the same state, and an Update after Open is durable without Close. A case is
+// Verify; an Update after Open is durable without Close. A case is
 // TestCrashUpgradeStep/<placement>/<scenario>/k=<crash point>/<model>.
 func TestCrashUpgradeStep(t *testing.T) {
 	crashUpgradeStep(t, goEngine)
@@ -285,9 +285,6 @@ func crashUpgradeStep(t *testing.T, e engine) {
 						defer func() { _ = db.Close() }()
 						got, err := checkInvariants(db, want...)
 						if err != nil {
-							fail("%v\nrecovery: %+v", err, db.Recovery())
-						}
-						if err := checkReader(fsys.Crash(cm), got); err != nil {
 							fail("%v\nrecovery: %+v", err, db.Recovery())
 						}
 						if c.sc.name == "no-commit-compact" {

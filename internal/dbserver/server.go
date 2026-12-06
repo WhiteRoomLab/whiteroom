@@ -49,17 +49,17 @@ type Options struct {
 	FreeSpace func() (Space, error)
 	// DataDir is the identity of the data directory, which the reply to a Hello tells; zero: unknown.
 	DataDir dbwire.DirID
-	// Pulse is how often a long request (Verify, Commit, Events, and a Backup until it knows its position) looks whether it
-	// has moved, and writes a pulse into its reply if it has: Verify and Events look at their own calls of the engine, a
-	// Backup at those of its own reader, and a Commit at the operations that it applies and the writes of its own Update; one
-	// that waits for the gate or the turn looks at the request that holds it; 0: 5 seconds.
+	// Pulse is how often a long request (Verify, Commit, Events) looks whether it has moved, and writes a pulse into its
+	// reply if it has: Verify and Events look at their own calls of the engine, and a Commit at the operations that it
+	// applies and the writes of its own Update; one that waits for the gate or the turn looks at the request that holds it;
+	// 0: 5 seconds.
 	Pulse time.Duration
 	// Hook is called at points of the server, for the tests: "commit:gate" (inside the commit gate, before the Update),
-	// "backup:gate" (while a Backup holds the gate, before it knows its position), "backup:sending" (after it has let the
-	// gate go), "original:synced" (after the sync of the temporary file of a PutOriginal), "original:renamed" (after
-	// the sync of the directory of the original), "clock:tick" (by the goroutine of the clock of the deadlines, before each
-	// reading of the time), "reply:held" (when a request that has a reply in the buffer is still counted, before the
-	// next one begins), "snapshot:idle" (after a snapshot is released for being idle), "reader:idle" (before a reader's
+	// "backup:sending" (in a Backup, once it knows its position, before it writes the first entry), "original:synced"
+	// (after the sync of the temporary file of a PutOriginal), "original:renamed" (after the sync of the directory of the
+	// original), "clock:tick" (by the goroutine of the clock of the deadlines, before each reading of the time),
+	// "reply:held" (when a request that has a reply in the buffer is still counted, before the next one begins),
+	// "snapshot:idle" (after a snapshot is released for being idle), "reader:idle" (before a reader's
 	// connection that holds no snapshot is ended for being idle), "reply:pulse" (after a pulse is written), "open:checked"
 	// (in Open, after the check of the mark of a failed sync and before the engine opens), "maintain:checked" (the same in
 	// Maintain) and "maintain:marked" (in Maintain, after the mark of a maintenance that failed is written, while the engine
@@ -100,8 +100,7 @@ type Server struct {
 	// one that waits watches the one that has the turn, and the Verify that has the turn waits for no Update.
 	turn chan struct{}
 
-	// gate is held by a Commit while its Update runs, and while it waits for the turn inside the gate, so that a Backup can
-	// keep commits out while its reader opens.
+	// gate is held by a Commit while its Update runs, and while it waits for the turn inside the gate.
 	gate    sync.Mutex
 	stopped atomic.Bool
 	maxOps  int // the most ops of a Commit

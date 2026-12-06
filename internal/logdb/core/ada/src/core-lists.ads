@@ -37,16 +37,6 @@ package Core.Lists with SPARK_Mode, Pure is
        and then (for all I in Group_Start'Result .. Hi - 1 => S (I).Gen = S (Hi - 1).Gen)
        and then (if Group_Start'Result > 0 then S (Group_Start'Result - 1).Gen /= S (Hi - 1).Gen);
 
-   --  upTo: of the segments S (Lo .. Hi - 1), which are of one generation, those with an index up to Last. They are
-   --  the first ones.
-   function Up_To (S : Seg_List; Lo : Offset; Hi : Offset; Last : U64) return Offset
-   with
-     Pre  => Sorted (S) and then Lo <= Hi and then Hi <= S'Length,
-     Post =>
-       Up_To'Result <= Hi - Lo
-       and then (for all K in 0 .. Up_To'Result - 1 => S (Lo + K).Index <= Last)
-       and then (if Up_To'Result < Hi - Lo then S (Lo + Up_To'Result).Index > Last);
-
    --  beforeGap and consecutive: of the Count segments from S (Lo), the first ones have the indexes 1, 2, ...: Kept
    --  of them. If one has another index, Gap is the index that is missing; else it is 0.
    procedure Before_Gap (S : Seg_List; Lo : Offset; Count : Offset; Kept : out Offset; Gap : out U64)

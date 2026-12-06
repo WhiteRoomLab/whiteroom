@@ -678,34 +678,32 @@ func TestClose(t *testing.T) {
 	})
 
 	// A Backup has its reply open when the server closes: the session ends with it, which must not panic.
-	for _, point := range []string{"backup:gate", "backup:sending"} {
-		t.Run("a Backup held at "+point, func(t *testing.T) {
-			entered, release := make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			f := newFixture(t, func(o *Options) {
-				o.Hook = func(p string) error {
-					if p == point {
-						once.Do(func() { close(entered) })
-						<-release
-					}
-					return nil
+	t.Run("a Backup held at backup:sending", func(t *testing.T) {
+		entered, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		f := newFixture(t, func(o *Options) {
+			o.Hook = func(p string) error {
+				if p == "backup:sending" {
+					once.Do(func() { close(entered) })
+					<-release
 				}
-			})
-			populate(t, f)
-			r := f.connect(dbwire.RoleReader)
-			_ = r.send(dbwire.KindBackup, nil)
-			<-entered
-			closed := make(chan error, 1)
-			go func() { closed <- f.srv.Close() }()
-			// The session finds its context ended, and not only its connection closed, when it goes on.
-			eventually(t, "the server to end its sessions", func() bool { return f.srv.ctx.Err() != nil })
-			close(release)
-			if err := <-closed; err != nil {
-				t.Fatal(err)
+				return nil
 			}
-			r.wantClosed()
 		})
-	}
+		populate(t, f)
+		r := f.connect(dbwire.RoleReader)
+		_ = r.send(dbwire.KindBackup, nil)
+		<-entered
+		closed := make(chan error, 1)
+		go func() { closed <- f.srv.Close() }()
+		// The session finds its context ended, and not only its connection closed, when it goes on.
+		eventually(t, "the server to end its sessions", func() bool { return f.srv.ctx.Err() != nil })
+		close(release)
+		if err := <-closed; err != nil {
+			t.Fatal(err)
+		}
+		r.wantClosed()
+	})
 
 	t.Run("an Events reply that is not taken", func(t *testing.T) {
 		f := newFixture(t, nil)

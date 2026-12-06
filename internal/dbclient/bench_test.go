@@ -1055,7 +1055,7 @@ func (b *bench) backups() {
 	b.maintenance("Backup", "Backup of the store that the measurements above made (the rows, the objects and the "+
 		"originals) into an empty directory on the same disk, with a reader client. While it runs, a probe sends one "+
 		"small Update (a row of 100 bytes and an event of 400) every 10 ms on the writer connection and times each: "+
-		"the commits wait while the reader of the engine opens. The resident set and its peak (VmRSS and VmHWM of the "+
+		"the daemon copies from the last commit of its writer, so the commits do not wait for it. The resident set and its peak (VmRSS and VmHWM of the "+
 		"process, which holds the daemon and the clients) are read after a GC and FreeOSMemory just before the run, "+
 		"with the peak taken from the start of the process; the peak during is VmHWM after the peak was reset just "+
 		"before the run (if the system lets it).", maintenanceRun{

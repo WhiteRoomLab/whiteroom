@@ -23,30 +23,22 @@ type Position struct {
 	CRC                 uint32
 }
 
-// Backup copies the store in src to dst, an empty directory, as it is at the last commit that is durable when it
-// begins, while its writer may go on writing. It opens src as a reader, which keeps Maintain waiting until it returns,
-// and calls between with the position of that commit; then it copies the log up to it, the checkpoint if it pairs with
-// that log, and the files of the objects of that state, and syncs them. Open of dst restores the store. If Backup fails,
-// dst must be emptied before it can try again.
-func Backup(ctx context.Context, src, dst vfs.FS, between func(Position) error) (Position, error) {
-	if err := ctx.Err(); err != nil {
-		return Position{}, err
-	}
-	db, err := OpenReader(src, Options{})
-	if err != nil {
-		return Position{}, err
-	}
-	st := db.cur.Load()
-	p := Position{Generation: uint64(st.gen), Segment: uint64(st.seg), End: int64(st.end), Seq: uint64(st.seq), CRC: st.lastCRC}
-	if between != nil {
-		err = between(p)
-	}
-	if err == nil {
-		err = db.copyTo(ctx, dst, st)
-	}
-	if cerr := db.Close(); err == nil {
-		err = cerr
-	}
+// Backup copies the store of the writer db to dst, an empty directory, as it is at its last commit, which is durable,
+// while commits and checkpoints go on. In one View it takes the state of that commit, calls between with its position and
+// the Tx of that state, and copies the log up to it, the checkpoint if it pairs with that log, and the files of the objects
+// of that state. Maintain cannot run while the writer is open.
+func (db *DB) Backup(ctx context.Context, dst vfs.FS, between func(Position, *Tx) error) (Position, error) {
+	var p Position
+	err := db.View(ctx, func(tx *Tx) error {
+		st := tx.snapshot()
+		p = Position{Generation: uint64(st.gen), Segment: uint64(st.seg), End: int64(st.end), Seq: uint64(st.seq), CRC: st.lastCRC}
+		if between != nil {
+			if err := between(p, tx); err != nil {
+				return err
+			}
+		}
+		return db.copyTo(ctx, dst, st)
+	})
 	if err != nil {
 		return Position{}, err
 	}

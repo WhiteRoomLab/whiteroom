@@ -21,15 +21,6 @@ var verifyRoles = []struct {
 	open func(t *testing.T, fsys *simfs.FS, o Options) *DB
 }{
 	{"writer", func(t *testing.T, fsys *simfs.FS, o Options) *DB { return reopen(t, fsys, o) }},
-	{"reader", func(t *testing.T, fsys *simfs.FS, o Options) *DB {
-		t.Helper()
-		db, err := OpenReader(fsys, o)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		return db
-	}},
 }
 
 func problemsOf(t *testing.T, db *DB) []Problem {

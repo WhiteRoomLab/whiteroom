@@ -352,7 +352,7 @@ func checkPlan(t *testing.T, got, want RepairPlan) {
 // recoveryProblemsOf returns what Inspect says that Open would change or not use in fsys: the problems of recovery.
 func recoveryProblemsOf(t *testing.T, fsys vfs.FS) []Problem {
 	t.Helper()
-	r, err := decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) { return readRange(fsys, s.name, off, end, true) })
+	r, err := decide(fsys, func(s segFile, off, end segOff) ([]byte, error) { return readRange(fsys, s.name, off, end, true) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestSalvageSound(t *testing.T) {
 				}
 				checkSound(t, s.copy(), s, uint64(gen), source)
 				dst := simfs.New("/copy")
-				if _, err := Backup(context.Background(), s.copy(), dst, nil); err != nil {
+				if _, err := backupOf(context.Background(), s.copy(), dst, nil); err != nil {
 					t.Fatal(err)
 				}
 				got := salvage(t, dst, s.o)
@@ -1702,7 +1702,7 @@ func TestSalvageNewerVersion(t *testing.T) {
 	}
 }
 
-// TestSalvageWaits: Salvage waits for the writer and the readers to close, and for maintenance to end, until its
+// TestSalvageWaits: Salvage waits for the writer to close, and for maintenance to end, until its
 // context ends.
 func TestSalvageWaits(t *testing.T) {
 	ctx := context.Background()
@@ -1734,9 +1734,6 @@ func TestSalvageWaits(t *testing.T) {
 	writer := reopen(t, fsys, Options{})
 	short("a writer")
 	closeDB(t, writer)
-	reader := openReader(t, fsys, Options{})
-	short("a reader")
-	closeDB(t, reader)
 	release := lockFile(t, fsys, "lock/writer", vfs.Shared)
 	short("lock/writer")
 	release()
@@ -1770,22 +1767,22 @@ func TestSalvageWaits(t *testing.T) {
 		}
 	}
 	// It goes on once they are closed.
-	reader = openReader(t, fsys, Options{})
+	writer = reopen(t, fsys, Options{})
 	done := make(chan error, 1)
 	go func() { done <- Salvage(ctx, fsys, Options{}, f) }()
 	select {
 	case err := <-done:
-		t.Fatalf("Salvage did not wait for the reader: %v", err)
+		t.Fatalf("Salvage did not wait for the writer: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	closeDB(t, reader)
+	closeDB(t, writer)
 	if err := wait(t, done, "Salvage"); err != nil || !called.Load() {
 		t.Errorf("Salvage: %v, f called: %v", err, called.Load())
 	}
 }
 
-// TestSalvageOpenersDuring: while Salvage runs, or waits for the processes that have the store open, the others fail
-// at once.
+// TestSalvageOpenersDuring: while Salvage runs, or waits for the process that has the store open, the others fail at
+// once.
 func TestSalvageOpenersDuring(t *testing.T) {
 	ctx := context.Background()
 	s := newSStore(t, salvageOptions, 5, 0)
@@ -1800,10 +1797,6 @@ func TestSalvageOpenersDuring(t *testing.T) {
 		t.Helper()
 		_, err := Open(fsys, Options{WriterWait: time.Second})
 		refused("Open", err)
-		_, err = OpenReader(fsys, Options{})
-		refused("OpenReader", err)
-		_, err = Backup(ctx, fsys, simfs.New("/backup"), nil)
-		refused("Backup", err)
 	}
 	err := Salvage(ctx, fsys, s.o, func(sv *Salvager) error {
 		openers()
@@ -1816,12 +1809,12 @@ func TestSalvageOpenersDuring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := openReader(t, fsys, s.o)
+	writer := reopen(t, fsys, s.o)
 	done := make(chan error, 1)
 	go func() { done <- Salvage(ctx, fsys, s.o, func(*Salvager) error { return nil }) }()
 	waitLocked(t, fsys, "lock/entry")
 	openers()
-	closeDB(t, reader)
+	closeDB(t, writer)
 	if err := wait(t, done, "Salvage"); err != nil {
 		t.Error(err)
 	}

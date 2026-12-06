@@ -189,7 +189,7 @@ func TestCoreCheckpointCallers(t *testing.T) {
 
 // TestCoreSameFilesMaintenance makes a store with each of the engines, from Create on: Updates with rows, objects and
 // events, checkpoints, two compactions, a collection and a Close; then it copies the store with Backup, and with the
-// Go engine's reader, and finds no difference in the files of the store, of the copies, or in the operations.
+// Go engine, and finds no difference in the files of the store, of the copies, or in the operations.
 func TestCoreSameFilesMaintenance(t *testing.T) {
 	withBaseBytes(t, 400)
 	for _, pl := range matrixPlacements {
@@ -210,8 +210,8 @@ func TestCoreSameFilesMaintenance(t *testing.T) {
 	}
 }
 
-// maintenanceRun is the run of TestCoreSameFilesMaintenance. The copy that Backup makes, which runs with the default
-// impl, is compared with one that the reader of the Go engine makes.
+// maintenanceRun is the run of TestCoreSameFilesMaintenance. The copy that Backup makes, with the impl of the run, is
+// compared with one that the Go engine makes.
 func maintenanceRun(tr *tracker, o Options) []string {
 	ctx := context.Background()
 	var texts []string
@@ -250,17 +250,25 @@ func maintenanceRun(tr *tracker, o Options) []string {
 	_, err = m.CollectGarbage(ctx)
 	note("gc", err)
 	note("close", db.Close())
-	rdb, err := OpenReader(tr.fs(), goEngine.options(Options{}))
-	note("open reader", err)
+	gdb, err := Open(tr.fs(), goEngine.options(Options{}))
+	note("open by the Go engine", err)
 	if err != nil {
 		return texts
 	}
 	byGo := simfs.New("/backup")
-	note("copy by the Go engine", rdb.copyTo(ctx, byGo, rdb.cur.Load()))
-	note("close reader", rdb.Close())
+	note("copy by the Go engine", gdb.copyTo(ctx, byGo, gdb.cur.Load()))
+	note("close by the Go engine", gdb.Close())
 	dst := simfs.New("/backup")
-	_, err = Backup(ctx, tr.fs(), dst, nil)
+	bo := Options{}
+	bo.impl = o.impl
+	bdb, err := Open(tr.fs(), bo)
+	note("open for the backup", err)
+	if err != nil {
+		return texts
+	}
+	_, err = bdb.Backup(ctx, dst, nil)
 	note("backup", err)
+	note("close after the backup", bdb.Close())
 	a, b := fileMap(dst), fileMap(byGo)
 	for _, name := range slices.Sorted(maps.Keys(a)) {
 		texts = append(texts, fmt.Sprintf("%s: %x", name, sha256.Sum256([]byte(a[name]))))

@@ -149,39 +149,16 @@ func (g generation) at(index segNum) (int, bool) {
 // consecutive checks that the segments of g have the indexes 1, 2, ... A compaction removes the segments of a newer
 // generation from the last one, and syncs log/ after each, so that a crash leaves no gap in it either.
 func (g generation) consecutive(fsys vfs.FS) error {
-	if _, gap := g.beforeGap(); gap > 0 {
-		return missingSegment(fsys, gap, g.gen)
+	for i, s := range g.segs {
+		if s.index != segNum(i+1) {
+			return missingSegment(fsys, segNum(i+1), g.gen)
+		}
 	}
 	return nil
 }
 
 func missingSegment(fsys vfs.FS, index segNum, gen genNum) error {
 	return corruptFile(path.Join(fsys.Name(), "log"), fmt.Sprintf("missing segment %d of generation %d", index, gen))
-}
-
-// beforeGap returns g without the segments from the first missing index on, and that index, or 0 if none is missing.
-func (g generation) beforeGap() (generation, segNum) {
-	for i, s := range g.segs {
-		if s.index != segNum(i+1) {
-			g.segs = g.segs[:i]
-			return g, segNum(i + 1)
-		}
-	}
-	return g, 0
-}
-
-// upTo returns g without the segments after those that lim, the head of the writer that runs beside a reader, and ck
-// name. The reader does not read them, and its list of log/ may have one of them without the one before it: while the
-// writer makes both, a file system may list the later one only.
-func (g generation) upTo(lim headSlot, ck *checkpoint) generation {
-	last := lim.seg
-	if ck != nil && ck.h.gen == g.gen {
-		last = max(last, ck.h.seg)
-	}
-	if i := slices.IndexFunc(g.segs, func(s segFile) bool { return s.index > last }); i >= 0 {
-		g.segs = g.segs[:i]
-	}
-	return g
 }
 
 // sequence follows the order of the records of a generation: in a generation after the first, its base records, with
@@ -263,20 +240,17 @@ func (q *sequence) follows(typ recType, seq seqNum) bool {
 	return seq > q.seq
 }
 
-// recovery is what Open has found, and what it is to change, which it decides before it changes any file. A reader
-// takes what it has found, and changes nothing.
+// recovery is what Open has found, and what it is to change, which it decides before it changes any file.
 type recovery struct {
-	st      *state
-	seg     *segment // the segment that the next record goes in, open to write
-	cut     segOff   // where seg has a torn tail, or -1
-	remove  string   // a torn last segment, or ""
-	head    headWriter
-	info    RecoveryInfo
-	ckp     ckpMark  // the checkpoint that pairs with the log, or zero
-	ckpLog  int64    // the size of the log up to the end of the record of that checkpoint
-	applied []segNum // the segments whose records it has applied, unless head names them, for a reader to sync
-	read    readFunc
-	lim     *headSlot // a reader's: the head of the writer that runs, which bounds what it reads
+	st     *state
+	seg    *segment // the segment that the next record goes in, open to write
+	cut    segOff   // where seg has a torn tail, or -1
+	remove string   // a torn last segment, or ""
+	head   headWriter
+	info   RecoveryInfo
+	ckp    ckpMark // the checkpoint that pairs with the log, or zero
+	ckpLog int64   // the size of the log up to the end of the record of that checkpoint
+	read   readFunc
 }
 
 // readFunc reads the bytes of the segment s from off up to end, or to its end if end is negative.
@@ -294,7 +268,7 @@ func (r *recovery) close() {
 // recoverLog reads the log, the checkpoint and the head of the store in fsys, whose locks the writer holds, decides
 // what Open recovers, with the decide of im, and opens the files that it goes on with.
 func recoverLog(fsys vfs.FS, im *impl) (*recovery, error) {
-	r, err := im.decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+	r, err := im.decide(fsys, func(s segFile, off, end segOff) ([]byte, error) {
 		return readRange(fsys, s.name, off, end, false)
 	})
 	if err != nil {
@@ -310,15 +284,8 @@ func recoverLog(fsys vfs.FS, im *impl) (*recovery, error) {
 
 // decide reads the log and the checkpoint of the store in fsys with read, and decides, without changing a file, what
 // the state is: that of the newest complete generation, the first or one whose base-end is valid. Newer ones are left
-// for a compaction to remove; older ones are not read. lim is nil, or a reader's head of the writer that runs: then
-// the reader reads the generation of lim only up to it, and a newer one, which that writer goes on in once its Open has
-// written head, only to the end of its base, or to its checkpoint, as that is what it knows to be durable. In that one,
-// the list of log/ is used only up to its first gap, which is a missing segment only if the base does not end before
-// it: the segments of the base were there before the reader opened, as maintenance runs only while none is open, but
-// the writer may begin two segments after them while the reader lists log/, and a file system may list the later one
-// only.
-func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
-	// Before log/ is listed: beside a reader, the writer may begin a segment and write a checkpoint that names it.
+// for a compaction to remove; older ones are not read.
+func decide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	ck, why, err := readCheckpoint(fsys)
 	if err != nil {
 		return nil, err
@@ -327,7 +294,7 @@ func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read, lim: lim}
+	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
 	gens := generations(segs)
 	found := false
 	for i := len(gens) - 1; i >= 0 && !found; i-- {
@@ -335,24 +302,11 @@ func decide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 		if ck != nil && ck.h.gen > g.gen {
 			return nil, ck.incomplete()
 		}
-		if lim != nil && lim.gen > g.gen {
-			return nil, headMismatch(fsys)
-		}
-		if lim != nil && lim.gen == g.gen {
-			g = g.upTo(*lim, ck)
-		}
-		var gap segNum
-		if lim != nil && lim.gen < g.gen {
-			g, gap = g.beforeGap()
-		}
 		if err := g.consecutive(fsys); err != nil {
 			return nil, err
 		}
 		if found, err = r.recover(fsys, g, ck); err != nil {
 			return nil, err
-		}
-		if !found && gap > 0 {
-			return nil, missingSegment(fsys, gap, g.gen) // of the base
 		}
 		if !found {
 			r.info.IgnoredGenerations = append(r.info.IgnoredGenerations, uint64(g.gen))
@@ -412,24 +366,17 @@ func (r *recovery) recover(fsys vfs.FS, g generation, ck *checkpoint) (bool, err
 	}
 	st := &state{gen: g.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
 	q := newSequence(g.gen)
-	sc, err := r.scanner(fsys, g, st, &q, new(owner))
-	if err != nil {
-		return false, err
-	}
+	sc := &scan{fsys: fsys, g: g, st: st, q: &q, own: new(owner), read: r.read}
 	out, err := sc.run(0, segHeader{}, 0, nil)
 	switch {
 	case err != nil:
 		return false, err
-	case sc.limit != nil && !out.complete:
-		return false, headMismatch(fsys) // head names a generation whose base it does not reach
 	case !out.complete:
 		return false, nil
 	case ours:
 		return false, ck.notInLog(fsys)
-	case sc.limit != nil && !atHead(st, *sc.limit):
-		return false, headMismatch(fsys)
 	}
-	r.use(fsys, out, sc)
+	r.use(fsys, out)
 	return true, nil
 }
 
@@ -462,29 +409,12 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 	}
 	r.ckp, r.ckpLog = ckpMark{gen: h.gen, seq: h.seq}, st.logBytes+int64(st.end)
 	q := sequence{gen: g.gen, seq: h.seq}
-	sc, err := r.scanner(fsys, g, st, &q, ck.own)
+	sc := &scan{fsys: fsys, g: g, st: st, q: &q, own: ck.own, read: r.read}
+	out, err := sc.run(i, sh, st.end, b[st.end:])
 	if err != nil {
 		return false, err
 	}
-	if sc.baseOnly || sc.limit != nil && sc.limit.seq <= h.seq {
-		// A reader knows the record of the checkpoint to be durable, as its writer had published it; head may not name it.
-		if sc.limit != nil && sc.limit.seq == h.seq && !atHead(st, *sc.limit) {
-			return false, headMismatch(fsys)
-		}
-		st.logBytes += int64(st.end)
-		seg := &segment{name: s.name, version: sh.version, gen: g.gen, index: s.index, firstSeq: sh.firstSeq, salt: sh.salt,
-			end: st.end, records: 1}
-		r.use(fsys, replayed{complete: true, st: st, seg: seg, cut: -1}, sc)
-		return true, nil
-	}
-	out, err := sc.run(i, sh, st.end, b[st.end:])
-	switch {
-	case err != nil:
-		return false, err
-	case sc.limit != nil && !atHead(st, *sc.limit):
-		return false, headMismatch(fsys)
-	}
-	r.use(fsys, out, sc)
+	r.use(fsys, out)
 	return true, nil
 }
 
@@ -513,49 +443,24 @@ func (ck *checkpoint) pairs(c codec, p string, b []byte) (segHeader, int, error)
 	return sh, n, nil
 }
 
-// scanner returns the scan of g that r makes: to the end of the log for the writer; for a reader, up to its head in
-// the generation of the head, or to the end of the base in a newer one.
-func (r *recovery) scanner(fsys vfs.FS, g generation, st *state, q *sequence, own *owner) (*scan, error) {
-	sc := &scan{fsys: fsys, g: g, st: st, q: q, own: own, read: r.read}
-	switch {
-	case r.lim == nil:
-	case r.lim.gen == g.gen:
-		if r.lim.seg > segNum(len(g.segs)) {
-			return nil, headMismatch(fsys)
-		}
-		sc.g.segs, sc.limit = g.segs[:r.lim.seg], r.lim
-	default:
-		sc.baseOnly = true
-	}
-	return sc, nil
-}
-
 // use makes out, the scan sc of the current generation, what r has found.
-func (r *recovery) use(fsys vfs.FS, out replayed, sc *scan) {
+func (r *recovery) use(fsys vfs.FS, out replayed) {
 	r.st, r.seg, r.cut, r.info.TruncatedAt, r.info.Replayed = out.st, out.seg, out.cut, int64(out.cut), out.records
 	if out.remove != "" {
 		r.remove, r.info.RemovedSegment = out.remove, path.Join(fsys.Name(), out.remove)
 	}
-	if sc.limit == nil {
-		r.applied = out.applied
-	}
 }
 
 // scan applies the records of the generation g to st, in the order of q, with nodes of own, reading the segments with
-// read. Without a limit, the log may end with a torn tail or a torn last segment, which it marks to be cut or removed;
-// in the base, which a compaction writes before anything depends on it, such a tail leaves the generation incomplete.
-// With a limit, a head slot, the last segment of g is that of the record that it names, which is read only up to it:
-// everything before it is durable and complete. With baseOnly, it stops after the base-end.
+// read. The log may end with a torn tail or a torn last segment, which it marks to be cut or removed; in the base,
+// which a compaction writes before anything depends on it, such a tail leaves the generation incomplete.
 type scan struct {
-	fsys     vfs.FS
-	g        generation
-	st       *state
-	q        *sequence
-	own      *owner
-	read     readFunc
-	limit    *headSlot
-	baseOnly bool
-	tail     bool // g.segs[0] is a reader's tail, whose header was valid: it is never a torn new segment
+	fsys vfs.FS
+	g    generation
+	st   *state
+	q    *sequence
+	own  *owner
+	read readFunc
 }
 
 // replayed is what a scan has found in a generation.
@@ -566,14 +471,13 @@ type replayed struct {
 	cut      segOff   // where seg has a torn tail, or -1
 	remove   string   // a torn last segment, or ""
 	records  int      // applied
-	applied  []segNum // the segments of those records
 }
 
 // run scans the segments of g from g.segs[i]: from its start if off is 0; else after the record that ends at off in it,
 // whose header is h, with b, if not nil, the bytes of the segment from off on.
 func (sc *scan) run(i int, h segHeader, off segOff, b []byte) (replayed, error) {
 	out := replayed{st: sc.st, cut: -1}
-	for ; i < len(sc.g.segs) && out.cut < 0 && out.remove == "" && !sc.ended(); i++ {
+	for ; i < len(sc.g.segs) && out.cut < 0 && out.remove == ""; i++ {
 		if err := sc.segment(&out, i, h, off, b); err != nil {
 			return out, err
 		}
@@ -583,21 +487,12 @@ func (sc *scan) run(i int, h segHeader, off segOff, b []byte) (replayed, error) 
 	return out, nil
 }
 
-// ended reports whether a scan with baseOnly has applied the base-end.
-func (sc *scan) ended() bool {
-	return sc.baseOnly && !sc.q.base
-}
-
 // segment scans g.segs[i] from off, as run says, and adds what it has found to out.
 func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte) error {
 	s := sc.g.segs[i]
 	st, q := sc.st, sc.q
 	last := i == len(sc.g.segs)-1
 	p := path.Join(sc.fsys.Name(), s.name)
-	end := segOff(-1) // of what is read of the segment: the end of its file, or of the record of the limit
-	if sc.limit != nil && s.index == sc.limit.seg {
-		end = sc.limit.end
-	}
 	seg := &segment{name: s.name, gen: sc.g.gen, index: s.index}
 	if off > segHeaderSize {
 		seg.records = 1 // the record that ends at off
@@ -605,12 +500,12 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 	var err error
 	switch {
 	case off == 0:
-		if b, err = sc.read(s, 0, end); err != nil {
+		if b, err = sc.read(s, 0, -1); err != nil {
 			return err
 		}
 		h, err = parseSegHeader(p, b, sc.g.gen, s.index)
 		var ce *CorruptError
-		if sc.limit == nil && last && (!sc.tail || i != 0) && errors.As(err, &ce) && allZero(b[min(len(b), segHeaderSize):]) &&
+		if last && errors.As(err, &ce) && allZero(b[min(len(b), segHeaderSize):]) &&
 			(s.index > 1 || q.base) {
 			// A crash while the segment was begun: no record was in it.
 			out.remove = s.name
@@ -624,27 +519,21 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 		}
 		off, b = segHeaderSize, b[segHeaderSize:]
 	case b == nil:
-		if b, err = sc.read(s, off, end); err != nil {
+		if b, err = sc.read(s, off, -1); err != nil {
 			return err
 		}
-	case end >= 0:
-		b = b[:max(0, min(segOff(len(b)), end-off))]
 	}
 	seg.version, seg.firstSeq, seg.salt = h.version, h.firstSeq, h.salt
-	from, applied := off, false
-	for off < from+segOff(len(b)) && !sc.ended() {
+	from := off
+	for off < from+segOff(len(b)) {
 		fb := b[off-from:]
 		body, n, reason := parseFrame(fb, h.salt)
 		if reason != "" {
-			switch {
-			case end >= 0 && reason == "truncated record":
-				// The frame goes on after the end that the limit names: the caller finds that they differ.
-			case sc.limit != nil || !last || !mayBeTorn(reason):
+			if !last || !mayBeTorn(reason) {
 				return &CorruptError{Path: p, Offset: int64(off), Reason: reason}
-			default:
-				if at := findRecord(b, off-from, h.salt, q.follows); at >= 0 {
-					return &CorruptError{Path: p, Offset: int64(off), Reason: fmt.Sprintf("a valid record follows at offset %d", from+at)}
-				}
+			}
+			if at := findRecord(b, off-from, h.salt, q.follows); at >= 0 {
+				return &CorruptError{Path: p, Offset: int64(off), Reason: fmt.Sprintf("a valid record follows at offset %d", from+at)}
 			}
 			out.cut = off
 			break
@@ -665,10 +554,6 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 		st.end = off
 		seg.records++
 		out.records++
-		applied = true
-	}
-	if applied {
-		out.applied = append(out.applied, s.index)
 	}
 	seg.end = off
 	if !last && seg.records == 0 {
@@ -714,7 +599,7 @@ func (r *recovery) openFiles(fsys vfs.FS) error {
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
-		r.head.both = true // head is only for the readers: it is written again
+		r.head.both = true // written again whole
 	case err != nil:
 		return err
 	default:

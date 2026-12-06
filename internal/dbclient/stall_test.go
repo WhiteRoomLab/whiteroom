@@ -1076,13 +1076,12 @@ func (x *slowFile) Sync() error {
 
 // slowStore is the real daemon, which pulses every pulseEvery, on a store of some hundred commits in small segments, so
 // that a Verify and an Events read a hundred times, whose pace ctl sets. A client of the writer and one of the reader have
-// the limit that the test gives. The gates make a Commit or a Backup wait, once they are set, until ctl.free: a test frees
-// them in the end, as the cleanup does.
+// the limit that the test gives. The gate makes a Commit wait, once it is set, until ctl.free: a test frees
+// it in the end, as the cleanup does.
 type slowStore struct {
 	*fixture
 	ctl        readControl
 	gateCommit atomic.Bool
-	gateBackup atomic.Bool
 	pulses     atomic.Int64 // the pulses that the daemon has written
 	gated      atomic.Int64 // the Commits that have come into the gate
 	w, r       *dbclient.Client
@@ -1106,7 +1105,7 @@ func newSlowStore(t *testing.T, o dbclient.Options) *slowStore {
 			switch {
 			case point == "reply:pulse":
 				s.pulses.Add(1)
-			case point == "commit:gate" && s.gateCommit.Load(), point == "backup:gate" && s.gateBackup.Load():
+			case point == "commit:gate" && s.gateCommit.Load():
 				<-s.ctl.release
 			}
 			return nil
@@ -1279,8 +1278,8 @@ func (s *slowStore) cutWhileOthersRead(t *testing.T, kind dbwire.Kind, request f
 }
 
 // TestStallDaemon: the limit and the pulses of the real daemon. A Verify and an Events that last longer than the limit are
-// not cut while the engine reads, however slowly, and a Commit that waits for a Verify is not either; nor is a Verify, or a
-// Backup behind a Commit, that waits for a Verify that is slow. When the reads stop, or the daemon waits for what does not
+// not cut while the engine reads, however slowly, and a Commit that waits for a Verify is not either; nor is a Verify that
+// waits for a Verify that is slow. When the reads stop, or the daemon waits for what does not
 // come, each of them is cut at the limit, with the error of a daemon that cannot be reached: also when the read that
 // stops is its own, or that of the Verify that it waits for, or the sync of the Commit that it waits for, and the reads of
 // the other connections go on.
@@ -1375,32 +1374,6 @@ func TestStallDaemon(t *testing.T) {
 		must(t, <-verified)
 	})
 
-	t.Run("a Backup that waits for a Commit that waits for a slow Verify", func(t *testing.T) {
-		t.Parallel()
-		s := newSlowStore(t, keep)
-		verified := slowVerify(t, s)
-		committed := make(chan error, 1)
-		gated := s.gated.Load()
-		go func() {
-			committed <- s.w.Update(bg, func(tx *dbclient.Tx) error {
-				if err := tx.Put(2, []byte("x"), []byte("y")); err != nil {
-					return err
-				}
-				return tx.AppendEvent([]byte(`{"x":true}`))
-			})
-		}()
-		eventually(t, "the Commit to come into the gate", func() bool { return s.gated.Load() > gated })
-		began := time.Now()
-		_, err := s.r.Backup(bg, simfs.New("copy"))
-		must(t, err)
-		if took := time.Since(began); took < 2*stallKeep {
-			t.Errorf("the Backup took %v, less than two limits of %v: it did not wait for the Commit", took, stallKeep)
-		}
-		must(t, <-committed)
-		must(t, <-verified)
-		wantRows(t, rows(t, s.w, 2, "x"), "x=y")
-	})
-
 	// What is cut: the reads stop, or the daemon waits at a gate for what does not come.
 	t.Run("a Verify whose reads stop", func(t *testing.T) {
 		t.Parallel()
@@ -1449,18 +1422,6 @@ func TestStallDaemon(t *testing.T) {
 		}
 	})
 
-	t.Run("a Backup that waits at its gate", func(t *testing.T) {
-		t.Parallel()
-		s := newSlowStore(t, keep)
-		s.gateBackup.Store(true)
-		began := time.Now()
-		_, err := s.r.Backup(soon(t), simfs.New("copy"))
-		wantCut(t, err, began, "", notSent, stallKeep, 1)
-		if got := s.rrec.count(dbwire.KindBackup); got != 1 {
-			t.Errorf("the client sent %d Backup requests, want 1", got)
-		}
-	})
-
 	// What is cut although the others read: a request whose own read stops.
 	t.Run("a Verify whose read stops while another connection reads", func(t *testing.T) {
 		t.Parallel()
@@ -1486,17 +1447,6 @@ func TestStallDaemon(t *testing.T) {
 		})
 	})
 
-	t.Run("a Backup whose reader stops before its position while another connection reads", func(t *testing.T) {
-		t.Parallel()
-		s := newSlowStore(t, keep)
-		s.cutWhileOthersRead(t, dbwire.KindBackup, func(ctx context.Context, park func()) (time.Time, error) {
-			park()
-			began := time.Now()
-			_, err := s.r.Backup(ctx, simfs.New("copy"))
-			return began, err
-		})
-	})
-
 	// What is cut although the others read: a request that waits for one whose read, or whose sync, has stopped. The reads
 	// of the other connection are not those of the one that it waits for.
 	putX := func(ctx context.Context, w *dbclient.Client) error {
@@ -1514,15 +1464,14 @@ func TestStallDaemon(t *testing.T) {
 		}
 	}
 
-	t.Run("a Verify, a Commit and a Backup that wait behind a Verify whose read stops, while another connection reads", func(t *testing.T) {
+	t.Run("a Verify and a Commit that wait behind a Verify whose read stops, while another connection reads", func(t *testing.T) {
 		t.Parallel()
 		s := newSlowStore(t, keep)
 		m := s.newMover(t)
 		holder, _ := s.open(dbwire.RoleReader, dbclient.Options{Stall: -1})
 		verifier, vrec := s.open(dbwire.RoleReader, keep)
-		backer, brec := s.open(dbwire.RoleReader, keep)
 		ctx := soon(t)
-		out := make(chan requestEnd, 3)
+		out := make(chan requestEnd, 2)
 		held := make(chan error, 1)
 		parked := make(chan struct{})
 		s.ctl.park(parked)
@@ -1547,24 +1496,13 @@ func TestStallDaemon(t *testing.T) {
 		eventually(t, "the Commit to wait for the turn at its gate", func() bool {
 			return s.gated.Load() > gated && daemonWaits("dbserver.(*session).update", "[select")
 		})
-		go func() {
-			began := time.Now()
-			_, err := backer.Backup(ctx, simfs.New("copy"))
-			out <- requestEnd{"Backup", began, err}
-		}()
-		eventually(t, "the Backup to wait at the gate", func() bool {
-			return brec.count(dbwire.KindBackup) == 1 && daemonWaits("dbserver.(*session).backupRequest", "Mutex).lockSlow")
-		})
-		ends := s.cutWhileMoverReads(t, m, out, 3)
-		for _, name := range []string{"Verify", "Commit", "Backup"} {
+		ends := s.cutWhileMoverReads(t, m, out, 2)
+		for _, name := range []string{"Verify", "Commit"} {
 			wantCut(t, ends[name].err, ends[name].began, "", notSent, stallKeep, 1)
 		}
 		wantNotKnown(t, ends["Commit"].err)
 		if got := vrec.count(dbwire.KindVerify); got != 1 {
 			t.Errorf("the client sent %d Verify requests, want 1", got)
-		}
-		if got := brec.count(dbwire.KindBackup); got != 1 {
-			t.Errorf("the client sent %d Backup requests, want 1", got)
 		}
 		must(t, <-held)
 	})

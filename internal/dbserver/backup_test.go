@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
@@ -267,65 +268,8 @@ func TestBackupError(t *testing.T) {
 	}
 }
 
-// TestBackupHeadBehind checks that a Backup fails, and says why, when the head file of the engine does not have the last
-// commit, as when a write of it has failed, and that it does not hold the commits then; and that it works after the next
-// commit.
-func TestBackupHeadBehind(t *testing.T) {
-	f := newFixture(t, nil)
-	w := f.connect(dbwire.RoleWriter)
-	w.mustCommit(put(2, "a", "1"))
-	f.fs.Inject(simfs.Fault{Match: func(op simfs.Op) bool {
-		return op.Kind == simfs.OpWrite && op.Path == "logdb/head"
-	}, Err: syscall.EIO, Times: 1})
-	w.mustCommit(put(2, "b", "2"))
-	r := f.connect(dbwire.RoleReader)
-	_, err := r.backup(nil)
-	if re := wantCode(t, err, dbwire.CodeFailed); re.Msg != headBehindText {
-		t.Errorf("the text is %q, want %q", re.Msg, headBehindText)
-	}
-	w.mustCommit(put(2, "c", "3"))
-	copied := simfs.New("copy")
-	reply, err := r.backup(copied)
-	if err != nil {
-		t.Fatalf("Backup after the next commit: %v", err)
-	}
-	if reply.pos.Seq != 3 {
-		t.Errorf("the position is at %d, want 3", reply.pos.Seq)
-	}
-	want := f.dump()
-	checkCopy(t, f, reply, copied, &want)
-}
-
-// TestBackupGateReleased checks that the commits are held only while the reader of the engine opens: a Backup that fails
-// before the reader has opened leaves them free, and so does one that ends in the middle of its files.
-func TestBackupGateReleased(t *testing.T) {
-	f := newFixture(t, nil)
-	populate(t, f)
-	w := f.connect(dbwire.RoleWriter)
-	r := f.connect(dbwire.RoleReader)
-	if err := f.fs.Remove("logdb/head"); err != nil { // the reader cannot open
-		t.Fatal(err)
-	}
-	_, err := r.backup(nil)
-	wantCode(t, err, dbwire.CodeFailed)
-	w.mustCommit(put(2, "after", "x"))
-	if !f.srv.gate.TryLock() {
-		t.Fatal("the gate is held after a Backup that failed")
-	}
-	f.srv.gate.Unlock()
-
-	// The commits do not wait for the receiver to read the error either.
-	r = f.connect(dbwire.RoleReader)
-	_ = r.send(dbwire.KindBackup, nil)
-	eventually(t, "the Backup to write its error", func() bool {
-		return blockedIn("dbserver.(*session).backupRequest", "dbwire.(*Writer).Fail")
-	})
-	w.mustCommit(put(2, "while", "failing"))
-}
-
-// TestBackupCommitsGoOn checks that the commits wait only while the reader of the engine opens, and not while the files
-// are sent: a receiver that has read the position and goes no further does not stop a commit; and that the copy is the
-// store at the position, without that commit.
+// TestBackupCommitsGoOn checks that a receiver that has read the position and goes no further does not stop a commit; and
+// that the copy is the store at the position, without that commit.
 func TestBackupCommitsGoOn(t *testing.T) {
 	f := newFixture(t, nil)
 	populate(t, f)
@@ -425,8 +369,8 @@ func TestBackupWhileWriting(t *testing.T) {
 	wg.Wait()
 }
 
-// TestBackupConnectionEnds checks that a connection that ends in the middle of a Backup frees the commits and what the
-// Backup holds: the engine's reader, its files, and the session.
+// TestBackupConnectionEnds checks that a connection that ends in the middle of a Backup frees what the Backup holds: its
+// View of the engine, its files, and the session.
 func TestBackupConnectionEnds(t *testing.T) {
 	f := newFixture(t, nil)
 	populate(t, f)
@@ -485,36 +429,153 @@ func TestBackupNoSecrets(t *testing.T) {
 	}
 }
 
-// TestBackupGate checks that the commits are held while the reader of the engine opens, until the position is known, and are
-// free from then on: the gate is held at the first point of the hook, and let go at the second.
-func TestBackupGate(t *testing.T) {
-	var held, freed atomic.Int64
-	var f *fixture
-	f = newFixture(t, func(o *Options) {
+// waitOn returns what ch gives, or fails the test after waitLimit.
+func waitOn[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(waitLimit):
+		t.Fatalf("gave up waiting for %s", what)
+		panic("unreachable")
+	}
+}
+
+// backupHold is the hook of a server that holds each Backup at the point backup:sending, which has its position and has
+// sent nothing, until release is closed or the server is closing.
+type backupHold struct {
+	f       *fixture
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	freed   sync.Once
+}
+
+func newBackupHold(t *testing.T, mod func(*Options)) *backupHold {
+	h := &backupHold{entered: make(chan struct{}), release: make(chan struct{})}
+	h.f = newFixture(t, func(o *Options) {
+		if mod != nil {
+			mod(o)
+		}
 		o.Hook = func(point string) error {
-			switch point {
-			case "backup:gate":
-				if !f.srv.gate.TryLock() {
-					held.Add(1)
-				} else {
-					f.srv.gate.Unlock()
-				}
-			case "backup:sending":
-				if f.srv.gate.TryLock() {
-					f.srv.gate.Unlock()
-					freed.Add(1)
-				}
+			if point != "backup:sending" {
+				return nil
+			}
+			h.once.Do(func() { close(h.entered) })
+			select {
+			case <-h.release:
+			case <-h.f.srv.ctx.Done():
 			}
 			return nil
 		}
 	})
+	t.Cleanup(h.free) // before the cleanup of the fixture, which closes the server
+	return h
+}
+
+func (h *backupHold) free() { h.freed.Do(func() { close(h.release) }) }
+
+// TestBackupHeld checks that a Backup that is held once it has its position does not hold the commits: a Commit sent
+// meanwhile completes, and the copy is the store at the position, without it.
+func TestBackupHeld(t *testing.T) {
+	h := newBackupHold(t, nil)
+	f := h.f
 	populate(t, f)
+	want := f.dump()
+	w := f.connect(dbwire.RoleWriter)
 	r := f.connect(dbwire.RoleReader)
-	if _, err := r.backup(nil); err != nil {
+	copied := simfs.New("copy")
+	reply := make(chan error, 1)
+	var got *backupReply
+	go func() {
+		var err error
+		got, err = r.backup(copied)
+		reply <- err
+	}()
+	waitOn(t, h.entered, "the Backup at backup:sending")
+	for i := range 3 {
+		if _, _, err := w.tryCommit(put(2, "while", fmt.Sprint("held", i)), put(dbwire.TableHeads, "activity", headLine(want.Seq+1+uint64(i))), event("e")); err != nil {
+			t.Fatalf("a commit while a Backup is held at its position: %v", err)
+		}
+	}
+	h.free()
+	if err := waitOn(t, reply, "the Backup"); err != nil {
 		t.Fatal(err)
 	}
-	if held.Load() != 1 || freed.Load() != 1 {
-		t.Errorf("the gate was held at the first point %d times and free at the second %d times, want 1 and 1", held.Load(),
-			freed.Load())
+	if got.pos.Seq != want.Seq {
+		t.Errorf("the position is at %d, want %d", got.pos.Seq, want.Seq)
 	}
+	checkCopy(t, f, got, copied, &want)
+	if after := f.dump(); after.Seq != want.Seq+3 {
+		t.Errorf("the store has the sequence number %d, want %d", after.Seq, want.Seq+3)
+	}
+}
+
+// TestBackupHeldWhileRewriting holds a Backup at its position while the writer rewrites rows and the engine writes
+// checkpoints and starts new segments: the copy is still the store at the position, and a Backup that is held when the
+// server is closed ends, and Close returns.
+func TestBackupHeldWhileRewriting(t *testing.T) {
+	small := func(o *Options) {
+		o.Log.SegmentBytes = 2048
+		o.Log.CheckpointBytes = 2048
+		o.Log.SyncCheckpoints = true
+	}
+	rewrite := func(t *testing.T, f *fixture, rounds int) {
+		t.Helper()
+		w := f.connect(dbwire.RoleWriter)
+		for i := range rounds {
+			ops := make([]dbwire.Op, 0, 8)
+			for k := range 8 {
+				ops = append(ops, put(2, fmt.Sprintf("row%d", k), strings.Repeat(string(rune('a'+i%26)), 300)))
+			}
+			if _, _, err := w.tryCommit(ops...); err != nil {
+				t.Fatalf("rewrite %d: %v", i, err)
+			}
+		}
+	}
+	t.Run("released", func(t *testing.T) {
+		h := newBackupHold(t, small)
+		f := h.f
+		populate(t, f)
+		want := f.dump()
+		r := f.connect(dbwire.RoleReader)
+		copied := simfs.New("copy")
+		reply := make(chan error, 1)
+		var got *backupReply
+		go func() {
+			var err error
+			got, err = r.backup(copied)
+			reply <- err
+		}()
+		waitOn(t, h.entered, "the Backup at backup:sending")
+		rewrite(t, f, 40)
+		if _, err := f.fs.Lstat("logdb/checkpoint"); err != nil {
+			t.Fatalf("the engine has written no checkpoint: %v", err)
+		}
+		h.free()
+		if err := waitOn(t, reply, "the Backup"); err != nil {
+			t.Fatal(err)
+		}
+		if got.pos.Seq != want.Seq {
+			t.Errorf("the position is at %d, want %d", got.pos.Seq, want.Seq)
+		}
+		checkCopy(t, f, got, copied, &want)
+	})
+	t.Run("Close", func(t *testing.T) {
+		h := newBackupHold(t, small)
+		f := h.f
+		populate(t, f)
+		r := f.connect(dbwire.RoleReader)
+		_ = r.send(dbwire.KindBackup, nil)
+		waitOn(t, h.entered, "the Backup at backup:sending")
+		rewrite(t, f, 40)
+		closed := make(chan error, 1)
+		go func() { closed <- f.srv.Close() }()
+		if err := waitOn(t, closed, "Close"); err != nil {
+			t.Errorf("Close = %v", err)
+		}
+		if _, err := r.readBackup(nil); err == nil {
+			t.Error("the reply of the Backup that was held at Close ended without an error")
+		}
+	})
 }

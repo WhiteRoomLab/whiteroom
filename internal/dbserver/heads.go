@@ -23,17 +23,23 @@ type headRow struct{ key, value string }
 // headRows returns the rows of the table of the heads in a View, and the sequence number of the state that they are of.
 func (s *Server) headRows(ctx context.Context) (seq uint64, rows []headRow, err error) {
 	err = s.db.View(ctx, func(tx *logdb.Tx) error {
-		seq = tx.Seq()
-		tx.Scan(dbwire.TableHeads, nil, func(key, value []byte) bool {
-			rows = append(rows, headRow{string(key), string(value)})
-			return len(rows) <= maxHeadRows
-		})
-		return nil
+		seq, rows, err = headRowsOf(tx)
+		return err
 	})
-	if err == nil && len(rows) > maxHeadRows {
+	return seq, rows, err
+}
+
+// headRowsOf returns the rows of the table of the heads in tx, and the sequence number of the state of tx.
+func headRowsOf(tx *logdb.Tx) (seq uint64, rows []headRow, err error) {
+	seq = tx.Seq()
+	tx.Scan(dbwire.TableHeads, nil, func(key, value []byte) bool {
+		rows = append(rows, headRow{string(key), string(value)})
+		return len(rows) <= maxHeadRows
+	})
+	if len(rows) > maxHeadRows {
 		return 0, nil, sentence("the table of the heads has more than %d rows", maxHeadRows)
 	}
-	return seq, rows, err
+	return seq, rows, nil
 }
 
 // ExportHeads keeps the heads of the audit logs outside the store (7.4): it writes the value of each row of the table of

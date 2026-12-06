@@ -38,7 +38,7 @@ func TestDecideGo(t *testing.T) {
 	seg, offs, crcs := tinySegment(p, 1, 1, 1, 77, 3)
 	segs := []SegName{{1, 1}}
 
-	d := BeginDecision(p, nil, nil, segs)
+	d := BeginDecision(p, nil, segs)
 	if ev := nextEvent(t, d, nil, false); ev.Kind != EventGeneration || ev.Gen != 1 {
 		t.Fatalf("first event: %+v", ev)
 	}
@@ -77,7 +77,7 @@ func TestDecideGo(t *testing.T) {
 
 	t.Run("a torn tail is cut", func(t *testing.T) {
 		torn := append(slices.Clone(seg), 1, 2, 3, 4, 5, 6, 7, 8, 9)
-		d := BeginDecision(p, nil, nil, segs)
+		d := BeginDecision(p, nil, segs)
 		nextEvent(t, d, nil, false)
 		nextEvent(t, d, nil, false)
 		for range 3 {
@@ -95,7 +95,7 @@ func TestDecideGo(t *testing.T) {
 	t.Run("a valid record after a bad one is damage", func(t *testing.T) {
 		bad := slices.Clone(seg)
 		bad[offs[1]+9] ^= 1
-		d := BeginDecision(p, nil, nil, segs)
+		d := BeginDecision(p, nil, segs)
 		nextEvent(t, d, nil, false)
 		nextEvent(t, d, nil, false)
 		nextEvent(t, d, bad, false)
@@ -108,7 +108,7 @@ func TestDecideGo(t *testing.T) {
 
 	t.Run("a checkpoint pairs with the log", func(t *testing.T) {
 		ck := &CkpHeader{Version: 1, RecCRC: crcs[1], Gen: 1, Seq: 2, Seg: 1, Off: uint64(offs[1])}
-		d := BeginDecision(p, ck, nil, segs)
+		d := BeginDecision(p, ck, segs)
 		if ev := nextEvent(t, d, nil, false); ev.Kind != EventRead || ev.Seg != 1 || ev.ReadTo != -1 {
 			t.Fatalf("read: %+v", ev)
 		}
@@ -127,29 +127,6 @@ func TestDecideGo(t *testing.T) {
 		}
 		nextEvent(t, d, seg, false)
 		if ev := nextEvent(t, d, seg[:64], false); ev.Kind != EventDone || ev.Ckp != CkpUsed || ev.Records != 1 {
-			t.Fatalf("done: %+v", ev)
-		}
-	})
-
-	t.Run("the head of a reader", func(t *testing.T) {
-		lim := &HeadSlot{Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: uint64(offs[2]), Seq: 2, RecCRC: crcs[1]}
-		d := BeginDecision(p, nil, lim, segs)
-		nextEvent(t, d, nil, false)
-		if ev := nextEvent(t, d, nil, false); ev.Kind != EventRead || ev.ReadTo != int64(offs[2]) {
-			t.Fatalf("read: %+v", ev)
-		}
-		short := seg[:offs[2]]
-		// One byte more than the read asked for is a bad call, which changes nothing.
-		if _, ok := d.tryNext(seg[:offs[2]+1], false); ok {
-			t.Error("a read of one byte more than the head's record is not a bad call")
-		}
-		nextEvent(t, d, short, false)
-		nextEvent(t, d, short, false)
-		nextEvent(t, d, short, false)
-		if ev := nextEvent(t, d, short, false); ev.Kind != EventRead || !ev.HeadRead {
-			t.Fatalf("head read: %+v", ev)
-		}
-		if ev := nextEvent(t, d, seg[:64], false); ev.Kind != EventDone || ev.Records != 2 || ev.Cut != -1 {
 			t.Fatalf("done: %+v", ev)
 		}
 	})
@@ -186,7 +163,7 @@ func TestGuardsDecide(t *testing.T) {
 		{"params that are not valid", dp, &Params{Current: 0, MaxBody: 100}, sp, 1},
 	} {
 		refill(dec)
-		if st := decideBeginRaw(c.d, c.p, nil, nil, c.segs, c.n); st != statusBadCall {
+		if st := decideBeginRaw(c.d, c.p, nil, c.segs, c.n); st != statusBadCall {
 			t.Errorf("begin, %s: %d", c.name, st)
 		}
 		if c.d != nil && !slices.Equal(dec, make([]uint64, len(dec))) {
@@ -194,44 +171,35 @@ func TestGuardsDecide(t *testing.T) {
 		}
 	}
 	// The fields of a name are the generation, then the index: (1,3) and (2,1) are in order, (3,1) and (1,2) are not.
-	if st := decideBeginRaw(dp, cp, nil, nil, unsafe.Pointer(&[]uint64{1, 3, 2, 1}[0]), 2); st != statusOK {
+	if st := decideBeginRaw(dp, cp, nil, unsafe.Pointer(&[]uint64{1, 3, 2, 1}[0]), 2); st != statusOK {
 		t.Errorf("begin, the list (1,3) (2,1): %d", st)
 	}
 	for _, list := range [][]uint64{{3, 1, 1, 2}, {1, 2, 1, 1}, {1, 1, 1, 1}, {0, 1}, {1, 0}, {2, 1, 1, 1}} {
-		if st := decideBeginRaw(dp, cp, nil, nil, unsafe.Pointer(&list[0]), uint64(len(list)/2)); st != statusBadCall {
+		if st := decideBeginRaw(dp, cp, nil, unsafe.Pointer(&list[0]), uint64(len(list)/2)); st != statusBadCall {
 			t.Errorf("begin, list %v: %d", list, st)
 		}
 	}
-	if st := decideBeginRaw(dp, cp, nil, nil, nil, 0); st != statusOK {
+	if st := decideBeginRaw(dp, cp, nil, nil, 0); st != statusOK {
 		t.Errorf("begin, no segments: %d", st)
 	}
-	// A checkpoint or a head whose fields no decoder gives.
+	// A checkpoint whose fields no decoder gives.
 	one1 := []SegName{{1, 1}}
 	for _, ck := range []CkpHeader{
 		{Version: 1, Gen: 0, Seq: 1, Seg: 1, Off: 64}, {Version: 1, Gen: 1, Seq: 0, Seg: 1, Off: 64},
 		{Version: 1, Gen: 1, Seq: 1, Seg: 0, Off: 64}, {Version: 1, Gen: 1, Seq: 1, Seg: 1, Off: 8},
 		{Version: 1, Gen: 1, Seq: 1, Seg: 1, Off: 65}, {Version: 1, Gen: 1, Seq: 1, Seg: 1, Off: 1 << 63},
 	} {
-		if _, ok := tryDecision(p, &ck, nil, one1); ok {
+		if _, ok := tryDecision(p, &ck, one1); ok {
 			t.Errorf("begin, checkpoint %+v", ck)
 		}
 	}
-	for _, lim := range []HeadSlot{
-		{Version: 1, Counter: 1, Gen: 0, Seg: 1, EndOff: 64}, {Version: 1, Counter: 1, Gen: 1, Seg: 0, EndOff: 64},
-		{Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: 8}, {Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: 65},
-		{Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: 1 << 63},
-	} {
-		if _, ok := tryDecision(p, nil, &lim, one1); ok {
-			t.Errorf("begin, head %+v", lim)
-		}
-	}
-	if st := decideBeginRaw(dp, cp, nil, nil, sp, 1); st != statusOK {
+	if st := decideBeginRaw(dp, cp, nil, sp, 1); st != statusOK {
 		t.Fatalf("begin: %d", st)
 	}
 	made := slices.Clone(dec)
-	next := func(d []uint64, p *Params, ck, lim, segs unsafe.Pointer, n uint64, buf []byte, absent int32) (int, []uint64) {
+	next := func(d []uint64, p *Params, ck, segs unsafe.Pointer, n uint64, buf []byte, absent int32) (int, []uint64) {
 		ev := sentinelEv()
-		st := decideNextRaw(unsafe.Pointer(&d[0]), p, ck, lim, segs, n, bytesPtrOf(buf), uint64(len(buf)), absent, unsafe.Pointer(&ev[0]))
+		st := decideNextRaw(unsafe.Pointer(&d[0]), p, ck, segs, n, bytesPtrOf(buf), uint64(len(buf)), absent, unsafe.Pointer(&ev[0]))
 		return st, ev
 	}
 	// A bad call leaves no event: every word of it is 0.
@@ -242,78 +210,88 @@ func TestGuardsDecide(t *testing.T) {
 			t.Errorf("%s: status %d, event zero %v, context unchanged %v", name, st, zero(ev), slices.Equal(d, made))
 		}
 	}
-	st, ev := next(slices.Clone(dec), cp, nil, nil, sp, 1, nil, 0)
+	st, ev := next(slices.Clone(dec), cp, nil, sp, 1, nil, 0)
 	if st != statusOK || zero(ev) {
 		t.Fatalf("a good call: %d %v", st, ev)
 	}
 	// Other inputs than those that the context was made for.
 	other := []uint64{1, 2}
 	d := slices.Clone(made)
-	st, ev = next(d, &Params{Current: 1, MaxBody: 1 << 19}, nil, nil, sp, 1, nil, 0)
+	st, ev = next(d, &Params{Current: 1, MaxBody: 1 << 19}, nil, sp, 1, nil, 0)
 	check("other params", st, ev, d)
-	st, ev = next(d, cp, nil, nil, unsafe.Pointer(&other[0]), 1, nil, 0)
+	st, ev = next(d, cp, nil, unsafe.Pointer(&other[0]), 1, nil, 0)
 	check("another list", st, ev, d)
-	st, ev = next(d, cp, nil, nil, sp, 0, nil, 0)
+	st, ev = next(d, cp, nil, sp, 0, nil, 0)
 	check("a shorter list", st, ev, d)
 	ckh := []uint64{1, 1, 1, 64, 0, 0, 0, 0}
-	st, ev = next(d, cp, unsafe.Pointer(&ckh[0]), nil, sp, 1, nil, 0)
+	st, ev = next(d, cp, unsafe.Pointer(&ckh[0]), sp, 1, nil, 0)
 	check("a checkpoint that was not there", st, ev, d)
-	lh := make([]uint64, abi(4)/8)
-	st, ev = next(d, cp, nil, unsafe.Pointer(&lh[0]), sp, 1, nil, 0)
-	check("a head that was not there", st, ev, d)
 	// A context that the core did not make.
 	for i := range d {
 		forged := slices.Clone(made)
 		forged[i] ^= 1
-		st, ev = next(forged, cp, nil, nil, sp, 1, nil, 0)
+		st, ev = next(forged, cp, nil, sp, 1, nil, 0)
 		if st != statusBadCall || !zero(ev) {
 			t.Errorf("word %d of the context changed: %d", i, st)
 		}
 	}
+	// The words that kept the state of a scan bounded by a head are zero, and a sealed context that sets them is refused.
+	for _, f := range []struct {
+		i int
+		v uint64
+	}{{5, 1}, {6, 4}, {6, 8}, {6, 16}, {35, 1}} {
+		forged := slices.Clone(made)
+		forged[f.i] |= f.v
+		sealWords(forged, p, nil, one1)
+		st, ev = next(forged, cp, nil, sp, 1, nil, 0)
+		if st != statusBadCall || !zero(ev) {
+			t.Errorf("word %d with %d: %d", f.i, f.v, st)
+		}
+	}
 	for _, f := range [][]uint64{make([]uint64, len(made)), slices.Repeat([]uint64{^uint64(0)}, len(made))} {
-		st, ev = next(f, cp, nil, nil, sp, 1, nil, 0)
+		st, ev = next(f, cp, nil, sp, 1, nil, 0)
 		if st != statusBadCall || !zero(ev) {
 			t.Errorf("a context of %x: %d", f[:2], st)
 		}
 	}
 	// Bytes: asked for none, or too many, or absent where a file is wanted.
 	d = slices.Clone(made)
-	st, ev = next(d, cp, nil, nil, sp, 1, seg, 0) // the first event asks for no bytes, and they are not looked at
+	st, ev = next(d, cp, nil, sp, 1, seg, 0) // the first event asks for no bytes, and they are not looked at
 	if st != statusOK || zero(ev) {
 		t.Errorf("bytes that are not asked for: %d", st)
 	}
 	d = slices.Clone(made)
-	st, ev = next(d, cp, nil, nil, sp, 1, nil, 1)
+	st, ev = next(d, cp, nil, sp, 1, nil, 1)
 	check("absent where no file is asked", st, ev, d)
-	st, ev = next(d, cp, nil, nil, sp, 1, nil, 2)
+	st, ev = next(d, cp, nil, sp, 1, nil, 2)
 	check("absent that is not a flag", st, ev, d)
-	st, ev = next(d, cp, nil, nil, sp, 1, seg, -1)
+	st, ev = next(d, cp, nil, sp, 1, seg, -1)
 	check("absent that is negative", st, ev, d)
 	// Counts that no Offset holds, with pointers that are not NULL: refused before anything is looked at.
 	for _, n := range []uint64{1 << 41, 1<<62 + 1, 1 << 63, ^uint64(0)} {
-		st, ev = next(d, cp, nil, nil, sp, n, nil, 0)
+		st, ev = next(d, cp, nil, sp, n, nil, 0)
 		check(fmt.Sprintf("%d segments", n), st, ev, d)
 	}
 	for _, l := range []uint64{1<<60 + 1, 1<<62 + 1, 1 << 63, ^uint64(0)} {
 		ev = sentinelEv()
-		st = decideNextRaw(unsafe.Pointer(&d[0]), cp, nil, nil, sp, 1, unsafe.Pointer(&seg[0]), l, 0, unsafe.Pointer(&ev[0]))
+		st = decideNextRaw(unsafe.Pointer(&d[0]), cp, nil, sp, 1, unsafe.Pointer(&seg[0]), l, 0, unsafe.Pointer(&ev[0]))
 		check(fmt.Sprintf("%d bytes", l), st, ev, d)
 	}
-	if st := decideNextRaw(nil, nil, nil, nil, nil, 0, nil, 0, 0, nil); st != statusBadCall {
+	if st := decideNextRaw(nil, nil, nil, nil, 0, nil, 0, 0, nil); st != statusBadCall {
 		t.Errorf("NULL everything: %d", st)
 	}
 	ev = sentinelEv()
-	if st := decideNextRaw(nil, cp, nil, nil, sp, 1, nil, 0, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
+	if st := decideNextRaw(nil, cp, nil, sp, 1, nil, 0, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
 		t.Errorf("NULL context: %d", st)
 	}
 	ev = sentinelEv()
-	if st := decideNextRaw(dp, cp, nil, nil, sp, 1, nil, 5, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
+	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 5, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
 		t.Errorf("NULL bytes with a length: %d", st)
 	}
-	if st := decideNextRaw(dp, cp, nil, nil, sp, 1, nil, 1<<61, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
+	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 1<<61, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
 		t.Errorf("a length over 2^60: %d", st)
 	}
-	if st := decideNextRaw(dp, cp, nil, nil, sp, 1, nil, 0, 0, nil); st != statusBadCall {
+	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 0, 0, nil); st != statusBadCall {
 		t.Errorf("NULL event: %d", st)
 	}
 }
@@ -334,7 +312,7 @@ func BenchmarkDecide(b *testing.B) {
 	events := 0
 	b.ResetTimer()
 	for range b.N {
-		d := BeginDecision(p, nil, nil, segs)
+		d := BeginDecision(p, nil, segs)
 		buf := []byte(nil)
 		for {
 			ev := d.Next(buf, false)
@@ -368,7 +346,7 @@ func BenchmarkDecideList(b *testing.B) {
 			events := 0
 			b.ResetTimer()
 			for range b.N {
-				d := BeginDecision(p, nil, nil, segs)
+				d := BeginDecision(p, nil, segs)
 				var buf []byte
 				for {
 					ev := d.Next(buf, false)
@@ -394,7 +372,7 @@ func BenchmarkDecideList(b *testing.B) {
 
 // sealWords makes the check word of a context that has been changed, as the core makes it for the inputs, so that a
 // forged context is one that only the validity of its numbers can refuse.
-func sealWords(w []uint64, p Params, ck *CkpHeader, lim *HeadSlot, segs []SegName) {
+func sealWords(w []uint64, p Params, ck *CkpHeader, segs []SegName) {
 	mix := func(h, v uint64) uint64 { return (h ^ v) * 0x100000001B3 }
 	flag := func(b bool) uint64 {
 		if b {
@@ -404,14 +382,9 @@ func sealWords(w []uint64, p Params, ck *CkpHeader, lim *HeadSlot, segs []SegNam
 	}
 	h := uint64(0xCBF29CE484222325)
 	h = mix(mix(h, uint64(p.Current)), uint64(p.MaxBody))
-	h = mix(mix(h, flag(ck != nil)), flag(lim != nil))
+	h = mix(h, flag(ck != nil))
 	if ck != nil {
 		for _, v := range []uint64{ck.Gen, ck.Seq, ck.Seg, ck.Off, uint64(ck.RecCRC)} {
-			h = mix(h, v)
-		}
-	}
-	if lim != nil {
-		for _, v := range []uint64{lim.Gen, lim.Seg, lim.EndOff, lim.Seq, uint64(lim.RecCRC)} {
 			h = mix(h, v)
 		}
 	}
@@ -463,19 +436,11 @@ func TestGuardsForged(t *testing.T) {
 		return b
 	}
 	lists := [][]SegName{{{1, 1}}, {{1, 1}, {2, 1}}}
-	ckLim := []struct {
-		ck  *CkpHeader
-		lim *HeadSlot
-	}{
-		{nil, nil},
-		{&CkpHeader{Version: 1, RecCRC: crcs1[1], Gen: 1, Seq: 2, Seg: 1, Off: uint64(offs1[1])}, nil},
-		{nil, &HeadSlot{Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: uint64(offs1[3]), Seq: 3, RecCRC: crcs1[2]}},
-		{&CkpHeader{Version: 1, RecCRC: crcs1[1], Gen: 1, Seq: 2, Seg: 1, Off: uint64(offs1[1])},
-			&HeadSlot{Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: uint64(offs1[3]), Seq: 3, RecCRC: crcs1[2]}},
-		{&CkpHeader{Version: 1, RecCRC: crcs2[1], Gen: 2, Seq: 3, Seg: 1, Off: uint64(offs2[1])}, nil},
-		{&CkpHeader{Version: 1, RecCRC: crcs2[2], Gen: 2, Seq: 4, Seg: 1, Off: uint64(offs2[2])},
-			&HeadSlot{Version: 1, Counter: 1, Gen: 2, Seg: 1, EndOff: uint64(offs2[3]), Seq: 4, RecCRC: crcs2[2]}},
-		{nil, &HeadSlot{Version: 1, Counter: 1, Gen: 1, Seg: 1, EndOff: uint64(offs1[3]), Seq: 3, RecCRC: crcs1[2]}},
+	cks := []*CkpHeader{
+		nil,
+		{Version: 1, RecCRC: crcs1[1], Gen: 1, Seq: 2, Seg: 1, Off: uint64(offs1[1])},
+		{Version: 1, RecCRC: crcs2[1], Gen: 2, Seq: 3, Seg: 1, Off: uint64(offs2[1])},
+		{Version: 1, RecCRC: crcs2[2], Gen: 2, Seq: 4, Seg: 1, Off: uint64(offs2[2])},
 	}
 	bufs := [][]byte{nil, seg1, seg2, seg1[:64], seg1[:100], make([]byte, 24), seg1[:offs1[2]+5], seg2[:offs2[2]+1]}
 	values := []uint64{0, 1, 2, 7, 8, 63, 64, 65, 100, 1 << 20, 1 << 32, 1<<60 - 1, 1 << 60, 1<<60 + 1, 1 << 62, 1<<63 - 1, 1 << 63,
@@ -483,12 +448,12 @@ func TestGuardsForged(t *testing.T) {
 	rng := rand.New(rand.NewPCG(5, 6))
 	accepted, refused := 0, 0
 	for _, segs := range lists {
-		for _, in := range ckLim {
-			if in.ck != nil && in.ck.Gen == 2 && len(segs) == 1 {
+		for _, ck := range cks {
+			if ck != nil && ck.Gen == 2 && len(segs) == 1 {
 				continue
 			}
 			// The contexts that a decision passes through, with the bytes that go with each.
-			d := BeginDecision(p, in.ck, in.lim, segs)
+			d := BeginDecision(p, ck, segs)
 			type step struct {
 				words []uint64
 				buf   []byte
@@ -508,7 +473,7 @@ func TestGuardsForged(t *testing.T) {
 			for _, st := range steps {
 				// What the core made is accepted when it is sealed again: the seal is the core's.
 				same := slices.Clone(st.words)
-				sealWords(same, p, in.ck, in.lim, segs)
+				sealWords(same, p, ck, segs)
 				if !slices.Equal(same, st.words) {
 					t.Fatalf("the seal of %x is %x", st.words, same)
 				}
@@ -521,8 +486,8 @@ func TestGuardsForged(t *testing.T) {
 							w[i] = st.words[i] + uint64(rng.IntN(5)) - 2
 						}
 					}
-					sealWords(w, p, in.ck, in.lim, segs)
-					f := BeginDecision(p, in.ck, in.lim, segs)
+					sealWords(w, p, ck, segs)
+					f := BeginDecision(p, ck, segs)
 					f.setWords(w)
 					b := bufs[rng.IntN(len(bufs))]
 					if rng.IntN(2) == 0 {

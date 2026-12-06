@@ -23,8 +23,8 @@ func pointText(ops []simfs.Op, k int) string {
 // TestCrashMatrix runs each scenario of matrixScenarios in each placement and crashes it after each of its counted
 // operations; then, for each crash that simfs can make of what was not durable then (crashModels with 16 subsets, 4
 // with -race, 256 in the long mode: the writes of head in one group), Open must succeed, and the store must have every step that returned nil and the step that was running
-// whole or not at all, every object with its data, a checkpoint that is not damaged, and pass Verify. A reader that
-// opens the crash first finds the same state, and an Update after Open is durable without Close. A case is
+// whole or not at all, every object with its data, a checkpoint that is not damaged, and pass Verify. An Update
+// after Open is durable without Close. A case is
 // TestCrashMatrix/<placement>/<scenario>/k=<crash point>/<model>.
 func TestCrashMatrix(t *testing.T) {
 	crashMatrix(t, goEngine)
@@ -104,10 +104,6 @@ func crashMatrix(t *testing.T, e engine) {
 									}
 									got, err := checkInvariants(db, want...)
 									if err != nil {
-										fail("%v\nrecovery: %+v", err, info)
-									}
-									// The writer has changed crashed; the reader opens a crash of its own.
-									if err := checkReader(fsys.Crash(cm), got); err != nil {
 										fail("%v\nrecovery: %+v", err, info)
 									}
 									if err := checkContinues(db, crashed, o, got); err != nil {

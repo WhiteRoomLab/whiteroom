@@ -11,18 +11,6 @@ package body Core.Lists with SPARK_Mode is
       return Lo;
    end Group_Start;
 
-   function Up_To (S : Seg_List; Lo : Offset; Hi : Offset; Last : U64) return Offset is
-      K : Offset := 0;
-   begin
-      while K < Hi - Lo and then S (Lo + K).Index <= Last loop
-         pragma Loop_Invariant (K <= Hi - Lo);
-         pragma Loop_Invariant (for all J in 0 .. K - 1 => S (Lo + J).Index <= Last);
-         pragma Loop_Variant (Increases => K);
-         K := K + 1;
-      end loop;
-      return K;
-   end Up_To;
-
    procedure Before_Gap (S : Seg_List; Lo : Offset; Count : Offset; Kept : out Offset; Gap : out U64) is
    begin
       Kept := 0;

@@ -125,8 +125,8 @@ func TestDefaultImpl(t *testing.T) {
 	}
 }
 
-// TestDecideThroughImpl checks that Open, OpenReader (with and without a writer that runs) and the Check of Inspect
-// decide with the decide of the impl of their options, once each.
+// TestDecideThroughImpl checks that Open and the Check of Inspect decide with the decide of the impl of their options,
+// once each.
 func TestDecideThroughImpl(t *testing.T) {
 	ctx := context.Background()
 	fsys, db := newSim(t, Options{})
@@ -134,29 +134,23 @@ func TestDecideThroughImpl(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeDB(t, db)
-	var calls []bool // whether the call had a limit
+	calls := 0
 	base := defaultImpl()
 	counting := *base
-	counting.decide = func(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
-		calls = append(calls, lim != nil)
-		return base.decide(fsys, lim, read)
+	counting.decide = func(fsys vfs.FS, read readFunc) (*recovery, error) {
+		calls++
+		return base.decide(fsys, read)
 	}
 	o := Options{impl: &counting}
-	check := func(what string, want ...bool) {
+	check := func(what string) {
 		t.Helper()
-		if !slices.Equal(calls, want) {
-			t.Errorf("%s decides with limits %v, want %v", what, calls, want)
+		if calls != 1 {
+			t.Errorf("%s decides %d times, want 1", what, calls)
 		}
-		calls = nil
+		calls = 0
 	}
-	rd := openReader(t, fsys, o)
-	check("OpenReader without a writer", false)
-	closeDB(t, rd)
 	db = reopen(t, fsys, o)
-	check("Open", false)
-	rd = openReader(t, fsys, o)
-	check("OpenReader beside a writer", true)
-	closeDB(t, rd)
+	check("Open")
 	closeDB(t, db)
 	err := Inspect(ctx, fsys, o, func(in *Inspection) error {
 		return in.Check(ctx, func(p Problem) bool {
@@ -167,7 +161,7 @@ func TestDecideThroughImpl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("Check", false)
+	check("Check")
 }
 
 // TestDriverNamedOnce parses the files of the package that are not tests: the field impl of Options is named once, in
@@ -303,16 +297,12 @@ func overlapAllowed() map[string][]string {
 		"salvage.go:scanGeneration":          {"checkpointFit"},
 		"salvage.go:decodeHeader":            {"parseSegHeader"},
 		"salvage.go:readFrame":               {"goCodec"},
-		// The refresh of a reader, which stays Go.
-		"reader.go:reader.toHead":    {"goCodec"},
-		"reader.go:reader.emptyTail": {"parseSegHeader"},
 	}
 }
 
 // TestOverlapOnlyThroughImpl parses the files of the package that are not tests, of both builds: the Go functions that
-// overlap the core are named only where the Go impl is made, in the Go implementations among themselves and in the
-// reader's refresh, which stays Go. Everything else goes through the impl, so that a build with the core cannot run the
-// Go code by mistake.
+// overlap the core are named only where the Go impl is made and in the Go implementations among themselves. Everything
+// else goes through the impl, so that a build with the core cannot run the Go code by mistake.
 func TestOverlapOnlyThroughImpl(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {

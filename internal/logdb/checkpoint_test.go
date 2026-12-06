@@ -309,8 +309,8 @@ func setCkpObject(t *testing.T, fsys vfs.FS, hash [32]byte, fn func(loc *objLoc)
 	}
 }
 
-// TestCheckpointObjectSize changes the size of an object in a record, in a checkpoint with valid CRCs, which Open and
-// OpenReader use without reading the segment of the object. What reads the object refuses a size that the segment
+// TestCheckpointObjectSize changes the size of an object in a record, in a checkpoint with valid CRCs, which Open
+// uses without reading the segment of the object. What reads the object refuses a size that the segment
 // does not have.
 func TestCheckpointObjectSize(t *testing.T) {
 	ctx := context.Background()
@@ -347,27 +347,22 @@ func TestCheckpointObjectSize(t *testing.T) {
 			setCkpObject(t, fsys, hash, func(l *objLoc) { l.size = c.size })
 			want := fmt.Sprintf("%s: corrupt: has %d bytes, too few for an object of %d bytes at offset %d", simPath(seg),
 				fileSize(t, base, seg), c.size, loc.off)
-			for _, open := range []struct {
-				name string
-				open func(*testing.T, vfs.FS, Options) *DB
-			}{{"Open", reopen}, {"OpenReader", openReader}} {
-				db := open.open(t, fsys, o)
-				if info := db.Recovery(); info.Checkpoint != "used" {
-					t.Fatalf("%s: Recovery: %+v, want the checkpoint used", open.name, info)
-				}
-				data, err := readObject(db, hash)
-				switch {
-				case c.ok && (err != nil || int64(len(data)) != c.size):
-					t.Errorf("%s: Object: %d bytes, %v, want %d bytes", open.name, len(data), err, c.size)
-				case !c.ok && (err == nil || err.Error() != want):
-					t.Errorf("%s: Object: %v, want %s", open.name, err, want)
-				}
-				closeDB(t, db)
+			db := reopen(t, fsys, o)
+			if info := db.Recovery(); info.Checkpoint != "used" {
+				t.Fatalf("Recovery: %+v, want the checkpoint used", info)
 			}
+			data, err := readObject(db, hash)
+			switch {
+			case c.ok && (err != nil || int64(len(data)) != c.size):
+				t.Errorf("Object: %d bytes, %v, want %d bytes", len(data), err, c.size)
+			case !c.ok && (err == nil || err.Error() != want):
+				t.Errorf("Object: %v, want %s", err, want)
+			}
+			closeDB(t, db)
 			if c.ok {
 				return
 			}
-			err := Maintain(ctx, fsys, o, func(m *Maintenance) error { return m.Compact(ctx, Rewrite{}) })
+			err = Maintain(ctx, fsys, o, func(m *Maintenance) error { return m.Compact(ctx, Rewrite{}) })
 			if err == nil || err.Error() != want {
 				t.Errorf("Compact: %v, want %s", err, want)
 			}

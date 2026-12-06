@@ -9,14 +9,13 @@ with Core.Sequences;
 --  The read decisions of recover.go (decide, recover, fromCheckpoint, pairs, scanner, scan.run and scan.segment,
 --  use, and checkFirstSegment) as a step protocol. Go keeps the I/O, the listing of log/, the application of the
 --  records and the state. The core asks for bytes (Ev_Read), and hands Go each record to apply (Ev_Record); it keeps
---  no pointer: Go passes the list of the segments, the checkpoint and the head, and the bytes that the last Ev_Read
+--  no pointer: Go passes the list of the segments and the checkpoint, and the bytes that the last Ev_Read
 --  asked for, with every call, with the context that the core filled in.
 --
 --  Proof 3: a cut is made only at a frame whose CRC is not good, and after which no valid record follows (Scan_Step).
---  Proof 4: a cut or a removal is made only in the last segment of the generation, by a scan that has no head to stop
---  at (Scan_Step, Seg_Read_Step); the records that Ev_Record hands out follow the rules of Core.Sequences
---  (Rec_Body_Step). Each is a postcondition of the step that makes the decision; the context carries the decision to
---  the event that reports it (Valid_Ctx: nothing is cut or removed beside a head).
+--  Proof 4: a cut or a removal is made only in the last segment of the generation (Scan_Step, Seg_Read_Step); the
+--  records that Ev_Record hands out follow the rules of Core.Sequences (Rec_Body_Step). Each is a postcondition of the
+--  step that makes the decision; the context carries the decision to the event that reports it.
 package Core.Decisions with SPARK_Mode, Pure is
    use Core.Lists;
    use Core.Scans;
@@ -28,20 +27,15 @@ package Core.Decisions with SPARK_Mode, Pure is
 
    subtype I64 is Failures.I64;
 
-   --  The checkpoint (if it is valid and has been decoded) and the head of the writer that runs beside a reader (a
-   --  reader's limit), as Go has decoded them.
+   --  The checkpoint (if it is valid and has been decoded), as Go has decoded it.
    type Inputs is record
-      P       : Params;
-      Has_Ck  : Boolean;
-      Ck      : Headers.Ckp_Header;
-      Has_Lim : Boolean;
-      Lim     : Headers.Head_Slot;
+      P      : Params;
+      Has_Ck : Boolean;
+      Ck     : Headers.Ckp_Header;
    end record;
 
    function Valid_Inputs (I : Inputs) return Boolean
-   is (Valid (I.P)
-       and then (if I.Has_Ck then Headers.Ckp_Fields_Ok (I.Ck))
-       and then (if I.Has_Lim then Headers.Slot_Fields_Ok (I.Lim, I.Lim.Counter mod 2)));
+   is (Valid (I.P) and then (if I.Has_Ck then Headers.Ckp_Fields_Ok (I.Ck)));
 
    type Phase_Kind is
      (Ph_Gen,          --  the next generation, from the newest, is to be tried
@@ -62,15 +56,10 @@ package Core.Decisions with SPARK_Mode, Pure is
       Hi        : Offset;       --  the generations below this position of the list are untried
       Gen       : U64;          --  the generation under work
       Lo        : Offset;       --  where its segments start in the list
-      Count     : Offset;       --  how many of them the scan has (after upTo and beforeGap)
-      Gap       : U64;          --  the index that beforeGap found missing, or 0
+      Count     : Offset;       --  how many of them the scan has (after beforeGap)
       Ours      : Boolean;      --  the checkpoint is of this generation
       Via_Ck    : Boolean;      --  the scan goes on from the record of the checkpoint
-      Capped    : Boolean;      --  the head is of this generation: the scan stops at its record
-      Base_Only : Boolean;      --  the head is of an older generation: the scan stops after the base-end
-      Shortcut  : Boolean;      --  the checkpoint is used as it is
       Ck_Idx    : Offset;       --  the segment of the checkpoint's record in the generation, or 0
-      Lim_Idx   : Offset;       --  the segment of the head's record, if it is in the generation, or 0
       Scan_Cnt  : Offset;       --  how many segments the scan goes through
       I         : Offset;       --  the segment under scan, from 0; the next one, when a segment is done
       Blen      : Offset;       --  the length of the bytes that were read last
@@ -168,11 +157,6 @@ package Core.Decisions with SPARK_Mode, Pure is
          Span_Len    => [0, 0],
          File_Offset => -1));
 
-   --  The scan is of the mode of the head: bounded by the head's record in this generation (Capped), by the end of
-   --  the base (Base_Only), or not at all.
-   function Mode_Ok (C : Context; Inp : Inputs) return Boolean
-   is (((C.Capped or else C.Base_Only) = Inp.Has_Lim) and then not (C.Capped and then C.Base_Only));
-
    --  The inputs are valid, and the list is of the right form to be indexed.
    function Env_Ok (Inp : Inputs; Segs : Seg_List) return Boolean
    is (Valid_Inputs (Inp) and then Segs'First = 0 and then Segs'Last < Max_List);
@@ -186,26 +170,19 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Scan_Cnt <= C.Count
        and then C.I <= C.Scan_Cnt
        and then C.Ck_Idx <= C.Count
-       and then C.Lim_Idx <= C.Count
        and then C.Cut >= -1
        and then C.Blen <= Max_Len
        and then C.St_End <= Max_Len
        and then C.Last_End <= Max_Len);
-
-   --  Nothing is cut or removed when a head bounds the scan.
-   function Gen_Ok (C : Context; Inp : Inputs) return Boolean
-   is ((if C.Cut >= 0 or else C.Remove > 0 then not Inp.Has_Lim)
-       and then (if C.Capped or else C.Base_Only then Inp.Has_Lim));
 
    --  What the phase needs of the context, with the bytes of Blen.
    function Phase_Ok (C : Context; Inp : Inputs; Blen : Offset) return Boolean
    is (case C.Phase is
          when Ph_Gen | Ph_Finished        => True,
          when Ph_Ck_Read                  =>
-           Mode_Ok (C, Inp) and then Inp.Has_Ck and then C.Ck_Idx >= 1 and then C.I = 0 and then C.Scan_Cnt = 0,
+           Inp.Has_Ck and then C.Ck_Idx >= 1 and then C.I = 0 and then C.Scan_Cnt = 0,
          when Ph_Ck_Body                  =>
-           Mode_Ok (C, Inp)
-           and then C.I = 0
+           C.I = 0
            and then C.Scan_Cnt = 0
            and then Inp.Has_Ck
            and then C.Ck_Idx >= 1
@@ -216,8 +193,7 @@ package Core.Decisions with SPARK_Mode, Pure is
            and then C.Pend_Body >= 9
            and then C.Pend_Body <= C.Pend_Len - 8,
          when Ph_Ck_Lstat                 =>
-           Mode_Ok (C, Inp)
-           and then C.Q.Gen = C.Gen
+           C.Q.Gen = C.Gen
            and then C.Cut = -1
            and then C.Remove = 0
            and then C.I = 0
@@ -227,40 +203,34 @@ package Core.Decisions with SPARK_Mode, Pure is
            and then C.Blen = Blen
            and then C.St_End <= C.Blen,
          when Ph_Next_Seg | Ph_First_Read =>
-           Mode_Ok (C, Inp)
-           and then C.Q.Gen = C.Gen
-           and then (C.Capped or else C.Scan_Cnt = C.Count)
+           C.Q.Gen = C.Gen
+           and then C.Scan_Cnt = C.Count
            and then (if C.Cut >= 0 then C.Stopped and then C.I = C.Scan_Cnt and then C.Scan_Cnt = C.Count)
            and then (if C.Remove > 0 then C.Stopped and then C.I + 1 = C.Scan_Cnt and then C.Scan_Cnt = C.Count),
          when Ph_Seg_Read                 =>
-           Mode_Ok (C, Inp)
-           and then C.Q.Gen = C.Gen
+           C.Q.Gen = C.Gen
            and then C.Cut = -1
            and then C.Remove = 0
-           and then (C.Capped or else C.Scan_Cnt = C.Count)
+           and then C.Scan_Cnt = C.Count
            and then C.I < C.Scan_Cnt,
          when Ph_Scan                     =>
-           Mode_Ok (C, Inp)
-           and then C.Q.Gen = C.Gen
+           C.Q.Gen = C.Gen
            and then C.Cut = -1
            and then C.Remove = 0
-           and then (C.Capped or else C.Scan_Cnt = C.Count)
+           and then C.Scan_Cnt = C.Count
            and then C.I < C.Scan_Cnt
            and then C.Blen = Blen
-           and then C.E <= C.Blen
-           and then C.Off <= C.E
-           and then (C.E = C.Blen or else (C.Capped and then C.I + 1 = C.Scan_Cnt)),
+           and then C.E = C.Blen
+           and then C.Off <= C.E,
          when Ph_Rec_Body                 =>
-           Mode_Ok (C, Inp)
-           and then C.Q.Gen = C.Gen
+           C.Q.Gen = C.Gen
            and then C.Cut = -1
            and then C.Remove = 0
-           and then (C.Capped or else C.Scan_Cnt = C.Count)
+           and then C.Scan_Cnt = C.Count
            and then C.I < C.Scan_Cnt
            and then C.Blen = Blen
-           and then C.E <= C.Blen
+           and then C.E = C.Blen
            and then C.Pend_Off = C.Off
-           and then (C.E = C.Blen or else (C.Capped and then C.I + 1 = C.Scan_Cnt))
            and then C.Pend_Len <= C.E
            and then C.Pend_Off <= C.E - C.Pend_Len
            and then C.Pend_Len >= 24
@@ -269,7 +239,7 @@ package Core.Decisions with SPARK_Mode, Pure is
 
    --  Where the context can be used: the list (of N segments) and the bytes (of Blen) are those that it was made for.
    function Valid_Ctx (C : Context; Inp : Inputs; N : Offset; Blen : Offset) return Boolean
-   is (Blen <= Max_Len and then Bounds_Ok (C, N) and then Gen_Ok (C, Inp) and then Phase_Ok (C, Inp, Blen));
+   is (Blen <= Max_Len and then Bounds_Ok (C, N) and then Phase_Ok (C, Inp, Blen));
 
    --  decide begins: the generations are tried from the newest, which is at the end of the list of N segments.
    procedure Begin_Decision (C : out Context; N : Offset)
@@ -281,7 +251,6 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Lo = 0
        and then C.Count = 0
        and then C.Ck_Idx = 0
-       and then C.Lim_Idx = 0
        and then C.Scan_Cnt = 0
        and then C.I = 0
        and then C.Cut = -1
@@ -291,7 +260,7 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Last_End = 0;
 
    --  The next event. Go calls it again after it has done what the event says, with the bytes of the last Ev_Read and
-   --  the same list, checkpoint and head. It is not called in the phases of the body: Ev_Need_Body is answered by
+   --  the same list and checkpoint. It is not called in the phases of the body: Ev_Need_Body is answered by
    --  Next_Body, and Go does not see it.
    procedure Next
      (C      : in out Context;
@@ -312,7 +281,6 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Phase /= Ph_Finished,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None;
 
@@ -337,7 +305,6 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then (if F.Kind = Failures.Ok then Info.Typ >= 1 and then Info.Typ <= 3),
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None;
 
@@ -345,8 +312,7 @@ package Core.Decisions with SPARK_Mode, Pure is
    --  The steps that make the decisions of proofs 3 and 4.
 
    --  The header of the segment that the scan has read: a header that is not valid is the end of a segment that was
-   --  being made when the machine crashed, if the rest of the file is zeros and it is the last: Remove, unless a head
-   --  bounds the scan.
+   --  being made when the machine crashed, if the rest of the file is zeros and it is the last: Remove.
    procedure Seg_Read_Step
      (C : in out Context; Inp : Inputs; Segs : Seg_List; Buf : Bytes; Ev : out Event)
    with
@@ -357,13 +323,11 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Phase = Ph_Seg_Read,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None
        and then (if C.Remove /= C'Old.Remove
                  then
-                   not Inp.Has_Lim
-                   and then C'Old.I + 1 = C'Old.Scan_Cnt
+                   C'Old.I + 1 = C'Old.Scan_Cnt
                    and then C'Old.Scan_Cnt = C'Old.Count
                    and then C.Remove = Segs (C'Old.Lo + C'Old.I).Index
                    and then not Headers.Seg_Accepts (Buf, Inp.P, C'Old.Gen, C.Remove)
@@ -381,14 +345,12 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Phase = Ph_Scan,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None
        and then C.Remove = C'Old.Remove
        and then (if C.Cut /= C'Old.Cut
                  then
-                   not Inp.Has_Lim
-                   and then C'Old.I + 1 = C'Old.Scan_Cnt
+                   C'Old.I + 1 = C'Old.Scan_Cnt
                    and then C'Old.Scan_Cnt = C'Old.Count
                    and then C.Cut = I64 (C'Old.Off)
                    and then not Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
@@ -397,7 +359,6 @@ package Core.Decisions with SPARK_Mode, Pure is
                                not Follows_At (Buf, C'Old.Off + 8 * K, C'Old.Salt, Inp.P, C'Old.Q)))
        and then (if C'Old.E = Buf'Length
                    and then C'Old.Off < C'Old.E
-                   and then not (C'Old.Base_Only and then not C'Old.Q.Base)
                    and then Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
                  then C.Cut = C'Old.Cut and then (Ev.Kind = Ev_Need_Body or else Ev.Kind = Ev_Fail));
 
@@ -414,7 +375,6 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then C.Phase = Ph_First_Read,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None
        and then (if Ev.Kind = Ev_Done
@@ -422,7 +382,7 @@ package Core.Decisions with SPARK_Mode, Pure is
                    Ev.Cut = C'Old.Cut
                    and then Ev.Remove = C'Old.Remove
                    and then (if Ev.Cut >= 0 or else Ev.Remove > 0
-                             then not Inp.Has_Lim and then C'Old.Scan_Cnt = C'Old.Count)
+                             then C'Old.Scan_Cnt = C'Old.Count)
                    and then (if Ev.Cut >= 0 then C'Old.I = C'Old.Count)
                    and then (if Ev.Remove > 0 then C'Old.I + 1 = C'Old.Count));
 
@@ -446,7 +406,6 @@ package Core.Decisions with SPARK_Mode, Pure is
        and then (if F.Kind = Failures.Ok then Info.Typ >= 1 and then Info.Typ <= 3),
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None
        and then (if Ev.Kind = Ev_Record

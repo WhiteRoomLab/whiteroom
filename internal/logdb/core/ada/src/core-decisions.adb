@@ -37,27 +37,8 @@ package body Core.Decisions with SPARK_Mode is
    procedure To_Pos (V : U64; Len : Offset; Ok : out Boolean; Pos : out Offset)
    with Post => (if Ok then Pos < Len else Pos = 0);
 
-   --  The end of the records of Blen bytes that the end End_Off of a record bounds.
-   function Cap_End (Blen : Offset; End_Off : U64) return Offset
-   with Post => Cap_End'Result <= Blen;
-
-   function Read_To (Lim : Headers.Head_Slot) return I64
-   with Pre => Lim.End_Off <= Headers.Max_Int64, Post => Read_To'Result >= 0;
-
-   --  atHead: the last record of the state is the one that the head names.
-   function At_Head (C : Context; Lim : Headers.Head_Slot) return Boolean;
-
    --  A position as a number of a file.
    function Pos_Num (O : Offset) return U64;
-
-   --  Where the records of the bytes of the segment under scan end: those that the head's record ends, in its segment.
-   function Region_End (C : Context; Inp : Inputs; Off : Offset) return Offset
-   with
-     Pre  => (if C.Capped then Inp.Has_Lim) and then C.Blen <= Max_Len and then Off <= C.Blen,
-     Post =>
-       Region_End'Result <= C.Blen
-       and then Region_End'Result >= Off
-       and then (Region_End'Result = C.Blen or else (C.Capped and then C.I + 1 = C.Scan_Cnt));
 
    procedure Frame_In
      (Buf  : Bytes;
@@ -97,11 +78,9 @@ package body Core.Decisions with SPARK_Mode is
      Pre  =>
        Env_Ok (Inp, Segs)
        and then Valid_Ctx (C, Inp, Segs'Length, Blen)
-       and then Mode_Ok (C, Inp)
        and then (C.Phase = Ph_Gen or else C.Phase = Ph_Ck_Read or else C.Phase = Ph_Ck_Body),
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None;
 
@@ -110,12 +89,10 @@ package body Core.Decisions with SPARK_Mode is
      Pre  =>
        Env_Ok (Inp, Segs)
        and then Valid_Ctx (C, Inp, Segs'Length, Blen)
-       and then Mode_Ok (C, Inp)
        and then Inp.Has_Ck
        and then (C.Phase = Ph_Gen or else C.Phase = Ph_Ck_Read or else C.Phase = Ph_Ck_Body),
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None;
 
@@ -127,7 +104,6 @@ package body Core.Decisions with SPARK_Mode is
        and then (C.Phase = Ph_Seg_Read or else C.Phase = Ph_Next_Seg),
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None
        and then C.Cut = C'Old.Cut
@@ -135,8 +111,6 @@ package body Core.Decisions with SPARK_Mode is
        and then C.I = C'Old.I
        and then C.Scan_Cnt = C'Old.Scan_Cnt
        and then C.Count = C'Old.Count
-       and then C.Capped = C'Old.Capped
-       and then C.Base_Only = C'Old.Base_Only
        and then C.Stopped = C'Old.Stopped
        and then (C.Phase = Ph_First_Read or else C.Phase = Ph_Gen or else C.Phase = Ph_Finished);
 
@@ -146,15 +120,12 @@ package body Core.Decisions with SPARK_Mode is
      Pre  => Env_Ok (Inp, Segs) and then Valid_Ctx (C, Inp, Segs'Length, Blen) and then C.Phase = Ph_Scan,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None
        and then C.Cut = C'Old.Cut
        and then C.Remove = C'Old.Remove
        and then C.Scan_Cnt = C'Old.Scan_Cnt
        and then C.Count = C'Old.Count
-       and then C.Capped = C'Old.Capped
-       and then C.Base_Only = C'Old.Base_Only
        and then C.Stopped = C'Old.Stopped
        and then (if C.Phase = Ph_Next_Seg
                  then C.I = C'Old.I + 1 and then Ev.Kind = Ev_Segment_End
@@ -169,7 +140,6 @@ package body Core.Decisions with SPARK_Mode is
        and then C.Phase = Ph_Gen,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None;
 
@@ -183,7 +153,6 @@ package body Core.Decisions with SPARK_Mode is
        and then C.Phase = Ph_Ck_Read,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None;
 
@@ -200,7 +169,6 @@ package body Core.Decisions with SPARK_Mode is
        Env_Ok (Inp, Segs) and then Valid_Ctx (C, Inp, Segs'Length, Blen) and then C.Phase = Ph_Ck_Body,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None;
 
@@ -214,7 +182,6 @@ package body Core.Decisions with SPARK_Mode is
        and then C.Phase = Ph_Ck_Lstat,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Buf'Length)
        and then Ev.Kind /= Ev_None;
 
@@ -223,7 +190,6 @@ package body Core.Decisions with SPARK_Mode is
      Pre  => Env_Ok (Inp, Segs) and then Valid_Ctx (C, Inp, Segs'Length, Blen) and then C.Phase = Ph_Next_Seg,
      Post =>
        Bounds_Ok (C, Segs'Length)
-       and then Gen_Ok (C, Inp)
        and then Phase_Ok (C, Inp, Blen)
        and then Ev.Kind /= Ev_None;
 
@@ -261,48 +227,10 @@ package body Core.Decisions with SPARK_Mode is
       end if;
    end To_Pos;
 
-   function Cap_End (Blen : Offset; End_Off : U64) return Offset is
-   begin
-      if End_Off <= Max_Pos then
-         declare
-            O : constant Offset := Offset (End_Off);
-         begin
-            if O < Blen then
-               return O;
-            end if;
-         end;
-      end if;
-      return Blen;
-   end Cap_End;
-
-   function Read_To (Lim : Headers.Head_Slot) return I64 is
-   begin
-      return I64 (Lim.End_Off);
-   end Read_To;
-
    function Pos_Num (O : Offset) return U64 is
    begin
       return U64 (O);
    end Pos_Num;
-
-   function At_Head (C : Context; Lim : Headers.Head_Slot) return Boolean is
-   begin
-      return
-        C.Gen = Lim.Gen
-        and then C.St_Seq = Lim.Seq
-        and then C.St_Seg = Lim.Seg
-        and then Lim.End_Off <= Max_Pos
-        and then Offset (Lim.End_Off) = C.St_End
-        and then C.St_Crc = Lim.Rec_Crc;
-   end At_Head;
-
-   function Region_End (C : Context; Inp : Inputs; Off : Offset) return Offset is
-   begin
-      if C.Capped and then C.I + 1 = C.Scan_Cnt then
-         return Offset'Max (Off, Cap_End (C.Blen, Inp.Lim.End_Off));
-      end if;
-      return C.Blen;
-   end Region_End;
 
    procedure Fail
      (C : in out Context; Ev : out Event; Path : Path_Kind; Gen : U64; Seg : U64; F : Failures.Failure)
@@ -377,14 +305,9 @@ package body Core.Decisions with SPARK_Mode is
            Gen       => 0,
            Lo        => 0,
            Count     => 0,
-           Gap       => 0,
            Ours      => False,
            Via_Ck    => False,
-           Capped    => False,
-           Base_Only => False,
-           Shortcut  => False,
            Ck_Idx    => 0,
-           Lim_Idx   => 0,
            Scan_Cnt  => 0,
            I         => 0,
            Blen      => 0,
@@ -417,13 +340,8 @@ package body Core.Decisions with SPARK_Mode is
    procedure Fresh_Start (C : in out Context; Inp : Inputs; Segs : Seg_List; Blen : Offset; Ev : out Event) is
       pragma Unreferenced (Inp, Segs, Blen);
    begin
-      if C.Capped and then C.Lim_Idx = 0 then
-         Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-         return;
-      end if;
-      C.Scan_Cnt := (if C.Capped then C.Lim_Idx else C.Count);
+      C.Scan_Cnt := C.Count;
       C.Via_Ck := False;
-      C.Shortcut := False;
       C.I := 0;
       C.Stopped := False;
       C.Cut := -1;
@@ -460,14 +378,7 @@ package body Core.Decisions with SPARK_Mode is
       Found    : Boolean := False;
    begin
       if C.Via_Ck then
-         if C.Capped and then not C.Shortcut and then not At_Head (C, Inp.Lim) then
-            Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-            return;
-         end if;
          Found := True;
-      elsif C.Capped and then not Complete then
-         Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-         return;
       elsif not Complete then
          null;
       elsif C.Ours then
@@ -477,17 +388,12 @@ package body Core.Decisions with SPARK_Mode is
               (Failures.Corruption (Failures.Not_In_Log) with delta
                  Args => [Inp.Ck.Seq, Inp.Ck.Gen, Inp.Ck.Seg, Inp.Ck.Off]));
          return;
-      elsif C.Capped and then not At_Head (C, Inp.Lim) then
-         Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-         return;
       else
          Found := True;
       end if;
       if Found then
          C.Ck_Stat := (if not Inp.Has_Ck then Ckp_As_Read elsif Inp.Ck.Gen < C.Gen then Ckp_Stale else Ckp_Used);
          Ask_Read (C, Ev, C.Gen, 1, 64, True, Ph_First_Read);
-      elsif C.Gap > 0 then
-         Fail (C, Ev, Log_Path, 0, 0, Failures.Corruption (Failures.Missing_Segment, C.Gap, C.Gen));
       else
          C.Hi := C.Lo;
          C.Phase := Ph_Gen;
@@ -526,9 +432,7 @@ package body Core.Decisions with SPARK_Mode is
       Lo    : Offset;
       Count : Offset;
       Kept  : Offset;
-      Gap   : U64 := 0;
-      Gap2  : U64;
-      Last  : U64;
+      Gap   : U64;
    begin
       if C.Hi = 0 then
          if Inp.Has_Ck then
@@ -544,36 +448,18 @@ package body Core.Decisions with SPARK_Mode is
          Fail (C, Ev, Ckp_Path, 0, 0, Failures.Corruption (Failures.Names_Incomplete, Inp.Ck.Gen));
          return;
       end if;
-      if Inp.Has_Lim and then Inp.Lim.Gen > G then
-         Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-         return;
-      end if;
       Count := C.Hi - Lo;
-      if Inp.Has_Lim and then Inp.Lim.Gen = G then
-         Last := Inp.Lim.Seg;
-         if Inp.Has_Ck and then Inp.Ck.Gen = G then
-            Last := U64'Max (Last, Inp.Ck.Seg);
-         end if;
-         Count := Up_To (Segs, Lo, C.Hi, Last);
-      elsif Inp.Has_Lim then
-         Before_Gap (Segs, Lo, Count, Kept, Gap);
-         Count := Kept;
-      end if;
-      Before_Gap (Segs, Lo, Count, Kept, Gap2);
-      if Gap2 > 0 then
-         Fail (C, Ev, Log_Path, 0, 0, Failures.Corruption (Failures.Missing_Segment, Gap2, G));
+      Before_Gap (Segs, Lo, Count, Kept, Gap);
+      if Gap > 0 then
+         Fail (C, Ev, Log_Path, 0, 0, Failures.Corruption (Failures.Missing_Segment, Gap, G));
          return;
       end if;
       pragma Assert (Kept = Count);
       C.Gen := G;
       C.Lo := Lo;
       C.Count := Count;
-      C.Gap := Gap;
       C.Ours := Inp.Has_Ck and then Inp.Ck.Gen = G;
-      C.Capped := Inp.Has_Lim and then Inp.Lim.Gen = G;
-      C.Base_Only := Inp.Has_Lim and then Inp.Lim.Gen < G;
       C.Ck_Idx := (if C.Ours then Seg_Idx (Inp.Ck.Seg, Count) else 0);
-      C.Lim_Idx := (if C.Capped then Seg_Idx (Inp.Lim.Seg, Count) else 0);
       C.Scan_Cnt := 0;
       C.I := 0;
       if C.Ours then
@@ -655,7 +541,6 @@ package body Core.Decisions with SPARK_Mode is
       C.Remove := 0;
       C.Total := 0;
       C.Seg_Recs := 1;
-      C.Shortcut := False;
       C.Phase := Ph_Ck_Lstat;
       Ev :=
         Event'
@@ -673,42 +558,10 @@ package body Core.Decisions with SPARK_Mode is
    --  after its own.
    procedure Ck_Lstat_Step (C : in out Context; Inp : Inputs; Segs : Seg_List; Buf : Bytes; Ev : out Event) is
    begin
-      if C.Capped and then C.Lim_Idx = 0 then
-         Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-         return;
-      end if;
-      C.Scan_Cnt := (if C.Capped then C.Lim_Idx else C.Count);
-      if C.Base_Only or else (C.Capped and then Inp.Lim.Seq <= Inp.Ck.Seq) then
-         if C.Capped and then Inp.Lim.Seq = Inp.Ck.Seq and then not At_Head (C, Inp.Lim) then
-            Fail (C, Ev, Head_Path, 0, 0, Failures.Corruption (Failures.Head_Mismatch));
-            return;
-         end if;
-         C.Shortcut := True;
-         C.Last_Seg := Inp.Ck.Seg;
-         C.Last_End := C.St_End;
-         C.I := C.Scan_Cnt;
-         C.Phase := Ph_Next_Seg;
-         Ev :=
-           Event'
-             (Null_Event with delta
-                Kind      => Ev_Segment_End,
-                Gen       => C.Gen,
-                Seg       => Inp.Ck.Seg,
-                Version   => C.Version,
-                First_Seq => C.First_Seq,
-                Salt      => C.Salt,
-                Pos       => C.St_End,
-                Records   => 1);
-         return;
-      end if;
-      C.I := Offset'Min (C.Ck_Idx - 1, C.Scan_Cnt);
-      if C.I >= C.Scan_Cnt then
-         C.Phase := Ph_Next_Seg;
-         End_Of_Scan (C, Inp, Segs, Buf'Length, Ev);
-         return;
-      end if;
+      C.Scan_Cnt := C.Count;
+      C.I := C.Ck_Idx - 1;
       C.Off := C.St_End;
-      C.E := Region_End (C, Inp, C.Off);
+      C.E := C.Blen;
       C.Phase := Ph_Scan;
       Scan_Step (C, Inp, Segs, Buf, Ev);
    end Ck_Lstat_Step;
@@ -716,18 +569,11 @@ package body Core.Decisions with SPARK_Mode is
    --  The next segment of the scan, or its end.
    procedure Next_Seg_Step (C : in out Context; Inp : Inputs; Segs : Seg_List; Blen : Offset; Ev : out Event) is
    begin
-      if C.I < C.Scan_Cnt and then not C.Stopped and then not (C.Base_Only and then not C.Q.Base) then
+      if C.I < C.Scan_Cnt and then not C.Stopped then
          declare
             Index : constant U64 := Segs (C.Lo + C.I).Index;
          begin
-            Ask_Read
-              (C,
-               Ev,
-               C.Gen,
-               Index,
-               (if C.Capped and then C.I + 1 = C.Scan_Cnt then Read_To (Inp.Lim) else -1),
-               False,
-               Ph_Seg_Read);
+            Ask_Read (C, Ev, C.Gen, Index, -1, False, Ph_Seg_Read);
          end;
       else
          End_Of_Scan (C, Inp, Segs, Blen, Ev);
@@ -735,10 +581,9 @@ package body Core.Decisions with SPARK_Mode is
    end Next_Seg_Step;
 
    procedure Seg_Read_Step (C : in out Context; Inp : Inputs; Segs : Seg_List; Buf : Bytes; Ev : out Event) is
-      Index   : constant U64 := Segs (C.Lo + C.I).Index;
-      Removes : constant Boolean := not C.Base_Only;
-      H       : Headers.Seg_Header;
-      F       : Failures.Failure;
+      Index : constant U64 := Segs (C.Lo + C.I).Index;
+      H     : Headers.Seg_Header;
+      F     : Failures.Failure;
    begin
       C.Blen := Buf'Length;
       Headers.Parse_Seg_Header (Buf, Inp.P, C.Gen, Index, H, F);
@@ -755,20 +600,17 @@ package body Core.Decisions with SPARK_Mode is
          C.Salt := H.Salt;
          C.Off := Header_Size;
          C.Seg_Recs := 0;
-         C.E := Region_End (C, Inp, Header_Size);
+         C.E := C.Blen;
          C.Phase := Ph_Scan;
          Scan_Step (C, Inp, Segs, Buf, Ev);
       elsif F.Kind = Failures.Corrupt
-        and then not C.Capped
         and then C.I + 1 = C.Scan_Cnt
         and then All_Zero (Buf, Offset'Min (Buf'Length, Header_Size))
         and then (Index > 1 or else C.Q.Base)
       then
          End_Of_Scan (C, Inp, Segs, Buf'Length, Ev);
          C.Stopped := True;
-         if Removes then
-            C.Remove := Index;
-         end if;
+         C.Remove := Index;
       else
          Fail (C, Ev, Seg_Path, C.Gen, Index, F);
       end if;
@@ -783,9 +625,8 @@ package body Core.Decisions with SPARK_Mode is
       Found  : Boolean;
       At_Pos : Offset;
       Off0   : constant Offset := C.Off;
-      Cuts   : constant Boolean := not C.Base_Only;
    begin
-      if C.Off >= C.E or else (C.Base_Only and then not C.Q.Base) then
+      if C.Off >= C.E then
          Finish_Segment (C, Inp, Segs, Buf'Length, Ev);
          return;
       end if;
@@ -797,11 +638,7 @@ package body Core.Decisions with SPARK_Mode is
          C.Pend_Crc := Crc;
          C.Phase := Ph_Rec_Body;
          Ev := Event'(Null_Event with delta Kind => Ev_Need_Body);
-      elsif C.Capped and then C.I + 1 = C.Scan_Cnt and then F.Code = Failures.Truncated_Record then
-         --  The frame goes on after the end that the head names: the caller finds that they differ.
-         Finish_Segment (C, Inp, Segs, Buf'Length, Ev);
-         C.Stopped := True;
-      elsif C.Capped or else C.I + 1 /= C.Scan_Cnt or else not Frames.May_Be_Torn (F.Code) then
+      elsif C.I + 1 /= C.Scan_Cnt or else not Frames.May_Be_Torn (F.Code) then
          Fail (C, Ev, Seg_Path, C.Gen, Index, Failures.Failure'(F with delta File_Offset => I64 (C.Off)));
       else
          Find_Record (Buf, C.Off, C.Salt, Inp.P, C.Q, Found, At_Pos);
@@ -818,9 +655,7 @@ package body Core.Decisions with SPARK_Mode is
          else
             Finish_Segment (C, Inp, Segs, Buf'Length, Ev);
             C.Stopped := True;
-            if Cuts then
-               C.Cut := I64 (Off0);
-            end if;
+            C.Cut := I64 (Off0);
          end if;
       end if;
    end Scan_Step;
