@@ -135,7 +135,10 @@ func TestCSources(t *testing.T) {
 			t.Errorf("crc_hw.c has %q: the core has no state, no startup code and no allocation", bad)
 		}
 	}
-	for _, attr := range []string{`__attribute__((target("sse4.2")))`, `__attribute__((target("sse4.2,pclmul")))`} {
+	for _, attr := range []string{
+		`__attribute__((target("sse4.2")))`, `__attribute__((target("sse4.2,pclmul")))`,
+		`__attribute__((target("+crc")))`, `__attribute__((target("+crc+aes")))`,
+	} {
 		if !strings.Contains(src, attr) {
 			t.Errorf("crc_hw.c does not turn the instruction set on by %s", attr)
 		}
@@ -146,6 +149,11 @@ func TestCSources(t *testing.T) {
 	}
 	if !strings.Contains(src, "(ecx & bit_PCLMUL) != 0") {
 		t.Error("crc_hw.c does not ask CPUID for PCLMULQDQ by the name bit_PCLMUL")
+	}
+	for _, want := range []string{"getauxval(AT_HWCAP)", "(word & HWCAP_CRC32) == 0", "(word & HWCAP_PMULL) != 0"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("crc_hw.c does not ask the aarch64 HWCAP word for the features by name (%s)", want)
+		}
 	}
 	checkCRCConstants(t, src)
 	gpr, err := os.ReadFile(filepath.Join("ada", "core.gpr"))
