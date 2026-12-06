@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: tag matches release/VERSION
+        env:
+          TAG: ${{ github.ref_name }}
+        run: test "$TAG" = "v$(cat release/VERSION)"
+
+      - name: build and smoke test
+        run: nix build -L .#release .#release-smoke
+
+      - name: collect
+        run: |
+          mkdir dist
+          cp "$(nix build --no-link --print-out-paths .#release)"/*.tar.gz dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.runner }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: checksums
+        working-directory: dist
+        run: sha256sum *.tar.gz > SHA256SUMS
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          notes="Verify the provenance: gh attestation verify <file> -R $REPO
+          Verify the checksums: sha256sum -c SHA256SUMS --ignore-missing"
+          gh release create "$TAG" --repo "$REPO" --draft --title "$TAG" --notes "$notes" \
+            dist/*.tar.gz dist/SHA256SUMS
