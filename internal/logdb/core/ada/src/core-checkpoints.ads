@@ -340,6 +340,26 @@ package Core.Checkpoints with SPARK_Mode, Pure is
        and then BO >= B'First,
      Subprogram_Variant => (Decreases => AL - K);
 
+   --  Equal bytes from K to K + N - 1 leave the order as it is from K + N on.
+   procedure Lemma_Lex_Skip (B : Bytes; AO, AL, BO, BL : Offset; K, N : Offset)
+   with
+     Ghost,
+     Pre  =>
+       B'Last < Max_Len
+       and then AL <= Max_Len
+       and then BL <= Max_Len
+       and then AO <= Max_Len
+       and then BO <= Max_Len
+       and then AO + AL <= B'Last + 1
+       and then BO + BL <= B'Last + 1
+       and then AO >= B'First
+       and then BO >= B'First
+       and then N <= Max_Len
+       and then K <= AL - N
+       and then K <= BL - N
+       and then (for all J in Offset range 0 .. N - 1 => B (AO + K + J) = B (BO + K + J)),
+     Post => Lex_Le_From (B, AO, AL, BO, BL, K) = Lex_Le_From (B, AO, AL, BO, BL, K + N);
+
    --  The first stretch is at most the second.
    function Lex_Le (B : Bytes; AO, AL, BO, BL : Offset) return Boolean
    with

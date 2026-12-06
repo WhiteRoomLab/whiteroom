@@ -75,22 +75,29 @@ func coreCkpHeader(h ckpHeader) *core.CkpHeader {
 	}
 }
 
-// coreOp makes the op of a descriptor of the cursor of the core, in the body that it was read from.
-func coreOp(body []byte, d core.Op) op {
-	o := op{code: opCode(d.Code), table: d.Table, size: fromCore64(d.Size), number: d.Number, seq: seqNum(d.Seq)}
-	switch o.code { //nolint:exhaustive // the codes that have a key
-	case opPut, opDelete:
-		o.key = string(body[d.KeyOff : d.KeyOff+d.KeyLen])
+// appendCoreOps appends to ops the ops of the descriptors ds of the cursor of the core, in the body that it was read
+// from, writing each op where it stays.
+func appendCoreOps(body []byte, ops []op, ds []core.Op) []op {
+	ops = slices.Grow(ops, len(ds))
+	at := len(ops)
+	ops = ops[:at+len(ds)]
+	for i := range ds {
+		d, o := &ds[i], &ops[at+i]
+		*o = op{code: opCode(d.Code), table: d.Table, size: fromCore64(d.Size), number: d.Number, seq: seqNum(d.Seq)}
+		switch o.code { //nolint:exhaustive // the codes that have a key
+		case opPut, opDelete:
+			o.key = string(body[d.KeyOff : d.KeyOff+d.KeyLen])
+		}
+		switch o.code { //nolint:exhaustive // the codes that have a value
+		case opPut, opInline, opEvent:
+			o.value, o.valueOff = body[d.ValueOff:d.ValueOff+d.ValueLen], fromCoreInt(d.ValueOff)
+		}
+		switch o.code { //nolint:exhaustive // the codes that have a hash
+		case opInline, opFile:
+			copy(o.hash[:], body[d.HashOff:d.HashOff+32])
+		}
 	}
-	switch o.code { //nolint:exhaustive // the codes that have a value
-	case opPut, opInline, opEvent:
-		o.value, o.valueOff = body[d.ValueOff:d.ValueOff+d.ValueLen], fromCoreInt(d.ValueOff)
-	}
-	switch o.code { //nolint:exhaustive // the codes that have a hash
-	case opInline, opFile:
-		copy(o.hash[:], body[d.HashOff:d.HashOff+32])
-	}
-	return o
+	return ops
 }
 
 // coreRecord makes the record that the core has handed out, with the ops that its cursor reads in the body. s is the
@@ -113,9 +120,7 @@ func coreRecordOps(body []byte, rec record, s *bodyScratch) (record, error) {
 	}
 	for s.cur.Left() > 0 {
 		n, f := s.cur.Next(body, s.ops[:])
-		for _, d := range s.ops[:n] {
-			rec.ops = append(rec.ops, coreOp(body, d))
-		}
+		rec.ops = appendCoreOps(body, rec.ops, s.ops[:n])
 		if f != nil || n == 0 {
 			return rec, fmt.Errorf("core: the cursor of a body that was handed out ends: %s", coreWhy(f, body))
 		}
@@ -151,7 +156,7 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 		table, keys, vals = 0, nil, nil
 		return ""
 	}
-	items := make([]core.CkpItem, 64)
+	items := make([]core.CkpItem, core.CkpBatch)
 	for {
 		n, done, f := cur.Next(coreParams(), uint64(h.seg), body, items)
 		for _, it := range items[:n] {
@@ -161,6 +166,8 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 					return nil, why
 				}
 				table = fromCore32(it.ID)
+				size := fromCoreInt(min(it.Count, uint64(len(body))/3)) // a key has at least 3 bytes
+				keys, vals = make([]string, 0, size), make([][]byte, 0, size)
 			case core.CkpEntry:
 				keys = append(keys, string(body[it.KeyOff:it.KeyOff+it.KeyLen]))
 				vals = append(vals, clone(body[it.ValOff:it.ValOff+it.ValLen]))
@@ -168,6 +175,8 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 				if why := flush(); why != "" {
 					return nil, why
 				}
+				size := fromCoreInt(min(it.Count, uint64(len(body))/34)) // an object has at least 34 bytes
+				hash, locs = make([]string, 0, size), make([]objLoc, 0, size)
 			case core.CkpObject:
 				hash = append(hash, string(body[it.HashOff:it.HashOff+32]))
 				loc := objLoc{placement: objPlace(fromCoreByte(it.Placement)), size: fromCore64(it.Size)}

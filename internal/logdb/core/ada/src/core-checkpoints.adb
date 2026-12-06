@@ -255,9 +255,27 @@ package body Core.Checkpoints with SPARK_Mode is
    ----------------------------------------------------------------------------------------------------------------
    --  The order of keys and hashes
 
+   procedure Lemma_Lex_Skip (B : Bytes; AO, AL, BO, BL : Offset; K, N : Offset) is
+   begin
+      for J in reverse 0 .. N - 1 loop
+         pragma Loop_Invariant (Lex_Le_From (B, AO, AL, BO, BL, K + J) = Lex_Le_From (B, AO, AL, BO, BL, K + N));
+      end loop;
+   end Lemma_Lex_Skip;
+
    function Lex_Le (B : Bytes; AO, AL, BO, BL : Offset) return Boolean is
       K : Offset := 0;
    begin
+      --  Equal stretches of eight bytes first: the compiler compares each in one load.
+      while AL >= 8 and then BL >= 8 and then K <= AL - 8 and then K <= BL - 8
+        and then B (AO + K .. AO + K + 7) = B (BO + K .. BO + K + 7)
+      loop
+         pragma Loop_Invariant (K <= AL and then K <= BL);
+         pragma Loop_Invariant (Lex_Le_From (B, AO, AL, BO, BL, 0) = Lex_Le_From (B, AO, AL, BO, BL, K));
+         pragma Loop_Variant (Increases => K);
+         pragma Assert (for all J in Offset range 0 .. 7 => B (AO + K + J) = B (BO + K + J));
+         Lemma_Lex_Skip (B, AO, AL, BO, BL, K, 8);
+         K := K + 8;
+      end loop;
       while K < AL and then K < BL loop
          pragma Loop_Invariant (K <= AL and then K <= BL);
          pragma Loop_Invariant (Lex_Le_From (B, AO, AL, BO, BL, 0) = Lex_Le_From (B, AO, AL, BO, BL, K));

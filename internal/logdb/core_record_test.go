@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -442,8 +443,13 @@ func compareCheckpoint(t *testing.T, b []byte) {
 		t.Fatalf("checkpoint %x: Go %q, core %q", b, reason, why)
 	}
 	// What the cursor carries from one call of the core to the next gives the same elements and the same failure when
-	// a call has room for one, two, three, 64 and 65 elements.
-	for _, batch := range []int{1, 2, 3, 64, 65} {
+	// a call has room for one, two, three, 64 and 65 elements, and, in a body that has more than a call of the core
+	// fills, 1024, 1025 and 2048.
+	batches := []int{1, 2, 3, 64, 65}
+	if len(body) > 3*core.CkpBatch {
+		batches = append(batches, core.CkpBatch, core.CkpBatch+1, 2*core.CkpBatch)
+	}
+	for _, batch := range batches {
 		again, af := coreCkpState(t, h, body, batch)
 		if why := coreWhy(af, body); why != reason || !slices.Equal(again, got) {
 			t.Fatalf("checkpoint %x with batches of %d: %q, want %q, and\n%s\nwant\n%s", b, batch, why, reason,
@@ -540,8 +546,8 @@ func TestCoreCheckpointOrder(t *testing.T) {
 	}
 }
 
-// manyElementsCheckpoint returns the body of a checkpoint with 3 tables of 30 keys and 80 objects, 174 elements, which the
-// core reads in three calls of 64.
+// manyElementsCheckpoint returns the body of a checkpoint with 3 tables of 30 keys and 80 objects, 174 elements, which
+// takes three calls of the core with batches of 64.
 func manyElementsCheckpoint() []byte {
 	body := uv(9, 4, 3)
 	for _, id := range []uint64{2, 5, 300} {
@@ -562,7 +568,7 @@ func manyElementsCheckpoint() []byte {
 	return body
 }
 
-// TestCoreCheckpointMany compares a checkpoint of more than 64 elements, whole and cut at every byte, and with a key out
+// TestCoreCheckpointMany compares a checkpoint of 174 elements, which takes three calls of 64, whole and cut at every byte, and with a key out
 // of order in each of its tables.
 func TestCoreCheckpointMany(t *testing.T) {
 	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
@@ -576,5 +582,160 @@ func TestCoreCheckpointMany(t *testing.T) {
 		// The key that comes after the first key of the table is out of order by being changed to one before it.
 		c := bytes.Replace(body, []byte(key), []byte("key-00"), 3)
 		compareCheckpoint(t, rawCkp(h, c))
+	}
+}
+
+// hugeCheckpoint returns the body of a checkpoint with 3 tables of 700 keys and 150 objects, 2254 elements, which takes
+// more than one call of the core with a batch of any size; swap is the index of a key of each table that
+// is exchanged with the next one, or -1.
+func hugeCheckpoint(swap int) []byte {
+	body := uv(9, 4, 3)
+	for _, id := range []uint64{2, 5, 300} {
+		keys := make([]string, 700)
+		for k := range keys {
+			keys[k] = fmt.Sprintf("key-%04d", k)
+		}
+		if swap >= 0 {
+			keys[swap], keys[swap+1] = keys[swap+1], keys[swap]
+		}
+		body = slices.Concat(body, uv(id, uint64(len(keys))))
+		for k, key := range keys {
+			body = slices.Concat(body, kv(key, strings.Repeat("v", k%7)))
+		}
+	}
+	body = slices.Concat(body, uv(150))
+	for k := range 150 {
+		h := hashOf(byte(k))
+		body = slices.Concat(body, h[:], []byte{byte(placeFile)}, uv(uint64(k)<<33))
+	}
+	return body
+}
+
+// TestCoreCheckpointHuge compares a checkpoint of more than 2048 elements, which the cursor reads in several calls of the
+// core whatever the batch is, whole, cut at some places, and with a pair of keys that is out of order at the places where
+// the calls end.
+func TestCoreCheckpointHuge(t *testing.T) {
+	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
+	body := hugeCheckpoint(-1)
+	compareCheckpoint(t, rawCkp(h, body))
+	compareCheckpoint(t, rawCkp(h, append(slices.Clone(body), 0)))
+	for k := len(body) - 1; k > 0; k -= 997 {
+		compareCheckpoint(t, rawCkp(h, body[:k]))
+	}
+	for k := len(body) - 1; k > len(body)-40; k-- {
+		compareCheckpoint(t, rawCkp(h, body[:k]))
+	}
+	for _, swap := range []int{0, 320, 321, 322, 643, 644, 645, 698} {
+		compareCheckpoint(t, rawCkp(h, hugeCheckpoint(swap)))
+	}
+}
+
+// TestCoreCheckpointKeyOrder compares the order of two keys and of two hashes, which the core checks eight bytes at a
+// time, with the Go decoder: keys of lengths around the multiples of 8 that differ at every place by one, keys that share
+// a prefix, and hashes that differ at each of their bytes.
+func TestCoreCheckpointKeyOrder(t *testing.T) {
+	h := ckpHeader{gen: 2, seq: 9, seg: 3, off: 4096, recCRC: 7}
+	alpha := []byte{0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff}
+	r := rand.New(rand.NewPCG(1, 2))
+	random := func(n int) []byte {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = alpha[r.IntN(len(alpha))]
+		}
+		return b
+	}
+	var inOrder, refused int
+	check := func(body []byte) {
+		t.Helper()
+		b := rawCkp(h, body)
+		hh, bb, err := parseCheckpoint(ckpPath, b)
+		if err != nil {
+			t.Fatalf("header refused: %v", err)
+		}
+		if _, reason := decodeCheckpoint(hh, bb, new(owner)); reason == "" {
+			inOrder++
+		} else {
+			refused++
+		}
+		compareCheckpoint(t, b)
+	}
+	keys := func(a, b []byte) []byte {
+		return slices.Concat(uv(5, 2, 1, 1, 2), kv(string(a), "1"), kv(string(b), "2"), uv(0))
+	}
+	lens := []int{0, 1, 7, 8, 9, 15, 16, 17, 24, 25}
+	for _, la := range lens {
+		for _, lb := range lens {
+			for p := 0; p <= max(la, lb); p++ {
+				for _, d := range []int{-1, 0, 1} {
+					a := random(la)
+					b := slices.Clone(a)
+					if lb <= la {
+						b = b[:lb]
+					} else {
+						b = append(b, random(lb-la)...)
+					}
+					if p < len(a) && p < len(b) && d != 0 {
+						if d < 0 && a[p] > 0 {
+							b[p] = a[p] - 1
+						} else if d > 0 && a[p] < 255 {
+							b[p] = a[p] + 1
+						}
+					}
+					check(keys(a, b))
+				}
+			}
+		}
+	}
+	for range 5000 {
+		a := random(r.IntN(20))
+		check(keys(a, slices.Concat(a[:r.IntN(len(a)+1)], random(r.IntN(20)))))
+	}
+	file := func(h [32]byte) []byte { return slices.Concat(h[:], []byte{byte(placeFile)}, uv(7)) }
+	for p := range 32 {
+		for _, d := range []int{-1, 1} {
+			var h1 [32]byte
+			copy(h1[:], random(32))
+			h1[p] = 0x80
+			h2 := h1
+			h2[p] = byte(int(h1[p]) + d)
+			check(slices.Concat(uv(5, 2, 0, 2), file(h1), file(h2)))
+		}
+	}
+	if inOrder == 0 || refused == 0 {
+		t.Fatalf("%d pairs in order and %d refused: the cases do not cover both", inOrder, refused)
+	}
+}
+
+// TestCoreRecordManyOps compares the record that the Go decoder and the core make of a body with more ops than the core
+// fills in a call (core.OpsBatch), around one, two and three calls, whole and cut, by parseBody of the core and by the
+// ops that a scan adds to the record whose header it knows.
+func TestCoreRecordManyOps(t *testing.T) {
+	rng := rand.New(rand.NewPCG(31, 32))
+	var scratch bodyScratch
+	for _, n := range []int{core.OpsBatch - 1, core.OpsBatch, core.OpsBatch + 1, 2 * core.OpsBatch, 2*core.OpsBatch + 1, 3 * core.OpsBatch} {
+		ops := randomOps(rng, n)
+		for _, body := range [][]byte{appendCommit(nil, 7, ops), appendBase(nil, 8, 3, ops)} {
+			compareBody(t, body)
+			want, reason := parseBody(body)
+			if reason != "" || len(want.ops) != n {
+				t.Fatalf("%d ops: Go %q with %d ops", n, reason, len(want.ops))
+			}
+			got, reason := coreCodec{}.parseBody(body)
+			if reason != "" || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%d ops: parseBody of the core %q, %+v, want %+v", n, reason, got, want)
+			}
+			rec := want
+			rec.ops = nil
+			scanned, err := coreRecordOps(body, rec, &scratch)
+			if err != nil || !reflect.DeepEqual(scanned, want) {
+				t.Fatalf("%d ops: coreRecordOps %v, %+v, want %+v", n, err, scanned, want)
+			}
+			for _, k := range []int{len(body) - 1, len(body) / 2, 12} {
+				cut, reason := parseBody(body[:k])
+				if got, why := (coreCodec{}).parseBody(body[:k]); why != reason || !reflect.DeepEqual(got, cut) {
+					t.Fatalf("%d ops cut at %d: parseBody of the core %q, want %q", n, k, why, reason)
+				}
+			}
+		}
 	}
 }

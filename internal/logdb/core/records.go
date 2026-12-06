@@ -108,8 +108,11 @@ type OpsCursor struct {
 	c     C.wr_ops_cursor
 	f     C.wr_failure
 	got   C.size_t
-	batch [64]C.wr_op
+	batch [OpsBatch]C.wr_op
 }
+
+// OpsBatch is how many ops one call of the core fills; a record that has more takes more calls.
+const OpsBatch = 256
 
 // BeginOps checks the head of the record body b, as parseBody does as far as its ops, and returns the cursor for them.
 // A body without ops is checked to its end.
