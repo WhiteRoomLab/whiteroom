@@ -65,7 +65,7 @@ func parseHex(s string) (uint64, bool) {
 
 // createSegment makes the file of a new segment and writes its header, without syncing them. If it cannot write the
 // header, it removes the file.
-func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*segment, error) {
+func createSegment(c codec, fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*segment, error) {
 	var salt [8]byte
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func createSegment(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*seg
 		return nil, err
 	}
 	h := segHeader{version: s.version, gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
-	if err := writeAt(f, appendSegHeader(nil, h), 0); err != nil {
+	if err := writeAt(f, c.appendSegHeader(nil, h), 0); err != nil {
 		_ = f.Close()
 		_ = fsys.Remove(s.name)
 		return nil, err
@@ -94,7 +94,7 @@ func (db *DB) baseVersion(gen genNum) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	h, err := parseSegHeader(path.Join(db.fsys.Name(), segName(gen, 1)), b, gen, 1)
+	h, err := db.codec.parseSegHeader(path.Join(db.fsys.Name(), segName(gen, 1)), b, gen, 1)
 	return h.version, err
 }
 
@@ -120,7 +120,7 @@ func (db *DB) replaceSegment() error {
 	}
 	seg.f = f
 	h := segHeader{version: seg.version, gen: seg.gen, index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt}
-	if err := writeAt(f, appendSegHeader(nil, h), 0); err != nil {
+	if err := writeAt(f, db.codec.appendSegHeader(nil, h), 0); err != nil {
 		_ = f.Close()
 		_ = db.fsys.Remove(tmp)
 		return err

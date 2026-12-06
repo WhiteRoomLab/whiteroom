@@ -681,7 +681,7 @@ func TestCompactLargestCommit(t *testing.T) {
 				t.Errorf("state:\n%s\nwant:\n%s", got, before)
 			}
 			var part uint64
-			err = readLog(ctx, db.handles, db.cur.Load(), func(r logRecord) (bool, error) {
+			err = readLog(ctx, db.codec, db.handles, db.cur.Load(), func(r logRecord) (bool, error) {
 				if r.rec.typ == recBase {
 					part = r.rec.part
 				}

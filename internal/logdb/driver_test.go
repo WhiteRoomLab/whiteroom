@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
 // spyDriver is the Go driver that records which write paths run through the seam.
@@ -57,7 +58,9 @@ func (s spyDriver) closeHead(st *state) error {
 func spyEngine(calls *[]string) engine {
 	mu := new(sync.Mutex)
 	return engine{name: "spy", apply: func(o *Options) {
-		o.driver = func(db *DB) writeDriver { return spyDriver{goDriver{db}, mu, calls} }
+		im := *goImpl
+		im.name, im.newDriver = "spy", func(db *DB) writeDriver { return spyDriver{goDriver{db}, mu, calls} }
+		o.impl = &im
 	}}
 }
 
@@ -107,10 +110,70 @@ func TestDriverSeam(t *testing.T) {
 	}
 }
 
-// TestDriverNamedOnce parses the files of the package that are not tests: the field driver of Options is named once, in
-// the function that reads it, and the field drv of DB only in the functions that set it and read it. No composite literal
-// of Options or DB leaves out its keys, which could set them without naming them. The forbidigo rule does not see the
-// key of a composite literal, nor drv.
+// TestDefaultImpl checks that a DB whose options name no impl runs the default of the build.
+func TestDefaultImpl(t *testing.T) {
+	_, db := newSim(t, Options{})
+	if got := db.using.name; got != wantDefaultImpl {
+		t.Errorf("the default impl is %q, want %q", got, wantDefaultImpl)
+	}
+	if _, ok := db.writer().(goDriver); ok != (wantDefaultImpl == "go") {
+		t.Errorf("the driver of the default impl is %T", db.writer())
+	}
+	_, db = newSim(t, goEngine.options(Options{}))
+	if got := db.using.name; got != "go" {
+		t.Errorf("the impl of goEngine is %q, want go", got)
+	}
+}
+
+// TestDecideThroughImpl checks that Open, OpenReader (with and without a writer that runs) and the Check of Inspect
+// decide with the decide of the impl of their options, once each.
+func TestDecideThroughImpl(t *testing.T) {
+	ctx := context.Background()
+	fsys, db := newSim(t, Options{})
+	if err := db.Update(ctx, putF(1, "a", "1")); err != nil {
+		t.Fatal(err)
+	}
+	closeDB(t, db)
+	var calls []bool // whether the call had a limit
+	base := defaultImpl()
+	counting := *base
+	counting.decide = func(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
+		calls = append(calls, lim != nil)
+		return base.decide(fsys, lim, read)
+	}
+	o := Options{impl: &counting}
+	check := func(what string, want ...bool) {
+		t.Helper()
+		if !slices.Equal(calls, want) {
+			t.Errorf("%s decides with limits %v, want %v", what, calls, want)
+		}
+		calls = nil
+	}
+	rd := openReader(t, fsys, o)
+	check("OpenReader without a writer", false)
+	closeDB(t, rd)
+	db = reopen(t, fsys, o)
+	check("Open", false)
+	rd = openReader(t, fsys, o)
+	check("OpenReader beside a writer", true)
+	closeDB(t, rd)
+	closeDB(t, db)
+	err := Inspect(ctx, fsys, o, func(in *Inspection) error {
+		return in.Check(ctx, func(p Problem) bool {
+			t.Errorf("a problem in a store that was closed: %+v", p)
+			return true
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("Check", false)
+}
+
+// TestDriverNamedOnce parses the files of the package that are not tests: the field impl of Options is named once, in
+// the function that reads it; the field using of DB only in open, which sets it; and the field drv of DB only in the
+// functions that set it and read it. No composite literal of Options or DB leaves out its keys, which could set them
+// without naming them. The forbidigo rule does not see the key of a composite literal, nor using and drv.
 func TestDriverNamedOnce(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
@@ -185,7 +248,7 @@ func TestDriverNamedOnce(t *testing.T) {
 						}
 					}
 				}
-				if id != nil && (id.Name == "driver" || id.Name == "drv") {
+				if id != nil && (id.Name == "impl" || id.Name == "using" || id.Name == "drv") {
 					found[id.Name] = append(found[id.Name], fmt.Sprintf("%s (%v)", where, fset.Position(id.Pos())))
 				}
 				return true
@@ -193,8 +256,9 @@ func TestDriverNamedOnce(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]string{
-		"driver": {"db.go:open"},
-		"drv":    {"db.go:open", "driver.go:writer", "driver.go:writer"},
+		"impl":  {"db.go:pickImpl"},
+		"using": {"db.go:open"},
+		"drv":   {"db.go:open", "driver.go:writer", "driver.go:writer"},
 	} {
 		var got []string
 		for _, place := range found[name] {
@@ -207,6 +271,161 @@ func TestDriverNamedOnce(t *testing.T) {
 	}
 	if len(unkeyed) > 0 {
 		t.Errorf("composite literals of Options or DB that leave out their keys: %q", unkeyed)
+	}
+}
+
+// overlapNames are the functions and types of the Go engine that overlap the core, which the impl routes.
+var overlapNames = []string{
+	"decide", "readCheckpoint", "scanGeneration", "checkpointFit", "parseSegHeader", "appendSegHeader", "parseFrame",
+	"appendFrame", "parseBody", "appendCommit", "appendBase", "appendBaseEnd", "parseHead", "appendHeadSlot",
+	"parseObjHeader", "appendObjHeader", "parseCheckpoint", "appendCkpHeader", "writeCheckpointBody",
+	"goDriver", "goCodec", "goImpl",
+}
+
+// overlapAllowed lists, by file and function, the places of the production files of both builds that may name the Go
+// functions and types of overlapNames. The methods of goCodec only forward to them.
+func overlapAllowed() map[string][]string {
+	return map[string][]string{
+		// The Go impl, and the places that pick or build on it.
+		"impl.go:goImpl":           {"decide", "goCodec", "goDriver", "readCheckpoint", "scanGeneration"},
+		"impl.go:goCodec.*":        overlapNames[:19],
+		"impl_go.go:defaultImpl":   {"goImpl"},
+		"impl_core.go:coreImpl":    {"goDriver"},
+		"core_write.go:coreDriver": {"goDriver"},
+		"driver.go:DB.writer":      {"goDriver"},
+		// The Go implementations among themselves.
+		"checkpoint.go:readCheckpoint":       {"parseCheckpoint"},
+		"recover.go:decide":                  {"readCheckpoint"},
+		"recover.go:checkFirstSegment":       {"parseSegHeader"},
+		"recover.go:recovery.fromCheckpoint": {"goCodec"},
+		"recover.go:scan.segment":            {"parseBody", "parseFrame", "parseSegHeader"},
+		"recover.go:findRecord":              {"parseFrame"},
+		"salvage.go:scanGeneration":          {"checkpointFit"},
+		"salvage.go:decodeHeader":            {"parseSegHeader"},
+		"salvage.go:readFrame":               {"goCodec"},
+		// The refresh of a reader, which stays Go.
+		"reader.go:reader.toHead":    {"goCodec"},
+		"reader.go:reader.emptyTail": {"parseSegHeader"},
+	}
+}
+
+// TestOverlapOnlyThroughImpl parses the files of the package that are not tests, of both builds: the Go functions that
+// overlap the core are named only where the Go impl is made, in the Go implementations among themselves and in the
+// reader's refresh, which stays Go. Everything else goes through the impl, so that a build with the core cannot run the
+// Go code by mistake.
+func TestOverlapOnlyThroughImpl(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	found := map[string][]string{} // file:function to the names that it uses
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			where, roots := name+":", []ast.Node{}
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				where += d.Name.Name
+				if d.Recv != nil {
+					typ := d.Recv.List[0].Type
+					if star, ok := typ.(*ast.StarExpr); ok {
+						typ = star.X
+					}
+					if id, ok := typ.(*ast.Ident); ok {
+						where = name + ":" + id.Name + "." + d.Name.Name
+					}
+				}
+				roots = append(roots, d.Type)
+				if d.Body != nil {
+					roots = append(roots, d.Body)
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.ValueSpec:
+						where = name + ":" + s.Names[0].Name
+						if s.Type != nil {
+							roots = append(roots, s.Type)
+						}
+						for _, v := range s.Values {
+							roots = append(roots, v)
+						}
+					case *ast.TypeSpec:
+						where = name + ":" + s.Name.Name
+						roots = append(roots, s.Type)
+					}
+				}
+			}
+			use := func(id *ast.Ident) {
+				if slices.Contains(overlapNames, id.Name) {
+					found[where] = append(found[where], id.Name)
+				}
+			}
+			var walk func(n ast.Node) bool
+			walk = func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.Field:
+					// The names of fields and of methods of an interface are not uses.
+					ast.Inspect(n.Type, walk)
+					return false
+				case *ast.KeyValueExpr:
+					// A key is a field name, not a use.
+					if _, ok := n.Key.(*ast.Ident); ok {
+						ast.Inspect(n.Value, walk)
+						return false
+					}
+				case *ast.SelectorExpr:
+					// A method or a field after the dot goes through its value, except the embedded Go driver.
+					ast.Inspect(n.X, walk)
+					if n.Sel.Name == "goDriver" {
+						use(n.Sel)
+					}
+					return false
+				case *ast.Ident:
+					use(n)
+				}
+				return true
+			}
+			for _, root := range roots {
+				ast.Inspect(root, walk)
+			}
+		}
+	}
+	allowed := overlapAllowed()
+	for where, used := range found {
+		slices.Sort(used)
+		used = slices.Compact(used)
+		found[where] = used
+		want, ok := allowed[where]
+		if !ok && strings.HasPrefix(where, "impl.go:goCodec.") {
+			want, ok = allowed["impl.go:goCodec.*"], true
+		}
+		for _, u := range used {
+			if !ok || !slices.Contains(want, u) {
+				t.Errorf("%s names %s, which only the Go impl may: go through the impl", where, u)
+			}
+		}
+	}
+	for where, want := range allowed {
+		if strings.HasSuffix(where, ".*") {
+			continue
+		}
+		for _, w := range want {
+			if !slices.Contains(found[where], w) {
+				t.Errorf("%s does not name %s: take it off the list", where, w)
+			}
+		}
 	}
 }
 

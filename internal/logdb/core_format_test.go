@@ -13,27 +13,9 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
 )
 
-// coreParams are what Go passes to the core with every call that decodes.
-func coreParams() core.Params {
-	return core.Params{Current: currentVersion(), MaxBody: uint32(maxBody)}
-}
-
 // withVersion is the parameters that write the version v.
 func withVersion(v uint32) core.Params {
 	return core.Params{Current: v, MaxBody: uint32(maxBody)}
-}
-
-// coreError makes the error that the engine returns for the failure f of the core, for the file at path that holds b.
-func coreError(path string, f *core.Failure, b []byte) error {
-	switch {
-	case f == nil:
-		return nil
-	case f.Kind == core.KindVersion:
-		return &VersionError{Path: path, Version: f.Version(), Known: currentVersion()}
-	case f.Kind == core.KindCorrupt:
-		return &CorruptError{Path: path, Offset: f.Offset, Reason: f.Reason(b)}
-	}
-	return fmt.Errorf("failure %+v", f)
 }
 
 // sameOutcome checks that the engine and the core refuse in the same way: both accept, or the errors have the same
@@ -50,25 +32,6 @@ func sameOutcome(t *testing.T, what string, b []byte, goErr, coreErr error) {
 		goErr.Error() != coreErr.Error() {
 		t.Fatalf("%s of %x (program %d): Go %v (%T), core %v (%T)", what, b, currentVersion(), goErr, goErr, coreErr,
 			coreErr)
-	}
-}
-
-// The encoders of Go write the version of the program for a header of version 0.
-func segOfCore(h core.SegHeader) segHeader {
-	return segHeader{version: h.Version, gen: genNum(h.Gen), index: segNum(h.Index), firstSeq: seqNum(h.FirstSeq), salt: h.Salt}
-}
-
-func slotOfCore(s core.HeadSlot) headSlot {
-	return headSlot{
-		version: s.Version, counter: s.Counter, gen: genNum(s.Gen), seg: segNum(s.Seg), end: segOff(s.EndOff),
-		seq: seqNum(s.Seq), crc: s.RecCRC,
-	}
-}
-
-func ckpOfCore(h core.CkpHeader) ckpHeader {
-	return ckpHeader{
-		version: h.Version, gen: genNum(h.Gen), seq: seqNum(h.Seq), seg: segNum(h.Seg), off: segOff(h.Off),
-		recCRC: h.RecCRC, bodyLen: int64(h.BodyLen), bodyCRC: h.BodyCRC,
 	}
 }
 

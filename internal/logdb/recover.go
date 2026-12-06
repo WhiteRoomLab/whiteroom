@@ -292,14 +292,15 @@ func (r *recovery) close() {
 }
 
 // recoverLog reads the log, the checkpoint and the head of the store in fsys, whose locks the writer holds, decides
-// what Open recovers, and opens the files that it goes on with.
-func recoverLog(fsys vfs.FS) (*recovery, error) {
-	r, err := decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+// what Open recovers, with the decide of im, and opens the files that it goes on with.
+func recoverLog(fsys vfs.FS, im *impl) (*recovery, error) {
+	r, err := im.decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
 		return readRange(fsys, s.name, off, end, false)
 	})
 	if err != nil {
 		return nil, err
 	}
+	r.head.c = im.codec
 	if err := r.openFiles(fsys); err != nil {
 		r.close()
 		return nil, err
@@ -446,7 +447,7 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 	if err != nil {
 		return false, err
 	}
-	sh, n, err := ck.pairs(path.Join(fsys.Name(), s.name), b)
+	sh, n, err := ck.pairs(goCodec{}, path.Join(fsys.Name(), s.name), b)
 	if n == 0 || err != nil {
 		return false, err
 	}
@@ -491,9 +492,9 @@ func (r *recovery) fromCheckpoint(fsys vfs.FS, g generation, ck *checkpoint) (bo
 // segment has a valid header, which a version that is not read fails, and, at the offset of ck, a valid frame of a
 // commit, or of a base-end, with the sequence number and the CRC that ck names. It returns the header and the length
 // of that frame, or 0 if ck does not pair.
-func (ck *checkpoint) pairs(p string, b []byte) (segHeader, int, error) {
+func (ck *checkpoint) pairs(c codec, p string, b []byte) (segHeader, int, error) {
 	h := ck.h
-	sh, err := parseSegHeader(p, b, h.gen, h.seg)
+	sh, err := c.parseSegHeader(p, b, h.gen, h.seg)
 	var ve *VersionError
 	switch {
 	case errors.As(err, &ve):
@@ -501,11 +502,11 @@ func (ck *checkpoint) pairs(p string, b []byte) (segHeader, int, error) {
 	case err != nil, sh.firstSeq > h.seq, h.off == segHeaderSize && sh.firstSeq != h.seq, h.off >= segOff(len(b)):
 		return sh, 0, nil
 	}
-	body, n, reason := parseFrame(b[h.off:], sh.salt)
+	body, n, reason := c.parseFrame(b[h.off:], sh.salt)
 	if reason != "" || binary.LittleEndian.Uint32(b[h.off+4:]) != h.recCRC {
 		return sh, 0, nil
 	}
-	rec, reason := parseBody(body)
+	rec, reason := c.parseBody(body)
 	if reason != "" || rec.seq != h.seq || rec.typ != recCommit && (h.gen == 1 || rec.typ != recBaseEnd) {
 		return sh, 0, nil
 	}
@@ -709,7 +710,7 @@ func (r *recovery) openFiles(fsys vfs.FS) error {
 	if r.head.f, err = fsys.OpenFile("head", os.O_RDWR, 0); err != nil {
 		return err
 	}
-	s, older, err := readHead(r.head.f, path.Join(fsys.Name(), "head"))
+	s, older, err := readHead(r.head.c, r.head.f, path.Join(fsys.Name(), "head"))
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):

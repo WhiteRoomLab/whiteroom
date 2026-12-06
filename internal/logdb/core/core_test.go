@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -31,15 +33,68 @@ func randBytes(r *rand.Rand, n int) []byte {
 	return b
 }
 
-func TestCRC(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 2))
-	check := func(b []byte, init uint32) {
-		t.Helper()
-		if got, want := CRC32C(init, b), crc32.Update(init, castagnoli, b); got != want {
-			t.Fatalf("length %d, init %08x: %08x, want %08x", len(b), init, got, want)
+// hwMin is Hw_Min of core-crc.adb: from this length on, CRC32C asks for the hardware.
+func hwMin(t *testing.T) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("ada", "src", "core-crc.adb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`Hw_Min\s*:\s*constant\s*:=\s*(\d+)\s*;`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("core-crc.adb has no Hw_Min")
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func hasSSE42(t *testing.T) bool {
+	t.Helper()
+	if runtime.GOARCH != "amd64" {
+		return false
+	}
+	b, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		t.Skipf("no /proc/cpuinfo: %v", err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "flags") {
+			return slices.Contains(strings.Fields(line), "sse4_2")
 		}
 	}
-	for n := range 130 {
+	return false
+}
+
+func TestCRC(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	hw := hasSSE42(t)
+	if hw {
+		if _, ok := crc32cHW(0, []byte("x")); !ok {
+			t.Fatal("the CPU has SSE4.2 but wr_crc32c_hw did not use it")
+		}
+	}
+	// All ways give hash/crc32's value: CRC32C (which picks by length), software, and the hardware if the CPU has it.
+	check := func(b []byte, init uint32) {
+		t.Helper()
+		want := crc32.Update(init, castagnoli, b)
+		if got := CRC32C(init, b); got != want {
+			t.Fatalf("length %d, init %08x: %08x, want %08x", len(b), init, got, want)
+		}
+		if got := crc32cSoft(init, b); got != want {
+			t.Fatalf("software, length %d, init %08x: %08x, want %08x", len(b), init, got, want)
+		}
+		if len(b) == 0 {
+			return
+		}
+		if got, ok := crc32cHW(init, b); ok != hw || ok && got != want {
+			t.Fatalf("hardware, length %d, init %08x: %08x, %v, want %08x, %v", len(b), init, got, ok, want, hw)
+		}
+	}
+	minLen := hwMin(t)
+	for n := range 2*minLen + 18 {
 		check(randBytes(r, n), r.Uint32())
 	}
 	for range 3000 {
@@ -52,13 +107,23 @@ func TestCRC(t *testing.T) {
 		off := r.IntN(32)
 		check(big[off:off+r.IntN(5000)], r.Uint32())
 		check(big[1+2*r.IntN(100):], r.Uint32())
+		check(big[off:off+max(minLen-2, 0)+r.IntN(5)], r.Uint32())
+		check(big[off:off+r.IntN(1<<17)], r.Uint32())
 	}
 	check(nil, 0x12345678)
 	check([]byte{}, 0x12345678)
 
-	a, b := randBytes(r, 777), randBytes(r, 1234)
-	if got, want := CRC32C(CRC32C(0, a), b), CRC32C(0, slices.Concat(a, b)); got != want {
-		t.Fatalf("continued: %08x, want %08x", got, want)
+	for _, n := range [][2]int{{777, 1234}, {minLen + 3, 3*minLen + 5}} {
+		a, b := randBytes(r, n[0]), randBytes(r, n[1])
+		if got, want := CRC32C(CRC32C(0, a), b), CRC32C(0, slices.Concat(a, b)); got != want {
+			t.Fatalf("continued %d and %d: %08x, want %08x", n[0], n[1], got, want)
+		}
+	}
+	if st := crcSoftRaw(nil, 1, 0, new(uint32)); st != statusBadCall {
+		t.Errorf("software with NULL: status %d", st)
+	}
+	if _, ok := crc32cHW(0, nil); ok {
+		t.Error("hardware with a nil slice: used")
 	}
 }
 
@@ -115,7 +180,7 @@ func TestSymbols(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"wr_crc32c", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
+		"wr_crc32c", "wr_crc32c_soft", "wr_crc32c_hw", "wr_oldest", "wr_abi", "wr_nop", "wr_uvarint_get", "wr_uvarint_put", "wr_seg_header_parse",
 		"wr_seg_header_put", "wr_head_slot_parse", "wr_head_parse", "wr_head_slot_put", "wr_obj_header_parse",
 		"wr_obj_header_put", "wr_ckp_header_parse", "wr_ckp_parse", "wr_ckp_header_put", "wr_frame_parse", "wr_frame_put",
 		"wr_body_parse", "wr_ops_begin", "wr_ops_next", "wr_body_put_start", "wr_base_end_put", "wr_op_size", "wr_op_put",
@@ -280,9 +345,13 @@ func benchCRC(b *testing.B, n int, f func([]byte) uint32) {
 func coreCRC(b []byte) uint32 { return CRC32C(0, b) }
 func goCRC(b []byte) uint32   { return crc32.Checksum(b, castagnoli) }
 
-func BenchmarkCRC64(b *testing.B)   { benchCRC(b, 64, coreCRC) }
-func BenchmarkCRC4K(b *testing.B)   { benchCRC(b, 4096, coreCRC) }
-func BenchmarkCRC1M(b *testing.B)   { benchCRC(b, 1<<20, coreCRC) }
-func BenchmarkGoCRC64(b *testing.B) { benchCRC(b, 64, goCRC) }
-func BenchmarkGoCRC4K(b *testing.B) { benchCRC(b, 4096, goCRC) }
-func BenchmarkGoCRC1M(b *testing.B) { benchCRC(b, 1<<20, goCRC) }
+func BenchmarkCRC64(b *testing.B)    { benchCRC(b, 64, coreCRC) }
+func BenchmarkCRC4K(b *testing.B)    { benchCRC(b, 4096, coreCRC) }
+func BenchmarkCRC8K(b *testing.B)    { benchCRC(b, 8<<10, coreCRC) }
+func BenchmarkCRC64K(b *testing.B)   { benchCRC(b, 64<<10, coreCRC) }
+func BenchmarkCRC1M(b *testing.B)    { benchCRC(b, 1<<20, coreCRC) }
+func BenchmarkGoCRC64(b *testing.B)  { benchCRC(b, 64, goCRC) }
+func BenchmarkGoCRC4K(b *testing.B)  { benchCRC(b, 4096, goCRC) }
+func BenchmarkGoCRC8K(b *testing.B)  { benchCRC(b, 8<<10, goCRC) }
+func BenchmarkGoCRC64K(b *testing.B) { benchCRC(b, 64<<10, goCRC) }
+func BenchmarkGoCRC1M(b *testing.B)  { benchCRC(b, 1<<20, goCRC) }

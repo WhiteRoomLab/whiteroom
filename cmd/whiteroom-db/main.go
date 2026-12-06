@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 const usage = `Usage:
@@ -78,11 +79,14 @@ type env struct {
 // it would end the process (os/signal), so that the daemon outlives the reader of its standard error.
 func catchSIGPIPE() { signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) }
 
+// usageText is the usage, with the engine of this build in its first line.
+func usageText() string { return "engine: " + logdb.Engine() + "\n" + usage }
+
 // run runs the command with args, those after its name, and returns its exit code: 0 on success, 1 on failure and 2 on a
 // usage error.
 func run(ctx context.Context, args []string, e env) int {
 	if len(args) == 0 {
-		printf(e.stderr, "%s", usage)
+		printf(e.stderr, "%s", usageText())
 		return 2
 	}
 	switch args[0] {
@@ -101,7 +105,7 @@ func run(ctx context.Context, args []string, e env) int {
 	case "repair":
 		return runRepair(ctx, args[1:], e)
 	case "help", "-h", "-help", "--help":
-		printf(e.stdout, "%s", usage)
+		printf(e.stdout, "%s", usageText())
 		return 0
 	}
 	printf(e.stderr, "whiteroom-db: unknown command %q\nRun \"whiteroom-db help\" for usage.\n", args[0])

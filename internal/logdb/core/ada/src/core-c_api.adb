@@ -75,6 +75,9 @@ package body Core.C_API with SPARK_Mode => Off is
 
    function Op_Of_C (In_O : C_Op; Klen, Vlen : C.size_t; O : out Bodies.Op) return Boolean;
 
+   function Crc32c_Of
+     (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address; Soft : Boolean) return C.int;
+
    --  Reads the parameters at A; False if there are none or they are not valid.
    function Read_Params (A : System.Address; P : out Params) return Boolean is
    begin
@@ -234,7 +237,9 @@ package body Core.C_API with SPARK_Mode => Off is
       return Bodies.Op_Valid (O);
    end Op_Of_C;
 
-   function Crc32c (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address) return C.int is
+   function Crc32c_Of
+     (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address; Soft : Boolean) return C.int
+   is
    begin
       if Result = System.Null_Address then
          return Status_Bad_Call;
@@ -253,11 +258,17 @@ package body Core.C_API with SPARK_Mode => Off is
          declare
             B : constant Bytes (0 .. Offset (N) - 1) with Import, Address => P;
          begin
-            Out_V := Crc.Update (U32 (Init), B);
+            Out_V := (if Soft then Crc.Update_Soft (U32 (Init), B) else Crc.Update (U32 (Init), B));
             return Status_OK;
          end;
       end;
-   end Crc32c;
+   end Crc32c_Of;
+
+   function Crc32c (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address) return C.int
+   is (Crc32c_Of (P, N, Init, Result, Soft => False));
+
+   function Crc32c_Soft (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address) return C.int
+   is (Crc32c_Of (P, N, Init, Result, Soft => True));
 
    function Oldest (P : System.Address; Result : System.Address) return C.int is
    begin

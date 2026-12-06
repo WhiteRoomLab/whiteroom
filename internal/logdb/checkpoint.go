@@ -273,7 +273,7 @@ func (db *DB) writeCheckpointFile(st *state) error {
 	if err != nil {
 		return err
 	}
-	err = writeCheckpoint(f, st, db.stopErr)
+	err = writeCheckpoint(db.codec, f, st, db.stopErr)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -308,15 +308,15 @@ func (db *DB) writeCheckpointFile(st *state) error {
 // writeCheckpoint writes the checkpoint of st to f, a new file, and syncs it: 64 zero bytes and the body, which it
 // streams, and then the header, which has the length and the CRC of the body. It calls stop before each write and
 // before the sync, and returns its error, if any, without another operation.
-func writeCheckpoint(f vfs.File, st *state, stop func() error) error {
-	n, crc, err := writeCheckpointBody(f, st, stop)
+func writeCheckpoint(c codec, f vfs.File, st *state, stop func() error) error {
+	n, crc, err := c.writeCheckpointBody(f, st, stop)
 	if err != nil {
 		return err
 	}
 	if err := stop(); err != nil {
 		return err
 	}
-	if err := writeAt(f, appendCkpHeader(nil, checkpointHeader(st, n, crc)), 0); err != nil {
+	if err := writeAt(f, c.appendCkpHeader(nil, checkpointHeader(st, n, crc)), 0); err != nil {
 		return err
 	}
 	if err := stop(); err != nil {

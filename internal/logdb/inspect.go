@@ -13,6 +13,7 @@ import (
 // Inspection is the store while Inspect runs, which no other process has open.
 type Inspection struct {
 	fsys vfs.FS
+	im   *impl
 }
 
 // Inspect waits, until ctx ends, for the other processes that have the store in fsys open to close it, and keeps those
@@ -39,7 +40,7 @@ func Inspect(ctx context.Context, fsys vfs.FS, o Options, f func(*Inspection) er
 			_ = unlock() // f has panicked
 		}
 	}()
-	err = f(&Inspection{fsys: fsys})
+	err = f(&Inspection{fsys: fsys, im: o.pickImpl()})
 	released = true
 	if uerr := unlock(); uerr != nil {
 		return errors.Join(err, uerr)
@@ -59,7 +60,7 @@ func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error
 		return err
 	}
 	fsys := in.fsys
-	r, err := decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
+	r, err := in.im.decide(fsys, nil, func(s segFile, off, end segOff) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -80,7 +81,7 @@ func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error
 	if hp, stop := in.checkHead(r.st); hp != nil && !found(*hp) || stop {
 		return nil
 	}
-	db := &DB{fsys: fsys, sem: make(chan struct{}, 1), handles: newHandles(fsys)}
+	db := &DB{fsys: fsys, sem: make(chan struct{}, 1), handles: newHandles(fsys), codec: in.im.codec}
 	db.cur.Store(r.st)
 	defer func() { _ = db.handles.close() }()
 	return db.VerifyEach(ctx, found)
@@ -121,7 +122,7 @@ func (in *Inspection) checkHead(st *state) (*Problem, bool) {
 	f, err := in.fsys.Open("head")
 	var h headSlot
 	if err == nil {
-		h, _, err = readHead(f, p)
+		h, _, err = readHead(in.im.codec, f, p)
 		_ = f.Close()
 	}
 	if err != nil {

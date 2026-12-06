@@ -739,7 +739,7 @@ func TestReaderHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(writeCheckpoint(f, rd.cur.Load(), noStop), f.Close(), fsys.SyncDir(".")); err != nil {
+	if err := errors.Join(writeCheckpoint(goCodec{}, f, rd.cur.Load(), noStop), f.Close(), fsys.SyncDir(".")); err != nil {
 		t.Fatal(err)
 	}
 	setHead(headOf(st1, 0))
@@ -1310,7 +1310,7 @@ func TestReadHeadAgain(t *testing.T) {
 	}
 	defer func() { _ = f.Close() }()
 	for _, bad := range []int{0, 1, 3, 4} {
-		s, err := readHeadAgain(&flakyHead{File: f, bad: bad}, "head")
+		s, err := readHeadAgain(goCodec{}, &flakyHead{File: f, bad: bad}, "head")
 		if bad <= 3 && (err != nil || s.seq != 1) || bad > 3 && (err == nil || err.Error() != "head: corrupt: no valid slot") {
 			t.Errorf("%d bad reads: %+v, %v", bad, s, err)
 		}

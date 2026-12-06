@@ -29,8 +29,17 @@ type Options struct {
 	// is that of Open.
 	Accept func(tx *Tx) error
 
-	// driver, if not nil, makes the write driver of the DB that Open builds, for the tests of the core. Only open reads it.
-	driver func(*DB) writeDriver
+	// impl, if not nil, is what the DB that Open builds runs, instead of the default of the build: the tests of the
+	// engines set it. Only pickImpl reads it.
+	impl *impl
+}
+
+// pickImpl returns what a DB opened with o runs.
+func (o *Options) pickImpl() *impl {
+	if im := o.impl; im != nil { //nolint:forbidigo // the one place that reads impl: tests set it
+		return im
+	}
+	return defaultImpl()
 }
 
 // fill checks o and sets the defaults of the fields that are zero.
@@ -80,6 +89,8 @@ type DB struct {
 	headErrors atomic.Int64
 	handles    *handles
 	rd         *reader     // of OpenReader, or nil
+	using      *impl       // nil for a DB that open does not build
+	codec      codec       // of the impl that the DB runs
 	drv        writeDriver // nil: the Go driver, as for a DB that open does not build
 
 	// Checkpoints: one is written at a time, with ckptMu. ckptRuns is set while an automatic one runs, which ckptWG
@@ -115,13 +126,13 @@ func Create(fsys vfs.FS, o Options) (*DB, error) {
 	if len(entries) > 0 {
 		return nil, fmt.Errorf("%s: not empty", fsys.Name())
 	}
-	if err := makeLayout(fsys); err != nil {
+	if err := makeLayout(o.pickImpl().codec, fsys); err != nil {
 		return nil, err
 	}
 	return Open(fsys, o)
 }
 
-func makeLayout(fsys vfs.FS) error {
+func makeLayout(c codec, fsys vfs.FS) error {
 	for _, dir := range []string{"lock", "log", "objects"} {
 		if err := fsys.Mkdir(dir, 0o700); err != nil {
 			return err
@@ -132,7 +143,7 @@ func makeLayout(fsys vfs.FS) error {
 			return err
 		}
 	}
-	seg, err := createSegment(fsys, 1, 1, 1)
+	seg, err := createSegment(c, fsys, 1, 1, 1)
 	if err != nil {
 		return err
 	}
@@ -140,7 +151,7 @@ func makeLayout(fsys vfs.FS) error {
 		return err
 	}
 	st := &state{gen: 1, seg: 1, end: segHeaderSize}
-	if err := createFile(fsys, "head", appendHeadSlot(appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
+	if err := createFile(fsys, "head", c.appendHeadSlot(c.appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
 		return err
 	}
 	for _, dir := range []string{"lock", "log", "objects", "."} {
@@ -204,17 +215,16 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 		}
 		_ = unlock()
 	}()
-	r, err := recoverLog(fsys)
+	im := o.pickImpl()
+	r, err := recoverLog(fsys, im)
 	if err != nil {
 		return nil, err
 	}
 	h = newHandles(fsys)
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
 	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), info: r.info, handles: h, ckp: r.ckp, seg: r.seg,
-		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog}
-	if newDriver := o.driver; newDriver != nil { //nolint:forbidigo // the one place that reads driver: tests set it
-		db.drv = newDriver(db)
-	}
+		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog, using: im, codec: im.codec}
+	db.drv = im.newDriver(db)
 	if o.Accept != nil {
 		if err := (&Tx{db: db, st: r.st}).run(o.Accept); err != nil {
 			return nil, err

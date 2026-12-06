@@ -147,7 +147,8 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 	if err != nil {
 		return err
 	}
-	db := &DB{fsys: fsys, o: o, handles: newHandles(fsys)}
+	im := o.pickImpl()
+	db := &DB{fsys: fsys, o: o, handles: newHandles(fsys), codec: im.codec}
 	released := false
 	release := func() error {
 		released = true
@@ -158,7 +159,7 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 			_ = release() // f has panicked
 		}
 	}()
-	s, err := analyze(ctx, fsys, o, db)
+	s, err := analyze(ctx, fsys, o, db, im)
 	if err == nil {
 		err = f(s)
 	}
@@ -191,7 +192,7 @@ func checkSalvageLayout(fsys vfs.FS) error {
 
 // headProblem reads head, which Open writes again if it is damaged and does not open the store without. A head of a
 // version that is not read is an error.
-func headProblem(fsys vfs.FS) (*Problem, error) {
+func headProblem(c codec, fsys vfs.FS) (*Problem, error) {
 	p := path.Join(fsys.Name(), "head")
 	f, err := fsys.Open("head")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -200,7 +201,7 @@ func headProblem(fsys vfs.FS) (*Problem, error) {
 	if err != nil {
 		return nil, entryError(p, err, false)
 	}
-	_, _, err = readHead(f, p)
+	_, _, err = readHead(c, f, p)
 	_ = f.Close()
 	var ve *VersionError
 	switch {
@@ -256,7 +257,7 @@ func (s *Salvager) keptEvents(ctx context.Context, fn func(p *op) error) error {
 		if k.off >= segOff(len(b)) {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: "truncated record"}
 		}
-		rec, _, _, _, reason := readFrame(b[k.off:], m.salt)
+		rec, _, _, _, reason := readFrameBy(s.db.codec, b[k.off:], m.salt)
 		if reason != "" {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: reason}
 		}
@@ -395,7 +396,7 @@ func truncationError(t *Truncation) error {
 // puts in the order of their tables and keys, and the events with their numbers.
 func (s *Salvager) extras(r RepairOptions) (puts, added []op, err error) {
 	fits := func(what string, i int, p op) error {
-		if len(appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody {
+		if len(s.db.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody {
 			return fmt.Errorf("%s %d is too large for a base record", what, i)
 		}
 		return nil
@@ -447,13 +448,13 @@ func (s *Salvager) openHead() (headWriter, error) {
 	p := path.Join(s.fsys.Name(), "head")
 	f, err := s.fsys.OpenFile("head", os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return headWriter{both: true}, nil
+		return headWriter{c: s.db.codec, both: true}, nil
 	}
 	if err != nil {
 		return headWriter{}, entryError(p, err, false)
 	}
-	h := headWriter{f: f}
-	slot, older, err := readHead(f, p)
+	h := headWriter{c: s.db.codec, f: f}
+	slot, older, err := readHead(s.db.codec, f, p)
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
@@ -486,8 +487,8 @@ func (s *Salvager) makeHead() error {
 }
 
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
-func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, error) {
-	ck, why, err := readCheckpoint(fsys)
+func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Salvager, error) {
+	ck, why, err := im.readCheckpoint(fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +505,7 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 	var ignored []uint64
 	var res *genResult
 	for i := len(gens) - 1; i >= 0 && res == nil; i-- {
-		r, err := scanGeneration(ctx, fsys, gens[i], ck)
+		r, err := im.scanGeneration(ctx, fsys, gens[i], ck)
 		switch {
 		case err != nil:
 			return nil, err
@@ -549,7 +550,7 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB) (*Salvager, er
 	}
 	r.remove = sc.tornSeg
 	s.plan.Recovery = recoveryProblems(fsys.Name(), r)
-	hp, err := headProblem(fsys)
+	hp, err := headProblem(im.codec, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -902,7 +903,12 @@ func (q *salvageSeq) advance(rec *record) {
 // bytes of padding are not zero in a frame whose CRC is right (the record is then right, and the padding is damaged),
 // whether the frame is valid, and, if there is no record, why. A reason with a valid frame is that of its body.
 func readFrame(b []byte, salt uint64) (rec record, n, pad int, frame bool, reason string) {
-	body, n, reason := parseFrame(b, salt)
+	return readFrameBy(goCodec{}, b, salt)
+}
+
+// readFrameBy is readFrame with the decoders of c.
+func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, frame bool, reason string) {
+	body, n, reason := c.parseFrame(b, salt)
 	if reason == "nonzero padding" {
 		l := int(binary.LittleEndian.Uint32(b))
 		body, pad, reason = b[8:8+l], n-8-l, ""
@@ -910,7 +916,7 @@ func readFrame(b []byte, salt uint64) (rec record, n, pad int, frame bool, reaso
 	if reason != "" {
 		return record{}, n, 0, false, reason
 	}
-	rec, reason = parseBody(body)
+	rec, reason = c.parseBody(body)
 	return rec, n, pad, true, reason
 }
 

@@ -88,16 +88,16 @@ func rewriteScenarios() []upgradeScenario {
 	}
 }
 
-// rewriteCases makes the stores of every scenario, in the placements that have files of objects, before the version is
-// raised.
-func rewriteCases(t *testing.T) []upgradePlacement {
+// rewriteCases makes the stores of every scenario with the engine e, in the placements that have files of objects, before
+// the version is raised.
+func rewriteCases(t *testing.T, e engine) []upgradePlacement {
 	t.Helper()
 	var all []upgradePlacement
 	for _, pl := range matrixPlacements {
 		if pl.p == Inline {
 			continue
 		}
-		o := matrixOptions(pl.p)
+		o := e.options(matrixOptions(pl.p))
 		p := upgradePlacement{name: pl.name}
 		for _, sc := range rewriteScenarios() {
 			base, m := sc.setup(t, o)
@@ -162,13 +162,23 @@ func checkRewriteRun(t *testing.T, c *upgradeCase, run *cleanRun) {
 // finds the same state; an Update after Open is durable; and a second Compact leaves every file of the store, the files of
 // objects too, as version 2. A case is TestCrashCompactRewrite/<placement>/<scenario>/k=<crash point>/<model>.
 func TestCrashCompactRewrite(t *testing.T) {
+	crashCompactRewrite(t, goEngine)
+}
+
+func crashCompactRewrite(t *testing.T, e engine) {
 	withBaseBytes(t, 400)
 	subsets := matrixSize(16, 4, 256)
-	all := rewriteCases(t)
+	wantPoints, _ := rewriteTotals(t)
+	all := rewriteCases(t, e)
 	withFormatVersion(t, 2)
 	var mu sync.Mutex // the cases run in parallel
 	points, crashes := 0, 0
-	t.Cleanup(func() { t.Logf("%d crash points, %d crashes", points, crashes) })
+	t.Cleanup(func() {
+		t.Logf("%s: %d crash points, %d crashes", e.name, points, crashes)
+		if !t.Failed() && points != wantPoints {
+			t.Errorf("%d crash points, the Go engine's run has %d", points, wantPoints)
+		}
+	})
 	eachUpgrade(t, all, func(t *testing.T, c *upgradeCase) {
 		run := runClean(t, &c.sc.scenario, c.base, c.o, c.states[len(c.states)-1])
 		checkRewriteRun(t, c, run)
@@ -246,13 +256,21 @@ func TestCrashCompactRewrite(t *testing.T) {
 // of one of them or of their directories stops the store; and every crash opens to the state of the steps that have
 // succeeded. A case is TestFaultCompactRewrite/<placement>/<scenario>/op=<n>-<kind>/<fault>.
 func TestFaultCompactRewrite(t *testing.T) {
+	faultCompactRewrite(t, goEngine)
+}
+
+func faultCompactRewrite(t *testing.T, e engine) {
 	withBaseBytes(t, 400)
-	all := rewriteCases(t)
+	_, wantFaults := rewriteTotals(t)
+	all := rewriteCases(t, e)
 	withFormatVersion(t, 2)
 	var mu sync.Mutex
 	faults, stopped, crashes := 0, 0, 0
 	t.Cleanup(func() {
-		t.Logf("%d faults, %d of them stopped the store; %d crashes after them", faults, stopped, crashes)
+		t.Logf("%s: %d faults, %d of them stopped the store; %d crashes after them", e.name, faults, stopped, crashes)
+		if !t.Failed() && faults != wantFaults {
+			t.Errorf("%d faults, the Go engine's run has %d", faults, wantFaults)
+		}
 	})
 	eachUpgrade(t, all, func(t *testing.T, c *upgradeCase) {
 		run := runClean(t, &c.sc.scenario, c.base, c.o, c.states[len(c.states)-1])
@@ -278,6 +296,25 @@ func TestFaultCompactRewrite(t *testing.T) {
 	})
 }
 
+// rewriteTotals returns how many crash points and faults the runs of the scenarios of the compaction that writes files
+// again have on the Go engine, which the tests of the other engines must have too. Call it before the version is raised.
+func rewriteTotals(t *testing.T) (points, faults int) {
+	t.Helper()
+	all := rewriteCases(t, goEngine)
+	defer setFormatVersion(2)()
+	for _, p := range all {
+		for i := range p.cases {
+			c := &p.cases[i]
+			run := runClean(t, &c.sc.scenario, c.base, c.o, c.states[len(c.states)-1])
+			points += len(run.ops) + 1
+			for _, op := range run.ops {
+				faults += len(faultsFor(run, op))
+			}
+		}
+	}
+	return points, faults
+}
+
 // objectTemps returns the names of the temporary files of objects in fsys.
 func objectTemps(fsys *simfs.FS) []string {
 	var names []string
@@ -295,8 +332,12 @@ func objectTemps(fsys *simfs.FS) []string {
 // fault has gone, leaves every file as version 2. A failed sync of a temporary file or of the directory of the objects
 // stops the store, which a crash then opens in the old generation.
 func TestCompactRewriteFailures(t *testing.T) {
+	compactRewriteFailures(t, goEngine)
+}
+
+func compactRewriteFailures(t *testing.T, e engine) {
 	ctx := context.Background()
-	all := rewriteCases(t)
+	all := rewriteCases(t, e)
 	withFormatVersion(t, 2)
 	// nth matches the n-th operation of kind that is, or is on, a temporary file of an object.
 	nth := func(kind simfs.OpKind, n int, match func(simfs.Op) bool) func() func(simfs.Op) bool {

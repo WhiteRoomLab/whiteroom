@@ -54,7 +54,8 @@ func OpenReader(fsys vfs.FS, o Options) (*DB, error) {
 		_ = unlock()
 		return nil, err
 	}
-	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), handles: newHandles(fsys), unlock: unlock,
+	im := o.pickImpl()
+	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), handles: newHandles(fsys), unlock: unlock, codec: im.codec,
 		rd: &reader{turn: make(chan struct{}, 1), head: head}}
 	opened := false
 	defer func() {
@@ -64,7 +65,7 @@ func OpenReader(fsys vfs.FS, o Options) (*DB, error) {
 			_ = unlock()
 		}
 	}()
-	if err := db.rd.load(db); err != nil {
+	if err := db.rd.load(db, im); err != nil {
 		return nil, err
 	}
 	if o.Accept != nil {
@@ -80,7 +81,7 @@ func OpenReader(fsys vfs.FS, o Options) (*DB, error) {
 // to its last valid record, holding lock/writer so that none starts meanwhile, and syncs what it has read, which a
 // writer that was killed may have left in the page cache only. If a writer runs or waits for lock/writer, it reads only
 // what head names.
-func (rd *reader) load(db *DB) error {
+func (rd *reader) load(db *DB, im *impl) error {
 	read := func(s segFile, off, end segOff) ([]byte, error) {
 		return readRange(db.fsys, s.name, off, end, true)
 	}
@@ -88,14 +89,14 @@ func (rd *reader) load(db *DB) error {
 	unlock, err := probeWriter(db.fsys)
 	switch {
 	case err == nil:
-		if r, err = decide(db.fsys, nil, read); err == nil {
+		if r, err = im.decide(db.fsys, nil, read); err == nil {
 			err = rd.sync(db, r.st.gen, r.applied)
 		}
 		err = errors.Join(err, unlock())
 	case errors.Is(err, vfs.ErrLocked):
 		var h headSlot
-		if h, err = readHeadAgain(rd.head, path.Join(db.fsys.Name(), "head")); err == nil {
-			if r, err = decide(db.fsys, &h, read); err == nil {
+		if h, err = readHeadAgain(im.codec, rd.head, path.Join(db.fsys.Name(), "head")); err == nil {
+			if r, err = im.decide(db.fsys, &h, read); err == nil {
 				err = rd.sync(db, r.st.gen, r.applied)
 			}
 		}
@@ -174,7 +175,7 @@ func (rd *reader) toEnd(db *DB) error {
 // head can name an older state than the reader has: the writer may have been killed before it wrote head, and a writer
 // that starts writes it only at the end of its Open.
 func (rd *reader) toHead(db *DB) error {
-	h, err := readHeadAgain(rd.head, path.Join(db.fsys.Name(), "head"))
+	h, err := readHeadAgain(goCodec{}, rd.head, path.Join(db.fsys.Name(), "head"))
 	if err != nil {
 		return err
 	}

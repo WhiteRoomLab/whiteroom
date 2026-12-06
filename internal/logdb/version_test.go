@@ -1007,21 +1007,21 @@ func TestHeadBothSlotsReaders(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer func() { _ = f.Close() }()
-				slot, older, err := readHead(f, p)
+				slot, older, err := readHead(goCodec{}, f, p)
 				if err != nil || !older {
 					t.Fatalf("head: %v, %v", err, older)
 				}
 				st := &state{gen: slot.gen, seg: slot.seg, end: slot.end, seq: slot.seq, lastCRC: slot.crc}
-				w := &headWriter{f: f, counter: slot.counter + 1}
+				w := &headWriter{c: goCodec{}, f: f, counter: slot.counter + 1}
 				for range single {
 					if err := w.write(st); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if _, older, err = readHead(f, p); err != nil || !older {
+				if _, older, err = readHead(goCodec{}, f, p); err != nil || !older {
 					t.Fatalf("head has no slot of the version 1 after %d single writes: %v", single, err)
 				}
-				first, err := readHeadAgain(f, p)
+				first, err := readHeadAgain(goCodec{}, f, p)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1031,7 +1031,7 @@ func TestHeadBothSlotsReaders(t *testing.T) {
 				reads, seenNew := 0, false
 				check := func() {
 					reads++
-					s, err := readHeadAgain(f, p)
+					s, err := readHeadAgain(goCodec{}, f, p)
 					if err != nil || s.counter+1 < first.counter || s.counter > first.counter+2 || s.gen != slot.gen || s.seq != slot.seq ||
 						seenNew && s.counter <= first.counter {
 						t.Fatalf("after %d bytes the reader has %+v, %v; the counter was %d", reads*step, s, err, first.counter)

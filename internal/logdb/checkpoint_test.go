@@ -304,7 +304,7 @@ func setCkpObject(t *testing.T, fsys vfs.FS, hash [32]byte, fn func(loc *objLoc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(writeCheckpoint(f, st, noStop), f.Close()); err != nil {
+	if err := errors.Join(writeCheckpoint(goCodec{}, f, st, noStop), f.Close()); err != nil {
 		t.Fatal(err)
 	}
 }

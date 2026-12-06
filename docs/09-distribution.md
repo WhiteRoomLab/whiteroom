@@ -3,7 +3,7 @@
 ### 9.1 決定済み
 
 - AWSや特定クラウドに依存せず、**Linuxにインストールして利用可能**とする。
-- **実装言語はGo**とする。保存の層のエンジンの核だけは、Ada/SPARKで書く（3.6。まだ作っていない）。
+- **実装言語はGo**とする。保存の層のエンジンの核だけは、Ada/SPARKで書く（3.6。作った。デーモンの正式のビルドが入れる）。
 - コマンドの**名前は `whiteroom`** にし、9.2のコマンドは、そのサブコマンド（`whiteroom build`・`whiteroom serve public` など）にする（9.4）。
 - 保存の層のデーモン（DBのデーモン。3.6）は、`whiteroom` のサブコマンドにせず、**別の実行ファイル**にする（名前は、仮に `whiteroom-db`。作った。`cmd/whiteroom-db`。9.4）。核をcgoで入れるのは、デーモンだけにして、`whiteroom` を、cgoなしでビルドできるままにするため（3.6の「実行ファイル」）。
 - `whiteroom serve public` は、**公開用の内蔵サーバー**にする（9.4・9.5。ヘッダーとCSPは6.12の122、変更を見て作り直すかは6.12の123）。
@@ -11,7 +11,7 @@
 ### 9.2 提案段階
 
 - 単一バイナリ、または少数の実行ファイルで配布する。
-- 実行ファイルは、cgoを使わずにビルドできる（`CGO_ENABLED=0`。3.4の「依存」。静的リンクとクロスビルドは6.12の126）。DBのデーモンの実行ファイル（9.1）は、核を入れた後は、cgoでリンクする（`whiteroom` は、cgoなしのまま）。
+- 実行ファイルは、cgoを使わずにビルドできる（`CGO_ENABLED=0`。3.4の「依存」。静的リンクとクロスビルドは6.12の126）。DBのデーモンの実行ファイル（9.1）は、正式のビルドでは、核を入れて（タグ `whiteroom_core`。9.4）、cgoでリンクする（`whiteroom` は、cgoなしのまま）。
 - systemdユニットを同梱し、Linuxの標準ディレクトリ体系に合わせて配置する（デーモン・管理用のサーバー・公開用のサーバーの3つ。まだ書いていない。6.12の262）。
 - 内蔵HTTP/HTTPSサーバーを標準とし、必要に応じてNginx/Apache/Caddy等の背後でも動作させる。
 - **公開用と管理用を別プロセス・別Unixユーザー**で起動できるようにする。
@@ -30,7 +30,7 @@
 
 ### 9.4 コマンド（案）
 
-コマンドは、2つの実行ファイルに分ける。`whiteroom`（`cmd/whiteroom`。cgoなしでビルドできる）は、サイトをビルドして公開する `whiteroom build`（4.3）と、公開中のリリースを配信する `whiteroom serve public`（内蔵サーバー。9.5）に、保存先（3.4）とアカウント（7.3）を扱うコマンド（`init`・`serve admin`・保存先からの `build`・`backup`・`doctor`・`recover`・`accept-loss`・`account`）と、リリースを戻す `rollback`（4.4）を足したもの。管理用のサーバー（9.6）と管理のAPI（9.7）は、`whiteroom serve admin` が動かす。`whiteroom-db`（`cmd/whiteroom-db`）は、保存の層のデーモン（3.6）で、デーモンを動かす `serve`、データのディレクトリを作る `init`、圧縮と回収の `compact`・`gc`、何も変えずに確かめる `check`、読める鎖の切れ目と番号の飛びを認める `accept-break`、壊れた保存先を直す `repair`（3.6の「保守の口」）を持つ。データのディレクトリを開くのは、`whiteroom-db` だけで、`whiteroom` のコマンドは、データのディレクトリを知らず、デーモンのソケットのディレクトリ（`-db DIR`。設定の `db`）に、ソケットで繋ぐ（3.6の「接続」）。この節の規則は、「決定済み」と書いたもの（9.1）のほかは、どれも仮に決めたもの（案）。issue #109 の計画への答えで決めたこと（コマンドがデーモンを指す形・データのディレクトリを作る人・1つの設定ファイルを2つの実行ファイルで使うこと・一時のファイルの置き場所・起動の順）も、案（3.6）。
+コマンドは、2つの実行ファイルに分ける。`whiteroom`（`cmd/whiteroom`。cgoなしでビルドできる）は、サイトをビルドして公開する `whiteroom build`（4.3）と、公開中のリリースを配信する `whiteroom serve public`（内蔵サーバー。9.5）に、保存先（3.4）とアカウント（7.3）を扱うコマンド（`init`・`serve admin`・保存先からの `build`・`backup`・`doctor`・`recover`・`accept-loss`・`account`）と、リリースを戻す `rollback`（4.4）を足したもの。管理用のサーバー（9.6）と管理のAPI（9.7）は、`whiteroom serve admin` が動かす。`whiteroom-db`（`cmd/whiteroom-db`）は、保存の層のデーモン（3.6。正式のビルドは、エンジンの核を入れる：下記の「`whiteroom-db`」の「ビルド」）で、デーモンを動かす `serve`、データのディレクトリを作る `init`、圧縮と回収の `compact`・`gc`、何も変えずに確かめる `check`、読める鎖の切れ目と番号の飛びを認める `accept-break`、壊れた保存先を直す `repair`（3.6の「保守の口」）を持つ。データのディレクトリを開くのは、`whiteroom-db` だけで、`whiteroom` のコマンドは、データのディレクトリを知らず、デーモンのソケットのディレクトリ（`-db DIR`。設定の `db`）に、ソケットで繋ぐ（3.6の「接続」）。この節の規則は、「決定済み」と書いたもの（9.1）のほかは、どれも仮に決めたもの（案）。issue #109 の計画への答えで決めたこと（コマンドがデーモンを指す形・データのディレクトリを作る人・1つの設定ファイルを2つの実行ファイルで使うこと・一時のファイルの置き場所・起動の順）も、案（3.6）。
 
 **名前とサブコマンド**
 
@@ -73,7 +73,7 @@
 規則：
 
 - フラグ：Goの `flag` パッケージの書き方（`-out DIR`・`-out=DIR`。`--out` も同じ）で、引数（`SITE`・`OUT`）より前に書く。引数より後ろのものは、引数とみなす（引数が多すぎる誤り（`whiteroom build: too many arguments: give at most one SITE, after the flags`）になる）。`whiteroom-db` のサブコマンドは、引数を取らない（フラグだけ。書くと、`whiteroom-db init: unexpected argument "extra": the command takes flags only` と使い方を示して、2で終わる）。
-- 使い方：引数の無い `whiteroom` は、使い方を標準エラーに、`whiteroom help` は標準出力に示す。サブコマンドの `-h`（`whiteroom build -h`・`whiteroom serve admin -h`・`whiteroom account reset -h` など）は、そのサブコマンドの使い方とフラグを、標準エラーに示して、0で終わる。`whiteroom-db` も同じ（引数の無い `whiteroom-db` は、使い方を標準エラーに示して、2で終わる。`whiteroom-db help`・`-h`・`-help`・`--help` は標準出力に、`whiteroom-db serve -h` などは標準エラーに示して、0で終わる）。使い方の文は、各コマンドの `-h` が正で、この節は、その要点と、理由を書く。
+- 使い方：引数の無い `whiteroom` は、使い方を標準エラーに、`whiteroom help` は標準出力に示す。サブコマンドの `-h`（`whiteroom build -h`・`whiteroom serve admin -h`・`whiteroom account reset -h` など）は、そのサブコマンドの使い方とフラグを、標準エラーに示して、0で終わる。`whiteroom-db` も同じ（引数の無い `whiteroom-db` は、使い方を標準エラーに示して、2で終わる。`whiteroom-db help`・`-h`・`-help`・`--help` は標準出力に、`whiteroom-db serve -h` などは標準エラーに示して、0で終わる）。`whiteroom-db` の、引数の無いときと `help`・`-h` の使い方は、初めの行に、動くエンジンを示す（`engine: core` か `engine: go`。下記の「`whiteroom-db`」の「ビルド」）。使い方の文は、各コマンドの `-h` が正で、この節は、その要点と、理由を書く。
 - 知らないもの：知らないコマンドには、`whiteroom: unknown command "x"` と `Run "whiteroom help" for usage.` を示す（`whiteroom-db` は、`whiteroom-db: unknown command "x"` と `Run "whiteroom-db help" for usage.`）。`whiteroom serve` の後ろには、`public` か `admin` を書く（`help`・`-h`・`-help`・`--help` には `whiteroom help` と同じ使い方を、ほかには `whiteroom serve: unknown server "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom serve` だけなら、使い方を標準エラーに示して、2で終わる）。`whiteroom account` の後ろには、`reset` か `delete` を書く（`help`・`-h`・`-help`・`--help` には、`account` の使い方を標準出力に示して、0で終わる。ほかには `whiteroom account: unknown subcommand "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom account` だけなら、使い方を標準エラーに示して、2で終わる）。
 - 設定ファイル：`-config FILE` を書いたコマンドだけが読む（下記の「設定ファイル」）。`whiteroom` で `-config` を取るのは、`init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account reset`・`account delete`。`rollback` と `serve public` は、設定ファイルを読まない。`whiteroom-db` は、7つのサブコマンドとも取る。
 - パスの `..`：引数・フラグ・設定ファイルのパスの `..` は、OSと同じ順に解く（案）。`link` がシンボリックリンクなら、`link/..` は、`link` の指す先の親で、`link` のあるディレクトリではない。コマンドがパスを繋ぐとき（`SITE` の下の既定の出力先とキャッシュと一時のファイルのディレクトリ、設定ファイルのディレクトリからの相対パス、警告とエラーに示すパス）は、ディレクトリでないもの（シンボリックリンクなど）か、見られないものの後の `..` を、その前の要素と一緒に残し、ほかは文字の上で整える（`SITE` が `link/..` なら、出力先は `link/../out` で、結果の行もそう示す。`conf` がディレクトリなら、`conf/whiteroom.yaml` の `data: ../data` は `data`）。絶対パスにするとき（キャッシュのディレクトリ、`serve public` の出力先、出力先とキャッシュの比べ方（4.3））は、`..` があれば、シンボリックリンクを解いた絶対パスにする。デーモンが開くデータのディレクトリのパスの `..` がシンボリックリンクの後にあれば、それを解いた絶対パスで開く（エンジンは、ファイルの名前を文字の上で繋ぐため。エンジン（3.5）のエラーに示すパスも、その絶対パスから示す）。
@@ -280,6 +280,15 @@ whiteroom-db repair [-config FILE] [-data DIR] [-apply -keep DIR] [-truncate] [-
 
 DBのデーモン（3.6）の実行ファイル。データのディレクトリ（3.4）を開く、ただ1つのプロセスで、`whiteroom` の `init`・`serve admin`・`recover`・`accept-loss -apply`・`account` は書き手として（`recover` は、写しの上のデーモンには、読み手として）、`build -db`・`backup`・`doctor`・`accept-loss`（`-apply` なし）と、管理用のサーバーの読みは、読み手として、ソケットで繋ぐ。`serve` は、Linuxだけで動く（相手のUnixユーザーを、OSから受け取るため。6.12の283）。値の決め方は、`whiteroom` と同じ：フラグ、設定ファイルの項目、既定の順（上記の「設定ファイル」）。
 
+ビルド（案。#112 の計画への答え（2026-12-06）で決めた。3.6の「実行ファイル」）：正式のビルドは、エンジンの核（Ada/SPARK。3.6）を入れる。GNAT とcgoのCコンパイラーが要るので、開発シェルの `.#core`（`nix develop .#core`。GNAT・gprbuild・GNATprove・z3・cvc5。GNATは `PATH` の最後に置き、cgoのCコンパイラーは、既定のシェルと同じ）の中で、リポジトリの直下から、次のとおりにする：
+
+```text
+sh internal/logdb/core/build.sh
+go build -tags whiteroom_core -o whiteroom-db ./cmd/whiteroom-db
+```
+
+`build.sh` は、gprbuild で核を作り、`ld -r --whole-archive` で、1つのオブジェクト `internal/logdb/core/wrcore_linux_<GOARCH>.syso`（約374KiB）にする（きれいな状態から約10秒。リポジトリに入れない）。ビルドの形は、タグ `whiteroom_core` で選び、`go build` が、その `.syso` を、デーモンにリンクする（`linux` と cgo だけ。`build.sh` は、`GOARCH` が、ホストと違えば断る：aarch64 の `.syso` と、リリースのビルドは、6.12の302）。製品に入るのは、核のオブジェクト1つで、GNATのランタイムは、入らない（3.6の「ランタイム」）。核の CRC-32C は、x86-64 の SSE4.2 を持つ CPU では、大きいバッファを、`ada/c/crc_hw.c`（証明の外のC）で計算する。タグの無いビルド（`go build ./cmd/whiteroom-db`・`CGO_ENABLED=0`・Linuxのほかの OS）は、核に触れず、GNATも要らず、Goのエンジンで動く（断らない）。動くエンジンは、起動の行と、使い方の初めの行（`engine: core` か `engine: go`）に出る：`whiteroom-db help` で、ビルドを確かめられる。`whiteroom` は、どちらのビルドでも、核にも、エンジンにも依らない（cgoなしのまま）。
+
 `serve`：
 
 | フラグ | 内容 | 省略したとき |
@@ -303,7 +312,7 @@ DBのデーモン（3.6）の実行ファイル。データのディレクトリ
 - 上限：値は、仮置き（3.6の「上限」。見直しは6.12の267）。枠・`Commit` の大きさ・オブジェクトと原本の大きさは、エンジンと文書の上限に結びついているので、フラグも、設定の項目も無い。既定は、フラグの説明にも書く。デーモンが相手に伝える（`Hello` の答え）上限は、枠・`Commit`・オブジェクトと原本・置いたオブジェクトの合計（`-max-staged`）・キーだけ（3.6）。範囲の外の値は、使い方の誤り（2）：フラグは `whiteroom-db serve: -commit-rate: must be an integer of 0 or more` と使い方、設定ファイルの項目は `FILE:行:列: /項目: 理由`（上記の「設定ファイル」）。
 - ユーザーとグループ（案）：`-writer-user` のユーザーだけが、書き手用のソケットに書き手として繋げる。デーモンは、繋いだ相手のユーザーを、OSから受け取って（Linuxの `SO_PEERCRED`）確かめる。別のユーザーが繋ぐと、`the user 1000 is not the writer of this daemon` で断る（`whiteroom init`・`account`・`recover`・`accept-loss -apply`・`serve admin` は、すぐにこの文で、1で終わる。読み手用のソケットは、相手のユーザーを見ず、`whiteroom doctor`・`backup`・`accept-loss`（`-apply` なし）は動く）。ソケットのファイルのモードは0660で、`-writer-group`・`-reader-group` を書けば、そのグループにする（`chown`）。ソケットのディレクトリのモードと持ち主は、変えない。名前のユーザー・グループがシステムに無ければ、`whiteroom-db serve: -writer-user: unknown user "x"`（`unknown group "x"`）で、2で終わる。
 - 起動の順（失敗したら、そこで止め、開いたものを閉じて、1で終わる。フラグと設定ファイルの誤りは2）：フラグと設定ファイル → ソケットのディレクトリがあること（無ければ `whiteroom-db serve: DIR: the directory of the sockets does not exist; make it first, which serve does not`。ディレクトリでなければ `…: not a directory; the sockets are made in a directory that exists`）→ データのディレクトリを開く（始めに、マシンの起動ごとのID（Linux の boot ID）を読み、読めなければ、`whiteroom-db serve: cannot read the boot ID of the machine: …; whiteroom-db needs it to know whether the machine has restarted since a sync failed` で失敗する。`logdb/` と `files/` があることを確かめた後、同期に失敗した後の印 `data/stopped` を確かめる：印のIDが、いまのマシンのIDと同じなら（マシンを再起動していない）、`whiteroom-db serve: data: a sync failed at 2026-11-23T08:49:00Z (sync data/logdb/log/…: input/output error), and the machine has not restarted since; restart the machine before starting whiteroom-db on this directory again` で、印が読めなければ、`whiteroom-db serve: data/stopped: the mark of a failed sync has no boot ID that this program can read; restart the machine if it has not restarted since the sync failed, and then remove the mark` で、エンジンを開く前に、何も変えずに失敗し、ソケットのファイルも、`writer.lock` も作らない（3.6の「同期の失敗」）。印の後に、データのディレクトリそのものに、このユーザーが書けるかを確かめ（`access(2)` の `W_OK`。ファイルは作らない）、書けなければ、`whiteroom-db serve: data: whiteroom-db cannot write in the data directory (permission denied); it must be able to leave the mark of a failed sync there: give the directory to the user of the daemon` で、同じに、エンジンを開く前に、何も変えずに失敗する。前の起動の印は、エンジンを開いた後に消し、ログに1行書く（下記の「標準エラーに書くもの」）。エンジンの書くロック。別のプロセスが開いていれば、約2秒待って、`whiteroom-db serve: data/logdb: another process holds the writer lock` で失敗する。`logdb/` が無ければ `whiteroom-db serve: emptydir/logdb: missing directory`。保守が動いていれば、すぐに `maintenance is running`）。ロックを取った後に、`files/` の、途中で止まった原本の一時のファイルを消す（3.4の「原本」）→ 書き手のロックのファイル（`writer.lock`）を、無ければ作る（モード0660、グループは `-writer-group`。止めても消さない。ふつうのファイルでなければ、`whiteroom-db serve: DB/writer.lock: not a regular file; it is the lock of the writer` で、別のユーザーのファイルなら、`whiteroom-db serve: chmod DB/writer.lock: operation not permitted` で失敗する）→ ソケットを作る（古いソケットのファイルは、置き換える。ほかのプロセスが待ち受けていれば、失敗する。そのとき、この起動が作ったロックのファイルは消す）。
-- 起動の行：2つのソケットを作ったら、標準出力に1行（`serving the data directory DATA on the sockets in DB (writer: user N)`）。`DATA` と `DB` は、フラグか設定ファイルの値のまま、`N` は、書き手のユーザーの番号。管理用のサーバーと、ほかのコマンドは、この後で動かす（下記の「設定の例」）。
+- 起動の行：2つのソケットを作ったら、標準出力に1行（`serving the data directory DATA on the sockets in DB (writer: user N; engine: E)`）。`DATA` と `DB` は、フラグか設定ファイルの値のまま、`N` は、書き手のユーザーの番号、`E` は、動くエンジン（核を入れたビルドは `core`、ほかは `go`。上記の「ビルド」）。この節の例の起動の行は、すべて、核を入れたビルドの形（`engine: core`）に直した（2026-12-06）。管理用のサーバーと、ほかのコマンドは、この後で動かす（下記の「設定の例」）。
 - 標準エラーに書くもの（3.6の「頭の書き出し」）：(1) 鎖の頭の行（日時なし。7.4）：`audit head <ログ> <番号> sha256:<16進数>`。起動のとき（記録のあるログのすべて）、1分ごと（変わったものだけ）、止めるときに書く。標準エラーを journald などに残して、保存先の外の頭にする（`whiteroom doctor -heads` で照らす。下記。6.12の236）。保存先を作ったばかりで、記録が無いうちは、書かない。(2) ログの行（日時つき）：空きを読めない（`cannot read the free space (…)`）、同期に失敗して、書くのを止めた（`the store has stopped after a sync failed (…); writes are refused until the daemon is started again after a restart of the machine`）、頭を読めない・書けない（`cannot read the heads: …`・`cannot write a head: …`）、同期に失敗して止まったときに、印を残せなかった（`cannot leave the mark data/stopped (…); do not start the daemon on data again before the machine restarts`）、マシンを再起動した後の起動が、前の印を消した（`data: a sync failed at 2026-11-23T08:49:00Z (sync data/logdb/log/…: input/output error) before the machine restarted; the mark data/stopped is removed: check the store with whiteroom doctor`）、前の印を消せなかった（`cannot remove the mark data/stopped: …`）。行に、キーも、値も入らない。書けなくても（読む側の終わったパイプでも）、デーモンは止まらず、終了コードも変わらない（上記の「終了コード」）。
 - 止める：Ctrl-C（SIGINT）か SIGTERM で、待ち受けを閉じ（ソケットのファイルも、ここで消える。書き手のロックのファイルは残る）、動いている要求が終わるのを10秒まで待ち、最後の頭を書き、エンジンを閉じて、0で終わる。2回目のシグナルでは、待たずに、すぐに終わる。強制終了（SIGKILL・電源の断）では、ソケットのファイルが残る（次の起動が、古いものとして置き換える）。止めるのは、管理用のサーバーと、書くコマンドの後（下記の「設定の例」）。
 - 動かし続ける間：デーモンは、データのディレクトリごとに1つ。書き手は1つ：書き手のコマンドは、動いている間、書き手のロックを持ち、別の書き手は、約2秒待って、`DB: another process is connected as the writer` で失敗する（デーモンの `busy` も、同じ文。3.6の「接続」）。同期に失敗したときは、そのデーモンは、書くのを止め（読みは続く。プロセスは終わらないので、systemd の `Restart=always` も、再起動しない）、データのディレクトリに印を残す（3.6の「同期の失敗」）：マシンを再起動するまで、`serve`・`compact`・`gc`・`accept-break`・`repair` は、そのデータのディレクトリを、上記の「起動の順」の文で断る（終了コード1。`check` と、`-apply` の無い `repair` も、同じ文で断る。`Restart=` で起動し直す仕組みは、起動の回数の上限の後に、ユニットを失敗にする）。マシンを再起動してから、起動し直す（3.5の「運用の制約」）：その起動が、印を消して、ログに1行書くので、`whiteroom doctor` で、保存先を確かめる。印は、マシンを再起動する前に、手で消さない。
@@ -793,7 +802,7 @@ serving out at http://127.0.0.1:8080/
 - もう一度 `whiteroom build` とすると、同じ警告の後に、`release … in out is already published: 50 pages, 69 files, 5 warnings` を示す（名前は、1回目と同じ）。
 - リリースの名前（`…`）は省いた。名前は中身から作る（4.3の「リリースと切り替え」）ので、出力が変わると（Goのマイナー版を上げたときも）変わるため。
 
-保存先を使う例。リポジトリの外のディレクトリに、上の見本のサイトの写し（見本のテーマを `theme/` として置いたもの）を `site/` として置き、設定ファイル `whiteroom.yaml` を書く。ソケットのディレクトリ（`/run/user/1000/whiteroom`）は、あらかじめ作っておく（`mkdir -m 0700 /run/user/1000/whiteroom`。デーモンは作らない）。2026-11-16に、1つのUnixユーザーで動かした出力で、リリースの名前・ID・時刻・鎖の頭のハッシュは `…` と省いた（`curl` は、`-w '\n'` で、本文の後に改行を足した）。待ち受けのポートは、`-addr 127.0.0.1:0`（OSが選ぶ）で動かしたので、実行のたびに変わる（何も書かなければ、`127.0.0.1:8081` と `127.0.0.1:8080`。起動の行は、そのアドレスになる）。`whiteroom-db serve` と `whiteroom serve admin` は、止めるまで動くので、それぞれ別の端末で動かし、ほかの行は、3つ目の端末で動かす。パスワードは、権限0600のファイル `password.txt` に書き、標準入力で渡した（端末では、`Password: ` と `Password (again): ` の2行を標準エラーに示して、エコーなしで、2回打つ。上記の「パスワードの入力」。この実行は、端末ではないので、促しは出ない）：
+保存先を使う例。リポジトリの外のディレクトリに、上の見本のサイトの写し（見本のテーマを `theme/` として置いたもの）を `site/` として置き、設定ファイル `whiteroom.yaml` を書く。ソケットのディレクトリ（`/run/user/1000/whiteroom`）は、あらかじめ作っておく（`mkdir -m 0700 /run/user/1000/whiteroom`。デーモンは作らない）。2026-11-16に、1つのUnixユーザーで動かした出力で（起動の行の `engine: core` は、2026-12-06 に、核を入れたビルドの形に直した）、リリースの名前・ID・時刻・鎖の頭のハッシュは `…` と省いた（`curl` は、`-w '\n'` で、本文の後に改行を足した）。待ち受けのポートは、`-addr 127.0.0.1:0`（OSが選ぶ）で動かしたので、実行のたびに変わる（何も書かなければ、`127.0.0.1:8081` と `127.0.0.1:8080`。起動の行は、そのアドレスになる）。`whiteroom-db serve` と `whiteroom serve admin` は、止めるまで動くので、それぞれ別の端末で動かし、ほかの行は、3つ目の端末で動かす。パスワードは、権限0600のファイル `password.txt` に書き、標準入力で渡した（端末では、`Password: ` と `Password (again): ` の2行を標準エラーに示して、エコーなしで、2回打つ。上記の「パスワードの入力」。この実行は、端末ではないので、促しは出ない）：
 
 ```text
 $ cat whiteroom.yaml
@@ -806,7 +815,7 @@ tmp: tmp
 $ whiteroom-db init -config whiteroom.yaml
 created the data directory data
 $ whiteroom-db serve -config whiteroom.yaml
-serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000)
+serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000; engine: core)
 $ whiteroom init -config whiteroom.yaml -login admin -name 'Site Admin' -email admin@example.com site < password.txt
 site/redirects/rdr_01JC0000000000000000000006.json:5:3: /to: entry "ent_01JC0000000000000000000003" is not published; the redirect is left out
 initialized the store of /run/user/1000/whiteroom
@@ -855,7 +864,7 @@ site: site
 $ whiteroom-db check -config copy.yaml
 no problems found in backup1
 $ whiteroom-db serve -config copy.yaml
-serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000)
+serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000; engine: core)
 $ whiteroom doctor -config copy.yaml -heads heads1.txt
 no problems found in /run/user/1000/whiteroom-copy
 ```
@@ -876,7 +885,7 @@ engine: backup-cut/logdb/log/0000000000000001-0000000000000001.log at offset 130
 engine: backup-cut/logdb/head: head names sequence 5, but the log ends with sequence 4
 2 problems found in backup-cut
 $ whiteroom-db serve -data backup-cut -db /run/user/1000/whiteroom-copy
-serving the data directory backup-cut on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000)
+serving the data directory backup-cut on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000; engine: core)
 $ whiteroom doctor -db /run/user/1000/whiteroom-copy site
 no problems found in /run/user/1000/whiteroom-copy
 $ whiteroom doctor -db /run/user/1000/whiteroom-copy -heads heads1.txt site
@@ -902,7 +911,7 @@ out: out-staging
 cache: cache-staging
 url: https://staging.example.com
 $ whiteroom-db serve -config staging.yaml
-serving the data directory data-staging on the sockets in /run/user/1000/whiteroom-staging (writer: user 1000)
+serving the data directory data-staging on the sockets in /run/user/1000/whiteroom-staging (writer: user 1000; engine: core)
 $ whiteroom doctor -config staging.yaml
 no problems found in /run/user/1000/whiteroom-staging
 $ whiteroom build -config staging.yaml
@@ -921,7 +930,7 @@ whiteroom rollback: warning: a running whiteroom serve admin replaces this relea
 
 ```text
 $ whiteroom-db serve -data data-d -db /run/user/1000/whiteroom-copy
-serving the data directory data-d on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000)
+serving the data directory data-d on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000; engine: core)
 $ whiteroom doctor -db /run/user/1000/whiteroom-copy site
 original: sha256:026f…: files/02/026f…: not found (of the media med_01JBG3N6V3X6Z9C2E5G8J1K4M7)
 1 problem found in /run/user/1000/whiteroom-copy
@@ -982,7 +991,7 @@ reset the password of admin (usr_…)
 $ mv data data.old
 $ cp -a backup1 data
 $ whiteroom-db serve -config whiteroom.yaml
-serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000)
+serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000; engine: core)
 $ whiteroom doctor -config whiteroom.yaml -heads heads1.txt
 no problems found in /run/user/1000/whiteroom
 $ whiteroom doctor -config whiteroom.yaml -heads daemon.err
@@ -1020,7 +1029,7 @@ deleted the login records 1 to 3, from before 2025-11-24T02:42:01Z
 $ whiteroom-db check -config whiteroom.yaml
 no problems found in data
 $ whiteroom-db serve -config whiteroom.yaml
-serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000)
+serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000; engine: core)
 $ whiteroom doctor -config whiteroom.yaml
 whiteroom doctor: note: audit log "login": the records before record 4 were deleted at 2026-11-24T02:42:03Z; the log is checked from record 4
 no problems found in /run/user/1000/whiteroom
@@ -1034,7 +1043,7 @@ compacted data
 
 ```text
 $ whiteroom-db serve -config whiteroom.yaml
-serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000)
+serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000; engine: core)
 $ whiteroom doctor -config whiteroom.yaml
 whiteroom doctor: note: audit log "login": the records before record 4 were deleted at 2026-11-24T02:42:03Z; the log is checked from record 4
 audit: audit log "login": record 6 (event 27): prev is not the hash of record 5
@@ -1052,7 +1061,7 @@ whiteroom-db accept-break: the break at record 6 of the audit log login is alrea
 $ whiteroom-db check -config whiteroom.yaml
 no problems found in data
 $ whiteroom-db serve -config whiteroom.yaml
-serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000)
+serving the data directory data on the sockets in /run/user/1000/whiteroom (writer: user 1000; engine: core)
 $ whiteroom doctor -config whiteroom.yaml
 whiteroom doctor: note: audit log "login": the records before record 4 were deleted at 2026-11-24T02:42:03Z; the log is checked from record 4
 whiteroom doctor: note: audit log "login": the break at record 6 was accepted at 2026-11-24T02:42:10Z; the log is checked again from that record
@@ -1159,7 +1168,7 @@ audit head activity 3 sha256:…
 $ whiteroom-db check -config copy2.yaml
 no problems found in backup2
 $ whiteroom-db serve -config copy2.yaml
-serving the data directory backup2 on the sockets in /run/user/1000/whiteroom-copy2 (writer: user 1000)
+serving the data directory backup2 on the sockets in /run/user/1000/whiteroom-copy2 (writer: user 1000; engine: core)
 $ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy2
 lost: original sha256:43f8… (media med_01JBG3N6X5Z8C1E4G7J0K3N6Q9 version 46): the copy does not have it
 lost: object sha256:c6b1… (history term trm_01JB9A00000000000000000001 version 36, and 1 more): the copy does not have it
@@ -1167,7 +1176,7 @@ recovered 0 objects and 0 originals in /run/user/1000/whiteroom from /run/user/1
 $ whiteroom-db check -config copy.yaml
 no problems found in backup1
 $ whiteroom-db serve -config copy.yaml
-serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000)
+serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000; engine: core)
 $ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy
 recovered: original sha256:43f8… (media med_01JBG3N6X5Z8C1E4G7J0K3N6Q9 version 46)
 recovered: object sha256:c6b1… (history term trm_01JB9A00000000000000000001 version 36, and 1 more)
@@ -1239,7 +1248,7 @@ whiteroom build: documents "entry\x00ent_01JB8W2N5KD3F6H9J1M4P7R2T5": the object
 $ whiteroom-db check -config copy.yaml
 no problems found in backup1
 $ whiteroom-db serve -config copy.yaml
-serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000)
+serving the data directory backup1 on the sockets in /run/user/1000/whiteroom-copy (writer: user 1000; engine: core)
 $ whiteroom recover -config whiteroom.yaml -from /run/user/1000/whiteroom-copy
 lost: object sha256:7d8e… (revisions rev_01JE0000000000000000000071): the copy does not have it
 lost: object sha256:8147… (history term trm_01JB9A00000000000000000001 version 60, and 1 more): the copy does not have it

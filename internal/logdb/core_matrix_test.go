@@ -3,7 +3,9 @@
 package logdb
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,6 +56,21 @@ func TestCoreWritersWriteTheVersion(t *testing.T) {
 	writersWriteTheVersion(t, coreEngine)
 }
 
+// The compaction that writes the files of objects again, on the engine of the core: it has as many crash points and faults
+// as the Go engine's (the tests check it).
+
+func TestCoreCrashCompactRewrite(t *testing.T) {
+	crashCompactRewrite(t, coreEngine)
+}
+
+func TestCoreFaultCompactRewrite(t *testing.T) {
+	faultCompactRewrite(t, coreEngine)
+}
+
+func TestCoreCompactRewriteFailures(t *testing.T) {
+	compactRewriteFailures(t, coreEngine)
+}
+
 // The checkpoint, which stops once the writer has stopped, on the engine of the core: the three tests of the Go engine.
 
 func TestCoreCheckpointStopsAfterFailedSync(t *testing.T) {
@@ -100,6 +117,36 @@ func coreCheckpointStops(t *testing.T, run func(*testing.T, engine), want, unwan
 	}
 }
 
+// TestCoreCommitSeesTheStop checks that the core is told whether the engine has stopped: a commit that a store that has
+// failed is given (Update does not give it one) ends at once with the failure, and writes nothing. The Go driver does not
+// look, so this is the core's own.
+func TestCoreCommitSeesTheStop(t *testing.T) {
+	fsys, db := newSim(t, coreEngine.options(Options{CheckpointBytes: -1}))
+	putKey(t, db, 1, "a", "1")
+	record := recordOps(fsys)
+	before := fileMap(fsys)
+	stopped := db.fail(errors.New("planted"))
+	if !errors.Is(stopped, ErrFailed) {
+		t.Fatalf("fail returned %v", stopped)
+	}
+	tx := &Tx{db: db, st: db.cur.Load(), write: true, owner: new(owner)}
+	if err := tx.run(putF(1, "b", "2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.writer().commit(tx); !errors.Is(err, db.failed) {
+		t.Errorf("the commit returned %v, want the failure %v", err, db.failed)
+	}
+	for _, op := range record() {
+		if op.N > 0 {
+			t.Errorf("the commit of a store that has stopped made the operation %v", op)
+		}
+	}
+	checkFilesUnchanged(t, fsys, before)
+	if got := seqOf(t, db); got != 1 {
+		t.Errorf("the sequence is %d, want 1", got)
+	}
+}
+
 // TestCoreCheckpointCallers checks that each way to write a checkpoint goes through the context of the core: the
 // automatic one, Checkpoint, the end of a compaction, and Close, which also ends with the head that the writer's context
 // writes.
@@ -137,6 +184,130 @@ func TestCoreCheckpointCallers(t *testing.T) {
 		if got := count("close headwrite head") - heads; got != btoi(c.head) {
 			t.Errorf("%s: %d heads of Close through the core, want %d", c.name, got, btoi(c.head))
 		}
+	}
+}
+
+// TestCoreSameFilesMaintenance makes a store with each of the engines, from Create on: Updates with rows, objects and
+// events, checkpoints, two compactions, a collection and a Close; then it copies the store with Backup, and with the
+// Go engine's reader, and finds no difference in the files of the store, of the copies, or in the operations.
+func TestCoreSameFilesMaintenance(t *testing.T) {
+	withBaseBytes(t, 400)
+	for _, pl := range matrixPlacements {
+		t.Run(pl.name, func(t *testing.T) {
+			o := matrixOptions(pl.p)
+			k := &engineCase{name: "maintenance", run: maintenanceRun}
+			want := observeCase(t, goEngine, o, simfs.New(simDir), k)
+			got := observeCase(t, coreEngine, o, simfs.New(simDir), k)
+			if d := diffStages(want, got); d != "" {
+				t.Fatal(d)
+			}
+			if len(want[0].steps) < 30 || !strings.Contains(strings.Join(want[0].steps, "\n"), "backup: <nil>") ||
+				!strings.Contains(strings.Join(want[0].steps, "\n"), "the copies are the same: true") ||
+				!strings.Contains(strings.Join(want[0].steps, "\n"), "the copy has a checkpoint: true") {
+				t.Fatalf("the run is not what the test means: %q", want[0].steps)
+			}
+		})
+	}
+}
+
+// maintenanceRun is the run of TestCoreSameFilesMaintenance. The copy that Backup makes, which runs with the default
+// impl, is compared with one that the reader of the Go engine makes.
+func maintenanceRun(tr *tracker, o Options) []string {
+	ctx := context.Background()
+	var texts []string
+	note := func(what string, err error) { texts = append(texts, fmt.Sprintf("%s: %v", what, err)) }
+	db, err := Create(tr.fs(), o)
+	note("create", err)
+	if err != nil {
+		return texts
+	}
+	updates := func(from, to int) {
+		for i := from; i < to; i++ {
+			u := &update{
+				puts: []keyValue{{tableKey{1, fmt.Sprintf("k%03d", i)}, strings.Repeat("v", 20+i%7*30)},
+					{tableKey{2, "same"}, fmt.Sprint(i)}},
+				objects: [][]byte{[]byte(strings.Repeat(string(rune('a'+i%26)), 40+i%5*40))},
+				events:  []string{fmt.Sprintf("event %d", i)},
+			}
+			if i%4 == 3 {
+				u.deletes = []tableKey{{1, fmt.Sprintf("k%03d", i-2)}}
+			}
+			note(fmt.Sprintf("update %d", i), db.Update(ctx, u.run))
+		}
+	}
+	m := &Maintenance{db: db}
+	updates(0, 14)
+	note("checkpoint", db.Checkpoint())
+	note("compact", m.Compact(ctx, Rewrite{}))
+	updates(14, 22)
+	note("compact again", m.Compact(ctx, Rewrite{
+		Value: func(table uint32, key, value []byte) ([]byte, bool) {
+			return bytes.ToUpper(value), key[len(key)-1] != '5'
+		},
+		Event: func(e Event) ([]byte, bool) { return append([]byte("rewritten "), e.Data...), e.Number%3 != 0 },
+	}))
+	updates(22, 26)
+	_, err = m.CollectGarbage(ctx)
+	note("gc", err)
+	note("close", db.Close())
+	rdb, err := OpenReader(tr.fs(), goEngine.options(Options{}))
+	note("open reader", err)
+	if err != nil {
+		return texts
+	}
+	byGo := simfs.New("/backup")
+	note("copy by the Go engine", rdb.copyTo(ctx, byGo, rdb.cur.Load()))
+	note("close reader", rdb.Close())
+	dst := simfs.New("/backup")
+	_, err = Backup(ctx, tr.fs(), dst, nil)
+	note("backup", err)
+	a, b := fileMap(dst), fileMap(byGo)
+	for _, name := range slices.Sorted(maps.Keys(a)) {
+		texts = append(texts, fmt.Sprintf("%s: %x", name, sha256.Sum256([]byte(a[name]))))
+	}
+	texts = append(texts, fmt.Sprintf("the copies are the same: %v", diffTree("copies", a, b) == ""),
+		fmt.Sprintf("the copy has a checkpoint: %v", slices.ContainsFunc(slices.Collect(maps.Keys(a)), func(p string) bool {
+			return p == "checkpoint"
+		})))
+	return texts
+}
+
+// TestCoreSameFilesLargeCheckpoint checkpoints a store whose rows have values of 100 KiB, which Go writes as writes of
+// their own, and finds no difference in the files or in the counted operations of the engines.
+func TestCoreSameFilesLargeCheckpoint(t *testing.T) {
+	o := Options{CheckpointBytes: -1}
+	k := &engineCase{name: "large values", run: func(tr *tracker, o Options) []string {
+		ctx := context.Background()
+		var texts []string
+		note := func(what string, err error) { texts = append(texts, fmt.Sprintf("%s: %v", what, err)) }
+		db, err := Create(tr.fs(), o)
+		note("create", err)
+		if err != nil {
+			return texts
+		}
+		for i := range 4 {
+			big := func(tx *Tx) error {
+				for j := range 3 {
+					if err := tx.Put(uint32(1+i%2), fmt.Appendf(nil, "key %d %d", i, j),
+						bytes.Repeat([]byte{byte('a' + i + j)}, 100<<10+j*1000)); err != nil {
+						return err
+					}
+				}
+				return tx.Put(3, []byte("small"), []byte("value"))
+			}
+			note(fmt.Sprintf("update %d", i), db.Update(ctx, big))
+			note(fmt.Sprintf("checkpoint %d", i), db.Checkpoint())
+		}
+		note("close", db.Close())
+		return texts
+	}}
+	want := observeCase(t, goEngine, o, simfs.New(simDir), k)
+	got := observeCase(t, coreEngine, o, simfs.New(simDir), k)
+	if d := diffStages(want, got); d != "" {
+		t.Fatal(d)
+	}
+	if len(want[0].ops) < 20 {
+		t.Fatalf("the run is not what the test means: %d operations", len(want[0].ops))
 	}
 }
 

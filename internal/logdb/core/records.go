@@ -102,22 +102,31 @@ func opOf(o *C.wr_op) Op {
 	}
 }
 
-// OpsCursor walks the ops of a record body, which it was made for. It does not hold the body.
+// OpsCursor walks the ops of a record body, which it was made for. It does not hold the body. It keeps the memory that
+// the calls of the core fill, so that one cursor can walk the bodies of many records one after the other (Begin).
 type OpsCursor struct {
-	c C.wr_ops_cursor
+	c     C.wr_ops_cursor
+	f     C.wr_failure
+	got   C.size_t
+	batch [64]C.wr_op
 }
 
 // BeginOps checks the head of the record body b, as parseBody does as far as its ops, and returns the cursor for them.
 // A body without ops is checked to its end.
 func BeginOps(b []byte) (*OpsCursor, BodyInfo, *Failure) {
 	c := new(OpsCursor)
+	i, f := c.Begin(b)
+	return c, i, f
+}
+
+// Begin is BeginOps on a cursor that has walked another body: it makes the cursor that of b.
+func (c *OpsCursor) Begin(b []byte) (BodyInfo, *Failure) {
 	var i C.wr_body_info
-	var f C.wr_failure
-	st := int(C.wr_ops_begin(bytesPtr(b), C.size_t(len(b)), &c.c, &i, &f))
+	st := int(C.wr_ops_begin(bytesPtr(b), C.size_t(len(b)), &c.c, &i, &c.f))
 	if st < 0 {
 		panic("core: wr_ops_begin refused a valid call")
 	}
-	return c, infoOf(&i), failureOf(st, &f)
+	return infoOf(&i), failureOf(st, &c.f)
 }
 
 // Left returns how many ops the cursor has left.
@@ -127,20 +136,17 @@ func (c *OpsCursor) Left() uint64 { return uint64(c.c.left) }
 // and returns how many. After the last op it checks that no byte is left. The failure is that of parseBody, with the
 // ops that come before it in out.
 func (c *OpsCursor) Next(b []byte, out []Op) (int, *Failure) {
-	var batch [64]C.wr_op
-	var f C.wr_failure
 	n := 0
 	for n < len(out) && c.c.left > 0 {
-		var got C.size_t
-		st := int(C.wr_ops_next(bytesPtr(b), C.size_t(len(b)), &c.c, &batch[0], C.size_t(min(len(out)-n, len(batch))), &got, &f))
+		st := int(C.wr_ops_next(bytesPtr(b), C.size_t(len(b)), &c.c, &c.batch[0], C.size_t(min(len(out)-n, len(c.batch))), &c.got, &c.f))
 		if st < 0 {
 			panic("core: wr_ops_next refused a valid call")
 		}
-		for i := range int(got) {
-			out[n+i] = opOf(&batch[i])
+		for i := range int(c.got) {
+			out[n+i] = opOf(&c.batch[i])
 		}
-		n += int(got)
-		if fail := failureOf(st, &f); fail != nil {
+		n += int(c.got)
+		if fail := failureOf(st, &c.f); fail != nil {
 			return n, fail
 		}
 	}

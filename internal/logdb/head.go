@@ -11,6 +11,7 @@ import (
 
 // headWriter writes the file head for the readers: a slot for each update, in turn, with WriteAt and no Sync.
 type headWriter struct {
+	c       codec
 	f       vfs.File
 	counter uint64 // of the next slot
 	both    bool   // the file has no valid slot, or a slot of the previous version: both are written
@@ -31,14 +32,14 @@ func (h *headWriter) write(st *state) error {
 		if h.counter%2 == 1 {
 			first, second = second, first
 		}
-		if err := writeAt(h.f, appendHeadSlot(appendHeadSlot(nil, first), second), 0); err != nil {
+		if err := writeAt(h.f, h.c.appendHeadSlot(h.c.appendHeadSlot(nil, first), second), 0); err != nil {
 			return err
 		}
 		h.counter, h.both = h.counter+2, false
 		return nil
 	}
 	// After a failed write the same slot is written again, so that the other one stays valid.
-	if err := writeAt(h.f, appendHeadSlot(nil, headOf(st, h.counter)), int64(h.counter%2)*headSlotSize); err != nil {
+	if err := writeAt(h.f, h.c.appendHeadSlot(nil, headOf(st, h.counter)), int64(h.counter%2)*headSlotSize); err != nil {
 		return err
 	}
 	h.counter++
@@ -47,7 +48,7 @@ func (h *headWriter) write(st *state) error {
 
 // readHead returns the valid slot with the larger counter of the file head at path, open in f, and whether a slot of
 // it is of the version before this program's.
-func readHead(f vfs.File, path string) (headSlot, bool, error) {
+func readHead(c codec, f vfs.File, path string) (headSlot, bool, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return headSlot{}, false, err
@@ -56,7 +57,7 @@ func readHead(f vfs.File, path string) (headSlot, bool, error) {
 	if err := readAt(f, b, 0, path); err != nil {
 		return headSlot{}, false, err
 	}
-	s, older, err := parseHead(path, b)
+	s, older, err := c.parseHead(path, b)
 	var ve *VersionError
 	if info.Size() != int64(len(b)) && !errors.As(err, &ve) {
 		return headSlot{}, older, corruptFile(path, fmt.Sprintf("has %d bytes, want %d", info.Size(), headSize))
@@ -66,9 +67,9 @@ func readHead(f vfs.File, path string) (headSlot, bool, error) {
 
 // readHeadAgain is readHead for a reader, while a writer may write f: if neither slot is valid, as when the writer
 // writes the file again whole, it tries 3 times more, 1 ms apart.
-func readHeadAgain(f vfs.File, p string) (headSlot, error) {
+func readHeadAgain(c codec, f vfs.File, p string) (headSlot, error) {
 	for i := 0; ; i++ {
-		s, _, err := readHead(f, p)
+		s, _, err := readHead(c, f, p)
 		var ce *CorruptError
 		if i == 3 || !errors.As(err, &ce) {
 			return s, err

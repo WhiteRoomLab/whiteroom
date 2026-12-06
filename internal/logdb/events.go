@@ -39,7 +39,7 @@ func (db *DB) Events(ctx context.Context, fn func(Event) bool) error {
 			return err
 		}
 	}
-	return readLog(ctx, db.handles, db.cur.Load(), func(r logRecord) (bool, error) {
+	return readLog(ctx, db.codec, db.handles, db.cur.Load(), func(r logRecord) (bool, error) {
 		for _, p := range r.rec.ops {
 			if p.code == opEvent && !fn(Event{Number: p.number, Seq: uint64(p.seq), Data: clone(p.value)}) {
 				return false, nil
@@ -60,10 +60,10 @@ type logRecord struct {
 	rec record
 }
 
-// readLog reads the records of the log of the generation of st from disk, through h, up to the last record of st,
+// readLog reads the records of the log of the generation of st from disk, through h and with c, up to the last record of st,
 // and calls fn with each, in order, until fn returns false or an error. It checks the headers and the frames, that the
 // records follow each other as sequence says, and ctx before each record; the meaning of the ops is for fn to check.
-func readLog(ctx context.Context, h *handles, st *state, fn func(r logRecord) (bool, error)) error {
+func readLog(ctx context.Context, c codec, h *handles, st *state, fn func(r logRecord) (bool, error)) error {
 	q := newSequence(st.gen)
 	for index := segNum(1); index <= st.seg; index++ {
 		p := path.Join(h.fsys.Name(), segName(st.gen, index))
@@ -75,7 +75,7 @@ func readLog(ctx context.Context, h *handles, st *state, fn func(r logRecord) (b
 		if err != nil {
 			return err
 		}
-		sh, err := parseSegHeader(p, b, st.gen, index)
+		sh, err := c.parseSegHeader(p, b, st.gen, index)
 		if err != nil {
 			return err
 		}
@@ -90,10 +90,10 @@ func readLog(ctx context.Context, h *handles, st *state, fn func(r logRecord) (b
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			body, n, reason := parseFrame(b[off:], sh.salt)
+			body, n, reason := c.parseFrame(b[off:], sh.salt)
 			var rec record
 			if reason == "" {
-				rec, reason = parseBody(body)
+				rec, reason = c.parseBody(body)
 			}
 			if reason == "" {
 				reason = q.check(&rec)

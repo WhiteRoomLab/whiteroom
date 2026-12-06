@@ -1,7 +1,24 @@
+with Core.Crc.Hw;
 with Core.Crc.Tables; use Core.Crc.Tables;
 
 package body Core.Crc with SPARK_Mode is
+   --  The C side asks CPUID on each call (30 ns here, microseconds in a VM); software takes 8 us for 16 KiB: it pays.
+   Hw_Min : constant := 16384;
+
    function Update (C : U32; B : Bytes) return U32 is
+      Done : Boolean;
+      R    : U32;
+   begin
+      if B'Length >= Hw_Min then
+         Hw.Try (C, B, Done, R);
+         if Done then
+            return R;
+         end if;
+      end if;
+      return Update_Soft (C, B);
+   end Update;
+
+   function Update_Soft (C : U32; B : Bytes) return U32 is
       R      : U32 := not C;
       Chunks : constant Offset := B'Length / 8;
    begin
@@ -21,5 +38,5 @@ package body Core.Crc with SPARK_Mode is
          R := T (0, Byte (R and 16#FF#) xor B (I)) xor (R / 2**8);
       end loop;
       return not R;
-   end Update;
+   end Update_Soft;
 end Core.Crc;

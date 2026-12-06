@@ -15,17 +15,6 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
 )
 
-// coreWhy returns the text of the failure of the core, or "" if there is none.
-func coreWhy(f *core.Failure, b []byte) string {
-	if f == nil {
-		return ""
-	}
-	if f.Kind != core.KindCorrupt {
-		return fmt.Sprintf("failure of the kind %d", f.Kind)
-	}
-	return f.Reason(b)
-}
-
 // compareFrame runs parseFrame and the core on b, in a segment with salt, and compares the reason, the length of the
 // frame, the body and the CRC; a valid frame is written again by both, and the core reads what it writes.
 func compareFrame(t *testing.T, b []byte, salt uint64) {
