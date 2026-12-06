@@ -44,6 +44,8 @@ const usage = `Usage:
         administrator who cannot log in; read from the standard input
   whiteroom account delete [flags] ID
         delete the account with the ID, also if its row cannot be read
+  whiteroom version
+        print the version and the commit of this build
   whiteroom serve public [flags] [OUT]
         serve the published release of the output directory OUT (default "out")
   whiteroom serve admin [flags] [SITE]
@@ -118,6 +120,8 @@ func run(ctx context.Context, args []string, e env) int {
 		return runAccount(ctx, args[1:], e)
 	case "serve":
 		return runServe(ctx, args[1:], e)
+	case "version":
+		return runVersion(args[1:], e)
 	case "help", "-h", "-help", "--help":
 		printf(e.stdout, "%s", usage)
 		return 0

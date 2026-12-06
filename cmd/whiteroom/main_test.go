@@ -569,3 +569,24 @@ func TestSiteURL(t *testing.T) {
 		}
 	}
 }
+
+func TestVersion(t *testing.T) {
+	code, stdout, stderr := runCmd(t, "version")
+	if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "whiteroom devel (commit ") || !strings.HasSuffix(stdout, ")\n") ||
+		strings.Count(stdout, "\n") != 1 {
+		t.Errorf("whiteroom version = %d, with stdout %q and stderr %q", code, stdout, stderr)
+	}
+	oldVersion, oldCommit := version, commit
+	t.Cleanup(func() { version, commit = oldVersion, oldCommit })
+	version, commit = "v1.2.3", "abc123"
+	if _, stdout, _ := runCmd(t, "version"); stdout != "whiteroom v1.2.3 (commit abc123)\n" {
+		t.Errorf("whiteroom version with -X values = %q", stdout)
+	}
+	code, stdout, stderr = runCmd(t, "version", "extra")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, `unexpected argument "extra"`) {
+		t.Errorf("whiteroom version extra = %d, with stdout %q and stderr %q, want 2", code, stdout, stderr)
+	}
+	if !strings.Contains(usage, "\n  whiteroom version\n") {
+		t.Errorf("the list of the commands has no whiteroom version:\n%s", usage)
+	}
+}

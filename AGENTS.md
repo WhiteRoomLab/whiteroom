@@ -75,7 +75,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 
 ## パッケージの置き場所
 
-- パッケージは `internal/` の下に置く。コマンドは2つで、`whiteroom` は `cmd/whiteroom`（`init`・`build`・`rollback`・`serve public`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account` で、構想書の 9.4）、DB のデーモン `whiteroom-db` は `cmd/whiteroom-db`（`serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair` で、構想書の 3.6 と 9.4）。`whiteroom` は、エンジン（`internal/logdb`）なしでビルドできる（`go list -deps ./cmd/whiteroom` に、`internal/logdb` も `internal/dbserver` も出ない。`internal/logdb/vfs` は出てよい）。役割は、それぞれのパッケージの doc コメントにある。主なものと、その構想書の節は、次のとおり。
+- パッケージは `internal/` の下に置く。コマンドは2つで、`whiteroom` は `cmd/whiteroom`（`init`・`build`・`rollback`・`serve public`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account`・`version` で、構想書の 9.4）、DB のデーモン `whiteroom-db` は `cmd/whiteroom-db`（`serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair`・`version` で、構想書の 3.6 と 9.4）。`whiteroom` は、エンジン（`internal/logdb`）なしでビルドできる（`go list -deps ./cmd/whiteroom` に、`internal/logdb` も `internal/dbserver` も出ない。`internal/logdb/vfs` は出てよい）。役割は、それぞれのパッケージの doc コメントにある。主なものと、その構想書の節は、次のとおり。
 - コンテンツモデルと検証は `internal/content`（6.1〜6.7・6.9。保存の操作とアカウントの操作が作る ID の `IDSource` も）。テーマ（5.4）の設定ファイルと翻訳ファイルの型・読み込み・検証も、コンテンツの検証が使うので、ここに置く（テーマのディレクトリを読み、テンプレートを実行するのは `internal/theme`）。
 - 文中装飾とブロックの HTML と、見た目の CSS は `internal/render`（6.5・6.8）、`html`・`legacy` ブロックのサニタイズは `internal/sanitize`（6.5.4）、公開する画像と派生ファイルは `internal/imaging`（6.6.2）。
 - 静的ビルドとリリースは `internal/build`（4.3・4.4）、サイトのディレクトリは `internal/sitedir`（4.3）、公開用の内蔵サーバーは `internal/serve`（9.5）、ビルドと保存の操作が同じコードで確かめる、エンティティをまたぐ検証とパスの計画は `internal/siteplan`（6.7・6.6.8）。

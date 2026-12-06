@@ -53,6 +53,7 @@
 | `whiteroom recover [フラグ] -from DIR` | 修復が落としたオブジェクトと、無いか壊れた原本を、写しの上のデーモン（ソケットのディレクトリ `DIR`）から、ハッシュが同じものだけ戻す。サーバーを止めて動かす（下記） |
 | `whiteroom accept-loss [フラグ]` | 写しにも無い、失ったオブジェクトと原本を認める：今の版などを失った文書を、読める前の版に戻すか消し、失ったものに印を付ける。`-apply` なしは、示すだけで、読み手として繋ぐ。`-apply` は、書き手として繋ぎ、サーバーを止めて動かす（下記） |
 | `whiteroom account reset [フラグ] LOGIN`・`whiteroom account delete [フラグ] ID` | サーバーを止めて動かす、アカウントの復旧（下記） |
+| `whiteroom version` | 版とコミットを1行で示す：`whiteroom VERSION (commit REV)`。リリースのビルドは、`-ldflags -X main.version=… -X main.commit=…` で入れる。入れないビルドは、版が `devel` で、コミットは、Goが実行ファイルに残した `vcs.revision`（変えた木は `-dirty` を付ける）、それも無ければ `unknown`。引数は取らない（取ると、使い方の誤りで、終了コード2） |
 | `whiteroom help` | 使い方を示す（`whiteroom -h`・`-help`・`--help` も同じ） |
 
 `whiteroom-db` のコマンド（下記の「`whiteroom-db`」）：
@@ -66,6 +67,7 @@
 | `whiteroom-db check [フラグ]` | データのディレクトリ（写しなど）の問題を探して示す。何も変えない。デーモンを止めて動かす |
 | `whiteroom-db accept-break [フラグ]` | 監査の記録の、読める鎖の切れ目と、番号の飛びを、認める（記録は変えない）。デーモンを止めて動かす |
 | `whiteroom-db repair [フラグ]` | 壊れた保存先を、写しから戻さずに直す。`-apply` なしは、落とすものと失うものを示すだけで、何も変えない。`-apply -keep DIR` は、`logdb/` の写しを `DIR` に残してから直す。デーモンを止めて動かす |
+| `whiteroom-db version` | 版とコミットと、動くエンジンの名前を1行で示す：`whiteroom-db VERSION (commit REV; engine: core\|go)`。版とコミットの入れ方と、既定は、`whiteroom version` と同じ。引数は取らない |
 | `whiteroom-db help` | 使い方を示す（`whiteroom-db -h`・`-help`・`--help` も同じ） |
 
 ビルドを止めて再開するコマンド（4.4の「戻す操作」。管理のAPIにはある。9.7）は、まだ無い（6.12の108・240）。`whiteroom rollback` は、出力先の `current` を切り替えるだけで、ビルドを止めない（下記）。ビルドの後にNginxに設定を読み込み直させるコマンド（6.12の113）と、写しそのものを戻すコマンド（`backup` の「戻す手順」。6.12の131・258）も、まだ無い。壊れた保存先を直すコマンド（`whiteroom-db repair`。下記）は、作った（#144。直さないもののうち、監査の鎖の問題は、#147 で作り、失ったオブジェクトと原本を指す行は、写しから戻す `whiteroom recover`（下記）を、#149 で作り、写しにも無いものを認める `whiteroom accept-loss`（下記）を、#151 で作った。6.12の290〜294）。ほかに作ったのは、ログイン履歴の古い記録を消す `whiteroom-db compact` と、読める鎖の切れ目と番号の飛びを認める `whiteroom-db accept-break`。形の版を移す専用のコマンドは、作らない：`whiteroom-db compact` と `repair` が移す（#145。下記の `compact` と `repair`）。デーモンを動かしたまま圧縮・回収するコマンドも無い（3.6の「保守の口」。6.12の133）。
@@ -276,6 +278,7 @@ whiteroom-db gc [-config FILE] [-data DIR]
 whiteroom-db check [-config FILE] [-data DIR]
 whiteroom-db accept-break [-config FILE] [-data DIR] -log LOG -record N
 whiteroom-db repair [-config FILE] [-data DIR] [-apply -keep DIR] [-truncate] [-drop-unreadable-records]
+whiteroom-db version
 ```
 
 DBのデーモン（3.6）の実行ファイル。データのディレクトリ（3.4）を開く、ただ1つのプロセスで、`whiteroom` の `init`・`serve admin`・`recover`・`accept-loss -apply`・`account` は書き手として（`recover` は、写しの上のデーモンには、読み手として）、`build -db`・`backup`・`doctor`・`accept-loss`（`-apply` なし）と、管理用のサーバーの読みは、読み手として、ソケットで繋ぐ。`serve` は、Linuxだけで動く（相手のUnixユーザーを、OSから受け取るため。6.12の283）。値の決め方は、`whiteroom` と同じ：フラグ、設定ファイルの項目、既定の順（上記の「設定ファイル」）。

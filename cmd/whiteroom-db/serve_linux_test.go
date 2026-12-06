@@ -158,7 +158,7 @@ type row struct {
 
 // commit commits the rows and an event through the writer client c. The first commit of a store also puts the schema row,
 // which the daemon requires.
-func commit(ctx context.Context, c *dbclient.Client, rows ...row) error {
+func commitRows(ctx context.Context, c *dbclient.Client, rows ...row) error {
 	return c.Update(ctx, func(tx *dbclient.Tx) error {
 		if _, found, err := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema)); err != nil {
 			return err
@@ -178,7 +178,7 @@ func commit(ctx context.Context, c *dbclient.Client, rows ...row) error {
 
 func mustCommit(t testing.TB, c *dbclient.Client, rows ...row) {
 	t.Helper()
-	if err := commit(t.Context(), c, rows...); err != nil {
+	if err := commitRows(t.Context(), c, rows...); err != nil {
 		t.Fatalf("Commit() = %v", err)
 	}
 }
@@ -281,7 +281,7 @@ func TestServeLogLines(t *testing.T) {
 	if err := os.Rename(d.data, moved); err != nil {
 		t.Fatal(err)
 	}
-	err := commit(t.Context(), w, row{2, "b", "secret-value-3f9c"})
+	err := commitRows(t.Context(), w, row{2, "b", "secret-value-3f9c"})
 	var re *dbwire.RemoteError
 	if !errors.As(err, &re) || re.Code != dbwire.CodeFailed {
 		t.Errorf("a commit while the data directory cannot be found = %v, want the code %v", err, dbwire.CodeFailed)
@@ -585,7 +585,7 @@ func TestServeLimits(t *testing.T) {
 		{name: "min-free", flags: []string{"-min-free", "4611686018427387904"}, item: "minFree: 4611686018427387904\n",
 			check: func(t *testing.T, d dirs) {
 				w := openClient(t, d.socks, dbwire.RoleWriter, dbclient.Options{})
-				wantCode(t, commit(t.Context(), w, row{2, "a", "1"}), dbwire.CodeNoSpace)
+				wantCode(t, commitRows(t.Context(), w, row{2, "a", "1"}), dbwire.CodeNoSpace)
 			}},
 		{name: "min-free of 0 over the item", flags: []string{"-min-free", "0"}, item: "minFree: 4611686018427387904\n", over: true,
 			check: func(t *testing.T, d dirs) {
@@ -596,7 +596,7 @@ func TestServeLimits(t *testing.T) {
 			item: "minFreeInodes: 4611686018427387904\nminFree: 1\n",
 			check: func(t *testing.T, d dirs) {
 				w := openClient(t, d.socks, dbwire.RoleWriter, dbclient.Options{})
-				err := commit(t.Context(), w, row{2, "a", "1"})
+				err := commitRows(t.Context(), w, row{2, "a", "1"})
 				var st syscall.Statfs_t
 				if serr := syscall.Statfs(d.data, &st); serr != nil {
 					t.Fatal(serr)

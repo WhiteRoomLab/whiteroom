@@ -41,6 +41,8 @@ const usage = `Usage:
         show what a repair of a damaged data directory would drop and lose, and
         change nothing; with -apply -keep DIR, copy logdb/ to DIR and repair the
         directory; the daemon must be stopped
+  whiteroom-db version
+        print the version, the commit and the engine of this build
 
 Run "whiteroom-db serve -h", "whiteroom-db init -h", "whiteroom-db compact -h",
 "whiteroom-db gc -h", "whiteroom-db check -h", "whiteroom-db accept-break -h" or
@@ -104,6 +106,8 @@ func run(ctx context.Context, args []string, e env) int {
 		return runAcceptBreak(ctx, args[1:], e)
 	case "repair":
 		return runRepair(ctx, args[1:], e)
+	case "version":
+		return runVersion(args[1:], e)
 	case "help", "-h", "-help", "--help":
 		printf(e.stdout, "%s", usageText())
 		return 0
