@@ -32,23 +32,29 @@ type ckpElem struct {
 	hash     [32]byte
 }
 
-// bigCheckpoint is the body of a checkpoint with 3 tables of 30 entries and 80 objects, which are 174 elements, more
-// than two calls of the cursor of 64 elements.
-func bigCheckpoint() ([]byte, []ckpElem) {
+// bigCheckpoint is the body of a checkpoint with 3 tables of 30 entries and 80 objects, which are 174 elements: a call
+// of the cursor of 64 elements does not read it all.
+func bigCheckpoint() ([]byte, []ckpElem) { return makeCheckpoint(30, 80) }
+
+// hugeCheckpoint is the body of a checkpoint with 3 tables of 700 entries and 150 objects, which are 2254 elements: more
+// than the two calls of the core that a batch of 1025 or 2048 takes, and the three that one of 1024 or less takes.
+func hugeCheckpoint() ([]byte, []ckpElem) { return makeCheckpoint(700, 150) }
+
+func makeCheckpoint(entries, objects int) ([]byte, []ckpElem) {
 	b := AppendCkpHead(nil, CkpHead{NextEvent: 9, Events: 4, Tables: 3})
 	var elems []ckpElem
 	for _, id := range []uint32{2, 5, 300} {
-		b = AppendCkpTable(b, id, 30)
-		elems = append(elems, ckpElem{item: CkpItem{Kind: CkpTable, ID: uint64(id), Count: 30}})
-		for k := range 30 {
-			key, val := fmt.Appendf(nil, "key-%02d", k), bytes.Repeat([]byte{byte(k)}, k)
+		b = AppendCkpTable(b, id, uint64(entries))
+		elems = append(elems, ckpElem{item: CkpItem{Kind: CkpTable, ID: uint64(id), Count: uint64(entries)}})
+		for k := range entries {
+			key, val := fmt.Appendf(nil, "key-%04d", k), bytes.Repeat([]byte{byte(k)}, k%40)
 			b = AppendCkpEntry(b, key, val)
 			elems = append(elems, ckpElem{item: CkpItem{Kind: CkpEntry}, key: key, val: val})
 		}
 	}
-	b = AppendUvarint(b, 80)
-	elems = append(elems, ckpElem{item: CkpItem{Kind: CkpObjects, Count: 80}})
-	for k := range 80 {
+	b = AppendUvarint(b, uint64(objects))
+	elems = append(elems, ckpElem{item: CkpItem{Kind: CkpObjects, Count: uint64(objects)}})
+	for k := range objects {
 		var h [32]byte
 		h[0], h[31] = byte(k), byte(k)
 		it := CkpItem{Kind: CkpObject, Placement: PlaceFile, Size: uint64(k) << 33}
@@ -108,22 +114,30 @@ func walkCheckpoint(t *testing.T, body []byte, batch int) ([]CkpItem, string) {
 	}
 }
 
-// TestCheckpointsGo reads a body of more than 64 elements, which takes more than one call of the core, with batches of
-// every size around those of the core, and refuses broken bodies in the same way whatever the batch is: the state that
-// the cursor carries from one call to the next is the order of the tables, the keys and the hashes, and a key that is
-// out of order.
+// TestCheckpointsGo reads bodies of more than a call of the core (CkpBatch elements) holds, with batches of every size
+// around 64 and CkpBatch, and refuses broken bodies in the same way whatever the batch is: the state that the cursor
+// carries from one call to the next is the order of the tables, the keys and the hashes, and a key that is out of order.
 func TestCheckpointsGo(t *testing.T) {
 	body, elems := bigCheckpoint()
-	for _, batch := range []int{1, 2, 3, 63, 64, 65, 100, 1000} {
-		if _, head, f := BeginCheckpoint(body); f != nil || head != (CkpHead{NextEvent: 9, Events: 4, Tables: 3}) {
-			t.Fatalf("BeginCheckpoint: %+v, %v", head, f)
-		}
-		items, reason := walkCheckpoint(t, body, batch)
-		if reason != "" || len(items) != len(elems) {
-			t.Fatalf("batch %d: %d elements, %q, want %d", batch, len(items), reason, len(elems))
-		}
-		for i, it := range items {
-			sameElem(t, body, i, it, elems[i])
+	hugeBody, hugeElems := hugeCheckpoint()
+	if len(hugeElems) <= 2*CkpBatch {
+		t.Fatalf("%d elements are not more than two calls of %d", len(hugeElems), CkpBatch)
+	}
+	for _, batch := range []int{1, 2, 3, 63, 64, 65, 100, 1000, CkpBatch - 1, CkpBatch, CkpBatch + 1, 2 * CkpBatch} {
+		for _, c := range []struct {
+			body  []byte
+			elems []ckpElem
+		}{{body, elems}, {hugeBody, hugeElems}} {
+			if _, head, f := BeginCheckpoint(c.body); f != nil || head != (CkpHead{NextEvent: 9, Events: 4, Tables: 3}) {
+				t.Fatalf("BeginCheckpoint: %+v, %v", head, f)
+			}
+			items, reason := walkCheckpoint(t, c.body, batch)
+			if reason != "" || len(items) != len(c.elems) {
+				t.Fatalf("batch %d: %d elements, %q, want %d", batch, len(items), reason, len(c.elems))
+			}
+			for i, it := range items {
+				sameElem(t, c.body, i, it, c.elems[i])
+			}
 		}
 	}
 
@@ -169,9 +183,11 @@ func TestCheckpointsGo(t *testing.T) {
 		{"objects, in order", objects(&h1, &h2), ""},
 		{"cut, in the big body", body[:len(body)-40], "truncated body"},
 		{"trailing byte, in the big body", append(bytes.Clone(body), 0), "trailing bytes"},
+		{"cut, in the huge body", hugeBody[:len(hugeBody)-40], "truncated body"},
+		{"trailing byte, in the huge body", append(bytes.Clone(hugeBody), 0), "trailing bytes"},
 	} {
 		var first []CkpItem
-		for i, batch := range []int{1000, 1, 2, 3, 64, 65} {
+		for i, batch := range []int{3000, 1, 2, 3, 64, 65, CkpBatch, CkpBatch + 1, 2 * CkpBatch} {
 			items, reason := walkCheckpoint(t, c.body, batch)
 			if reason != c.want {
 				t.Errorf("%s, batch %d: %q, want %q", c.name, batch, reason, c.want)
@@ -179,7 +195,7 @@ func TestCheckpointsGo(t *testing.T) {
 			if i == 0 {
 				first = items
 			} else if len(items) != len(first) || !equalItems(items, first) {
-				t.Errorf("%s, batch %d: %d elements, %d with batch 1000", c.name, batch, len(items), len(first))
+				t.Errorf("%s, batch %d: %d elements, %d with batch 3000", c.name, batch, len(items), len(first))
 			}
 		}
 	}

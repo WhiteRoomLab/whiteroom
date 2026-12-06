@@ -166,8 +166,8 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 					return nil, why
 				}
 				table = fromCore32(it.ID)
-				n := fromCoreInt(min(it.Count, uint64(len(body))/3)) // a key has at least 3 bytes
-				keys, vals = make([]string, 0, n), make([][]byte, 0, n)
+				size := fromCoreInt(min(it.Count, uint64(len(body))/3)) // a key has at least 3 bytes
+				keys, vals = make([]string, 0, size), make([][]byte, 0, size)
 			case core.CkpEntry:
 				keys = append(keys, string(body[it.KeyOff:it.KeyOff+it.KeyLen]))
 				vals = append(vals, clone(body[it.ValOff:it.ValOff+it.ValLen]))
@@ -175,8 +175,8 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 				if why := flush(); why != "" {
 					return nil, why
 				}
-				n := fromCoreInt(min(it.Count, uint64(len(body))/34)) // an object has at least 34 bytes
-				hash, locs = make([]string, 0, n), make([]objLoc, 0, n)
+				size := fromCoreInt(min(it.Count, uint64(len(body))/34)) // an object has at least 34 bytes
+				hash, locs = make([]string, 0, size), make([]objLoc, 0, size)
 			case core.CkpObject:
 				hash = append(hash, string(body[it.HashOff:it.HashOff+32]))
 				loc := objLoc{placement: objPlace(fromCoreByte(it.Placement)), size: fromCore64(it.Size)}
