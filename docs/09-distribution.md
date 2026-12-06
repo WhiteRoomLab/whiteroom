@@ -11,7 +11,7 @@
 ### 9.2 提案段階
 
 - 単一バイナリ、または少数の実行ファイルで配布する。
-- 実行ファイルは、cgoを使わずにビルドできる（`CGO_ENABLED=0`。3.4の「依存」。静的リンクとクロスビルドは6.12の126）。DBのデーモンの実行ファイル（9.1）は、正式のビルドでは、核を入れて（タグ `whiteroom_core`。9.4）、cgoでリンクする（`whiteroom` は、cgoなしのまま）。
+- 実行ファイルは、cgoを使わずにビルドできる（`CGO_ENABLED=0`。3.4の「依存」）。DBのデーモンの実行ファイル（9.1）は、正式のビルドでは、核を入れて（タグ `whiteroom_core`。9.4）、cgoでリンクする（`whiteroom` は、cgoなしのまま）。配る実行ファイル（リリース）は、2つとも、静的にリンクし（`whiteroom` はcgoなしで、`whiteroom-db` は musl で）、動かすアーキテクチャーのマシンでビルドして（クロスビルドはしない）、配る先は、linux/amd64 と linux/arm64 だけにする（案。#161 の計画への答え（2026-12-06）で決めた。9.4の「リリースと配布」。6.12の126・302）。
 - systemdユニットを同梱し、Linuxの標準ディレクトリ体系に合わせて配置する（デーモン・管理用のサーバー・公開用のサーバーの3つ。まだ書いていない。6.12の262）。
 - 内蔵HTTP/HTTPSサーバーを標準とし、必要に応じてNginx/Apache/Caddy等の背後でも動作させる。
 - **公開用と管理用を別プロセス・別Unixユーザー**で起動できるようにする。
@@ -283,14 +283,14 @@ whiteroom-db version
 
 DBのデーモン（3.6）の実行ファイル。データのディレクトリ（3.4）を開く、ただ1つのプロセスで、`whiteroom` の `init`・`serve admin`・`recover`・`accept-loss -apply`・`account` は書き手として（`recover` は、写しの上のデーモンには、読み手として）、`build -db`・`backup`・`doctor`・`accept-loss`（`-apply` なし）と、管理用のサーバーの読みは、読み手として、ソケットで繋ぐ。`serve` は、Linuxだけで動く（相手のUnixユーザーを、OSから受け取るため。6.12の283）。値の決め方は、`whiteroom` と同じ：フラグ、設定ファイルの項目、既定の順（上記の「設定ファイル」）。
 
-ビルド（案。#112 の計画への答え（2026-12-06）で決めた。3.6の「実行ファイル」）：正式のビルドは、エンジンの核（Ada/SPARK。3.6）を入れる。GNAT とcgoのCコンパイラーが要るので、開発シェルの `.#core`（`nix develop .#core`。GNAT・gprbuild・GNATprove・z3・cvc5。GNATは `PATH` の最後に置き、cgoのCコンパイラーは、既定のシェルと同じ）の中で、リポジトリの直下から、次のとおりにする：
+ビルド（案。#112 の計画への答え（2026-12-06）で決めた。3.6の「実行ファイル」）：正式のビルドは、エンジンの核（Ada/SPARK。3.6）を入れる。GNAT とcgoのCコンパイラーが要るので、開発シェルの `.#core`（`nix develop .#core`。GNAT・gprbuild・GNATprove・z3・cvc5。GNATは `PATH` の最後に置き、cgoのCコンパイラーは、既定のシェルと同じ）の中で、リポジトリの直下から、次のとおりにする（これは、手元で動かすためのビルドで、glibcに動的にリンクし、インタープリターは `/nix/store` を指すので、ほかのマシンには持っていけない。配るビルドは、下記の「リリースと配布」）：
 
 ```text
 sh internal/logdb/core/build.sh
 go build -tags whiteroom_core -o whiteroom-db ./cmd/whiteroom-db
 ```
 
-`build.sh` は、gprbuild で核を作り、`ld -r --whole-archive` で、1つのオブジェクト `internal/logdb/core/wrcore_linux_<GOARCH>.syso`（約374KiB）にする（きれいな状態から約10秒。リポジトリに入れない）。ビルドの形は、タグ `whiteroom_core` で選び、`go build` が、その `.syso` を、デーモンにリンクする（`linux` と cgo だけ。`build.sh` は、`GOARCH` が、ホストと違えば断る：aarch64 の `.syso` と、リリースのビルドは、6.12の302）。製品に入るのは、核のオブジェクト1つで、GNATのランタイムは、入らない（3.6の「ランタイム」）。核の CRC-32C は、x86-64 の SSE4.2 を持つ CPU では、大きいバッファを、`ada/c/crc_hw.c`（証明の外のC）で計算する。タグの無いビルド（`go build ./cmd/whiteroom-db`・`CGO_ENABLED=0`・Linuxのほかの OS）は、核に触れず、GNATも要らず、Goのエンジンで動く（断らない）。動くエンジンは、起動の行と、使い方の初めの行（`engine: core` か `engine: go`）に出る：`whiteroom-db help` で、ビルドを確かめられる。`whiteroom` は、どちらのビルドでも、核にも、エンジンにも依らない（cgoなしのまま）。
+`build.sh` は、gprbuild で核を作り、`ld -r --whole-archive` で、1つのオブジェクト `internal/logdb/core/wrcore_linux_<GOARCH>.syso`（約374KiB）にする（きれいな状態から約10秒。リポジトリに入れない）。ビルドの形は、タグ `whiteroom_core` で選び、`go build` が、その `.syso` を、デーモンにリンクする（`linux` と cgo だけ。`build.sh` は、`GOARCH` が、ホストと違えば断る：クロスビルドはしない。aarch64 の `.syso` は、aarch64 のマシンで作る〔CIの `core-arm64`・`core-tests-arm64`。3.6の「テスト」〕。下記の「リリースと配布」）。デーモンの実行ファイルに入る核の側のものは、核のオブジェクト1つで、GNATのランタイムは、入らない（3.6の「ランタイム」）。核の CRC-32C は、x86-64 の SSE4.2 を持つ CPU では、大きいバッファを、`ada/c/crc_hw.c`（証明の外のC）で計算する。aarch64 では、いつも slicing-by-8 で、ハードウェアのCRCは、まだ足していない（6.12の307）。タグの無いビルド（`go build ./cmd/whiteroom-db`・`CGO_ENABLED=0`・Linuxのほかの OS）は、核に触れず、GNATも要らず、Goのエンジンで動く（断らない）。動くエンジンは、起動の行と、使い方の初めの行（`engine: core` か `engine: go`）に出る：`whiteroom-db help` で、ビルドを確かめられる。`whiteroom` は、どちらのビルドでも、核にも、エンジンにも依らない（cgoなしのまま）。
 
 `serve`：
 
@@ -365,6 +365,19 @@ go build -tags whiteroom_core -o whiteroom-db ./cmd/whiteroom-db
   - 費用：直す前の写しの時間と、読みと圧縮の時間は、データのディレクトリの大きさに比例する。部品の測り（3.6の「保守の口」の `repair`。2026-11-24。修復そのものは、測っていない）：冷えたとき、確かめる読み（`check` の読み）と圧縮は、352MiBで約1.2秒（0.48秒 + 0.74秒）、1,409MiBで約5.1秒（1.82秒 + 3.31秒）、2,817MiBで約12秒（4.57秒 + 7.46秒）で、ファイルごとの同期つきの写しは、0.88秒・3.38秒・21.97秒。メモリは、圧縮が、2.8GiBで約5.3〜6.9GB。
 - `compact` と `gc` と `accept-break` と `repair` は、デーモンを止めて、サーバーの上で動かす：履歴を消せる操作なので、ソケットには出さない（3.6の「保守の口」）。`check` と、`-apply` の無い `repair` も、デーモンが開いていないデータのディレクトリにだけ動かす（保守と同じロックを取るので、動いている間、デーモンは、すぐには始まれず、`Backup` は失敗する）。データのディレクトリを開いているプロセスがあれば、約2秒待って、何も変えずに、`whiteroom-db gc: data: the data directory is in use; stop whiteroom-db serve on it first`（`accept-break` なら `whiteroom-db accept-break: data: …`。`repair` なら `whiteroom-db repair: data: …`）で、1で終わる。待つ間も、保守が、エンジンのロックを持つので、動いているデーモンへの `whiteroom backup` は、その間、`whiteroom backup: the engine failed` で、1で終わる（2026-11-16に、動かして確かめた）。同期に失敗した後の印（3.6の「同期の失敗」）も、デーモンと同じに守る：マシンの起動ごとのIDを読めなければ、`whiteroom-db gc: cannot read the boot ID of the machine: …` で、マシンを再起動する前の印があれば、`whiteroom-db gc: data: a sync failed at …, and the machine has not restarted since; restart the machine before starting whiteroom-db on this directory again` で、何も変えずに、1で終わる。データのディレクトリそのものに書けなければ、`whiteroom-db gc: data: whiteroom-db cannot write in the data directory (permission denied); it must be able to leave the mark of a failed sync there: give the directory to the user of the daemon` で、同じに、1で終わる（`-apply` の無い `repair` は、書かないので、書けなくても動く）。マシンを再起動した後の印は、エンジンを開いた後に消し、標準エラーに `whiteroom-db gc: data: a sync failed at … before the machine restarted; the mark data/stopped is removed: check the store with whiteroom doctor`（`accept-break` なら、行の初めが `whiteroom-db accept-break:`、`repair -apply` なら `whiteroom-db repair:`。`-apply` の無い `repair` は、`check` と同じに、前の起動の印を、消さず、1行も書かない）と書いて、続ける。保守の中で、エンジンが `ErrFailed` で失敗したときは、印を残す。
 - どれも、データのディレクトリを決めなければ、使い方の誤り（2）。
+
+**リリースと配布**
+
+案。#161 の計画への答え（2026-12-06）で決めた（6.12の126・302。作ったのは、`release/release.nix`・`.github/workflows/release.yml`・CIの `release` ジョブ）。
+
+- 配るもの：リリースごとに、2つのアーカイブ `whiteroom-<VERSION>-linux-amd64.tar.gz`・`whiteroom-<VERSION>-linux-arm64.tar.gz` と、その2つのハッシュを並べた `SHA256SUMS`。GitHub のリリースに置き、タグは `v<VERSION>`。アーカイブは、同じ名前のディレクトリ1つで、中は `whiteroom`・`whiteroom-db`・`LICENSE`（Apache License 2.0）・`THIRD_PARTY_NOTICES` の4つだけ（ビルドの中で、一覧と照らす）。linux/amd64 と linux/arm64 だけ配る（デーモンは、Linuxだけで動く。6.12の283。darwin・windows の `whiteroom` は、配らない：6.12の308）。systemd のユニットと設定のファイルは、アーカイブに入れない（6.12の262）。
+- 確かめ方（使う人）：アーカイブを置いたディレクトリで、`sha256sum -c SHA256SUMS --ignore-missing`（落としたものだけを確かめる）。来歴は、GitHub の artifact attestations（Sigstore。鍵は持たない）で、`gh attestation verify whiteroom-<VERSION>-linux-amd64.tar.gz -R WhiteRoomLab/whiteroom`（`SHA256SUMS` も同じ）：そのアーカイブを、どのワークフローの実行が、どのコミットから作ったかを、署名で結ぶ。
+- 静的なリンク：2つとも、動的なローダーも、共有ライブラリも要らない（`PT_INTERP` を持たないことを、ビルドの中で確かめる）。`whiteroom-db` は、核を入れ（タグ `whiteroom_core`）、nixpkgs の `pkgsMusl` の cc（musl）で、`-trimpath -tags 'whiteroom_core osusergo netgo' -ldflags '-linkmode external -extldflags -static'` でリンクする。musl のほかに、GCC の起動のファイル（crt）と libgcc の断片が、静的に入る。`osusergo` なので、`-writer-user`・`-writer-group`・`-reader-group` の名前は、`/etc/passwd` と `/etc/group` だけから引く：LDAP などの、ほかの手段のユーザーとグループは、数で渡す。`whiteroom` は、cgoなし（`CGO_ENABLED=0`）で、名前解決は、Goの実装になる。
+- 版：`whiteroom version`・`whiteroom-db version`（上記の表）が、`release/VERSION` の1行（`v` なし）と、ビルドしたコミットを示す。木に未コミットの変更があれば、コミットは `<rev>-dirty` で、CIのビルドとは、バイトが違う。同じ入力からは、同じバイトを作る（`nix build --rebuild` で確かめた。アーカイブは、名前の順・コミットの時刻・所有者0・`gzip -n`）。
+- ライセンスの表示：`THIRD_PARTY_NOTICES` は、実行ファイルに入る、ほかの作品ごとに、1つの節（名前の行を、`=` の行ではさむ）と、どの実行ファイルに入るかを書き、ライセンスの全文を付ける：Go（標準ライブラリとランタイム。BSD-3-Clause。2つとも）、Unicode の表（`internal/nfc`。Unicode License v3。`whiteroom`）、HTML Standard の文字参照の表（`internal/html`。CC BY 4.0。`whiteroom`）、musl（MIT。`whiteroom-db`）、GCC Runtime Library Exception（crt と libgcc。`whiteroom-db`）。全文は、ビルドに使った版のソース（Go・musl・GCC）と、リポジトリのファイルから写す。節の1つでも欠けるか空であれば、ビルドが失敗する。実行ファイルに入る作品を足したら、`release/release.nix` の `sections` と `requiredNotices` に節を足す。
+- ソースからのビルド：動かすアーキテクチャーのマシンで、Nix で作る：`nix build .#release`（アーカイブ。`result/` の中に1つ）、`nix build .#whiteroom-db .#whiteroom`（実行ファイルだけ）、`nix build .#release-smoke`（アーカイブの実行ファイルを動かす試し：`whiteroom-db init`、`serve`、見本のサイトの `whiteroom init`、2つの `version`、SIGTERM で止める、`whiteroom-db check`。起動の行が `engine: core` で終わることも確かめる）。Nix を使わずに作るなら、GNAT と cgo のCコンパイラーを自分で用意して、上記の「ビルド」の2つのコマンドにする（glibcに動的にリンクする、手元で動かすためのもの）。静的なビルドの形は、`release/release.nix` が決める。クロスビルドはしない：`build.sh` が、`GOARCH` がホストと違えば断り、クロスの GNAT（`pkgsCross.aarch64-multiplatform` の gnat15・gprbuild）は、`flake.lock` の nixpkgs では、キャッシュに無い。
+- リリースの手順：(1) `release/VERSION` を、新しい版に上げて、`main` に入れる。(2) そのコミットに、`v<VERSION>` のタグを付けて、push する。(3) `.github/workflows/release.yml` が動く：タグが `v` と `release/VERSION` の行を足したものと同じかを確かめ（違えば失敗）、2つのランナー（`ubuntu-24.04`・`ubuntu-24.04-arm`）で、`nix build -L .#release .#release-smoke` を動かし、`SHA256SUMS` と attestation を作って、下書きのリリース（draft）に、2つのアーカイブと `SHA256SUMS` を置く。(4) 下書きの中身を確かめ、手で公開する。権限は、ワークフローの既定が `contents: read` で、公開のジョブだけに `contents: write`・`id-token: write`・`attestations: write` を与える。使う秘密は、`GITHUB_TOKEN` だけ。PR と `main` の CI は、`release` ジョブが、同じビルドと試しを、2つのアーキテクチャーで、公開せずに動かす（アーカイブは7日だけ置く）。
+- 確かめていないこと：タグの push で動く `release.yml` の全体（タグと `release/VERSION` の照らし・attestation・下書きのリリースの作成は、まだ動かしていない）。CIの `release` ジョブは、ビルドと試しを、2つのアーキテクチャーで動かし、通った（3.6の「測った値」）。
 
 **`whiteroom init`**
 
