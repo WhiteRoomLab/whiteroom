@@ -74,9 +74,11 @@ package body Core.Frames with SPARK_Mode is
    end Lemma_Len_Bound;
 
    procedure Lemma_Frame_Round_Trip (E : Bytes; Salt : U64; P : Params; Payload : Bytes; L : U32) is
-      pragma Unreferenced (Salt, P, Payload, L);
+      pragma Unreferenced (P);
    begin
       Lemma_Len_At (E, 0);
+      Crc.Lemma_Model_Equal
+        (Crc.Update (Crc.Update (0, Le64 (Salt)), Le32 (L)), Payload, E (8 .. 7 + Offset (L)));
    end Lemma_Frame_Round_Trip;
 
    procedure Lemma_Frame_Reencode (B : Bytes; Salt : U64; P : Params) is

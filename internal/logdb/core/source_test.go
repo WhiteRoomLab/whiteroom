@@ -11,7 +11,8 @@ import (
 	"testing"
 )
 
-// sparkOffFiles are the files of the C layers and of the tables, which are not in SPARK: every other unit is proved.
+// sparkOffFiles are the files of the C layers and of the hardware CRC, which are not in SPARK: every other unit is
+// proved.
 var sparkOffFiles = []string{
 	"ada/src/core-c_api-decide.adb",
 	"ada/src/core-c_api-decide.ads",
@@ -24,7 +25,6 @@ var sparkOffFiles = []string{
 	"ada/src/core-checks.adb",
 	"ada/src/core-checks.ads",
 	"ada/src/core-crc-hw.adb",
-	"ada/src/core-crc-tables.adb",
 }
 
 // adaCode is src without its comments and the text of its strings: what the rules look at.

@@ -68,6 +68,20 @@ func hasSSE42(t *testing.T) bool {
 	return false
 }
 
+func TestCRCCheckValue(t *testing.T) {
+	const want = 0xE3069283
+	in := []byte("123456789")
+	if got := crc32.Checksum(in, castagnoli); got != want {
+		t.Fatalf("hash/crc32: %08x, want %08x", got, want)
+	}
+	if got := CRC32C(0, in); got != want {
+		t.Fatalf("CRC32C: %08x, want %08x", got, want)
+	}
+	if got := crc32cSoft(0, in); got != want {
+		t.Fatalf("software: %08x, want %08x", got, want)
+	}
+}
+
 func TestCRC(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	hw := hasSSE42(t)

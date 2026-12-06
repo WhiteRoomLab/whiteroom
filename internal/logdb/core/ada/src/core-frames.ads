@@ -5,11 +5,9 @@ with Core.Le;
 --  The frame of a record in a segment (docs 3.5): the length of the body, the CRC, the body and zeros to a multiple of
 --  8. The CRC covers the salt of the segment, the length field and the body.
 --
---  What the proof does not cover: that the provers cannot tell the CRC of one slice from that of another with the same
---  elements. The encoder states the CRC field as the CRC of the body that it is given; the decoder compares the CRC of
---  the bytes it reads. That the decoder accepts what the encoder wrote is therefore proved only if the CRC field
---  equals the CRC of the bytes of the body in the buffer (Lemma_Frame_Round_Trip); the tests and the fuzzers check
---  that link (docs 3.6).
+--  The encoder states the CRC field as the CRC of the body that it is given; the decoder compares the CRC of the bytes
+--  it reads. Two slices with the same elements have the same CRC (Core.Crc.Lemma_Model_Equal), so the decoder accepts
+--  what the encoder wrote (Lemma_Frame_Round_Trip).
 package Core.Frames with SPARK_Mode, Pure is
    use Core.Le;
    use type Failures.Failure_Kind;
@@ -152,9 +150,8 @@ package Core.Frames with SPARK_Mode, Pure is
        and then (for all J in Offset range 8 + Payload'Length .. N - 1 => Out_B (J) = 0)
        and then (for all J in Out_B'Range => (if J >= N then Out_B (J) = Out_B'Old (J)));
 
-   --  Proof 2, the part that depends on the CRC: E is what Put_Frame wrote for Payload, of L bytes. If its CRC field is
-   --  also the CRC of the bytes of its body (which the provers cannot derive from the bytes being equal, so a test
-   --  checks it), the decoder accepts it, with the body where the encoder put it.
+   --  Proof 2: E is what Put_Frame wrote for Payload, of L bytes. The decoder accepts it, with the body where the
+   --  encoder put it.
    procedure Lemma_Frame_Round_Trip (E : Bytes; Salt : U64; P : Params; Payload : Bytes; L : U32)
    with
      Ghost,
@@ -170,12 +167,11 @@ package Core.Frames with SPARK_Mode, Pure is
        and then Get32 (E, 0) = L
        and then Get32 (E, 4) = Frame_Crc (Salt, L, Payload)
        and then (for all K in Offset range 0 .. Offset (L) - 1 => E (8 + K) = Payload (Payload'First + K))
-       and then (for all J in Offset range 8 + Offset (L) .. Frame_Len (Offset (L)) - 1 => E (J) = 0)
-       and then Get32 (E, 4) = Frame_Crc (Salt, L, E (8 .. 7 + Offset (L))),
+       and then (for all J in Offset range 8 + Offset (L) .. Frame_Len (Offset (L)) - 1 => E (J) = 0),
      Post => Valid_Frame (E, 0, Salt, P);
 
-   --  Proof 2: a frame that decodes is written again as the same bytes. The CRC link needs nothing here: the encoder
-   --  is given the very bytes that the decoder checked.
+   --  Proof 2: a frame that decodes is written again as the same bytes: the encoder is given the very bytes that the
+   --  decoder checked.
    procedure Lemma_Frame_Reencode (B : Bytes; Salt : U64; P : Params)
    with
      Ghost,
