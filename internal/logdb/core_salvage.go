@@ -123,7 +123,7 @@ func coreScanProbed(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 	if res.useCk {
 		maxIdx = max(maxIdx, ck.h.seg)
 	}
-	r := &coreScanner{sc: sc, cs: core.NewSalvage(uint64(g.gen), res.useCk, uint64(sc.ckSeq)), probe: probe, ops: make([]core.Op, 64)}
+	r := &coreScanner{sc: sc, cs: core.NewSalvage(uint64(g.gen), res.useCk, uint64(sc.ckSeq)), probe: probe, scratch: new(bodyScratch)}
 	missing := uint64(0)
 	next, i := segNum(1), 0
 	for next <= maxIdx {
@@ -153,10 +153,10 @@ func coreScanProbed(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 
 // coreScanner is the scan of the segments of one generation: the core says what is in them, and sc takes it.
 type coreScanner struct {
-	sc    *logScan
-	cs    *core.Salvage
-	probe *scanProbe
-	ops   []core.Op // for the cursor of the core, reused by every record
+	sc      *logScan
+	cs      *core.Salvage
+	probe   *scanProbe
+	scratch *bodyScratch // the cursor of the core and its buffer, reused by every record
 }
 
 // readSegment is logScan.readSegment with the decision of the core about the header, and the scan of the core.
@@ -234,7 +234,7 @@ func (r *coreScanner) scanBytes(index segNum, p string, b []byte, salt uint64, l
 			rec, err := coreRecordOps(b[from:to], record{typ: recType(ev.Typ), seq: seqNum(ev.Seq), part: ev.Part, end: baseEnd{
 				parts: ev.Counts.Parts, keys: ev.Counts.Keys, objects: ev.Counts.Objects, events: ev.Counts.Events,
 				nextEvent: ev.Counts.NextEvent,
-			}}, r.ops)
+			}}, r.scratch)
 			if err != nil {
 				return fmt.Errorf("%s offset %d: %w", p, pos, err)
 			}

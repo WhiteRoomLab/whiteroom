@@ -59,7 +59,7 @@ func (coreCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	return core.AppendFrame(coreParams(), dst, salt, body)
 }
 
-// bodyScratch is what a decoding of a record body uses, which a pool keeps between records.
+// bodyScratch is what a decoding of a record body uses, kept between records by a pool or by a scan.
 type bodyScratch struct {
 	cur core.OpsCursor
 	ops [64]core.Op

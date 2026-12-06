@@ -93,27 +93,27 @@ func coreOp(body []byte, d core.Op) op {
 	return o
 }
 
-// coreRecord makes the record that the core has handed out, with the ops that its cursor reads in the body. ops is the
-// buffer for the descriptors that the cursor fills; the caller reuses it for the next record.
-func coreRecord(body []byte, ev core.Event, ops []core.Op) (record, error) {
+// coreRecord makes the record that the core has handed out, with the ops that its cursor reads in the body. s is the
+// cursor and the buffer for the descriptors that it fills; the caller reuses it for the next record.
+func coreRecord(body []byte, ev core.Event, s *bodyScratch) (record, error) {
 	rec := record{typ: recType(ev.Typ), seq: seqNum(ev.Seq), part: ev.Part, end: baseEnd{
 		parts: ev.Ends.Parts, keys: ev.Ends.Keys, objects: ev.Ends.Objects, events: ev.Ends.Events, nextEvent: ev.Ends.NextEvent,
 	}}
-	return coreRecordOps(body, rec, ops)
+	return coreRecordOps(body, rec, s)
 }
 
 // coreRecordOps adds to rec, whose header is known, the ops that the cursor of the core reads in its body.
-func coreRecordOps(body []byte, rec record, ops []core.Op) (record, error) {
-	cur, info, f := core.BeginOps(body)
+func coreRecordOps(body []byte, rec record, s *bodyScratch) (record, error) {
+	info, f := s.cur.Begin(body)
 	if f != nil {
 		return rec, fmt.Errorf("core: the cursor refuses the body of a record that was handed out: %s", coreWhy(f, body))
 	}
 	if info.OpCount > 0 {
 		rec.ops = make([]op, 0, min(info.OpCount, uint64(len(body))/3))
 	}
-	for cur.Left() > 0 {
-		n, f := cur.Next(body, ops)
-		for _, d := range ops[:n] {
+	for s.cur.Left() > 0 {
+		n, f := s.cur.Next(body, s.ops[:])
+		for _, d := range s.ops[:n] {
 			rec.ops = append(rec.ops, coreOp(body, d))
 		}
 		if f != nil || n == 0 {
@@ -273,7 +273,7 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 	}
 	dec := core.BeginDecision(coreParams(), ckh, coreHead(lim), names)
 	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read, lim: lim}
-	ops := make([]core.Op, 64)
+	scratch := new(bodyScratch)
 	var (
 		buf     []byte
 		absent  bool
@@ -324,7 +324,7 @@ func coreDecide(fsys vfs.FS, lim *headSlot, read readFunc) (*recovery, error) {
 			r.ckp, r.ckpLog = ckpMark{gen: ck.h.gen, seq: ck.h.seq}, st.logBytes+int64(st.end)
 		case core.EventRecord:
 			body := buf[ev.Pos+8 : ev.Pos+8+ev.BodyLen]
-			rec, err := coreRecord(body, ev, ops)
+			rec, err := coreRecord(body, ev, scratch)
 			if err != nil {
 				return nil, err
 			}
