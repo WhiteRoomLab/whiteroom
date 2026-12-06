@@ -362,3 +362,188 @@ func TestBackupCheckpointRule(t *testing.T) {
 		})
 	}
 }
+
+// backupEngines are the engines that the tests of (*DB).Backup run on: the Go engine, and the default of the build, which
+// is the core with the tag whiteroom_core.
+var backupEngines = []engine{goEngine, {name: "default"}}
+
+// TestDBBackupWhileWriting takes backups of the writer while commits and checkpoints go on in another goroutine: each copy
+// opens to the state of one commit, the one of its position, and the Tx that between gets is of that commit.
+func TestDBBackupWhileWriting(t *testing.T) {
+	ctx := context.Background()
+	for _, e := range backupEngines {
+		for _, c := range []struct {
+			name string
+			o    Options
+		}{
+			{"inline", Options{SegmentBytes: 1024, CheckpointBytes: 2048}},
+			{"hybrid", Options{Placement: Hybrid, Threshold: 80, SegmentBytes: 1024, CheckpointBytes: 2048}},
+		} {
+			t.Run(e.name+"/"+c.name, func(t *testing.T) {
+				o := e.options(c.o)
+				dir := t.TempDir()
+				src := filepath.Join(dir, "store")
+				if err := os.Mkdir(src, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				db, err := Create(osFS(t, src), o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = db.Close() })
+				var stop atomic.Bool
+				done := make(chan error, 1)
+				var commits atomic.Int64
+				go func() {
+					for n := 1; !stop.Load() || n <= 10; n++ {
+						if err := db.Update(ctx, pairF(n)); err != nil {
+							done <- err
+							return
+						}
+						commits.Store(int64(n))
+						if n%7 == 0 {
+							if err := db.Checkpoint(); err != nil {
+								done <- err
+								return
+							}
+						}
+					}
+					done <- nil
+				}()
+				type copied struct {
+					p   Position
+					dir string
+				}
+				var copies []copied
+				for i := range 5 {
+					for commits.Load() < int64(10*i) {
+						time.Sleep(time.Millisecond)
+					}
+					dst := filepath.Join(dir, fmt.Sprintf("copy-%d", i))
+					if err := os.Mkdir(dst, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					var seen Position
+					p, err := db.Backup(ctx, osFS(t, dst), func(p Position, tx *Tx) error {
+						seen = p
+						if tx.Seq() != p.Seq {
+							return fmt.Errorf("the Tx is of the sequence number %d, the position of %d", tx.Seq(), p.Seq)
+						}
+						time.Sleep(time.Millisecond) // the writer goes on
+						return nil
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if seen != p {
+						t.Errorf("between got %+v, Backup returned %+v", seen, p)
+					}
+					copies = append(copies, copied{p, dst})
+				}
+				stop.Store(true)
+				if err := wait(t, done, "writer"); err != nil {
+					t.Fatal(err)
+				}
+				for _, cp := range copies {
+					db := reopen(t, osFS(t, cp.dir), o)
+					if info := db.Recovery(); info.Seq != cp.p.Seq || info.TruncatedAt != -1 {
+						t.Errorf("copy at %+v: %+v", cp.p, info)
+					}
+					checkPairs(t, db, int(cp.p.Seq))
+					closeDB(t, db)
+				}
+			})
+		}
+	}
+}
+
+// TestDBBackupReplacesSegment takes a backup of a writer whose last segment is of the previous version and has no record,
+// while the first commit replaces it: the copy opens to the empty store of the position.
+func TestDBBackupReplacesSegment(t *testing.T) {
+	ctx := context.Background()
+	for _, e := range backupEngines {
+		o := e.options(fuzzOptions)
+		open := func(t *testing.T) *DB {
+			t.Helper()
+			store, db := newSim(t, o)
+			closeDB(t, db)
+			withFormatVersion(t, 2)
+			return reopen(t, store, o)
+		}
+		t.Run(e.name+"/in between", func(t *testing.T) {
+			db := open(t)
+			dst := simfs.New("/backup")
+			p, err := db.Backup(ctx, dst, func(Position, *Tx) error {
+				change(t, db, 1) // replaces the segment, and commits
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cp := reopen(t, dst, o)
+			if info := cp.Recovery(); info.Seq != p.Seq || p.Seq != 0 {
+				t.Errorf("copy at %+v: %+v", p, info)
+			}
+			if got := dump(t, cp); got != "" {
+				t.Errorf("the copy has:\n%s", got)
+			}
+		})
+		for i := range 20 {
+			t.Run(fmt.Sprintf("%s/concurrent %d", e.name, i), func(t *testing.T) {
+				db := open(t)
+				started := make(chan struct{})
+				done := make(chan error, 1)
+				go func() {
+					close(started)
+					done <- db.Update(ctx, changeF(1))
+				}()
+				<-started
+				dst := simfs.New("/backup")
+				p, err := db.Backup(ctx, dst, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := wait(t, done, "Update"); err != nil {
+					t.Fatal(err)
+				}
+				cp := reopen(t, dst, o)
+				if info := cp.Recovery(); info.Seq != p.Seq || p.Seq > 1 {
+					t.Errorf("copy at %+v: %+v", p, info)
+				}
+				if p.Seq == 1 && dump(t, cp) != dump(t, db) {
+					t.Errorf("the copy has:\n%s\nwant:\n%s", dump(t, cp), dump(t, db))
+				}
+			})
+		}
+	}
+}
+
+// TestDBBackupErrors: a reader cannot make a Backup, and the errors of between and of the context end it.
+func TestDBBackupErrors(t *testing.T) {
+	ctx := context.Background()
+	fsys, db := newSim(t, Options{Placement: Files})
+	change(t, db, 0)
+	if _, err := openReader(t, fsys, Options{}).Backup(ctx, simfs.New("/backup"), nil); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("Backup of a reader: %v", err)
+	}
+	betweenErr := errors.New("between failed")
+	if _, err := db.Backup(ctx, simfs.New("/backup"), func(Position, *Tx) error { return betweenErr }); !errors.Is(err, betweenErr) {
+		t.Errorf("Backup: %v", err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := db.Backup(canceled, simfs.New("/backup"), nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("Backup with a canceled context: %v", err)
+	}
+	nonEmpty := simfs.New("/backup")
+	if err := nonEmpty.Mkdir("x", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Backup(ctx, nonEmpty, nil); err == nil || err.Error() != "/backup: not empty" {
+		t.Errorf("Backup into a directory that is not empty: %v", err)
+	}
+	closeDB(t, db)
+	if _, err := db.Backup(ctx, simfs.New("/backup"), nil); err == nil {
+		t.Error("Backup of a closed DB")
+	}
+}

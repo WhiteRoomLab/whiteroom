@@ -8,14 +8,11 @@ import (
 	"os"
 	"path"
 	"strings"
-	"sync"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
-
-const headBehindText = "the engine's head is behind its last commit; take the backup again after the next commit"
 
 // sentence is the error of a Backup that ends with a reply of the code CodeFailed and this text, which holds no value of a
 // row or of a file.
@@ -25,10 +22,10 @@ func sentence(format string, args ...any) error {
 
 // backupRequest answers a Backup: the position of the last commit that is durable when it begins, the lines of the table
 // of the heads at that commit, the directories and the regular files of files/ but for the temporary files, and the files
-// of the engine as logdb.Backup writes them, under logdb/. Written to an empty directory in that order, the entries are
+// of the engine as logdb.DB.Backup writes them, under logdb/. Written to an empty directory in that order, the entries are
 // a data directory that opens to exactly that commit.
 //
-// Commits wait only while the reader of the engine opens, until the position is known, and not while the files are sent.
+// The engine copies from the state of the writer, so commits never wait for a Backup, and a Backup waits for no commit.
 func (c *session) backupRequest() bool {
 	if err := c.empty(); err != nil {
 		c.bad(err)
@@ -37,32 +34,11 @@ func (c *session) backupRequest() bool {
 	s := c.s
 	c.wr.Begin(dbwire.KindOK)
 	e := &dbwire.Enc{W: c.wr}
-	pl := c.pulse(c.cancel, &s.gateBy)
-	defer pl.end()
-
-	s.gate.Lock()
-	pl.hold(&s.gateBy)
-	var once sync.Once
-	release := func() {
-		once.Do(func() {
-			s.gateBy.Store(nil) // before the Unlock: the next holder stores itself once it has the gate
-			s.gate.Unlock()
-		})
-	}
-	src := &progressFS{FS: s.logFS, moved: &pl.own}
-	_, err := logdb.Backup(c.ctx, src, &backupDst{c: c, e: e}, func(p logdb.Position) error {
-		if err := s.hook("backup:gate"); err != nil {
+	_, err := s.db.Backup(c.ctx, &backupDst{c: c, e: e}, func(p logdb.Position, tx *logdb.Tx) error {
+		_, rows, err := headRowsOf(tx)
+		if err != nil {
 			return err
 		}
-		seq, rows, err := s.headRows(c.ctx)
-		switch {
-		case err != nil:
-			return err
-		case seq != p.Seq:
-			return sentence("%s", headBehindText)
-		}
-		release()
-		pl.end()
 		if err := s.hook("backup:sending"); err != nil {
 			return err
 		}
@@ -81,8 +57,6 @@ func (c *session) backupRequest() bool {
 		e.BackupEntry(dbwire.BackupEntry{Kind: dbwire.EntryDir, Path: "logdb"})
 		return e.Err
 	})
-	release()
-	pl.end()
 	if err == nil {
 		e.BackupEntry(dbwire.BackupEntry{Kind: dbwire.EntryEnd})
 		err = e.Err
@@ -92,7 +66,7 @@ func (c *session) backupRequest() bool {
 	case err == nil:
 		return c.wr.End() == nil
 	case c.ctx.Err() != nil:
-		return false // the server is closing, or a pulse could not be written: end drops the reply, which is open
+		return false // the server is closing: end drops the reply, which is open
 	case errors.As(err, &r):
 		return c.fail(r.code, r.msg)
 	}
@@ -173,7 +147,7 @@ func (c *session) sendFileContent(e *dbwire.Enc, rel string) error {
 	return chunks.Close()
 }
 
-// backupDst is the directory that logdb.Backup writes: a vfs.FS that only writes, and turns what the engine does into the
+// backupDst is the directory that logdb.DB.Backup writes: a vfs.FS that only writes, and turns what the engine does into the
 // entries of the reply, under logdb/. The receiver makes the files durable, so Sync and SyncDir do nothing.
 type backupDst struct {
 	c    *session

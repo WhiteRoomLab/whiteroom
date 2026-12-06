@@ -53,6 +53,31 @@ func Backup(ctx context.Context, src, dst vfs.FS, between func(Position) error) 
 	return p, nil
 }
 
+// Backup copies the store of the writer db to dst, an empty directory, as it is at its last commit, which is durable,
+// while commits and checkpoints go on. In one View it takes the state of that commit, calls between with its position and
+// the Tx of that state, and copies the log up to it, the checkpoint if it pairs with that log, and the files of the objects
+// of that state. Maintain cannot run while the writer is open. A DB opened by OpenReader returns ErrReadOnly.
+func (db *DB) Backup(ctx context.Context, dst vfs.FS, between func(Position, *Tx) error) (Position, error) {
+	if db.rd != nil {
+		return Position{}, ErrReadOnly
+	}
+	var p Position
+	err := db.View(ctx, func(tx *Tx) error {
+		st := tx.snapshot()
+		p = Position{Generation: uint64(st.gen), Segment: uint64(st.seg), End: int64(st.end), Seq: uint64(st.seq), CRC: st.lastCRC}
+		if between != nil {
+			if err := between(p, tx); err != nil {
+				return err
+			}
+		}
+		return db.copyTo(ctx, dst, st)
+	})
+	if err != nil {
+		return Position{}, err
+	}
+	return p, nil
+}
+
 // copyTo makes in dst the layout of a store with the log of st, the checkpoint if it pairs with it, and the files of
 // the objects of st, and syncs every file and directory.
 func (db *DB) copyTo(ctx context.Context, dst vfs.FS, st *state) error {

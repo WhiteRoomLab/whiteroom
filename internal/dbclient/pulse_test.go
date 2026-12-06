@@ -287,28 +287,4 @@ func TestPulsedReplies(t *testing.T) {
 			t.Errorf("the writer connected %d times, want 1", got)
 		}
 	})
-
-	t.Run("a Backup of the daemon whose position takes a while", func(t *testing.T) {
-		s := newSlowStore(t, dbclient.Options{Stall: stallKeep})
-		var seq uint64
-		must(t, s.r.View(bg, func(tx *dbclient.Tx) error {
-			seq = tx.Seq()
-			return nil
-		}))
-		s.ctl.delay.Store(int64(slowRead / 2))
-		pulses := s.pulses.Load()
-		dst := simfs.New("copy")
-		b, err := s.r.Backup(bg, dst)
-		s.ctl.delay.Store(0)
-		must(t, err)
-		if got := s.pulses.Load() - pulses; got < 3 {
-			t.Errorf("the daemon wrote %d pulses before the position, want some", got)
-		}
-		if b.Seq != seq || len(b.Heads) != 0 {
-			t.Errorf("the backup is at %d with %d heads, want the store's %d and none", b.Seq, len(b.Heads), seq)
-		}
-		if entries, err := dst.ReadDir("logdb"); err != nil || len(entries) == 0 {
-			t.Errorf("the copy has %d entries in logdb (%v), want the files of the engine", len(entries), err)
-		}
-	})
 }
