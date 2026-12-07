@@ -47,5 +47,10 @@
     "marks": {},
     "imageSizes": {}
   },
-  "mailTags": {}
+  "mailTags": {},
+  "menus": {
+    "main-menu": {
+      "locations": []
+    }
+  }
 }

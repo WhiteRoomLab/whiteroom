@@ -18,10 +18,10 @@ import (
 // entriesOut holds the golden files of TestEntriesSample, which go test -update writes: settings.json and propose.txt, the
 // settings that the proposal gives for entries.xml and its report; and what the import makes of the corrected settings,
 // which is site/settings.json, site/schema.yaml, terms/<ID>.json, authors/<ID>.json, forms/<ID>.json, media/<ID>.json,
-// entries/<ID>.json, revisions/<ID>.json and import.txt, the report of the import.
+// entries/<ID>.json, revisions/<ID>.json, menus/<ID>.json and import.txt, the report of the import.
 const entriesOut = "testdata/out-entries"
 
-// What becomes of each item of entries.xml that is not an attachment, as the WXR and the rules say (the numbers are the
+// What becomes of each item of entries.xml that is not an attachment, a form or an item of a menu, as the WXR and the rules say (the numbers are the
 // wp:post_id). The test does not take them from what the import made: an item that became a draft by mistake would then
 // be missing from both sides.
 var (
@@ -100,8 +100,9 @@ func entriesSampleProposal(t *testing.T, defs *content.Site) (settings *Settings
 // correctEntriesSettings makes the changes that the person who imports makes in the file that the proposal wrote, which
 // the proposal could not know: the time zone, and the page of the posts, which is page 11 of the WXR; the names of the page
 // templates in the theme of the site, of which the person leaves one out, for the import to name it as it does by default,
-// and gives none to another; the field of the schema file that a custom field is the value of; and the address of the special
-// mail tag of the recipient of the form, which the WXR does not have.
+// and gives none to another; the field of the schema file that a custom field is the value of; the address of the special
+// mail tag of the recipient of the form, which the WXR does not have; and the places of the two menus, which the WXR does not
+// have either.
 func correctEntriesSettings(t *testing.T, s *Settings) {
 	t.Helper()
 	fields := s.Fields["works"]
@@ -117,6 +118,12 @@ func correctEntriesSettings(t *testing.T, s *Settings) {
 		t.Fatalf("the proposal has the mail tags %v, want only _site_admin_email with no address", s.MailTags)
 	}
 	s.MailTags["_site_admin_email"] = "admin@example.jp"
+	want := map[string]MenuSettings{"main-menu": {Locations: []string{}}, "footer-menu": {Locations: []string{}}}
+	if !reflect.DeepEqual(s.Menus, want) {
+		t.Fatalf("the proposal has the menus %v, want %v: both with no location", s.Menus, want)
+	}
+	s.Menus["main-menu"] = MenuSettings{Locations: []string{"header"}}
+	s.Menus["footer-menu"] = MenuSettings{Locations: []string{"footer"}}
 	s.Site.TimeZone = "Asia/Tokyo"
 	s.Site.PostsPage = 11
 	s.PageTemplates["templates/wide.php"] = "full-width"
@@ -130,6 +137,7 @@ type entriesRun struct {
 	imp    *Import
 	docs   []*EntryDoc
 	forms  []content.Form
+	menus  []content.Menu
 	golden map[string]string
 	loaded *content.Site // the site read back from its documents, as the build reads it
 }
@@ -205,6 +213,19 @@ func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *ent
 		r.document(t, "entries/"+d.Entry.ID+".json", d.Entry.MarshalJSON)
 		r.document(t, "revisions/"+d.RevisionID+".json", d.Revision.MarshalJSON)
 	}
+	// The menus link to the entries, which Entries has decided.
+	menus, err := imp.Menus(site, settings)
+	if err != nil {
+		t.Fatalf("Menus = %v", err)
+	}
+	r.menus = menus
+	for _, m := range menus {
+		r.document(t, "menus/"+m.ID+".json", m.MarshalJSON)
+		var back content.Menu
+		if err := back.UnmarshalJSON([]byte(r.golden["menus/"+m.ID+".json"])); err != nil || !reflect.DeepEqual(back, m) {
+			t.Errorf("menu %s reads back as %+v, %v, want %+v", m.ID, back, err, m)
+		}
+	}
 	r.golden["import.txt"] = reportText(t, imp.Report)
 
 	// The site settings are written after the entries, which can leave the front page and the posts page out of them.
@@ -245,7 +266,7 @@ func checkEntriesStatuses(t *testing.T, r *entriesRun) {
 		it := &r.imp.WXR.Items[i]
 		_, imported := want[it.ID]
 		gone := slices.Contains(entriesNotImported, it.ID)
-		if it.Type != "attachment" && it.Type != formType && imported == gone {
+		if it.Type != "attachment" && it.Type != formType && it.Type != menuItemType && imported == gone {
 			t.Errorf("the item %d (%s) is in the lists of the imported items: %t, of the others: %t, want one of them", it.ID, it.Type, imported, gone)
 		}
 	}
@@ -339,6 +360,46 @@ func checkSampleForms(t *testing.T, r *entriesRun) {
 	if !strings.Contains(r.golden["revisions/"+page.RevisionID+".json"], f.ID) {
 		t.Errorf("the revision of the item 12 does not refer to the form %s", f.ID)
 	}
+}
+
+// checkSampleMenus checks the menus of entries.xml: the main menu, which has the place header, has the items that the WXR and
+// the rules say, which link to the entries and the terms that were imported, and the footer menu has two. outline writes each
+// item as in the tests of Menus.
+func checkSampleMenus(t *testing.T, r *entriesRun) {
+	t.Helper()
+	if len(r.menus) != 2 {
+		t.Fatalf("Menus gave %d menus, want 2", len(r.menus))
+	}
+	run := &menuRun{imp: r.imp, site: r.loaded, names: make(map[string]string)}
+	for _, post := range []int64{10, 12, 13, 15, 17, 101} {
+		if _, id, ok := r.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: post}); ok {
+			run.names[id] = fmt.Sprintf("entry %d", post)
+		}
+	}
+	if _, id, ok := r.imp.IDs.Lookup(TermObject(r.imp.WXR.Term("category", 5))); ok {
+		run.names[id] = "term 5"
+	}
+	main, footer := r.menus[0], r.menus[1]
+	if main.Title != "メインメニュー" || main.Location != "header" || footer.Title != "フッターメニュー" || footer.Location != "footer" ||
+		main.Language != "ja" || footer.Language != "ja" {
+		t.Errorf("the menus are %q at %q and %q at %q", main.Title, main.Location, footer.Title, footer.Location)
+	}
+	sameStrings(t, "the items of the main menu", run.outline(main.Items), []string{
+		`"会社案内" -> entry 12`,
+		`  "" -> entry 13`,
+		`"お知らせ&ニュース" -> entry 101`,
+		`"コラム" -> term 5`,
+		`"概要" -> entry 13`,
+		`"外部サイト" -> https://www.example.org/ [new tab]`,
+		`"電話" -> tel:+81-3-1234-5678`,
+		`"サービス" (heading)`,
+		`  "サービス一覧" -> entry 15`,
+		`"準備中" -> entry 17`,
+	})
+	sameStrings(t, "the items of the footer menu", run.outline(footer.Items), []string{
+		`"トップ" -> entry 10`,
+		`"最新の記事" -> entry 101`,
+	})
 }
 
 // checkEntriesSecrets checks that none of the output has a password or an email address of the WXR, which the WXR has.
@@ -444,6 +505,7 @@ func TestEntriesSample(t *testing.T) {
 	checkCategoryRules(t, r)
 	checkEntriesSecrets(t, r.imp, golden)
 	checkSampleForms(t, r)
+	checkSampleMenus(t, r)
 	counts := checkSampleEntries(t, r.imp, r.loaded, r.docs, entriesExceptions)
 	if counts.paths != entriesPaths || counts.protected != entriesProtected {
 		t.Errorf("%d paths were compared and %d items are private or have a password, want %d and %d", counts.paths, counts.protected, entriesPaths, entriesProtected)

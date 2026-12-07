@@ -30,8 +30,8 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata/ou
 
 // sampleOut holds the golden files of TestImportSample, which go test -update writes: settings.json and propose.txt, the
 // settings that the proposal gives and its report; and what the import makes of them, which is site/settings.json,
-// site/schema.yaml, terms/<ID>.json, authors/<ID>.json, media/<ID>.json, entries/<ID>.json, revisions/<ID>.json and
-// import.txt, the report of the import.
+// site/schema.yaml, terms/<ID>.json, authors/<ID>.json, media/<ID>.json, entries/<ID>.json, revisions/<ID>.json,
+// menus/<ID>.json and import.txt, the report of the import.
 const sampleOut = "testdata/out"
 
 func readTestdata(t *testing.T, name string) []byte {
@@ -201,6 +201,31 @@ func TestImportSample(t *testing.T) {
 			t.Fatal(err)
 		}
 		golden["forms/"+f.ID+".json"] = string(b) + "\n"
+	}
+	// The menus link to the entries, which Entries has decided; the proposal gives them no location.
+	menus, err := imp.Menus(site, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range menus {
+		b, err := m.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden["menus/"+m.ID+".json"] = string(b) + "\n"
+		var back content.Menu
+		if err := back.UnmarshalJSON(b); err != nil || !reflect.DeepEqual(back, m) {
+			t.Errorf("menu %s reads back as %+v, %v, want %+v", m.ID, back, err, m)
+		}
+		if err := m.Validate(site, imp.Ref); err != nil {
+			t.Errorf("menu %s: Validate: %v", m.ID, err)
+		}
+	}
+	// The one menu of the sample has one item, which links to the page 32.
+	if len(menus) != 1 || menus[0].Location != "" || len(menus[0].Items) != 1 {
+		t.Errorf("Menus gave %+v, want one menu with no location and one item", menus)
+	} else if _, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 32}); !ok || menus[0].Items[0].Entry != id {
+		t.Errorf("the item of the menu is %+v, want a link to the entry %q of the page 32", menus[0].Items[0], id)
 	}
 	golden["import.txt"] = reportText(t, imp.Report)
 
@@ -472,6 +497,7 @@ func TestImportWithoutREST(t *testing.T) {
 		Fields:        map[string]map[string]string{},
 		Blocks:        emptyBlockSettings(),
 		MailTags:      map[string]string{},
+		Menus:         map[string]MenuSettings{"main-menu": {Locations: []string{}}},
 	}
 	if !reflect.DeepEqual(*proposed, want) {
 		t.Errorf("ProposeSettings = %+v, want %+v", *proposed, want)

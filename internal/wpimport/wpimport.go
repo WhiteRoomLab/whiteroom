@@ -10,11 +10,12 @@
 // then decides which items are entries and what state each has, makes the revision of each, calling Body for its content
 // to get its blocks, and gives the entries to a function one at a time, in the order of the WXR, without holding the
 // content after that; it finds the IDs of the others with the Table's Lookup and Ref, drops from the Table what it
-// cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry; the
-// writing puts the entities into the site directory. MediaURLs, called after Media, gives the addresses that the files
+// cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry; Menus
+// then makes the menus, whose items link to the entries and the terms that were imported, with the places that Settings
+// gives them; the writing puts the entities into the site directory. MediaURLs, called after Media, gives the addresses that the files
 // of the media had in the old site, for the redirects. Only reading, the settings, the IDs, the report of what was not
 // imported, Import (the state of an import), the conversion of the terms, of the authors, of the site settings, of the
-// media (with the Downloader that reads from the old site), of the forms and of the entries, the conversion of the content of the block
+// media (with the Downloader that reads from the old site), of the forms, of the entries and of the menus, the conversion of the content of the block
 // editor and of the classic editor into blocks (Body), and the guess of the permalinks are here so far.
 package wpimport
 

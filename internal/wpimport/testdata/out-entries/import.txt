@@ -44,3 +44,6 @@ entries.xml:1406:3: skipped: item 401 (wpcf7_contact_form "お問い合わせ") 
 entries.xml:1410:3: skipped: item 401 (wpcf7_contact_form "お問い合わせ") postmeta "_additional_settings": the additional settings subscribers_only are not imported; whiteroom has no such settings
 entries.xml:1424:2: skipped: item 402 (wpcf7_contact_form "使わないフォーム"): the form is not imported: it has no field that whiteroom can import
 entries.xml:1447:3: skipped: item 402 (wpcf7_contact_form "使わないフォーム") postmeta "_form": the tags and options of the template are not imported: url site-address, number quantity (min); whiteroom has no such settings
+entries.xml:1472:2: skipped: item 501 (nav_menu_item "会社案内"): the attributes of the menu item are not imported: CSS classes "menu-wide", XFN "me"; whiteroom menu items have none -> menus/mnu_00000000004B6EN38HEH0X7ETA.json#/items/0
+entries.xml:1736:3: skipped: item 505 (nav_menu_item) postmeta "_menu_item_object": the menu item is not imported: the post type works has no list: its archive is not set in the schema file
+entries.xml:2074:3: skipped: item 511 (nav_menu_item "削除した記事") postmeta "_menu_item_object_id": the menu item is not imported: it links to the item 119, which is not imported as an entry

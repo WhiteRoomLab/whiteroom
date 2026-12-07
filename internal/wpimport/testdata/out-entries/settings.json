@@ -83,5 +83,13 @@
   },
   "mailTags": {
     "_site_admin_email": ""
+  },
+  "menus": {
+    "footer-menu": {
+      "locations": []
+    },
+    "main-menu": {
+      "locations": []
+    }
   }
 }

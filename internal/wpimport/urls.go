@@ -194,6 +194,46 @@ func (x *urlIndex) lookup(u *url.URL) (id int64, sitePath string, same bool) {
 	return id, sitePath, true
 }
 
+// linkDest is where an address in the HTML of the old site goes (6.10.5, "Links").
+type linkDest struct {
+	// kind is content.RefEntry or content.RefMedia if the address is that of a page or a file that was imported, and "" if
+	// it is not.
+	kind     content.RefKind
+	id       string // of the entry or the medium
+	href     string // the address that the link keeps if kind is "", and else the path of the address in the old site
+	fragment string // of the address, unescaped, with an entry
+}
+
+// linkDest finds where abs goes, the address that ref, which is href parsed, has in the HTML, resolved against its base: an
+// entry or a medium that was imported, else the path in the site if it is an address of the old site, else the address as it
+// is. Whether the address is acceptable as a link is for the caller to check.
+func (imp *Import) linkDest(href string, ref, abs *url.URL) linkDest {
+	id, sitePath, same := imp.urlIndex().lookup(abs)
+	if !same {
+		made := href
+		if ref.Scheme == "" {
+			made = abs.String()
+		}
+		return linkDest{href: made}
+	}
+	// A page of the old site that is not imported, or one that is not a post, such as the list of a term, keeps its path.
+	h := sitePath
+	if abs.RawQuery != "" {
+		h += "?" + abs.RawQuery
+	}
+	if f := abs.EscapedFragment(); f != "" {
+		h += "#" + f
+	}
+	if id >= 1 {
+		if kind, to, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: id}); ok && (kind == content.RefEntry || kind == content.RefMedia) {
+			if _, ok := imp.Ref(kind, to); ok {
+				return linkDest{kind: kind, id: to, href: h, fragment: abs.Fragment}
+			}
+		}
+	}
+	return linkDest{href: h}
+}
+
 // collapseSlashes makes each run of slashes in p one, as the servers read a path.
 func collapseSlashes(p string) string {
 	if !strings.Contains(p, "//") {

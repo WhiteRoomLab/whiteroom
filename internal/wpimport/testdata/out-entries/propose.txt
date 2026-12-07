@@ -12,6 +12,7 @@ entries.xml:13:1: review: channel: the REST API did not give the links of the ta
 entries.xml:13:1: review: channel: the REST API did not give the time zone; enter site.timeZone -> site/settings.json#/timeZone
 entries.xml:13:1: review: channel: the REST API did not tell whether the post type staff had an archive; set its archive if it had one -> site/schema.yaml#/types/staff/archive
 entries.xml:13:1: review: channel: the REST API did not tell whether the post type works had an archive; set its archive if it had one -> site/schema.yaml#/types/works/archive
+entries.xml:13:1: review: channel: the WXR has 2 menus: "main-menu" (13 items), "footer-menu" (2 items); the theme of WordPress keeps the places where they are shown, which the WXR does not have; menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere
 entries.xml:13:1: review: channel: the front page is page 10, whose link is the home page; set site.postsPage if the site had a page of posts -> site/settings.json#/frontPage
 entries.xml:13:1: review: channel: the items have the SEO settings of Yoast SEO (7 items); seo.plugin is "yoast": its titles, descriptions, canonical URLs, noindex and images for sharing are imported; the defaults of the plugin for the site and for each post type are options of WordPress, which the WXR does not have
 entries.xml:13:1: review: channel: the items of the post type post have 1 custom field: "subtitle" (1 item); fields.post maps it to a field of post in the schema file

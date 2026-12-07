@@ -861,7 +861,8 @@ func TestSettingsWriteJSON(t *testing.T) {
     "marks": {},
     "imageSizes": {}
   },
-  "mailTags": {}
+  "mailTags": {},
+  "menus": {}
 }
 `
 	if b.String() != empty {
@@ -897,6 +898,9 @@ func TestSettingsWriteJSON(t *testing.T) {
 			ImageSizes: map[string]string{"large": "wide", "medium_large": ""},
 		},
 		MailTags: map[string]string{"_site_admin_email": "admin@example.jp", "_post_author_email": ""},
+		Menus: map[string]MenuSettings{
+			"main-menu": {Locations: []string{"header", "footer"}}, "a~b/c": {Locations: []string{}}, "メニュー": {Locations: []string{"side"}},
+		},
 	}
 	b.Reset()
 	if err := full.WriteJSON(&b); err != nil {
@@ -993,6 +997,22 @@ func TestSettingsWriteJSON(t *testing.T) {
   "mailTags": {
     "_post_author_email": "",
     "_site_admin_email": "admin@example.jp"
+  },
+  "menus": {
+    "a~b/c": {
+      "locations": []
+    },
+    "main-menu": {
+      "locations": [
+        "header",
+        "footer"
+      ]
+    },
+    "メニュー": {
+      "locations": [
+        "side"
+      ]
+    }
   }
 }
 `
@@ -2861,6 +2881,9 @@ func FuzzReadSettings(f *testing.F) {
 	f.Add([]byte(`{"mailTags":{"_a":1,"_a":null,"_b":"x"}}`))
 	f.Add([]byte(`{"mailTags":[]}`))
 	f.Add([]byte(`{"mailTags":null}`))
+	f.Add([]byte(`{"menus":{"main-menu":{"locations":["header","footer"]},"a~b/c":{"locations":[]},"x":{}}}`))
+	f.Add([]byte(`{"menus":{"main-menu":{"locations":["a b",1,null,"header","header"]},"m":null,"m":{"locations":{}}}}`))
+	f.Add([]byte(`{"menus":[]}`))
 
 	// Each input gets an import of the sample site, in which the front page, the page of the posts, the logo and the icon
 	// are converted.

@@ -847,45 +847,24 @@ func (c *bodyConv) linkTo(href string, at noteAt) (*content.Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, sitePath, same := c.imp.urlIndex().lookup(abs)
-	if !same {
-		made := href
-		if ref.Scheme == "" {
-			made = abs.String()
-		}
-		return c.externalLink(made, href, at), nil
-	}
-	if id >= 1 {
-		if kind, to, ok := c.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: id}); ok {
-			if _, ok := c.imp.Ref(kind, to); ok {
-				switch kind {
-				case content.RefEntry:
-					l := &content.Link{Entry: to}
-					if abs.Fragment != "" {
-						if err := content.CheckName(abs.Fragment); err != nil {
-							c.note(at, Skipped, "the anchor %q of the link is removed: %s", abs.Fragment, err)
-						} else {
-							l.Anchor = abs.Fragment
-						}
-					}
-					return l, nil
-				case content.RefMedia:
-					return &content.Link{Media: to}, nil
-				case content.RefForm, content.RefTerm, content.RefAuthor, content.RefMenu, content.RefRedirect, content.RefRevision,
-					content.RefTranslationGroup, content.RefUser:
-				}
+	d := c.imp.linkDest(href, ref, abs)
+	switch d.kind {
+	case content.RefEntry:
+		l := &content.Link{Entry: d.id}
+		if d.fragment != "" {
+			if err := content.CheckName(d.fragment); err != nil {
+				c.note(at, Skipped, "the anchor %q of the link is removed: %s", d.fragment, err)
+			} else {
+				l.Anchor = d.fragment
 			}
 		}
+		return l, nil
+	case content.RefMedia:
+		return &content.Link{Media: d.id}, nil
+	case content.RefForm, content.RefTerm, content.RefAuthor, content.RefMenu, content.RefRedirect, content.RefRevision,
+		content.RefTranslationGroup, content.RefUser:
 	}
-	// A page of the old site that is not imported, or one that is not a post, such as the list of a term.
-	h := sitePath
-	if abs.RawQuery != "" {
-		h += "?" + abs.RawQuery
-	}
-	if f := abs.EscapedFragment(); f != "" {
-		h += "#" + f
-	}
-	return c.externalLink(h, href, at), nil
+	return c.externalLink(d.href, href, at), nil
 }
 
 // baseURL returns the address that the relative addresses in the body are from: the link of the item, or else the home of
