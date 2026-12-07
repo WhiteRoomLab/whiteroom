@@ -1,0 +1,1555 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- A sample in the shape of a WordPress 6.8 export of a site with three languages, written by hand for the tests of the -->
+<!-- languages and the translations in internal/wpimport: the default language has no language code in its URLs, the others have it. -->
+<!-- generator="WordPress/6.8.3" created="2026-11-01 00:00" -->
+<rss version="2.0"
+	xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:wp="http://wordpress.org/export/1.2/"
+>
+
+<channel>
+	<title>サンプルサイト</title>
+	<link>https://example.com</link>
+	<description>多言語の見本</description>
+	<pubDate>Sun, 01 Nov 2026 00:00:00 +0000</pubDate>
+	<language>en-US</language>
+	<wp:wxr_version>1.2</wp:wxr_version>
+	<wp:base_site_url>https://example.com</wp:base_site_url>
+	<wp:base_blog_url>https://example.com</wp:base_blog_url>
+
+	<wp:author><wp:author_id>2</wp:author_id><wp:author_login><![CDATA[admin]]></wp:author_login><wp:author_email><![CDATA[admin@example.com]]></wp:author_email><wp:author_display_name><![CDATA[管理者]]></wp:author_display_name><wp:author_first_name><![CDATA[]]></wp:author_first_name><wp:author_last_name><![CDATA[]]></wp:author_last_name></wp:author>
+	<wp:author><wp:author_id>3</wp:author_id><wp:author_login><![CDATA[editor]]></wp:author_login><wp:author_email><![CDATA[editor@example.com]]></wp:author_email><wp:author_display_name><![CDATA[編集者]]></wp:author_display_name><wp:author_first_name><![CDATA[]]></wp:author_first_name><wp:author_last_name><![CDATA[]]></wp:author_last_name></wp:author>
+
+	<wp:category>
+		<wp:term_id>10</wp:term_id>
+		<wp:category_nicename><![CDATA[news]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[]]></wp:category_parent>
+		<wp:cat_name><![CDATA[お知らせ]]></wp:cat_name>
+	</wp:category>
+	<wp:category>
+		<wp:term_id>11</wp:term_id>
+		<wp:category_nicename><![CDATA[news-en]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[]]></wp:category_parent>
+		<wp:cat_name><![CDATA[News]]></wp:cat_name>
+	</wp:category>
+	<wp:category>
+		<wp:term_id>12</wp:term_id>
+		<wp:category_nicename><![CDATA[noticias]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[]]></wp:category_parent>
+		<wp:cat_name><![CDATA[Notícias]]></wp:cat_name>
+	</wp:category>
+	<wp:category>
+		<wp:term_id>13</wp:term_id>
+		<wp:category_nicename><![CDATA[columns]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[]]></wp:category_parent>
+		<wp:cat_name><![CDATA[コラム]]></wp:cat_name>
+	</wp:category>
+	<wp:category>
+		<wp:term_id>14</wp:term_id>
+		<wp:category_nicename><![CDATA[columns-en]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[]]></wp:category_parent>
+		<wp:cat_name><![CDATA[Columns]]></wp:cat_name>
+	</wp:category>
+	<wp:category>
+		<wp:term_id>15</wp:term_id>
+		<wp:category_nicename><![CDATA[memo]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[]]></wp:category_parent>
+		<wp:cat_name><![CDATA[メモ]]></wp:cat_name>
+	</wp:category>
+	<wp:category>
+		<wp:term_id>16</wp:term_id>
+		<wp:category_nicename><![CDATA[sub-news-en]]></wp:category_nicename>
+		<wp:category_parent><![CDATA[news]]></wp:category_parent>
+		<wp:cat_name><![CDATA[Sub news]]></wp:cat_name>
+	</wp:category>
+	<wp:tag>
+		<wp:term_id>20</wp:term_id>
+		<wp:tag_slug><![CDATA[diary]]></wp:tag_slug>
+		<wp:tag_name><![CDATA[日記]]></wp:tag_name>
+	</wp:tag>
+	<wp:tag>
+		<wp:term_id>21</wp:term_id>
+		<wp:tag_slug><![CDATA[diary-en]]></wp:tag_slug>
+		<wp:tag_name><![CDATA[Diary]]></wp:tag_name>
+	</wp:tag>
+	<wp:tag>
+		<wp:term_id>22</wp:term_id>
+		<wp:tag_slug><![CDATA[solo]]></wp:tag_slug>
+		<wp:tag_name><![CDATA[ひとつだけ]]></wp:tag_name>
+	</wp:tag>
+	<wp:tag>
+		<wp:term_id>23</wp:term_id>
+		<wp:tag_slug><![CDATA[note]]></wp:tag_slug>
+		<wp:tag_name><![CDATA[ノート]]></wp:tag_name>
+	</wp:tag>
+	<wp:tag>
+		<wp:term_id>24</wp:term_id>
+		<wp:tag_slug><![CDATA[plain]]></wp:tag_slug>
+		<wp:tag_name><![CDATA[言語なし]]></wp:tag_name>
+	</wp:tag>
+	<wp:term>
+		<wp:term_id>2</wp:term_id>
+		<wp:term_taxonomy><![CDATA[language]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[ja]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[日本語]]></wp:term_name>
+		<wp:term_description><![CDATA[a:3:{s:6:"locale";s:2:"ja";s:3:"rtl";i:0;s:9:"flag_code";s:2:"jp";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>3</wp:term_id>
+		<wp:term_taxonomy><![CDATA[language]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[en]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[English]]></wp:term_name>
+		<wp:term_description><![CDATA[a:3:{s:6:"locale";s:5:"en_US";s:3:"rtl";i:0;s:9:"flag_code";s:2:"us";}]]></wp:term_description>
+		<wp:termmeta>
+			<wp:meta_key><![CDATA[_pll_strings_translations]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:2:{i:0;a:2:{i:0;s:21:"サンプルサイト";i:1;s:11:"Sample Site";}i:1;a:2:{i:0;s:18:"多言語の見本";i:1;s:21:"A multilingual sample";}}]]></wp:meta_value>
+		</wp:termmeta>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>4</wp:term_id>
+		<wp:term_taxonomy><![CDATA[language]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pt]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[Português]]></wp:term_name>
+		<wp:term_description><![CDATA[a:3:{s:6:"locale";s:5:"pt_BR";s:3:"rtl";i:0;s:9:"flag_code";s:2:"br";}]]></wp:term_description>
+		<wp:termmeta>
+			<wp:meta_key><![CDATA[_pll_strings_translations]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:2:{i:0;a:2:{i:0;s:21:"サンプルサイト";i:1;s:0:"";}i:1;a:2:{i:0;s:5:"Other";i:1;s:5:"Outro";}}]]></wp:meta_value>
+		</wp:termmeta>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>200</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a0d2f4]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a0d2f4]]></wp:term_name>
+		<wp:term_description><![CDATA[a:3:{s:2:"ja";s:2:"10";s:2:"en";i:11;s:2:"pt";s:2:"12";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>201</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a1a7c5]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a1a7c5]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:13;s:2:"en";s:2:"14";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>202</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a2b8d6]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a2b8d6]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:15;s:2:"en";s:2:"16";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>203</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a3c9e7]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a3c9e7]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";s:2:"18";s:2:"en";i:19;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>204</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a4daf8]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a4daf8]]></wp:term_name>
+		<wp:term_description><![CDATA[a:4:{s:2:"ja";i:101;s:2:"en";s:3:"102";s:2:"pt";i:103;s:4:"sync";a:0:{}}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>205</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a5eb09]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a5eb09]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:111;s:2:"en";s:3:"112";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>206</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a6fc1a]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a6fc1a]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:131;s:2:"en";i:133;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>207</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a70d2b]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a70d2b]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:141;s:2:"en";i:999;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>208</wp:term_id>
+		<wp:term_taxonomy><![CDATA[post_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a81e3c]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a81e3c]]></wp:term_name>
+		<wp:term_description><![CDATA[a:3:{s:2:"ja";i:301;s:2:"en";s:3:"302";s:2:"pt";i:303;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>5</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_language]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_ja]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[日本語]]></wp:term_name>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>6</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_language]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_en]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[English]]></wp:term_name>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>7</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_language]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_pt]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[Português]]></wp:term_name>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>100</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9a92f4d]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9a92f4d]]></wp:term_name>
+		<wp:term_description><![CDATA[a:3:{s:2:"ja";s:2:"10";s:2:"en";i:11;s:2:"pt";s:2:"12";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>101</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9aa305e]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9aa305e]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:13;s:2:"en";s:2:"14";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>102</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9ab416f]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9ab416f]]></wp:term_name>
+		<wp:term_description><![CDATA[a:1:{s:2:"ja";i:15;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>103</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9ac5270]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9ac5270]]></wp:term_name>
+		<wp:term_description><![CDATA[a:1:{s:2:"en";s:2:"16";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>104</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9ad6381]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9ad6381]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";s:2:"20";s:2:"en";i:21;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>105</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9ae7492]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9ae7492]]></wp:term_name>
+		<wp:term_description><![CDATA[a:1:{s:2:"ja";s:2:"22";}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>106</wp:term_id>
+		<wp:term_taxonomy><![CDATA[term_translations]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[pll_6b1e3c9af85a3]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[pll_6b1e3c9af85a3]]></wp:term_name>
+		<wp:term_description><![CDATA[a:2:{s:2:"ja";i:23;s:2:"en";i:99;}]]></wp:term_description>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>30</wp:term_id>
+		<wp:term_taxonomy><![CDATA[nav_menu]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[menu-ja]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[メインメニュー]]></wp:term_name>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>31</wp:term_id>
+		<wp:term_taxonomy><![CDATA[nav_menu]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[menu-en]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[Main menu]]></wp:term_name>
+	</wp:term>
+	<generator>https://wordpress.org/?v=6.8.3</generator>
+
+	<item>
+		<title><![CDATA[オフィス]]></title>
+		<link>https://example.com/office/</link>
+		<pubDate>Wed, 30 Sep 2026 23:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=301</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[本社のオフィスです。]]></excerpt:encoded>
+		<wp:post_id>301</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-01 08:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-09-30 23:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-01 08:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-09-30 23:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[office]]></wp:post_name>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:attachment_url><![CDATA[https://example.com/wp-content/uploads/2026/10/office.png]]></wp:attachment_url>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a81e3c"><![CDATA[pll_6b1e3c9a81e3c]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_attached_file]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026/10/office.png]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_attachment_image_alt]]></wp:meta_key>
+			<wp:meta_value><![CDATA[オフィスの外観]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[Office]]></title>
+		<link>https://example.com/en/office-2/</link>
+		<pubDate>Wed, 30 Sep 2026 23:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=302</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[The head office.]]></excerpt:encoded>
+		<wp:post_id>302</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-01 08:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-09-30 23:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-01 08:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-09-30 23:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[office-2]]></wp:post_name>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:attachment_url><![CDATA[https://example.com/wp-content/uploads/2026/10/office.png]]></wp:attachment_url>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a81e3c"><![CDATA[pll_6b1e3c9a81e3c]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_attached_file]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026/10/office.png]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_attachment_image_alt]]></wp:meta_key>
+			<wp:meta_value><![CDATA[The office building]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[Escritório]]></title>
+		<link>https://example.com/pt/office-3/</link>
+		<pubDate>Wed, 30 Sep 2026 23:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=303</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>303</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-01 08:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-09-30 23:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-01 08:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-09-30 23:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[office-3]]></wp:post_name>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:attachment_url><![CDATA[https://example.com/wp-content/uploads/2026/10/office.png]]></wp:attachment_url>
+		<category domain="language" nicename="pt"><![CDATA[Português]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a81e3c"><![CDATA[pll_6b1e3c9a81e3c]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_attached_file]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026/10/office.png]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_attachment_image_alt]]></wp:meta_key>
+			<wp:meta_value><![CDATA[O prédio do escritório]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[ホーム]]></title>
+		<link>https://example.com/</link>
+		<pubDate>Fri, 02 Oct 2026 00:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=10</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>多言語のサンプルサイトです。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>10</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[home]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a0d2f4"><![CDATA[pll_6b1e3c9a0d2f4]]></category>
+	</item>
+	<item>
+		<title><![CDATA[Home]]></title>
+		<link>https://example.com/en/</link>
+		<pubDate>Fri, 02 Oct 2026 00:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=11</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>A multilingual sample site.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>11</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[home-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a0d2f4"><![CDATA[pll_6b1e3c9a0d2f4]]></category>
+	</item>
+	<item>
+		<title><![CDATA[Início]]></title>
+		<link>https://example.com/pt/</link>
+		<pubDate>Fri, 02 Oct 2026 00:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=12</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>Um site de exemplo em vários idiomas.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>12</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[home-3]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="pt"><![CDATA[Português]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a0d2f4"><![CDATA[pll_6b1e3c9a0d2f4]]></category>
+	</item>
+	<item>
+		<title><![CDATA[お知らせ]]></title>
+		<link>https://example.com/blog/</link>
+		<pubDate>Fri, 02 Oct 2026 00:10:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=13</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>13</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:10:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:10:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:10:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:10:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[blog]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a1a7c5"><![CDATA[pll_6b1e3c9a1a7c5]]></category>
+	</item>
+	<item>
+		<title><![CDATA[News]]></title>
+		<link>https://example.com/en/blog-2/</link>
+		<pubDate>Fri, 02 Oct 2026 00:10:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=14</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>14</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:10:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:10:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:10:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:10:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[blog-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a1a7c5"><![CDATA[pll_6b1e3c9a1a7c5]]></category>
+	</item>
+	<item>
+		<title><![CDATA[会社案内]]></title>
+		<link>https://example.com/about/</link>
+		<pubDate>Fri, 02 Oct 2026 00:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=15</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>会社の案内です。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>15</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[about]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a2b8d6"><![CDATA[pll_6b1e3c9a2b8d6]]></category>
+	</item>
+	<item>
+		<title><![CDATA[About us]]></title>
+		<link>https://example.com/en/about-2/</link>
+		<pubDate>Fri, 02 Oct 2026 00:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=16</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>About the company.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>16</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[about-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a2b8d6"><![CDATA[pll_6b1e3c9a2b8d6]]></category>
+	</item>
+	<item>
+		<title><![CDATA[会社概要]]></title>
+		<link>https://example.com/about/company/</link>
+		<pubDate>Fri, 02 Oct 2026 00:30:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=18</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>18</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:30:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:30:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:30:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:30:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[company]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>15</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a3c9e7"><![CDATA[pll_6b1e3c9a3c9e7]]></category>
+	</item>
+	<item>
+		<title><![CDATA[Company]]></title>
+		<link>https://example.com/en/about/company-2/</link>
+		<pubDate>Fri, 02 Oct 2026 00:30:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=19</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>19</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:30:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:30:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:30:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:30:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[company-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>15</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a3c9e7"><![CDATA[pll_6b1e3c9a3c9e7]]></category>
+	</item>
+	<item>
+		<title><![CDATA[プライバシーポリシー]]></title>
+		<link>https://example.com/privacy/</link>
+		<pubDate>Fri, 02 Oct 2026 00:40:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=20</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>20</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-02 09:40:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-02 00:40:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-02 09:40:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-02 00:40:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[privacy]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+	</item>
+	<item>
+		<title><![CDATA[ようこそ]]></title>
+		<link>https://example.com/2026/10/welcome/</link>
+		<pubDate>Mon, 05 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=101</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>サイトへようこそ。<a href="https://example.com/about/">会社案内</a></p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>101</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[welcome]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a4daf8"><![CDATA[pll_6b1e3c9a4daf8]]></category>
+		<category domain="category" nicename="news"><![CDATA[お知らせ]]></category>
+		<category domain="post_tag" nicename="diary"><![CDATA[日記]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[301]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[edition]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[Welcome]]></title>
+		<link>https://example.com/en/2026/10/welcome-2/</link>
+		<pubDate>Mon, 05 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=102</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>Welcome to the site. <a href="https://example.com/en/about-2/">About us</a></p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>102</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[welcome-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a4daf8"><![CDATA[pll_6b1e3c9a4daf8]]></category>
+		<category domain="category" nicename="news-en"><![CDATA[News]]></category>
+		<category domain="post_tag" nicename="diary-en"><![CDATA[Diary]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[302]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[edition]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2027]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[Bem-vindo]]></title>
+		<link>https://example.com/pt/2026/10/welcome-3/</link>
+		<pubDate>Mon, 05 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=103</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>Bem-vindo ao site.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>103</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[welcome-3]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="pt"><![CDATA[Português]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a4daf8"><![CDATA[pll_6b1e3c9a4daf8]]></category>
+		<category domain="category" nicename="noticias"><![CDATA[Notícias]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[303]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[edition]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[ご利用案内]]></title>
+		<link>https://example.com/2026/10/guide/</link>
+		<pubDate>Tue, 06 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=111</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>使い方の案内です。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>111</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-06 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-06 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-06 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-06 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[guide]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a5eb09"><![CDATA[pll_6b1e3c9a5eb09]]></category>
+		<category domain="category" nicename="columns"><![CDATA[コラム]]></category>
+	</item>
+	<item>
+		<title><![CDATA[Guide]]></title>
+		<link>https://example.com/en/2026/10/guide-2/</link>
+		<pubDate>Tue, 06 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=112</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>How to use the site.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>112</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-06 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-06 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-06 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-06 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[guide-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a5eb09"><![CDATA[pll_6b1e3c9a5eb09]]></category>
+		<category domain="category" nicename="columns-en"><![CDATA[Columns]]></category>
+	</item>
+	<item>
+		<title><![CDATA[ひとりごと]]></title>
+		<link>https://example.com/2026/10/solo-post/</link>
+		<pubDate>Wed, 07 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=121</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>翻訳のない記事です。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>121</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-07 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-07 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-07 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-07 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[solo-post]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="category" nicename="memo"><![CDATA[メモ]]></category>
+		<category domain="post_tag" nicename="solo"><![CDATA[ひとつだけ]]></category>
+	</item>
+	<item>
+		<title><![CDATA[Só em português]]></title>
+		<link>https://example.com/pt/2026/10/so-em-pt/</link>
+		<pubDate>Wed, 07 Oct 2026 02:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=122</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>Um texto só em português.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>122</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-07 11:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-07 02:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-07 11:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-07 02:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[so-em-pt]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="pt"><![CDATA[Português]]></category>
+		<category domain="category" nicename="news"><![CDATA[お知らせ]]></category>
+		<category domain="category" nicename="noticias"><![CDATA[Notícias]]></category>
+		<category domain="post_tag" nicename="diary"><![CDATA[日記]]></category>
+	</item>
+	<item>
+		<title><![CDATA[重複の記事 A]]></title>
+		<link>https://example.com/2026/10/dup-a/</link>
+		<pubDate>Thu, 08 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=131</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>同じ言語の翻訳が2つあるグループです。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>131</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-08 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-08 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-08 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-08 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[dup-a]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a6fc1a"><![CDATA[pll_6b1e3c9a6fc1a]]></category>
+		<category domain="category" nicename="news"><![CDATA[お知らせ]]></category>
+	</item>
+	<item>
+		<title><![CDATA[重複の記事 B]]></title>
+		<link>https://example.com/2026/10/dup-b/</link>
+		<pubDate>Thu, 08 Oct 2026 02:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=132</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>グループの2つ目の日本語の記事です。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>132</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-08 11:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-08 02:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-08 11:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-08 02:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[dup-b]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a6fc1a"><![CDATA[pll_6b1e3c9a6fc1a]]></category>
+		<category domain="category" nicename="news"><![CDATA[お知らせ]]></category>
+	</item>
+	<item>
+		<title><![CDATA[Duplicate A]]></title>
+		<link>https://example.com/en/2026/10/dup-a-2/</link>
+		<pubDate>Thu, 08 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[editor]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=133</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>The English post of the group.</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>133</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-08 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-08 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-08 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-08 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[dup-a-2]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="en"><![CDATA[English]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a6fc1a"><![CDATA[pll_6b1e3c9a6fc1a]]></category>
+		<category domain="category" nicename="news-en"><![CDATA[News]]></category>
+	</item>
+	<item>
+		<title><![CDATA[翻訳待ち]]></title>
+		<link>https://example.com/2026/10/pending-translation/</link>
+		<pubDate>Fri, 09 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=141</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>英語の翻訳が書き出されなかった記事です。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>141</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-09 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-09 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-09 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-09 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[pending-translation]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="language" nicename="ja"><![CDATA[日本語]]></category>
+		<category domain="post_translations" nicename="pll_6b1e3c9a70d2b"><![CDATA[pll_6b1e3c9a70d2b]]></category>
+		<category domain="category" nicename="news"><![CDATA[お知らせ]]></category>
+		<category domain="post_tag" nicename="note"><![CDATA[ノート]]></category>
+	</item>
+	<item>
+		<title><![CDATA[言語なし]]></title>
+		<link>https://example.com/2026/10/no-language/</link>
+		<pubDate>Sat, 10 Oct 2026 01:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=151</guid>
+		<description></description>
+		<content:encoded><![CDATA[<!-- wp:paragraph -->
+<p>言語を持たない記事です。</p>
+<!-- /wp:paragraph -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>151</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-10 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-10 01:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-10 10:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-10 01:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[no-language]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="category" nicename="columns"><![CDATA[コラム]]></category>
+		<category domain="post_tag" nicename="plain"><![CDATA[言語なし]]></category>
+	</item>
+	<item>
+		<title><![CDATA[お問い合わせ]]></title>
+		<link>https://example.com/?post_type=wpcf7_contact_form&#038;p=401</link>
+		<pubDate>Mon, 05 Oct 2026 03:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=401</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>401</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:00:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:00:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:00:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[contact-form-1]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[wpcf7_contact_form]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_form]]></wp:meta_key>
+			<wp:meta_value><![CDATA[<label>お名前
+[text* your-name]</label>
+
+<label>メールアドレス
+[email* your-email]</label>
+
+<label>お問い合わせ内容
+[textarea* your-message]</label>
+
+[acceptance privacy]<a href="https://example.com/about/">会社案内</a>の個人情報の取り扱いに同意する[/acceptance]
+[submit "送信する"]]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_mail]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:5:{s:7:"subject";s:18:"お問い合わせ";s:6:"sender";s:25:"Site <noreply@example.jp>";s:4:"body";s:17:"From: [your-name]";s:9:"recipient";s:36:"info@example.jp, [_site_admin_email]";s:6:"active";b:1;}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_messages]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:2:{s:12:"mail_sent_ok";s:21:"送信しました。";s:12:"mail_sent_ng";s:33:"送信できませんでした。";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_locale]]></wp:meta_key>
+			<wp:meta_value><![CDATA[ja]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[ホーム]]></title>
+		<link>https://example.com/?p=501</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=501</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>501</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[501]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>1</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-ja">メインメニュー</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[post_type]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[10]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[page]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[会社案内]]></title>
+		<link>https://example.com/?p=502</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=502</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>502</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[502]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>2</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-ja">メインメニュー</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[post_type]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[15]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[page]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[お知らせ]]></title>
+		<link>https://example.com/?p=503</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=503</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>503</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[503]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>3</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-ja">メインメニュー</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[taxonomy]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[10]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[category]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[言語]]></title>
+		<link>https://example.com/?p=504</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=504</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>504</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[504]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>4</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-ja">メインメニュー</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[custom]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[504]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[custom]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[#pll_switcher]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_pll_menu_item]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:5:{s:22:"hide_if_no_translation";i:0;s:12:"hide_current";i:1;s:10:"force_home";i:0;s:10:"show_flags";i:0;s:10:"show_names";i:1;}]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[Home]]></title>
+		<link>https://example.com/?p=511</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=511</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>511</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[511]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>1</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-en">Main menu</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[post_type]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[11]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[page]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[About us]]></title>
+		<link>https://example.com/?p=512</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=512</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>512</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[512]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>2</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-en">Main menu</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[post_type]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[16]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[page]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[News]]></title>
+		<link>https://example.com/?p=513</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=513</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>513</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[513]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>3</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-en">Main menu</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[taxonomy]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[11]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[category]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+	<item>
+		<title><![CDATA[Languages]]></title>
+		<link>https://example.com/?p=514</link>
+		<pubDate>Mon, 05 Oct 2026 03:20:00 +0000</pubDate>
+		<dc:creator><![CDATA[admin]]></dc:creator>
+		<guid isPermaLink="false">https://example.com/?p=514</guid>
+		<description></description>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>514</wp:post_id>
+		<wp:post_date><![CDATA[2026-10-05 12:20:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_date_gmt>
+		<wp:post_modified><![CDATA[2026-10-05 12:20:00]]></wp:post_modified>
+		<wp:post_modified_gmt><![CDATA[2026-10-05 03:20:00]]></wp:post_modified_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:ping_status><![CDATA[closed]]></wp:ping_status>
+		<wp:post_name><![CDATA[514]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>4</wp:menu_order>
+		<wp:post_type><![CDATA[nav_menu_item]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<category domain="nav_menu" nicename="menu-en">Main menu</category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_type]]></wp:meta_key>
+			<wp:meta_value><![CDATA[custom]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_menu_item_parent]]></wp:meta_key>
+			<wp:meta_value><![CDATA[0]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object_id]]></wp:meta_key>
+			<wp:meta_value><![CDATA[514]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_object]]></wp:meta_key>
+			<wp:meta_value><![CDATA[custom]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_target]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_classes]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:1:{i:0;s:0:"";}]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_xfn]]></wp:meta_key>
+			<wp:meta_value><![CDATA[]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_menu_item_url]]></wp:meta_key>
+			<wp:meta_value><![CDATA[#pll_switcher]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_pll_menu_item]]></wp:meta_key>
+			<wp:meta_value><![CDATA[a:5:{s:22:"hide_if_no_translation";i:0;s:12:"hide_current";i:1;s:10:"force_home";i:0;s:10:"show_flags";i:0;s:10:"show_names";i:1;}]]></wp:meta_value>
+		</wp:postmeta>
+	</item>
+
+</channel>
+</rss>

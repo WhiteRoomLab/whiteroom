@@ -1,0 +1,79 @@
+{
+  "site": {
+    "name": "サンプルサイト",
+    "tagline": "多言語の見本",
+    "url": "https://example.com",
+    "language": "ja",
+    "timeZone": "",
+    "postsPerPage": 10,
+    "noindex": false,
+    "frontPage": 10,
+    "postsPage": 0,
+    "logo": 0,
+    "icon": 0,
+    "allowHtml": false,
+    "prefixDefaultLanguage": false
+  },
+  "languages": {
+    "en": {
+      "code": "en",
+      "name": "Sample Site",
+      "tagline": "A multilingual sample"
+    },
+    "ja": {
+      "code": "ja",
+      "name": "",
+      "tagline": ""
+    },
+    "pt": {
+      "code": "pt",
+      "name": "",
+      "tagline": ""
+    }
+  },
+  "urls": {
+    "post": "/{yyyy}/{mm}/{slug}/",
+    "page": "/{path}/",
+    "author": "/author/{slug}/",
+    "taxonomies": {
+      "category": "/category/{path}/",
+      "tag": "/tag/{slug}/"
+    },
+    "types": {}
+  },
+  "defaultCategory": "",
+  "pageTemplates": {},
+  "seo": {
+    "plugin": ""
+  },
+  "fields": {
+    "post": {
+      "edition": "edition"
+    }
+  },
+  "blocks": {
+    "presets": {
+      "color": {},
+      "gradient": {},
+      "fontSize": {},
+      "fontFamily": {},
+      "spacing": {}
+    },
+    "variants": {},
+    "marks": {},
+    "imageSizes": {}
+  },
+  "mailTags": {
+    "_site_admin_email": ""
+  },
+  "menus": {
+    "menu-en": {
+      "language": "en",
+      "locations": []
+    },
+    "menu-ja": {
+      "language": "ja",
+      "locations": []
+    }
+  }
+}

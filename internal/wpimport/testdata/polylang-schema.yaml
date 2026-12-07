@@ -1,0 +1,7 @@
+# The definitions that the developer of the site in polylang.xml writes, for the tests of internal/wpimport.
+# The URL rules are left out: the import guesses them from the old site.
+schemaVersion: 1
+types:
+  post:
+    fields:
+      edition: {type: number, translatable: false}

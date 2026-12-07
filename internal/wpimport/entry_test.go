@@ -186,13 +186,13 @@ func makeEntries(t *testing.T, s *Settings, defs *content.Site, in string) (*Imp
 
 // checkEntries checks what holds for the entries of any WXR: each passes Validate with the records of the import, as
 // one to publish if it is published or scheduled, and reads back from its JSON; the table and the references have exactly
-// the entries that were given, which are in the order of the WXR; the IDs of the revisions and of the translation groups
-// differ; the state has the revision that goes with its status and no other; the password of an item is in none of the
+// the entries that were given, which are in the order of the WXR; the IDs of the revisions differ, and a translation group has one
+// entry of a language; the state has the revision that goes with its status and no other; the password of an item is in none of the
 // output; and each place of the report that names a document is a document that was given.
 func checkEntries(t *testing.T, imp *Import, site *content.Site, docs []*EntryDoc) {
 	t.Helper()
 	given := make(map[int64]*EntryDoc, len(docs))
-	revisions, groups := make(map[string]int64), make(map[string]int64)
+	revisions, groups := make(map[string]int64), make(map[[2]string]int64)
 	entryFiles, revisionFiles := make(map[string]bool), make(map[string]*EntryDoc)
 	var out bytes.Buffer
 	last := -1
@@ -236,10 +236,10 @@ func checkEntries(t *testing.T, imp *Import, site *content.Site, docs []*EntryDo
 			t.Errorf("items %d and %d have the revision %s", other, d.Post, d.RevisionID)
 		}
 		revisions[d.RevisionID] = d.Post
-		if other, ok := groups[e.TranslationGroup]; ok {
-			t.Errorf("items %d and %d have the translation group %s", other, d.Post, e.TranslationGroup)
+		if other, ok := groups[[2]string{e.TranslationGroup, e.Language}]; ok {
+			t.Errorf("items %d and %d have the translation group %s and the language %q (6.7)", other, d.Post, e.TranslationGroup, e.Language)
 		}
-		groups[e.TranslationGroup] = d.Post
+		groups[[2]string{e.TranslationGroup, e.Language}] = d.Post
 		switch e.Status {
 		case content.StatusPublished:
 			if e.PublishedRevision != d.RevisionID || e.ScheduledRevision != "" || e.ScheduledAt != "" {
