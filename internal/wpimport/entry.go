@@ -35,25 +35,43 @@ type EntryDoc struct {
 
 // PlanEntries is the part of the plan (6.10.5) that is for the entries: it gives the ID of an entry to each item of a type
 // that is imported (post, page, and the custom types of defs, the schema file as UnmarshalSchema reads it, or nil) that is
-// not in the trash nor an automatic draft, and records it with the type and the language of the settings s, as AddRef
-// does. It adds nothing to the report. Call it before Site, which finds the front page among the records. Entries reads
-// the type and the language of each entry from the records, so a conversion of other languages (#57) changes this.
+// not in the trash nor an automatic draft, and records it with the type and the language, as AddRef does. The language is the
+// language code of the language of Polylang that the item is in, which the settings s give (Languages), or the language of the
+// settings if it is in none. An item of a language that has no good code in s, or that is over the limit of languages, is not
+// planned: Import.unplanned has it, for Entries to record. It also finds the translation group of Polylang of each item
+// (6.10.5): the items that are planned and are in one group are one translation group of the site. It adds nothing to the
+// report. Call it before Site, which finds the front page among the records. Entries reads the type and the language of each
+// entry from the records.
 func (imp *Import) PlanEntries(s *Settings, defs *content.Site) error {
 	if s == nil {
 		return errors.New("the settings are needed to plan the entries")
 	}
+	imp.unplanned = make(map[int64]string)
+	m := imp.polylang()
+	planned := make(map[int64]struct{})
 	for i := range imp.WXR.Items {
 		it := &imp.WXR.Items[i]
 		name := typeName(it.Type, defs)
 		if name == "" || discardedStatus(it.Status) != "" {
 			continue
 		}
+		language := s.Site.Language
+		if slug := m.ItemLanguage(it); slug != "" {
+			code := s.Languages[slug].Code
+			if m.Dropped(slug) || code == "" || content.CheckLanguage(code) != nil {
+				imp.unplanned[it.ID] = slug
+				continue
+			}
+			language = code
+		}
 		id, err := imp.IDs.Assign(PostObject(it), content.RefEntry)
 		if err != nil {
 			return err
 		}
-		imp.AddRef(content.RefEntry, id, content.Ref{Type: name, Language: s.Site.Language})
+		imp.AddRef(content.RefEntry, id, content.Ref{Type: name, Language: language})
+		planned[it.ID] = struct{}{}
 	}
+	imp.planEntryGroups(planned)
 	return nil
 }
 
@@ -189,11 +207,20 @@ type entryConv struct {
 	// fields is what setFields keeps between the items: the keys of the custom fields of each post type, and the custom fields
 	// that are not imported, which reportFields records.
 	fields fieldState
-	// defaultCat is the default category of the settings, which defaultCategory finds when it is first needed.
-	defaultCat struct {
-		done, ok bool
-		pick     termPick
-	}
+	// defaultCats are the default categories of the settings, by the language code, which defaultCategory finds when each is first
+	// needed.
+	defaultCats map[string]defaultCat
+	// synced is what checkSynced keeps between the entries: the first value of each field that has one in every translation, by
+	// the translation group.
+	synced map[syncKey]syncValue
+}
+
+// defaultCat is the default category of the settings in one language, if there is one.
+type defaultCat struct {
+	pick termPick
+	ok   bool
+	// missing is set if the category is imported in some language, and has no translation in this one.
+	missing bool
 }
 
 // entryItem is an item of the WXR that is being made into an entry.
@@ -208,6 +235,7 @@ type entryItem struct {
 	status      content.Status
 	scheduledAt string
 	slugFirst   bool // WordPress had the slug: importSlug did not change it
+	emptied     bool // tidy took all of the revision out
 }
 
 // discardedItem is an item that is not imported because it is in the trash or an automatic draft.
@@ -231,6 +259,10 @@ func (c *entryConv) collect() (items []*entryItem, discarded []discardedItem, er
 		}
 		if why := discardedStatus(it.Status); why != "" {
 			discarded = append(discarded, discardedItem{it: it, why: why})
+			continue
+		}
+		if slug, ok := c.imp.unplanned[it.ID]; ok {
+			discarded = append(discarded, discardedItem{it: it, why: fmt.Sprintf("its language %s of Polylang is not imported", quotedText(slug))})
 			continue
 		}
 		id, ref, ok := c.planned(it)
@@ -293,7 +325,7 @@ func (c *entryConv) begin(ei *entryItem) bool {
 	}
 	ei.entry.ID = ei.id
 	ei.entry.Number = int(it.ID)
-	ei.entry.TranslationGroup = c.imp.IDs.NewID(content.RefTranslationGroup, PostObject(it).key())
+	ei.entry.TranslationGroup = c.imp.IDs.NewID(content.RefTranslationGroup, c.imp.entryGroupKey(it))
 	ei.entry.Status = content.StatusDraft
 	ei.entry.CreatedAt = createdAt
 	ei.entry.CreatedBy = c.opts.By
@@ -304,6 +336,9 @@ func (c *entryConv) begin(ei *entryItem) bool {
 	}
 	if fromModified {
 		c.entryNote(Changed, ei, "/createdAt", "the post_date %q cannot be read; the entry was created at its post_modified here", it.Date)
+	}
+	if m := c.imp.polylang(); len(m.Languages()) > 0 && m.ItemLanguage(it) == "" {
+		c.tally(groupKey{kind: groupNoLanguage, typ: ei.entry.Type}, it)
 	}
 	return true
 }
@@ -468,6 +503,7 @@ func (c *entryConv) tidy(ei *entryItem) {
 		unit := revisionUnit(first.Path)
 		if taken[unit] || !takeOut(&ei.rev, unit) {
 			ei.rev = content.Revision{}
+			ei.emptied = true
 			c.revisionNote(Skipped, ei, "", "the content of the entry is not imported: %s", first.Error())
 			break
 		}
@@ -632,6 +668,7 @@ func (c *entryConv) emitAll(ctx context.Context, items []*entryItem, emit func(*
 		if err := c.checkRevision(ei, &entry, made); err != nil {
 			return err
 		}
+		c.checkSynced(ei, &entry)
 		c.imp.entrySummaries[entry.ID] = summarize(ei.it.ID, &entry, ei.revID, &ei.rev)
 		if err := emit(&EntryDoc{Post: ei.it.ID, Entry: entry, RevisionID: ei.revID, Revision: ei.rev}); err != nil {
 			return err

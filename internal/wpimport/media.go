@@ -1,11 +1,13 @@
 package wpimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -42,11 +44,19 @@ type mediaJob struct {
 	files      []mediaFile
 	editedFrom string
 	note       *Entry
+	lang       string // the language code of its alt and caption
+	langNote   *Entry
+	into       *mediaJob // the job whose medium this attachment is merged into (mergeTranslations), or nil
+	merged     []Entry   // about the alt and the caption that the medium did not take from this attachment
 	res        mediaResult
 }
 
-// Media makes the media (6.6.2) of the attachments of the WXR in the default language of site, and returns them in the
-// order of their IDs. The file of each is read from the copy of the uploads if it has it, and otherwise from the old site;
+// Media makes the media (6.6.2) of the attachments of the WXR, and returns them in the order of their IDs. The alt and the
+// caption of an attachment are in its language of Polylang, or else in the default language of site. The attachments of one
+// translation group of Polylang (a site that translates its media) that are the same file are one medium: it is the one of the
+// attachment with the lowest wp:post_id that is imported, it has the alt and the caption of each of them, and the others
+// are aliases of it in the table (Table.Alias), so what refers to them finds it. The files of the others in the group are
+// media of their own. The file of each is read from the copy of the uploads if it has it, and otherwise from the old site;
 // the original image of a scaled or rotated image is the one that is read (attachmentFiles), and the original is written
 // to opts.Files under the name of its hash. Up to opts.Workers attachments are converted at once, and the table, the
 // references and the report are changed in the order of the WXR, so the result does not depend on that number.
@@ -90,6 +100,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 	}
 
 	var attachments, todo []*mediaJob
+	langs := make(map[*wxr.Item]string)
 	for i := range imp.WXR.Items {
 		it := &imp.WXR.Items[i]
 		if it.Type != "attachment" {
@@ -106,6 +117,8 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 		}
 		j.id = id
 		j.files, j.editedFrom, j.note = imp.attachmentFiles(it)
+		j.lang, j.langNote = imp.attachmentLanguage(site, it)
+		langs[it] = j.lang
 		todo = append(todo, j)
 	}
 	if len(todo) > 0 {
@@ -116,10 +129,11 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 		if opts.Download != nil {
 			defer opts.Download.close()
 		}
-		conv := &mediaConv{imp: imp, site: site, opts: opts, files: files, home: imp.urlIndex().home, zone: zone}
+		conv := &mediaConv{imp: imp, site: site, opts: opts, files: files, home: imp.urlIndex().home, zone: zone, langs: langs}
 		if err := conv.convertAll(ctx, todo); err != nil {
 			return nil, err
 		}
+		imp.mergeTranslations(todo)
 	}
 
 	var media []content.Media
@@ -144,11 +158,32 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 			imp.DropRef(j.id)
 			continue
 		}
-		imp.AddRef(content.RefMedia, j.id, content.Ref{Type: m.Kind()})
-		media = append(media, *m)
+		if j.langNote != nil {
+			imp.Report.Add(*j.langNote)
+		}
 		if strings.TrimSpace(it.Title) != "" {
 			titles++
 		}
+		if j.into != nil {
+			if err := imp.IDs.Alias(PostObject(it), PostObject(j.into.it)); err != nil {
+				return nil, err
+			}
+			imp.DropRef(j.id)
+			planned[j.id] = j.into
+			imp.Report.Add(Entry{
+				Kind:   Changed,
+				Source: ItemSource(imp.File, it),
+				Message: fmt.Sprintf("the attachment is the same file as attachment %d, its translation in Polylang: they are one medium, which has the alt and the caption of each language",
+					j.into.it.ID),
+				Target: documentTarget(content.RefMedia, j.into.id, ""),
+			})
+			for _, e := range j.merged {
+				imp.Report.Add(e)
+			}
+			continue
+		}
+		imp.AddRef(content.RefMedia, j.id, content.Ref{Type: m.Kind()})
+		media = append(media, *m)
 	}
 
 	for _, s := range []struct {
@@ -166,6 +201,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 		case j.res.media.Kind() != content.MediaImage:
 			why = "is not an image"
 		default:
+			*s.id = j.id
 			continue
 		}
 		*s.id = ""
@@ -181,6 +217,102 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 
 	slices.SortFunc(media, func(a, b content.Media) int { return strings.Compare(a.ID, b.ID) })
 	return media, nil
+}
+
+// attachmentLanguage returns the language code that the alt and the caption of the attachment are in: its language of
+// Polylang, or the default language of site if it has none or the site has not got it. note is for the report if the
+// attachment has one that the site has not got; the caller adds it.
+func (imp *Import) attachmentLanguage(site *content.Site, it *wxr.Item) (code string, note *Entry) {
+	slug := imp.polylang().ItemLanguage(it)
+	if slug == "" {
+		return site.DefaultLanguage, nil
+	}
+	if code, ok := imp.langCodes[slug]; ok && slices.Contains(site.Languages, code) {
+		return code, nil
+	}
+	return site.DefaultLanguage, &Entry{
+		Kind:   Review,
+		Source: ItemSource(imp.File, it),
+		Message: fmt.Sprintf("the language %s of Polylang of the attachment is not imported; its alt and caption are in the default language %q",
+			quotedText(slug), site.DefaultLanguage),
+	}
+}
+
+// mergeTranslations merges the media that were made of the attachments of a translation group of Polylang that are the same
+// file (the hash of the original), in the order of the post IDs: the first of them is the medium, and the others get its job in
+// into, after the alt and the caption of each of their languages are added to it. A language that the medium has an alt or a
+// caption in already keeps it. Only the jobs that made a medium count, so an attachment that is not imported is not the one
+// that the others are merged into. The result does not depend on the order in which the jobs were converted.
+func (imp *Import) mergeTranslations(jobs []*mediaJob) {
+	pll := imp.polylang()
+	byGroup := make(map[*plGroup][]*mediaJob)
+	var groups []*plGroup
+	for _, j := range jobs {
+		g := pll.PostGroup(j.it.ID)
+		if g == nil || j.res.media == nil {
+			continue
+		}
+		if _, ok := byGroup[g]; !ok {
+			groups = append(groups, g)
+		}
+		byGroup[g] = append(byGroup[g], j)
+	}
+	for _, g := range groups {
+		members := byGroup[g]
+		slices.SortFunc(members, func(a, b *mediaJob) int { return cmp.Compare(a.it.ID, b.it.ID) })
+		leads := make(map[string]*mediaJob)
+		for _, j := range members {
+			lead, ok := leads[j.res.media.Hash]
+			if !ok {
+				leads[j.res.media.Hash] = j
+				continue
+			}
+			j.into = lead
+			j.merged = imp.mergeTexts(lead, j)
+			// What the entries say of the file of the attachment is about a medium that is not made.
+			var kept []Entry
+			for _, e := range j.res.entries {
+				if e.Target.File != "" {
+					if e.Target.Pointer == "/fileName" {
+						continue
+					}
+					e.Target = documentTarget(content.RefMedia, lead.id, e.Target.Pointer)
+				}
+				kept = append(kept, e)
+			}
+			j.res.entries = kept
+		}
+	}
+}
+
+// mergeTexts adds the alt and the caption of the medium of j to that of lead, and returns what is left out.
+func (imp *Import) mergeTexts(lead, j *mediaJob) []Entry {
+	var out []Entry
+	for _, t := range []struct {
+		what    string
+		to, add *content.Localized
+	}{{"alt", &lead.res.media.Alt, &j.res.media.Alt}, {"caption", &lead.res.media.Caption, &j.res.media.Caption}} {
+		for _, lang := range slices.Sorted(maps.Keys(*t.add)) {
+			text := (*t.add)[lang]
+			have, ok := (*t.to)[lang]
+			switch {
+			case !ok:
+				if *t.to == nil {
+					*t.to = make(content.Localized)
+				}
+				(*t.to)[lang] = text
+			case have != text:
+				out = append(out, Entry{
+					Kind:   Skipped,
+					Source: ItemSource(imp.File, j.it),
+					Message: fmt.Sprintf("the %s in the language %q is not imported: the medium has the one of attachment %d in that language",
+						t.what, lang, lead.it.ID),
+					Target: documentTarget(content.RefMedia, lead.id, "/"+t.what),
+				})
+			}
+		}
+	}
+	return out
 }
 
 // dropAttachment takes an attachment that is not imported, because it is in the trash or an automatic draft, out of the
@@ -255,8 +387,16 @@ type mediaConv struct {
 	site  *content.Site
 	opts  MediaOptions
 	files *originals
-	home  *url.URL       // the home page of the old site, or nil
-	zone  *time.Location // the time zone of the site
+	home  *url.URL             // the home page of the old site, or nil
+	zone  *time.Location       // the time zone of the site
+	langs map[*wxr.Item]string // the language code of the alt and the caption of an attachment; the default language if it is not here
+}
+
+func (c *mediaConv) language(it *wxr.Item) string {
+	if l, ok := c.langs[it]; ok {
+		return l
+	}
+	return c.site.DefaultLanguage
 }
 
 // mediaResult is what convert makes of an attachment: the medium, which is nil if the attachment is not imported, and what
@@ -428,7 +568,7 @@ func (c *mediaConv) document(it *wxr.Item, id, uploadedAt string, f mediaFile, o
 	note := func(kind Kind, pointer, format string, args ...any) {
 		entries = append(entries, c.entry(it, id, kind, pointer, format, args...))
 	}
-	language := c.site.DefaultLanguage
+	language := c.language(it)
 	m := content.Media{
 		ID:         id,
 		Hash:       orig.hash,

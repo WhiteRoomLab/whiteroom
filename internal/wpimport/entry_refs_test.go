@@ -453,7 +453,7 @@ func TestEntriesDefaultCategory(t *testing.T) {
 		{
 			name: "a slug that cannot be decoded is as written", def: "a%ffb", item: post, want: []string{"a%ffb"},
 			terms: terms(wxrTerm{id: 5, taxonomy: "category", slug: "a%ffb", name: "Bad"}),
-			lines: []string{`changed: the entry has no category; it has the default category "a%ffb" here, which {category} needs -> {R}#/terms/category`},
+			lines: []string{`changed: the entry has no category; it has the default category "a-ffb" here, which {category} needs -> {R}#/terms/category`},
 		},
 		{name: "the slug as it is written is not the default", def: "%e3%81%8a", item: post, draft: true, lines: []string{missing},
 			terms: terms(wxrTerm{id: 5, taxonomy: "category", slug: "%e3%81%8a", name: "お"})},

@@ -60,11 +60,25 @@ func entriesSampleDefs(t *testing.T) *content.Site {
 	return defs
 }
 
-// entriesSampleImport reads entries.xml into an import with a report of its own. There is no REST API for it.
-func entriesSampleImport(t *testing.T) *Import {
+// entriesInput is a WXR of testdata that goes through the stages of an import, the files of its attachments in the copy of the
+// uploads of the old site, and the number of media that they make.
+type entriesInput struct {
+	wxr   string
+	files map[string][]byte
+	media int
+}
+
+// entriesSampleInput is entries.xml, whose attachments are a medium each.
+func entriesSampleInput() entriesInput {
+	files := entriesSampleFiles()
+	return entriesInput{wxr: "entries.xml", files: files, media: len(files)}
+}
+
+// entriesImport reads the WXR of testdata with the name into an import with a report of its own. There is no REST API for it.
+func entriesImport(t *testing.T, name string) *Import {
 	t.Helper()
-	e, rep := readBodiesFile(t, "entries.xml")
-	return New("entries.xml", e, rep)
+	e, rep := readBodiesFile(t, name)
+	return New(name, e, rep)
 }
 
 // entriesSampleFiles are the files of the attachments of entries.xml in the copy of the uploads of the old site.
@@ -80,7 +94,13 @@ func entriesSampleFiles() map[string][]byte {
 // read back, with the report of the proposal.
 func entriesSampleProposal(t *testing.T, defs *content.Site) (settings *Settings, file, report string) {
 	t.Helper()
-	imp := entriesSampleImport(t)
+	return entriesProposal(t, "entries.xml", defs)
+}
+
+// entriesProposal is entriesSampleProposal for the WXR of testdata with the name.
+func entriesProposal(t *testing.T, name string, defs *content.Site) (settings *Settings, file, report string) {
+	t.Helper()
+	imp := entriesImport(t, name)
 	proposed, err := imp.ProposeSettings(defs)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +180,13 @@ func (r *entriesRun) document(t *testing.T, name string, marshal func() ([]byte,
 // with a new report: the plan, the site, the terms, the author profiles, the media, and the entries.
 func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *entriesRun {
 	t.Helper()
-	imp := entriesSampleImport(t)
+	return runEntries(t, entriesSampleInput(), settings, defs)
+}
+
+// runEntries is runEntriesSample for the WXR of in.
+func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content.Site) *entriesRun {
+	t.Helper()
+	imp := entriesImport(t, in.wxr)
 	if err := imp.PlanEntries(settings, defs); err != nil {
 		t.Fatal(err)
 	}
@@ -183,17 +209,18 @@ func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *ent
 	if err != nil {
 		t.Fatal(err)
 	}
-	media, err := imp.Media(context.Background(), site, MediaOptions{Files: filesDir(t), Uploads: uploads(entriesSampleFiles()), By: mediaTestBy})
+	media, err := imp.Media(context.Background(), site, MediaOptions{Files: filesDir(t), Uploads: uploads(in.files), By: mediaTestBy})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(media) != len(entriesSampleFiles()) {
-		t.Fatalf("Media gave %d documents, want %d", len(media), len(entriesSampleFiles()))
+	if len(media) != in.media {
+		t.Fatalf("Media gave %d documents, want %d", len(media), in.media)
 	}
 	docs, err := collectEntries(context.Background(), imp, settings, site)
 	if err != nil {
 		t.Fatalf("Entries = %v", err)
 	}
+	terms = append(terms, imp.TermCopies()...)
 	r := &entriesRun{imp: imp, docs: docs, golden: make(map[string]string)}
 	for _, term := range terms {
 		r.document(t, "terms/"+term.ID+".json", term.MarshalJSON)
@@ -499,6 +526,12 @@ func checkEntriesOldURLs(t *testing.T, r *entriesRun, resolved []siteplan.Redire
 // checkEntriesSecrets checks that none of the output has a password or an email address of the WXR, which the WXR has.
 func checkEntriesSecrets(t *testing.T, imp *Import, golden map[string]string) {
 	t.Helper()
+	checkSecrets(t, imp, golden, entriesPasswords, 2)
+}
+
+// checkSecrets is checkEntriesSecrets for a WXR that has the number of passwords and of email addresses of authors.
+func checkSecrets(t *testing.T, imp *Import, golden map[string]string, wantPasswords, wantEmails int) {
+	t.Helper()
 	passwords := make(map[string]bool)
 	for i := range imp.WXR.Items {
 		if pw := imp.WXR.Items[i].Password; pw != "" {
@@ -513,8 +546,8 @@ func checkEntriesSecrets(t *testing.T, imp *Import, golden map[string]string) {
 			secrets = append(secrets, a.Email)
 		}
 	}
-	if len(passwords) != entriesPasswords || emails != 2 {
-		t.Fatalf("the WXR has %d passwords and %d email addresses, want %d and 2", len(passwords), emails, entriesPasswords)
+	if len(passwords) != wantPasswords || emails != wantEmails {
+		t.Fatalf("the WXR has %d passwords and %d email addresses, want %d and %d", len(passwords), emails, wantPasswords, wantEmails)
 	}
 	// The forms have the addresses to notify, which are the recipients of the mails in the WXR and the corrected mailTags:
 	// those of the authors must not be in them either.

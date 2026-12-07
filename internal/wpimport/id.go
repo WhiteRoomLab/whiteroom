@@ -156,15 +156,18 @@ type assignment struct {
 }
 
 // Table gives an ID to each object of WordPress that is imported, the same one every time for the same seed, kind and
-// object. Assign and Drop must not be called together or with Lookup, but Lookup may be called by several goroutines.
+// object. An object may instead be an alias of another (Alias), which Lookup answers with the ID of that other. Assign, Alias
+// and Drop must not be called together or with Lookup, but Lookup may be called by several goroutines.
 type Table struct {
 	seed     string
 	assigned map[Object]*assignment
 	owners   map[string]Object
+	aliases  map[Object]Object
+	targets  map[Object]int // how many aliases each object has
 }
 
 func NewTable(seed string) *Table {
-	return &Table{seed: seed, assigned: make(map[Object]*assignment), owners: make(map[string]Object)}
+	return &Table{seed: seed, assigned: make(map[Object]*assignment), owners: make(map[string]Object), aliases: make(map[Object]Object), targets: make(map[Object]int)}
 }
 
 // Assign gives o the ID of an entity of kind. An object that has an ID gets the same one again, also after Drop, but
@@ -173,10 +176,11 @@ func (t *Table) Assign(o Object, kind content.RefKind) (string, error) {
 	if err := o.check(); err != nil {
 		return "", err
 	}
+	if a, ok := t.assigned[o]; ok && a.kind != kind {
+		return "", fmt.Errorf("%s is already imported as %s", o, a.kind)
+	}
+	t.unalias(o)
 	if a, ok := t.assigned[o]; ok {
-		if a.kind != kind {
-			return "", fmt.Errorf("%s is already imported as %s", o, a.kind)
-		}
 		a.dropped = false
 		return a.id, nil
 	}
@@ -189,14 +193,54 @@ func (t *Table) Assign(o Object, kind content.RefKind) (string, error) {
 	return id, nil
 }
 
+// Alias makes Lookup of o answer with what it answers for to, which must have an ID and must not be an alias itself. The ID
+// that o had of its own, if it had one, is not used while o is an alias, and Drop of o or an Assign of it ends the alias. If to
+// is dropped, o is not found either. The IDs that Assign made stay taken, so another object cannot get the ID of o.
+func (t *Table) Alias(o, to Object) error {
+	if err := o.check(); err != nil {
+		return err
+	}
+	if o == to {
+		return fmt.Errorf("%s cannot be an alias of itself", o)
+	}
+	if _, ok := t.assigned[to]; !ok {
+		return fmt.Errorf("%s cannot be an alias of %s, which has no ID", o, to)
+	}
+	if _, ok := t.aliases[to]; ok {
+		return fmt.Errorf("%s cannot be an alias of %s, which is an alias", o, to)
+	}
+	if t.targets[o] > 0 {
+		return fmt.Errorf("%s cannot be an alias, as others are aliases of it", o)
+	}
+	t.unalias(o)
+	t.aliases[o] = to
+	t.targets[to]++
+	return nil
+}
+
 // Drop takes o out of the import, which Lookup then does not find. An Assign of it brings it back with the same ID.
 func (t *Table) Drop(o Object) {
+	t.unalias(o)
 	if a, ok := t.assigned[o]; ok {
 		a.dropped = true
 	}
 }
 
+func (t *Table) unalias(o Object) {
+	to, ok := t.aliases[o]
+	if !ok {
+		return
+	}
+	delete(t.aliases, o)
+	if t.targets[to]--; t.targets[to] == 0 {
+		delete(t.targets, to)
+	}
+}
+
 func (t *Table) Lookup(o Object) (content.RefKind, string, bool) {
+	if to, ok := t.aliases[o]; ok {
+		o = to
+	}
 	a, ok := t.assigned[o]
 	if !ok || a.dropped {
 		return "", "", false

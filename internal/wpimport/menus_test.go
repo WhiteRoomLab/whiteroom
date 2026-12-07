@@ -922,3 +922,204 @@ func TestSiteMenus(t *testing.T) {
 		t.Errorf("Site with a menu that the WXR does not have = %v", err)
 	}
 }
+
+func TestMenusLanguageSwitcher(t *testing.T) {
+	r := runMenus(t, "", nil,
+		link(901, 1, 0, "Home", "/"),
+		link(902, 2, 0, "Languages", "#pll_switcher", [2]string{"_pll_menu_item", phpA()}),
+		link(903, 3, 902, "Child", "https://other.example/c/"),
+		link(904, 4, 0, " Other ", " #pll_switcher "),
+		link(905, 5, 0, "Draft switcher", "#pll_switcher").withStatus("draft"),
+		link(906, 6, 0, "Anchor", "#pll_switcher-2"),
+	)
+	m := r.menus[0]
+	sameStrings(t, "the items", r.outline(m.Items), []string{`"Home" -> /`, `"Child" -> https://other.example/c/`})
+	var got []string
+	for _, l := range r.lines {
+		if strings.Contains(l, "language switcher") {
+			got = append(got, l)
+		}
+	}
+	sameStrings(t, "the entries about the switcher", got, []string{
+		"skipped: 12: the language switcher of Polylang, a link to #pll_switcher, is not imported (2 items of the menu): " +
+			"the theme switches the language with the translations of the page (5.4.4)",
+	})
+}
+
+// plMenuTerms and plMenuItems are the menus of plSample: main (English), fr (French), tie, none, nolang and deonly.
+func plMenus() (terms []string, items []wxrEntry) {
+	terms, items = plSample()
+	for i, slug := range []string{"main", "fr", "tie", "none", "nolang", "deonly"} {
+		terms = append(terms, wxrTerm{id: 50 + i, taxonomy: "nav_menu", slug: slug, name: strings.ToUpper(slug)}.xml())
+	}
+	item := func(id, order, parent int, menu, title, typ, object string, target int) wxrEntry {
+		return mi(id, order, parent, title, typ, object, target).inMenu(menu)
+	}
+	items = append(items,
+		item(901, 1, 0, "main", "A", "post_type", "page", 100),
+		item(902, 2, 0, "main", "B", "post_type", "page", 110),
+		item(903, 3, 0, "main", "C", "post_type", "page", 101),
+		item(911, 1, 0, "fr", "D", "post_type", "page", 101),
+		item(912, 2, 0, "fr", "E", "post_type", "page", 111),
+		item(913, 3, 0, "fr", "F", "taxonomy", "category", 21),
+		item(914, 4, 0, "fr", "G", "post_type", "page", 100).withStatus("draft"),
+		link(915, 5, 0, "Languages", "#pll_switcher", [2]string{"_pll_menu_item", phpA()}).inMenu("fr"),
+		link(916, 6, 915, "Child", "https://example.com/fr/child/").inMenu("fr"),
+		item(921, 1, 0, "tie", "H", "post_type", "page", 101),
+		item(922, 2, 0, "tie", "I", "post_type", "page", 102),
+		link(931, 1, 0, "Out", "https://other.example/").inMenu("none"),
+		item(941, 1, 0, "nolang", "J", "post_type", "post", 300),
+		item(942, 2, 0, "nolang", "K", "post_type", "page", 102),
+		item(951, 1, 0, "deonly", "L", "post_type", "page", 102),
+	)
+	return terms, items
+}
+
+func TestProposeMenusPolylang(t *testing.T) {
+	terms, items := plMenus()
+	s, imp := proposeFrom(t, plWXR("", terms, items...), nil, nil)
+	want := map[string]MenuSettings{
+		"main": {Locations: []string{}, Language: "en"}, "fr": {Locations: []string{}, Language: "fr"},
+		"tie": {Locations: []string{}, Language: "fr"}, "none": {Locations: []string{}, Language: "en"},
+		"nolang": {Locations: []string{}, Language: "en"}, "deonly": {Locations: []string{}, Language: "de"},
+	}
+	if !reflect.DeepEqual(s.Menus, want) {
+		t.Errorf("Menus = %#v, want %#v", s.Menus, want)
+	}
+	var lines []string
+	for _, e := range imp.Report.Entries() {
+		if strings.Contains(e.Message, "the WXR has 6 menus") {
+			lines = append(lines, e.Message)
+		}
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], `the language of each menu, which Polylang keeps where the WXR does not have it, is guessed from the pages `+
+		`and the terms that its items link to (language gives the slug of the language of Polylang): "main" is "en", "fr" is "fr", "tie" is "fr", `+
+		`"none" is "en", "nolang" is "en", "deonly" is "de"`) {
+		t.Errorf("the entries about the menus: %q", lines)
+	}
+
+	// A site with no languages writes none.
+	plain, _ := proposeFrom(t, entriesWXR(menuChannel), nil, nil)
+	for key, m := range plain.Menus {
+		if m.Language != "" {
+			t.Errorf("the menu %q of a site without Polylang has the language %q", key, m.Language)
+		}
+	}
+}
+
+func TestMenusPolylang(t *testing.T) {
+	terms, items := plMenus()
+	s := plSiteSettings()
+	s.Menus = map[string]MenuSettings{
+		"main":   {Locations: []string{"header", "footer"}, Language: "en"},
+		"fr":     {Locations: []string{"header"}, Language: "fr"},
+		"deonly": {Locations: []string{"header"}, Language: "de"},
+		"none":   {Locations: []string{"top"}},
+	}
+	imp, site, _, _ := plMake(t, s, nil, terms, items...)
+	menus, err := imp.Menus(site, s)
+	if err != nil {
+		t.Fatalf("Menus = %v", err)
+	}
+	var got []string
+	for _, m := range menus {
+		if err := m.Validate(site, imp.Ref); err != nil {
+			t.Errorf("the menu %s does not pass Validate: %v", m.Title, err)
+		}
+		if ref, ok := imp.Ref(content.RefMenu, m.ID); !ok || ref.Language != m.Language {
+			t.Errorf("the reference of the menu %s is %+v, %v", m.Title, ref, ok)
+		}
+		got = append(got, fmt.Sprintf("%s %s %s %d", m.Title, m.Location, m.Language, len(m.Items)))
+	}
+	sameStrings(t, "the menus", got, []string{
+		"MAIN footer en 3", "MAIN header en 3", "FR header fr 4", "TIE  en 2", "NONE top en 1", "NOLANG  en 2", "DEONLY header de 1",
+	})
+	// The item of the French menu after the switcher is at the top.
+	for _, m := range menus {
+		if m.Title == "FR" {
+			last := m.Items[len(m.Items)-1]
+			if last.Label != "Child" || len(last.Children) != 0 {
+				t.Errorf("the last item of the French menu is %+v", last)
+			}
+		}
+	}
+	var switcher []string
+	for _, e := range imp.Report.Entries() {
+		if strings.Contains(e.Message, "language switcher") {
+			switcher = append(switcher, e.Message)
+		}
+	}
+	sameStrings(t, "the entries about the switcher", switcher, []string{
+		"the language switcher of Polylang, a link to #pll_switcher, is not imported (1 item of the menu): " +
+			"the theme switches the language with the translations of the page (5.4.4)",
+	})
+	// The menu is made again with the same IDs.
+	again, err := imp.Menus(site, s)
+	if err != nil || !reflect.DeepEqual(again, menus) {
+		t.Errorf("a second call gave %+v, %v", again, err)
+	}
+}
+
+func TestMenusPolylangLanguageNotImported(t *testing.T) {
+	terms, items := plMenus()
+	s := plSiteSettings()
+	s.Menus = map[string]MenuSettings{"fr": {Language: "fr"}}
+	imp, site, _, _ := plMake(t, s, nil, terms, items...)
+	s.Menus["fr"] = MenuSettings{Language: "xx"}
+	menus, err := imp.Menus(site, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range menus {
+		if m.Title == "FR" {
+			t.Errorf("the menu of a language that is not imported is made: %+v", m)
+		}
+	}
+	if got := plLines(imp, `its language "xx" of Polylang is not imported`); len(got) != 1 {
+		t.Errorf("the entries: %q", got)
+	}
+}
+
+func TestSiteMenusPolylang(t *testing.T) {
+	terms, items := plMenus()
+	imp := plImport(t, "", terms, items...)
+	if err := imp.PlanEntries(plSiteSettings(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := imp.PlanMedia(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(menus map[string]MenuSettings, want ...string) {
+		t.Helper()
+		s := plSiteSettings()
+		s.Menus = menus
+		site, err := imp.Site(s, nil)
+		if len(want) == 0 {
+			if err != nil || site == nil {
+				t.Errorf("Site(%v) = %v, %v, want no error", menus, site, err)
+			}
+			return
+		}
+		if got := errorLines(t, err); !slices.Equal(got, want) {
+			t.Errorf("Site(%v) has the errors\n%s\nwant\n%s", menus, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+	// A place shows one menu in each language, and a menu with no language is in the default one.
+	check(map[string]MenuSettings{"main": {Locations: []string{"header"}, Language: "en"}, "fr": {Locations: []string{"header"}, Language: "fr"},
+		"deonly": {Locations: []string{"header"}, Language: "de"}})
+	check(map[string]MenuSettings{"main": {Locations: []string{"header"}}, "fr": {Locations: []string{"header"}, Language: "fr"}})
+	check(map[string]MenuSettings{"main": {Locations: []string{"header"}}, "none": {Locations: []string{"header"}, Language: "en"}},
+		`/menus/none/locations/0: the location "header" is also that of the menu "main" in the same language: a place shows one menu in a language`)
+	check(map[string]MenuSettings{"main": {Locations: []string{"header"}, Language: "fr"}, "fr": {Locations: []string{"header"}, Language: "fr"}},
+		`/menus/main/locations/0: the location "header" is also that of the menu "fr" in the same language: a place shows one menu in a language`)
+	check(map[string]MenuSettings{"main": {Language: "xx"}}, `/menus/main/language: "xx" is not the slug of a language in languages`)
+
+	// A site with no languages has no language of a menu.
+	e, rep := readString(t, "site.xml", entriesWXR(menuChannel))
+	plain := New("site.xml", e, rep)
+	s := entrySettings()
+	s.Menus = map[string]MenuSettings{"main": {Language: "en"}}
+	if _, err := plain.Site(s, entryDefs()); err == nil || !strings.Contains(err.Error(), `/menus/main/language: "en" is not the slug of a language in languages`) {
+		t.Errorf("Site with the language of a menu and no languages = %v", err)
+	}
+}

@@ -10,13 +10,17 @@
 // then decides which items are entries and what state each has, makes the revision of each, calling Body for its content
 // to get its blocks, and gives the entries to a function one at a time, in the order of the WXR, without holding the
 // content after that; it finds the IDs of the others with the Table's Lookup and Ref, drops from the Table what it
-// cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry; Menus
+// cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry;
+// TermCopies then gives the copies, in the languages of the entries that use them, of the terms of the taxonomies that
+// Polylang does not translate, which are written with the terms and passed with them to Redirects; Menus
 // then makes the menus, whose items link to the entries and the terms that were imported, with the places that Settings
 // gives them; Redirects then makes the redirects from the old addresses of the site to the entries, the terms, the authors
 // and the media that were imported (the links that the new rules do not make, the old slugs and dates, the addresses of the
 // settings Basic, and the files of the media, which MediaURLs, called after Media, gives), leaving out those that overlap
 // a path of the new site or one another; the writing puts the entities into the site directory. Only reading, the settings,
-// the IDs, the report of what was not imported, Import (the state of an import), the conversion of the terms, of the
+// the IDs, the languages and translation groups of Polylang (read from the terms and the references of the items, so that
+// the plan gives each entry its language, and the later steps give the terms, media, forms and menus theirs), the report of
+// what was not imported, Import (the state of an import), the conversion of the terms, of the
 // authors, of the site settings, of the media (with the Downloader that reads from the old site), of the forms, of the
 // entries, of the menus and of the redirects, the conversion of the content of the block editor and of the classic editor
 // into blocks (Body), and the guess of the permalinks are here so far.

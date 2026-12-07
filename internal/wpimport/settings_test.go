@@ -834,8 +834,10 @@ func TestSettingsWriteJSON(t *testing.T) {
     "postsPage": 0,
     "logo": 0,
     "icon": 0,
-    "allowHtml": false
+    "allowHtml": false,
+    "prefixDefaultLanguage": false
   },
+  "languages": {},
   "urls": {
     "post": "",
     "page": "",
@@ -873,6 +875,10 @@ func TestSettingsWriteJSON(t *testing.T) {
 		Site: SiteSettings{
 			Name: "A <b> & \"C\"", Tagline: "手で書いた", URL: "https://example.com/blog", Language: "ja", TimeZone: "Asia/Tokyo",
 			PostsPerPage: 12, NoIndex: true, FrontPage: 30, PostsPage: 31, Logo: 50, Icon: 51, AllowHTML: true,
+			PrefixDefaultLanguage: true,
+		},
+		Languages: map[string]LanguageSettings{
+			"pt/br": {Code: "pt-BR", Name: "Um site", Tagline: "Um \"lema\""}, "en": {Code: "en"},
 		},
 		URLs: URLSettings{
 			Post: "/{slug}/", Page: "/{path}/", Author: "/a/{slug}/",
@@ -919,7 +925,20 @@ func TestSettingsWriteJSON(t *testing.T) {
     "postsPage": 31,
     "logo": 50,
     "icon": 51,
-    "allowHtml": true
+    "allowHtml": true,
+    "prefixDefaultLanguage": true
+  },
+  "languages": {
+    "en": {
+      "code": "en",
+      "name": "",
+      "tagline": ""
+    },
+    "pt/br": {
+      "code": "pt-BR",
+      "name": "Um site",
+      "tagline": "Um \"lema\""
+    }
   },
   "urls": {
     "post": "/{slug}/",

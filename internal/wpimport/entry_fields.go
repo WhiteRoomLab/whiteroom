@@ -983,6 +983,13 @@ func (x *fieldConv) term(f *content.FieldDef, s string) (jsontext.Value, string)
 	if !ok {
 		return nil, fmt.Sprintf("term %d is not imported", n)
 	}
+	if ref, _ := x.c.imp.Ref(content.RefTerm, id); ref.Language != x.ei.entry.Language {
+		cp, ok := x.c.imp.termCopy(id, x.ei.entry.Language)
+		if !ok {
+			return nil, fmt.Sprintf("term %d is in the language %q, not %q", n, ref.Language, x.ei.entry.Language)
+		}
+		id = cp
+	}
 	return jsonValue(id), ""
 }
 

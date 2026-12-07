@@ -1137,6 +1137,26 @@ func sortSamples(samples []*sample) {
 	slices.SortStableFunc(samples, func(a, b *sample) int { return cmp.Compare(a.id, b.id) })
 }
 
+// itemPath returns the path of the link of the item it as linkPath does, but without the path of its language in the old site
+// (Polylang's /fr/ or /language/fr/), which comes before what the permalink structure makes (6.10.4).
+func (in *permInference) itemPath(it *wxr.Item) (string, bool) {
+	path, ok := linkPath(in.home, it.Link)
+	if !ok {
+		return "", false
+	}
+	return in.imp.withoutLanguagePrefix(in.imp.polylang().ItemLanguage(it), path), true
+}
+
+// termPath is itemPath for the term t of the REST API, with the path of the language of the term.
+func (in *permInference) termPath(t *wprest.Term) (string, bool) {
+	path, ok := linkPath(in.restHome, t.Link)
+	if !ok {
+		return "", false
+	}
+	lang, _, _ := in.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	return in.imp.withoutLanguagePrefix(lang, path), true
+}
+
 // postSamples returns the posts of the WXR with a link that has a path, in the order of their IDs.
 func (in *permInference) postSamples() []*sample {
 	var out []*sample
@@ -1145,7 +1165,7 @@ func (in *permInference) postSamples() []*sample {
 		if it.Type != "post" {
 			continue
 		}
-		path, ok := linkPath(in.home, it.Link)
+		path, ok := in.itemPath(it)
 		if !ok {
 			continue
 		}
@@ -1198,7 +1218,7 @@ func (in *permInference) itemSamples(typ string, withPath, skipFront bool) []*sa
 		if it.Type != typ {
 			continue
 		}
-		path, ok := linkPath(in.home, it.Link)
+		path, ok := in.itemPath(it)
 		if !ok || skipFront && path == "/" {
 			continue
 		}
@@ -1235,7 +1255,7 @@ func (in *permInference) termSamples(wp string, withPath bool) []*sample {
 		if t.Taxonomy != wp {
 			continue
 		}
-		path, ok := linkPath(in.restHome, t.Link)
+		path, ok := in.termPath(t)
 		if !ok {
 			continue
 		}
