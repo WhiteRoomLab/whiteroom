@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/phpserialize"
 	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
@@ -44,6 +45,20 @@ type Settings struct {
 	// _<number>_<name>, after it, and the table is not asked about that key.
 	Fields map[string]map[string]string `json:"fields"`
 	Blocks BlockSettings                `json:"blocks"`
+	// MailTags gives the addresses of the special mail tags that the recipients of the forms of Contact Form 7 have (6.10.1):
+	// the keys are the names of the tags without the brackets, such as _site_admin_email, and the values the addresses. A
+	// value of "" leaves the tag out of the addresses to notify.
+	MailTags map[string]string `json:"mailTags"`
+	// Menus gives the places where each menu of the old site is shown (6.10.1): the keys are the slugs, decoded, of the
+	// nav_menu terms of the WXR. The theme of WordPress keeps the places, so the WXR does not have them.
+	Menus map[string]MenuSettings `json:"menus"`
+}
+
+// MenuSettings tells where a menu is shown.
+type MenuSettings struct {
+	// Locations are the names of the places that the theme of the site defines (5.4.2), such as "header". The menu is
+	// made once for each, and it is shown nowhere if there is none.
+	Locations []string `json:"locations"`
 }
 
 // SEOSettings tells which SEO plugin the old site used.
@@ -294,7 +309,7 @@ func (imp *Import) postSource(id int64) Source {
 // check or to enter in the report. The names that the bodies use (presets, block styles, image sizes, and the classes of
 // inline elements) are listed in Blocks, and the page templates that the pages use in PageTemplates, for the person who
 // imports to map them (6.10.5). The SEO plugin that most items have postmeta of is SEO.Plugin, and the custom fields that the
-// items of each post type have are in Fields, for the person to map to the fields of the schema file. defs is the schema file of
+// items of each post type have are in Fields, for the person to map to the fields of the schema file, and the menus in Menus, for the person to give the places that show them. defs is the schema file of
 // the developer, as UnmarshalSchema reads it, or nil. The URL rules in it are kept; the others are guessed. It is an error,
 // and nothing is recorded, if the REST API is not that of the site of the WXR, or does not say whose it is.
 func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
@@ -313,6 +328,8 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 		PageTemplates: map[string]string{},
 		Fields:        map[string]map[string]string{},
 		Blocks:        emptyBlockSettings(),
+		MailTags:      map[string]string{},
+		Menus:         map[string]MenuSettings{},
 	}
 	st := &s.Site
 	st.Name, st.Tagline = ch.Title, ch.Description
@@ -336,6 +353,8 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 	imp.proposePageTemplates(s)
 	imp.proposeSEO(s, defs)
 	imp.proposeFields(s, defs)
+	imp.proposeMailTags(s)
+	imp.proposeMenus(s)
 	imp.reportSkippedTaxonomies(defs)
 	return s, nil
 }
@@ -1001,6 +1020,8 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 	checkPageTemplates(s.PageTemplates, fail)
 	checkSEOPlugin(s.SEO.Plugin, fail)
 	checkFieldTable(site, s.Fields, fail)
+	checkMailTags(s.MailTags, fail)
+	imp.checkMenus(s.Menus, fail)
 
 	site.NormalizeSettings()
 	if err := site.Validate(imp.Ref); err != nil {
@@ -1105,6 +1126,116 @@ func checkPageTemplates(names map[string]string, fail func(pointer, format strin
 		if name := names[key]; name != "" {
 			if err := content.CheckName(name); err != nil {
 				fail("/pageTemplates/"+pointerEscaper.Replace(key), "%s", err.Error())
+			}
+		}
+	}
+}
+
+// proposeMailTags puts the special mail tags that the recipients of the forms have in s.MailTags, each with no address, for
+// the person who imports to give them (6.10.1), and records them once for review. It reads the forms that Forms may
+// import: those that are not in the trash nor an automatic draft, and whose additional settings do not stop the mail.
+func (imp *Import) proposeMailTags(s *Settings) {
+	for _, it := range imp.contactForms() {
+		if discardedStatus(it.Status) != "" {
+			continue
+		}
+		extra, _ := it.Meta.Get("_additional_settings")
+		if _, values := additionalSettings(extra); mailSkipped(values) != "" {
+			continue
+		}
+		m, _ := findMeta(it, "_mail")
+		if m.Value == "" {
+			continue
+		}
+		v, err := Unserialize(nil, ItemSource(imp.File, it), m)
+		if err != nil || v.Kind != phpserialize.Array {
+			continue
+		}
+		for _, r := range splitRecipients(phpField(v, "recipient")) {
+			if r.tag && strings.HasPrefix(r.text, "_") {
+				s.MailTags[r.text] = ""
+			}
+		}
+	}
+	if len(s.MailTags) == 0 {
+		return
+	}
+	names := slices.Sorted(maps.Keys(s.MailTags))
+	for i, name := range names {
+		names[i] = "[" + name + "]"
+	}
+	imp.channelEntry(Review, Target{}, "the recipients of the forms of Contact Form 7 have the special mail tags %s, whose addresses the WXR does not have; "+
+		"mailTags gives them, and a tag with no address is left out of the addresses to notify", noAt(shownList(names)))
+}
+
+// checkMailTags fails for each name that is not that of a special mail tag, and each address that whiteroom does not accept.
+func checkMailTags(tags map[string]string, fail func(pointer, format string, args ...any)) {
+	for _, name := range slices.Sorted(maps.Keys(tags)) {
+		pointer := "/mailTags/" + pointerEscaper.Replace(name)
+		if !strings.HasPrefix(name, "_") || !fieldNameRE.MatchString(strings.TrimPrefix(name, "_")) {
+			fail(pointer, "%q is not the name of a special mail tag: write it without the brackets, such as _site_admin_email", name)
+			continue
+		}
+		if addr := tags[name]; addr != "" && content.CheckEmail(content.NormalizeEmail(addr)) != nil {
+			fail(pointer, "the address of the mail tag %s is not an email address that whiteroom accepts: use a plain address with a domain in ASCII", name)
+		}
+	}
+}
+
+// proposeMenus puts every menu of the WXR in s.Menus, each with no place, for the person who imports to give them (6.10.1),
+// and records the menus, with the number of their published items, once for review.
+func (imp *Import) proposeMenus(s *Settings) {
+	terms := imp.menuTerms()
+	if len(terms) == 0 {
+		return
+	}
+	members := imp.menuMembers()
+	counts := make(map[string]int, len(terms))
+	for _, t := range terms {
+		key := menuKey(t)
+		s.Menus[key] = MenuSettings{Locations: []string{}}
+		counts[key] = 0
+		for _, it := range members[t.Slug] {
+			if it.Status == "publish" {
+				counts[key]++
+			}
+		}
+	}
+	imp.channelEntry(Review, Target{}, "the WXR has %s: %s; the theme of WordPress keeps the places where they are shown, which the WXR does not have; "+
+		"menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere",
+		plural(len(terms), "menu", "menus"), noAt(usedNamesOf(counts, "item", "items")))
+}
+
+// checkMenus fails for each key of menus that is not the slug of a menu of the WXR, each location that whiteroom does not
+// accept or that the menu already has, and each location that another menu has.
+func (imp *Import) checkMenus(menus map[string]MenuSettings, fail func(pointer, format string, args ...any)) {
+	known := make(map[string]bool)
+	if imp.WXR != nil {
+		for _, t := range imp.menuTerms() {
+			known[menuKey(t)] = true
+		}
+	}
+	owner := make(map[string]string)
+	for _, key := range slices.Sorted(maps.Keys(menus)) {
+		pointer := "/menus/" + pointerEscaper.Replace(key)
+		if !known[key] {
+			fail(pointer, "%q is not the slug of a menu in the WXR", key)
+			continue
+		}
+		seen := make(map[string]bool)
+		for i, location := range menus[key].Locations {
+			at := pointer + "/locations/" + strconv.Itoa(i)
+			switch err := content.CheckName(location); {
+			case err != nil:
+				fail(at, "%s", err.Error())
+			case seen[location]:
+				fail(at, "the menu has the location %q twice", location)
+			case owner[location] != "":
+				fail(at, "the location %q is also that of the menu %q: a place shows one menu", location, owner[location])
+			}
+			seen[location] = true
+			if owner[location] == "" {
+				owner[location] = key
 			}
 		}
 	}

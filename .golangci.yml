@@ -538,6 +538,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
             - github.com/WhiteRoomLab/whiteroom/internal/phpserialize$
+            # The import checks the old URLs against the outputs that the build plans (6.10.1).
+            - github.com/WhiteRoomLab/whiteroom/internal/siteplan$
             - github.com/WhiteRoomLab/whiteroom/internal/wpblock$
             - github.com/WhiteRoomLab/whiteroom/internal/wpformat$
             - github.com/WhiteRoomLab/whiteroom/internal/wprest$
@@ -554,6 +556,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/phpserialize$
             - github.com/WhiteRoomLab/whiteroom/internal/render$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
+            - github.com/WhiteRoomLab/whiteroom/internal/siteplan$
             - github.com/WhiteRoomLab/whiteroom/internal/theme$
             - github.com/WhiteRoomLab/whiteroom/internal/wpblock$
             - github.com/WhiteRoomLab/whiteroom/internal/wpformat$

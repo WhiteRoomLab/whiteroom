@@ -2,6 +2,7 @@ package wpimport
 
 import (
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
@@ -30,8 +31,19 @@ type Import struct {
 	// forms are the forms of Contact Form 7 in the WXR, collected when a body first looks for one; formsRead tells that.
 	forms     []*wxr.Item
 	formsRead bool
+	// madeForms are the forms that Forms made, which Entries takes the policy that it does not import out of.
+	madeForms []madeForm
+	// entrySummaries are the entries that Entries gave to emit, by entry ID, as what siteplan needs of them: the redirects
+	// read them after Entries to plan the outputs of the new site. They keep no body, field or SEO.
+	entrySummaries map[string]*entrySummary
 	// attachments are the attachments of the WXR by the post ID of their parent, collected when a gallery first needs them.
 	attachments map[int64][]*wxr.Item
+}
+
+// entrySummary is an entry that Entries emitted, as siteplan sees it, with the post ID of its item.
+type entrySummary struct {
+	post int64
+	e    siteplan.Entry
 }
 
 type importRef struct {

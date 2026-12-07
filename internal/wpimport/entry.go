@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
@@ -97,7 +98,13 @@ func discardedStatus(wp string) string {
 // opts.Site are taken out of it, as Media does the logo and the icon, if they are not published entries. PathRef gives
 // the slug and the parent of the pages that are published or scheduled.
 //
-// Call it once, after PlanEntries, Site, Terms, Authors and Media: it adds to the report each time. The error is for an
+// It keeps a small summary of each entry that it gives, as siteplan needs it (the entry, and for a published one the
+// slug, the parent, the date, the author, the sticky flag and the terms of its revision), for the redirects; no body.
+//
+// If an entry is not imported after all, the consent of a form that Forms made does not link to it: Entries takes the link out of
+// that form, in the slice that Forms returned, and records it. So write the forms after Entries.
+//
+// Call it once, after PlanEntries, Site, Terms, Authors, Forms and Media: it adds to the report each time. The error is for an
 // argument that is wrong, an item that was not planned, a conversion that fails, ctx that is done, and an error of emit,
 // which stops it. The report and the table are not changed by what is wrong with an argument or the plan.
 func (imp *Import) Entries(ctx context.Context, opts EntryOptions, emit func(*EntryDoc) error) error {
@@ -256,6 +263,7 @@ func (c *entryConv) discard(it *wxr.Item, why string) {
 	if kind, id, ok := c.imp.IDs.Lookup(PostObject(it)); ok && kind == content.RefEntry {
 		c.imp.IDs.Drop(PostObject(it))
 		c.imp.DropRef(id)
+		c.imp.leaveOutPolicies(id)
 	}
 	c.imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(c.imp.File, it), Message: "the entry is not imported: " + why})
 }
@@ -600,6 +608,7 @@ func clearUnit(rev *content.Revision, unit string) bool {
 
 // emitAll gives the entries of items to emit, in their order, each after its body is made and it passed the validation.
 func (c *entryConv) emitAll(ctx context.Context, items []*entryItem, emit func(*EntryDoc) error) error {
+	c.imp.entrySummaries = make(map[string]*entrySummary, len(items))
 	for _, ei := range items {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -623,6 +632,7 @@ func (c *entryConv) emitAll(ctx context.Context, items []*entryItem, emit func(*
 		if err := c.checkRevision(ei, &entry, made); err != nil {
 			return err
 		}
+		c.imp.entrySummaries[entry.ID] = summarize(ei.it.ID, &entry, ei.revID, &ei.rev)
 		if err := emit(&EntryDoc{Post: ei.it.ID, Entry: entry, RevisionID: ei.revID, Revision: ei.rev}); err != nil {
 			return err
 		}
@@ -630,4 +640,44 @@ func (c *entryConv) emitAll(ctx context.Context, items []*entryItem, emit func(*
 		ei.rev = content.Revision{}
 	}
 	return nil
+}
+
+// summarize returns what siteplan needs of the entry and of its revision, copying it: the revision only if the
+// entry is published.
+func summarize(post int64, entry *content.Entry, revID string, rev *content.Revision) *entrySummary {
+	e := siteplan.Entry{
+		File: content.SiteFile{Name: "entries/" + entry.ID + ".json"},
+		E: content.Entry{
+			ID:               entry.ID,
+			Number:           entry.Number,
+			Type:             entry.Type,
+			Language:         entry.Language,
+			TranslationGroup: entry.TranslationGroup,
+			CreatedAt:        entry.CreatedAt,
+			Status:           entry.Status,
+		},
+	}
+	if entry.Status == content.StatusPublished {
+		e.RevFile = content.SiteFile{Name: "revisions/" + revID + ".json"}
+		e.Rev = &content.Revision{
+			Slug:   rev.Slug,
+			Parent: rev.Parent,
+			Date:   rev.Date,
+			Author: rev.Author,
+			Sticky: rev.Sticky,
+			Terms:  cloneTerms(rev.Terms),
+		}
+	}
+	return &entrySummary{post: post, e: e}
+}
+
+func cloneTerms(t content.Terms) content.Terms {
+	if t == nil {
+		return nil
+	}
+	c := make(content.Terms, len(t))
+	for k, v := range t {
+		c[k] = slices.Clone(v)
+	}
+	return c
 }

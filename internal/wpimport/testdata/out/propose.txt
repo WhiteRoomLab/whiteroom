@@ -7,6 +7,7 @@ site.xml:12:1: review: channel: inferred the permalink structure "/category/%cat
 site.xml:12:1: review: channel: inferred the permalink structure "/genre/%genre%/" of the taxonomy genre from 2 of 2 links; the URL rule is "/genre/{slug}/" -> site/schema.yaml#/taxonomies/genre/url
 site.xml:12:1: review: channel: inferred the permalink structure "/tag/%post_tag%/" of the taxonomy tag from 3 of 3 links; the URL rule is "/tag/{slug}/" -> site/schema.yaml#/taxonomies/tag/url
 site.xml:12:1: review: channel: inferred the permalink structure "/works/%works%/" of the post type works from 1 of 1 link; the URL rule is "/works/{slug}/" -> site/schema.yaml#/types/works/url
+site.xml:12:1: review: channel: the WXR has 1 menu: "main-menu" (1 item); the theme of WordPress keeps the places where they are shown, which the WXR does not have; menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere
 site.xml:12:1: review: channel: the post type works had an archive; its path is "/works/" -> site/schema.yaml#/types/works/archive
 site.xml:81:2: skipped: term (series): 1 term of the taxonomy series is not imported; define series in the schema file to import it
 site.xml:88:2: skipped: term (post_format): 1 term of the taxonomy post_format is not imported; whiteroom does not use it

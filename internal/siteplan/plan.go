@@ -72,7 +72,8 @@ type Plan struct {
 // pages of the published entries; the lists of the latest posts, of the terms, of the types and of the authors, each
 // with its pages; the 404 pages if the theme has 404.html; the feeds; the sitemap unless the site has seo.noindex; the
 // site CSS; the .htaccess file; the assets of the theme; and the actions of the forms, which are paths without files.
-// Every page and output goes to the Outputs of the Plan with where it comes from. It needs s.Site and s.Theme.
+// Every page and output goes to the Outputs of the Plan with where it comes from. It needs s.Site; s.Theme may be
+// nil, as in the import, which has no theme: then there are no 404 pages and no assets.
 func (s *Site) Plan(report Report) *Plan {
 	pl := &planner{s: s, report: report, plan: &Plan{Base: BasePath(s.Site.URL)}}
 	var err error
@@ -201,7 +202,7 @@ func (pl *planner) planLists(members Lists) {
 func (pl *planner) planOthers() {
 	s := pl.s
 	languages := s.Site.Languages
-	if s.Theme.Template(theme.Page{Kind: theme.KindNotFound}) != "" {
+	if s.Theme != nil && s.Theme.Template(theme.Page{Kind: theme.KindNotFound}) != "" {
 		for _, lang := range languages {
 			pg := Page{Kind: theme.KindNotFound, Language: lang, Path: s.Site.LanguagePath(lang) + "404.html"}
 			pl.addPage(&pg, Source{What: "the 404 page in " + lang}, RankCore)
@@ -219,9 +220,11 @@ func (pl *planner) planOthers() {
 	}
 	pl.addOutput("/css/site.css", "css/site.css", Source{What: "the site CSS"}, RankCore)
 	pl.addOutput("/.htaccess", ".htaccess", Source{What: "the .htaccess file for Apache"}, RankCore)
-	for _, a := range s.Theme.Assets() {
-		name := "theme/assets/" + a
-		pl.addOutput("/assets/"+a, "assets/"+a, Source{File: content.SiteFile{Name: name}, What: name}, RankDeveloper)
+	if s.Theme != nil {
+		for _, a := range s.Theme.Assets() {
+			name := "theme/assets/" + a
+			pl.addOutput("/assets/"+a, "assets/"+a, Source{File: content.SiteFile{Name: name}, What: name}, RankDeveloper)
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.Forms)) {
 		d := s.Forms[id]
