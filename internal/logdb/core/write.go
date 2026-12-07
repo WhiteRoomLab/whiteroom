@@ -141,7 +141,7 @@ type DirEntry struct {
 	First uint64
 }
 
-// AdoptIn is the segment that maintenance has left, which Go has synced with its name.
+// AdoptIn is what Go has of the segment that a compaction has left; the core compares it with the compaction's context.
 type AdoptIn struct {
 	Gen, Index, FirstSeq, EndOff uint64
 	Version                      uint32

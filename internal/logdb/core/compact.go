@@ -119,8 +119,9 @@ func (c *CompactWriter) tryOffer(x Offer) (Instr, bool) {
 }
 
 // AdoptCompacted makes the writer go on in the segment that a compaction has left (its last one, or the replacement),
-// which Go has synced with its name. It panics if the core refuses the call: a compaction that has not switched to it, or
-// whose syncs after a replacement went wrong, or values that are not the compaction's.
+// which the compaction's context proved: the writer is switched to it, and its header and name are durable. It panics if
+// the core refuses the call: a compaction that has not switched to it, or whose syncs after a replacement went wrong, or
+// that the writer is already past (the same one again, or an earlier one), or values that are not the compaction's.
 func (w *Writer) AdoptCompacted(c *CompactWriter, in AdoptIn) {
 	if !w.tryAdoptCompacted(c, in) {
 		panic("core: wr_write_adopt_compacted refused a valid call")

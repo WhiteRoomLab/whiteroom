@@ -26,6 +26,7 @@ type cchecker struct {
 	lastDir         int
 	dirsSeen        int
 	dirsDone        int
+	seenDirs        []uint8 // the directories that Go looked at, in the order that it offered them
 	objsEnded       bool
 	genStarted      bool
 	creating        uint64
@@ -94,6 +95,8 @@ func (c *cchecker) emitted(ins Instr) {
 	case ins.Kind == InstrSyncDir && ins.Role == RoleObjDir:
 		if !c.objsEnded || c.dirsDone >= c.dirsSeen || c.objStage != 0 {
 			c.errorf("a directory of objects synced out of its place: %+v", ins)
+		} else if ins.Index != uint64(c.seenDirs[c.dirsDone]) {
+			c.errorf("the directory %d synced as the %dth of %v: %+v", ins.Index, c.dirsDone, c.seenDirs, ins)
 		}
 	case ins.Kind == InstrCreate && ins.Role == RoleGenSeg:
 		if c.switched || c.removed != in.NOther || (in.Files && !c.objsEnded) || c.dirsDone != c.dirsSeen || c.objStage != 0 {
@@ -235,6 +238,7 @@ func (c *cchecker) offered(o Offer) {
 		if int(o.Dir) != c.lastDir {
 			c.dirsSeen++
 			c.lastDir = int(o.Dir)
+			c.seenDirs = append(c.seenDirs, o.Dir)
 		}
 	case OfferObjectsEnd:
 		c.objsEnded = true

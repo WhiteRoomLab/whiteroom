@@ -522,6 +522,7 @@ package body Core.C_Write with SPARK_Mode => Off is
         or else not Idle_Context (W, Pr, Ctx)
         or else not C_Compact.Read_Context (K, Kc)
         or else not Compact_Order.Adoptable (Kc)
+        or else not Compact_Fits (Ctx, (P => Pr, Commit => Null_Commit), Kc)
       then
          return Status_Bad_Call;
       end if;

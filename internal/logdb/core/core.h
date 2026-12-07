@@ -694,8 +694,8 @@ typedef struct {
 } wr_dir_entry;
 
 /*
- * The segment that maintenance has left, which Go has synced with its name. has_records is 1 exactly when end_off is
- * past the header.
+ * What Go has of the segment that a compaction has left; the call compares it with the compaction's context. has_records is
+ * 1 exactly when end_off is past the header.
  */
 typedef struct {
 	uint64_t gen;
@@ -790,7 +790,7 @@ typedef struct {
 
 /* What a WR_I_WANT asks for (its index). */
 #define WR_WANT_OBJECT 0 /* offer WR_OFFER_OBJECT (a file that Go has looked at) or WR_OFFER_OBJECTS_END, or abort */
-#define WR_WANT_DIR 1    /* offer WR_OFFER_DIR (a directory that Go has looked at, in ascending order of its byte) */
+#define WR_WANT_DIR 1    /* offer WR_OFFER_DIR: the next directory that Go looked at after the last synced one */
 #define WR_WANT_FRAME 2  /* offer WR_OFFER_FRAME (the length of the next base frame), WR_OFFER_BASE_DONE, or abort */
 #define WR_WANT_END 3    /* offer WR_OFFER_END_FRAME (the length of the base-end frame) */
 #define WR_WANT_OLD 4    /* offer WR_OFFER_OLD (the number of segments of the old generation), or abort */
@@ -803,7 +803,7 @@ typedef struct {
 #define WR_OFFER_BASE_DONE 4
 #define WR_OFFER_END_FRAME 5   /* len: 1 up to 2^32 */
 #define WR_OFFER_OLD 6         /* len: the number of segments, up to 2^60 */
-#define WR_OFFER_ABORT 7       /* Go's own error: the core closes what it opened and ends with FAIL (or STOP) */
+#define WR_OFFER_ABORT 7       /* Go's own error: the core closes what it opened and ends with FAIL (a phase that waits is not failed) */
 
 /*
  * An offer: the fields that the kind does not use are zero (the call refuses a number there), and reserved is 0.
@@ -827,13 +827,17 @@ int wr_compact_offer(wr_compact *c, const wr_offer *x, wr_instr *ins);
 
 /*
  * The segment that a compaction has left, as the core's context of it says (wr_compact: the segment is the last one that
- * it made, the writer is switched to it, and its header and name are durable), which Go has synced: the writer goes on in
- * it. w has no operation running; in is what Go has of the segment, and the call refuses it if it differs from the
- * context's (gen, index, first_seq, end_off), if version is not the params' current one, or if k is not at its end after
- * the switch (a replacement whose syncs of log/ and of the engine's directory did not both go well, or any compaction
- * that did not reach its switch). Stopped stays; the flags of the segment are the context's, not Go's. The call returns
- * WR_BAD_CALL (a NULL pointer, bad params, a context that the core did not write, an operation running, a number out of its
- * range) and change neither context, or WR_OK.
+ * it made, the writer is switched to it, and its header and name are durable): the writer goes on in it. w has no
+ * operation running; in is what Go has of the segment, and the call refuses it if it differs from the context's (gen,
+ * index, first_seq, end_off), if version is not the params' current one, or if k is not at its end after the switch (a
+ * replacement whose syncs of log/ and of the engine's directory did not both go well, or any compaction that did not
+ * reach its switch). It refuses a compaction that the writer is already past: a compaction makes a generation after
+ * old_gen, so the writer's own generation must be at most old_gen (the same context taken twice, or an earlier one after a
+ * later one, is refused); the replacement of the empty segment must be of the writer's segment (its generation and
+ * index), which is still of an older version and has no records (the same replacement again is refused). Stopped stays;
+ * the flags of the segment are the context's, not Go's. The call returns WR_BAD_CALL (a NULL pointer, bad params, a
+ * context that the core did not write, an operation running, a number out of its range) and changes neither context, or
+ * WR_OK.
  */
 int wr_write_adopt_compacted(wr_writer *w, const wr_params *p, const wr_compact *k, const wr_adopt_in *in);
 

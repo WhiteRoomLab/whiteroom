@@ -19,6 +19,15 @@ func sealCompact(w []uint64) {
 	w[len(w)-1] = h
 }
 
+// compactDirs reads the directories of a context of a compaction: the set of those that Go has looked at (words 11 to 14),
+// the last of them (word 9) and the last that was synced (word 10), -1 for none.
+func compactDirs(w []uint64) (set [256]bool, lastDir, lastDone int) {
+	for d := range set {
+		set[d] = w[11+d/64]>>(d%64)&1 == 1
+	}
+	return set, int(w[9]) - 1, int(w[10]) - 1
+}
+
 // csnap is the context of a compaction at an instruction that waits for its answer (or at the end), and the instruction.
 type csnap struct {
 	words []uint64
@@ -204,25 +213,47 @@ func TestGuardsCompact(t *testing.T) {
 			name string
 			edit func(w []uint64)
 		}{
-			{"reserved word 20", func(w []uint64) { w[20] = 1 }},
-			{"reserved word 21", func(w []uint64) { w[21] = 1 << 63 }},
-			{"reserved word 22", func(w []uint64) { w[22] = 1 }},
 			{"the phase one past the last", func(w []uint64) { w[0] = 42 }},
 			{"a huge phase", func(w []uint64) { w[0] = ^uint64(0) }},
 			{"a flag one past the last", func(w []uint64) { w[1] |= 1 << 13 }},
 			{"a huge flag word", func(w []uint64) { w[1] = ^uint64(0) }},
 			{"a last directory of 257", func(w []uint64) { w[9] = 257 }},
-			{"257 directories seen", func(w []uint64) { w[10] = 257 }},
-			{"257 directories done", func(w []uint64) { w[11] = 257 }},
-			{"the current directory 256", func(w []uint64) { w[12] = 256 }},
-			{"a work role one past the last", func(w []uint64) { w[13] = uint64(roleCount) }},
-			{"a segment end over 2^60", func(w []uint64) { w[15] = 1<<60 + 1 }},
-			{"a huge segment end", func(w []uint64) { w[15] = ^uint64(0) }},
-			{"a frame over 2^32", func(w []uint64) { w[16] = 1<<32 + 1 }},
-			{"a huge frame", func(w []uint64) { w[16] = ^uint64(0) }},
+			{"the last directory done 257", func(w []uint64) { w[10] = 257 }},
+			{"the last directory done past the last directory", func(w []uint64) { w[10] = w[9] + 2 }},
+			{"the last directory done that is not in the set", func(w []uint64) {
+				set, _, _ := compactDirs(w)
+				for d := range set {
+					if !set[d] {
+						w[10] = uint64(d) + 1
+						return
+					}
+				}
+			}},
+			{"a directory above the last in the set", func(w []uint64) {
+				set, last, _ := compactDirs(w)
+				if last < 255 {
+					w[11+(last+1)/64] |= 1 << ((last + 1) % 64)
+				} else if set[255] {
+					w[14] &^= 1 << 63
+				}
+			}},
+			{"the last directory not in the set", func(w []uint64) {
+				_, last, _ := compactDirs(w)
+				if last >= 0 {
+					w[11+last/64] &^= 1 << (last % 64)
+				} else {
+					w[11] |= 1
+				}
+			}},
+			{"the current directory 256", func(w []uint64) { w[15] = 256 }},
+			{"a work role one past the last", func(w []uint64) { w[16] = uint64(roleCount) }},
+			{"a segment end over 2^60", func(w []uint64) { w[18] = 1<<60 + 1 }},
+			{"a huge segment end", func(w []uint64) { w[18] = ^uint64(0) }},
+			{"a frame over 2^32", func(w []uint64) { w[19] = 1<<32 + 1 }},
+			{"a huge frame", func(w []uint64) { w[19] = ^uint64(0) }},
 			{"the old generation 0", func(w []uint64) { w[2] = 0 }},
-			{"too many segments", func(w []uint64) { w[14] = ^uint64(0) }},
-			{"too many old segments done", func(w []uint64) { w[18] = ^uint64(0) }},
+			{"too many segments", func(w []uint64) { w[17] = ^uint64(0) }},
+			{"too many old segments done", func(w []uint64) { w[21] = ^uint64(0) }},
 		} {
 			forged := slices.Clone(sn.words)
 			e.edit(forged)
@@ -236,6 +267,26 @@ func TestGuardsCompact(t *testing.T) {
 	}
 	if wants == 0 || ends == 0 {
 		t.Fatalf("the snapshots: %d wants, %d ends", wants, ends)
+	}
+	// the directory under sync is the next one that Go looked at: any other byte is refused
+	syncs := 0
+	for _, sn := range snaps {
+		if sn.ins.Kind != InstrSyncDir || sn.ins.Role != RoleObjDir {
+			continue
+		}
+		syncs++
+		for _, d := range []uint64{0, 1, 7, 8, 9, 10, 255} {
+			if d == sn.words[15] {
+				continue
+			}
+			forged := slices.Clone(sn.words)
+			forged[15] = d
+			sealCompact(forged)
+			next(fmt.Sprintf("%+v, the directory %d under sync, sealed", sn.ins, d), forged, 0, true)
+		}
+	}
+	if syncs == 0 {
+		t.Fatal("no directory is under sync in the snapshots")
 	}
 	next("no context", make([]uint64, 24), 0, true)
 	offer("no context", make([]uint64, 24), offerWords(4, 0, 0, 0, 0), true)
@@ -268,7 +319,6 @@ func TestGuardsCompact(t *testing.T) {
 			{"a kind of 2^32-1", offerWords(^uint32(0), 0, 0, 0, 0), false},
 		},
 		WantDir: {
-			{"a directory", offerWords(uint32(OfferDir), 0x07, 0, 0, 0), true},
 			{"a directory with a rewrite", offerWords(uint32(OfferDir), 0x07, 1, 0, 0), false},
 			{"a directory with a length", offerWords(uint32(OfferDir), 0x07, 0, 0, 1), false},
 			{"an abort", offerWords(uint32(OfferAbort), 0, 0, 0, 0), false},
@@ -311,6 +361,7 @@ func TestGuardsCompact(t *testing.T) {
 			{"an end frame", offerWords(uint32(OfferEndFrame), 0, 0, 0, 100), false},
 		},
 	}
+	dirsWants := 0
 	for _, sn := range snaps {
 		if sn.ins.Kind != InstrWant {
 			continue
@@ -318,7 +369,45 @@ func TestGuardsCompact(t *testing.T) {
 		for _, c := range canon[sn.ins.Index] {
 			offer(fmt.Sprintf("want %d, %s", sn.ins.Index, c.name), slices.Clone(sn.words), c.x, !c.ok)
 		}
+		if sn.ins.Index == WantDir {
+			// only the next directory that Go looked at after the last synced one is taken: not one that it did not look
+			// at, not one that is synced, not one that is later than the next
+			set, _, done := compactDirs(sn.words)
+			var seen []int
+			for d := range set {
+				if set[d] {
+					seen = append(seen, d)
+				}
+			}
+			nextDir, notSeen := -1, -1
+			for _, d := range seen {
+				if d > done && nextDir < 0 {
+					nextDir = d
+				}
+			}
+			for d := range set {
+				if !set[d] && notSeen < 0 {
+					notSeen = d
+				}
+			}
+			dirOffer := func(d int) []uint64 { return offerWords(uint32(OfferDir), uint32(d), 0, 0, 0) }
+			if nextDir < 0 || notSeen < 0 {
+				t.Fatalf("a want of a directory with no next one: %v, done %d", seen, done)
+			}
+			offer(fmt.Sprintf("want %d, the next directory %d", sn.ins.Index, nextDir), slices.Clone(sn.words), dirOffer(nextDir), false)
+			offer(fmt.Sprintf("want %d, a directory %d that was not looked at", sn.ins.Index, notSeen), slices.Clone(sn.words), dirOffer(notSeen), true)
+			if done >= 0 {
+				offer(fmt.Sprintf("want %d, the directory %d that is synced", sn.ins.Index, done), slices.Clone(sn.words), dirOffer(done), true)
+			}
+			if last := seen[len(seen)-1]; last != nextDir {
+				offer(fmt.Sprintf("want %d, the directory %d after the next", sn.ins.Index, last), slices.Clone(sn.words), dirOffer(last), true)
+			}
+			dirsWants++
+		}
 		// a call of next at a want: always refused (above)
+	}
+	if dirsWants < 3 {
+		t.Fatalf("%d wants of a directory in the snapshots", dirsWants)
 	}
 	// An object in a directory under the last one is refused: the second want of an object, in a shape with files.
 	for _, s := range catalog() {
@@ -391,7 +480,6 @@ func TestGuardsCompact(t *testing.T) {
 // TestGuardsAdoptCompacted makes bad calls to the adopt of the segment that a compaction left.
 func TestGuardsAdoptCompacted(t *testing.T) {
 	cp := &wp
-	idle := openOK(t, stdOpen).words()
 	// a compaction that has switched, and its segment
 	var s *cscn
 	for _, x := range catalog() {
@@ -399,6 +487,9 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 			s = x
 		}
 	}
+	adoptOpen := stdOpen
+	adoptOpen.Gen = s.in.OldGen
+	idle := openOK(t, adoptOpen).words()
 	c, first := s.begin(t)
 	p := &cplayer{scn: s}
 	evs := p.play(t, c, first)
@@ -409,7 +500,7 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 	done := c.words()
 	good := []uint64{last.gen, last.idx, last.first, uint64(endOff), 1 | 1<<32}
 	snaps := compactSnaps(t, s)
-	running := openOK(t, stdOpen)
+	running := openOK(t, adoptOpen)
 	running.BeginCommit(commitIn(2, bigLimit), []DirEntry{{0x0a, 0}, {0x0b, 1}})
 	commitWords := running.words()
 
@@ -437,7 +528,7 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 	call("a version that is not the params'", slices.Clone(idle), cp, slices.Clone(done), []uint64{last.gen, last.idx, last.first, uint64(endOff), 2 | 1<<32}, true)
 	call("version 0", slices.Clone(idle), cp, slices.Clone(done), []uint64{last.gen, last.idx, last.first, uint64(endOff), 1 << 32}, true)
 	call("an operation that runs", slices.Clone(commitWords), cp, slices.Clone(done), slices.Clone(good), true)
-	opening, _ := OpenWriter(wp, stdOpen)
+	opening, _ := OpenWriter(wp, adoptOpen)
 	call("Open that runs", opening.words(), cp, slices.Clone(done), slices.Clone(good), true)
 	call("the writer's context for the compaction's", slices.Clone(idle), cp, slices.Clone(idle[:24:24]), slices.Clone(good), true)
 	call("the compaction's context for the writer's", make([]uint64, 64), cp, slices.Clone(done), slices.Clone(good), true)
@@ -459,6 +550,12 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 	} {
 		call(e.name, slices.Clone(idle), cp, slices.Clone(done), e.in, true)
 	}
+	// a writer that is past the compaction: in the generation that it made, or in a later one
+	for _, g := range []uint64{s.in.OldGen + 1, s.in.OldGen + 2, 9} {
+		in := stdOpen
+		in.Gen = g
+		call(fmt.Sprintf("a writer in the generation %d", g), openOK(t, in).words(), cp, slices.Clone(done), slices.Clone(good), true)
+	}
 	// every context of the compaction before its end, before the switch, and each word changed
 	for _, sn := range snaps {
 		call(fmt.Sprintf("the context at %+v", sn.ins), slices.Clone(idle), cp, slices.Clone(sn.words), slices.Clone(good),
@@ -477,10 +574,9 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 		{"the header not durable", func(w []uint64) { w[1] &^= 32 }},
 		{"the name not durable", func(w []uint64) { w[1] &^= 64 }},
 		{"a phase out of range", func(w []uint64) { w[0] = 42 }},
-		{"a reserved word", func(w []uint64) { w[21] = 1 }},
-		{"an end over 2^60", func(w []uint64) { w[15] = 1<<60 + 1 }},
-		{"the segment 0", func(w []uint64) { w[14] = 0 }},
-		{"too many segments", func(w []uint64) { w[14] = 1 << 62 }},
+		{"an end over 2^60", func(w []uint64) { w[18] = 1<<60 + 1 }},
+		{"the segment 0", func(w []uint64) { w[17] = 0 }},
+		{"too many segments", func(w []uint64) { w[17] = 1 << 62 }},
 	} {
 		forged := slices.Clone(done)
 		e.edit(forged)
@@ -503,12 +599,58 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 	}
 
 	// The stop of the writer stays, and the flags that the compaction proved are the writer's.
-	w := openOK(t, stdOpen)
+	w := openOK(t, adoptOpen)
+	cur := seg{adoptOpen.Gen, 5, 100}
 	f := w.BeginCommit(commitIn(0, bigLimit), nil)
-	play(t, w, f, []step{{point(PointObjects), OutcomeOK}, {seg{2, 5, 100}.frame(4096, frameSize), OutcomeOK}, {point(PointWritten), OutcomeOK},
-		{seg{2, 5, 100}.cur(InstrSync), OutcomeFailed}, {end(InstrStop), 0}}, false)
+	play(t, w, f, []step{{point(PointObjects), OutcomeOK}, {cur.frame(4096, frameSize), OutcomeOK}, {point(PointWritten), OutcomeOK},
+		{cur.cur(InstrSync), OutcomeFailed}, {end(InstrStop), 0}}, false)
 	w.AdoptCompacted(c, AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: 1, HasRecords: true})
 	if got := w.BeginCommit(commitIn(0, bigLimit), nil); got != end(InstrStop) {
 		t.Errorf("a commit after an adopt of a context that has stopped: %+v", got)
 	}
+
+	// The replacement of the empty segment is taken by the writer that is in that segment, while it is of an older
+	// version: not once it is the program's, not in another segment, not with records.
+	var rs *cscn
+	for _, x := range catalog() {
+		if x.in.Replace {
+			rs = x
+		}
+	}
+	rc, rfirst := rs.begin(t)
+	revs := (&cplayer{scn: rs}).play(t, rc, rfirst)
+	rlast, rend, ok := segLeft(revs)
+	if !ok || rend != 64 {
+		t.Fatalf("the replacement left %+v, %d, %v", rlast, rend, ok)
+	}
+	rdone := rc.words()
+	p2 := &Params{Current: 2, MaxBody: 1 << 20}
+	rgood := []uint64{rlast.gen, rlast.idx, rlast.first, 64, 2}
+	at := func(in OpenIn) []uint64 {
+		t.Helper()
+		w, first := OpenWriter(*p2, in)
+		play(t, w, first, openSteps(in), false)
+		return w.words()
+	}
+	rin := OpenIn{Gen: rlast.gen, Index: rlast.idx, FirstSeq: rlast.first, EndOff: 64, Cut: -1, Version: 1}
+	call("the replacement of the writer's segment", at(rin), p2, slices.Clone(rdone), slices.Clone(rgood), false)
+	for _, e := range []struct {
+		name string
+		edit func(in *OpenIn)
+	}{
+		{"a segment of the program's version", func(in *OpenIn) { in.Version = 2 }},
+		{"another segment", func(in *OpenIn) { in.Index++ }},
+		{"another generation", func(in *OpenIn) { in.Gen++ }},
+		{"an earlier generation", func(in *OpenIn) { in.Gen-- }},
+		{"a segment with records", func(in *OpenIn) { in.EndOff, in.HasRecords = 4096, true }},
+	} {
+		in := rin
+		e.edit(&in)
+		call("the replacement, "+e.name, at(in), p2, slices.Clone(rdone), slices.Clone(rgood), true)
+	}
+	// once taken, the writer is in the segment, of the program's version, and the same replacement is not taken again
+	w2, first2 := OpenWriter(*p2, rin)
+	play(t, w2, first2, openSteps(rin), false)
+	w2.AdoptCompacted(rc, AdoptIn{Gen: rlast.gen, Index: rlast.idx, FirstSeq: rlast.first, EndOff: 64, Version: 2})
+	call("the replacement again", w2.words(), p2, slices.Clone(rdone), slices.Clone(rgood), true)
 }

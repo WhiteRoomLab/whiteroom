@@ -156,6 +156,20 @@ func TestWriteRandom(t *testing.T) {
 			case k < 90:
 				st.compactAdopts++
 				sc := randomScn(r)
+				if r.IntN(4) != 0 {
+					// mostly a compaction that began from where the writer is
+					if sc.in.Replace {
+						if !c.recs && c.ver != p.Current {
+							sc.in.OldGen, sc.in.Seg, sc.in.FirstSeq = c.cur.gen, c.cur.idx, c.cur.first
+						}
+					} else {
+						sc.in.OldGen = c.cur.gen + uint64(r.IntN(2))
+					}
+				}
+				fits := c.cur.gen <= sc.in.OldGen
+				if sc.in.Replace {
+					fits = c.cur.gen == sc.in.OldGen && c.cur.idx == sc.in.Seg && c.ver != p.Current && !c.recs
+				}
 				cc, cfirst := BeginCompact(sc.in)
 				pl := &cplayer{scn: sc, fail: func(int, Instr) bool { return r.Float64() < pf }}
 				evs := pl.play(t, cc, cfirst)
@@ -164,9 +178,13 @@ func TestWriteRandom(t *testing.T) {
 					switched = switched && evs[len(evs)-1].ins.Kind == InstrDone
 				}
 				a := AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: p.Current, HasRecords: endOff > 64}
-				if !switched || a.Version != p.Current {
+				if !switched || !fits {
+					before := w.words()
 					if w.tryAdoptCompacted(cc, a) {
-						c.errorf("a compaction that has not switched was adopted")
+						c.errorf("a compaction that has not switched, or that the writer is past, was adopted (fits %v)", fits)
+					}
+					if !slices.Equal(before, w.words()) {
+						c.errorf("a refused adopt changed the context of the writer")
 					}
 					continue
 				}

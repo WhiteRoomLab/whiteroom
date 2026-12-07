@@ -422,11 +422,26 @@ var catalogClasses = []string{
 	"ignored: the hook before a delete", "ignored: the head",
 }
 
+// writer opens the writer that the compaction of the scenario begins from: in the generation that it compacts (a
+// replacement: in the segment that it replaces, which has no record and is of an older version than the program's).
+func (s *cscn) writer(t *testing.T) (*Writer, Params) {
+	t.Helper()
+	p := wp
+	in := OpenIn{Gen: s.in.OldGen, Index: 5, FirstSeq: 100, EndOff: 4096, Cut: -1, Version: 1, HasRecords: true}
+	if s.in.Replace {
+		p.Current = 2
+		in = OpenIn{Gen: s.in.OldGen, Index: s.in.Seg, FirstSeq: s.in.FirstSeq, EndOff: 64, Cut: -1, Version: 1}
+	}
+	w, first := OpenWriter(p, in)
+	play(t, w, first, openSteps(in), false)
+	return w, p
+}
+
 // adoptCheck tries to adopt the segment that a finished compaction left, into a new writer, and checks that it is taken
 // exactly when the compaction switched (a replacement: and finished its syncs), and that a commit then goes on in it.
 func adoptCheck(t *testing.T, label string, s *cscn, c *CompactWriter, evs []cev) (adopted bool) {
 	t.Helper()
-	w := openOK(t, stdOpen)
+	w, params := s.writer(t)
 	last, endOff, switched := segLeft(evs)
 	if !switched {
 		last, endOff = s.gseg(max(1, countHeaders(evs))), 64
@@ -434,7 +449,7 @@ func adoptCheck(t *testing.T, label string, s *cscn, c *CompactWriter, evs []cev
 			last = s.temp()
 		}
 	}
-	a := AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: wp.Current, HasRecords: endOff > 64}
+	a := AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: params.Current, HasRecords: endOff > 64}
 	endKind := evs[len(evs)-1].ins.Kind
 	want := switched
 	if s.in.Replace {
@@ -454,9 +469,92 @@ func adoptCheck(t *testing.T, label string, s *cscn, c *CompactWriter, evs []cev
 		}
 		return false
 	}
+	// the same compaction is not taken twice: not at once, and not after the commit that goes on in its segment
+	again := func(when string) {
+		t.Helper()
+		before := w.words()
+		if w.tryAdoptCompacted(c, a) {
+			t.Errorf("%s: the same compaction was adopted again %s", label, when)
+		}
+		if !slices.Equal(before, w.words()) || !slices.Equal(kBefore, c.words()) {
+			t.Errorf("%s: a refused adopt %s changed a context", label, when)
+		}
+	}
+	again("at once")
 	first := w.BeginCommit(commitIn(0, bigLimit), nil)
 	play(t, w, first, append(okSteps(point(PointObjects)), record(last, endOff, frameSize)...), false)
+	again("after a commit")
 	return true
+}
+
+// adoptOf plays a compaction of the generation gen (a base of one frame) to its end, and returns it with the segment that
+// it left, as an adopt takes it.
+func adoptOf(t *testing.T, gen uint64) (*CompactWriter, AdoptIn, seg) {
+	t.Helper()
+	s := &cscn{name: "of a generation", in: CompactIn{OldGen: gen, FirstSeq: 500, Limit: bigLimit}, frames: []uint64{300}, endLen: 90, nOld: 1}
+	c, first := s.begin(t)
+	evs := (&cplayer{scn: s}).play(t, c, first)
+	last, endOff, ok := segLeft(evs)
+	if !ok {
+		t.Fatalf("no switch in the compaction of generation %d", gen)
+	}
+	return c, AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: wp.Current, HasRecords: true}, last
+}
+
+// TestCompactAdoptOrder: the writer goes only forward. A compaction makes the generation after the one that it began from, so
+// the writer takes it up while its own is at most the one that the compaction began from: the compactions that follow one
+// another without a commit between, in the order that they were made, are taken (also the last of them alone), and one
+// that the writer is already past, or the same one again, is not.
+func TestCompactAdoptOrder(t *testing.T) {
+	open := func(gen uint64) *Writer {
+		return openOK(t, OpenIn{Gen: gen, Index: 5, FirstSeq: 100, EndOff: 4096, Cut: -1, Version: 1, HasRecords: true})
+	}
+	try := func(label string, w *Writer, c *CompactWriter, a AdoptIn, want bool) {
+		t.Helper()
+		before, kBefore := w.words(), c.words()
+		if ok := w.tryAdoptCompacted(c, a); ok != want {
+			t.Errorf("%s: adopt %v, want %v", label, ok, want)
+		}
+		if !want && !slices.Equal(before, w.words()) {
+			t.Errorf("%s: a refused adopt changed the context of the writer", label)
+		}
+		if !slices.Equal(kBefore, c.words()) {
+			t.Errorf("%s: the context of the compaction changed", label)
+		}
+	}
+	commit := func(w *Writer, last seg, end int64) {
+		t.Helper()
+		first := w.BeginCommit(commitIn(0, bigLimit), nil)
+		play(t, w, first, append(okSteps(point(PointObjects)), record(last, end, frameSize)...), false)
+	}
+	// two compactions with no commit between: the second one began from the generation that the first made
+	c1, a1, _ := adoptOf(t, 3)
+	c2, a2, l2 := adoptOf(t, 4)
+	w := open(3)
+	try("the second one alone", w, c2, a2, true)
+	try("the second one again", w, c2, a2, false)
+	try("the first one after the second", w, c1, a1, false)
+	commit(w, l2, int64(a2.EndOff))
+	try("the second one after a commit", w, c2, a2, false)
+	try("the first one after a commit", w, c1, a1, false)
+	w = open(3)
+	try("the first one", w, c1, a1, true)
+	try("the second one", w, c2, a2, true)
+	try("the first one after the second", w, c1, a1, false)
+	try("the second one again", w, c2, a2, false)
+	commit(w, l2, int64(a2.EndOff))
+	try("the second one after a commit", w, c2, a2, false)
+	// a writer in the generation that a compaction made is past it
+	w = open(4)
+	try("a writer in the generation that it made", w, c1, a1, false)
+	// the commit after an adopt goes on in a new segment when the limit is under the end of the one that was left
+	w = open(1)
+	c, a, last := adoptOf(t, 1)
+	try("a compaction of the writer's generation", w, c, a, true)
+	n := seg{last.gen, last.idx + 1, seq}
+	first := w.BeginCommit(commitIn(0, 400), nil)
+	play(t, w, first, cat(okSteps(point(PointObjects), n.on(InstrCreate, RoleNewSeg), n.header(RoleNewSeg), n.on(InstrSync, RoleNewSeg),
+		plain(InstrSyncDir, RoleLog), n.on(InstrSwitch, RoleNewSeg)), record(n, 64, frameSize)), false)
 }
 
 func countHeaders(evs []cev) uint64 {

@@ -117,7 +117,7 @@ package body Core.Compact_Order with SPARK_Mode is
        and then Early (C)
        and then not C.Cfg.Replace
        and then C.Rm_I = C.Cfg.N_Other
-       and then C.Dirs_Done = C.Dirs_Seen
+       and then C.Last_Done = C.Last_Dir
        and then C.Work = R_None
        and then not C.Work_Synced
        and then not C.Clean_Remove,
@@ -237,7 +237,7 @@ package body Core.Compact_Order with SPARK_Mode is
       case X.Kind is
          when Of_Object      =>
             if Integer (X.Dir) /= C.Last_Dir then
-               C.Dirs_Seen := C.Dirs_Seen + 1;
+               C.Dirs_Set (X.Dir) := True;
                C.Last_Dir := Integer (X.Dir);
             end if;
             if X.Rewrite then
@@ -249,7 +249,7 @@ package body Core.Compact_Order with SPARK_Mode is
             end if;
 
          when Of_Objects_End =>
-            if C.Dirs_Seen > 0 then
+            if C.Last_Dir >= 0 then
                C.Phase := Ph_Wt_Dir;
                Ins := Want_Ins (Want_Dir);
             else
@@ -370,8 +370,8 @@ package body Core.Compact_Order with SPARK_Mode is
    procedure Step_Dr_Sync (C : in out Compact_Context; O : Outcome_Kind; Ins : out Instr) is
    begin
       if O = O_Ok then
-         C.Dirs_Done := C.Dirs_Done + 1;
-         if C.Dirs_Done < C.Dirs_Seen then
+         C.Last_Done := Integer (C.Cur_Dir);
+         if C.Last_Done < C.Last_Dir then
             C.Phase := Ph_Wt_Dir;
             Ins := Want_Ins (Want_Dir);
          else

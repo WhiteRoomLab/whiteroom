@@ -14,9 +14,7 @@ package body Core.C_Compact with SPARK_Mode => Off is
 
    Check_Word : constant := Context_Words - 1;
 
-   --  The words that Go does not look at: a field of the context in each, then zeros, then the check.
-   Used_Words : constant := 20;
-
+   --  The words that Go does not look at: a field of the context in each, then the check.
    W_Phase      : constant := 0;
    W_Flags      : constant := 1;
    W_Old_Gen    : constant := 2;
@@ -27,16 +25,16 @@ package body Core.C_Compact with SPARK_Mode => Off is
    W_Rm_I       : constant := 7;
    W_Obj_N      : constant := 8;
    W_Last_Dir   : constant := 9;   --  Last_Dir + 1
-   W_Dirs_Seen  : constant := 10;
-   W_Dirs_Done  : constant := 11;
-   W_Cur_Dir    : constant := 12;
-   W_Work       : constant := 13;
-   W_Seg_N      : constant := 14;
-   W_Seg_End    : constant := 15;
-   W_Frame_Len  : constant := 16;
-   W_Old_N      : constant := 17;
-   W_Old_I      : constant := 18;
-   W_Ab_I       : constant := 19;
+   W_Last_Done  : constant := 10;   --  Last_Done + 1
+   W_Dirs_Set   : constant := 11;   --  4 words: the bits 0 .. 63, ..., 192 .. 255 of the set of directories
+   W_Cur_Dir    : constant := 15;
+   W_Work       : constant := 16;
+   W_Seg_N      : constant := 17;
+   W_Seg_End    : constant := 18;
+   W_Frame_Len  : constant := 19;
+   W_Old_N      : constant := 20;
+   W_Old_I      : constant := 21;
+   W_Ab_I       : constant := 22;
    Flag_Max     : constant := 8192;
    Max_Dir_Word : constant := 256;
 
@@ -69,6 +67,19 @@ package body Core.C_Compact with SPARK_Mode => Off is
       return I64 (V);
    end Unpack_Signed;
 
+   function Set_Word (S : Dir_Set; I : Natural) return Unsigned_64;
+
+   function Set_Word (S : Dir_Set; I : Natural) return Unsigned_64 is
+      V : Unsigned_64 := 0;
+   begin
+      for B in 0 .. 63 loop
+         if S (Byte (I * 64 + B)) then
+            V := V + Shift_Left (Unsigned_64'(1), B);
+         end if;
+      end loop;
+      return V;
+   end Set_Word;
+
    procedure To_Words (C : Compact_Context; W : out C_Words);
 
    procedure To_Words (C : Compact_Context; W : out C_Words) is
@@ -98,8 +109,10 @@ package body Core.C_Compact with SPARK_Mode => Off is
       W (W_Rm_I) := Unsigned_64 (C.Rm_I);
       W (W_Obj_N) := Unsigned_64 (C.Obj_N);
       W (W_Last_Dir) := Unsigned_64 (C.Last_Dir + 1);
-      W (W_Dirs_Seen) := Unsigned_64 (C.Dirs_Seen);
-      W (W_Dirs_Done) := Unsigned_64 (C.Dirs_Done);
+      W (W_Last_Done) := Unsigned_64 (C.Last_Done + 1);
+      for I in 0 .. 3 loop
+         W (W_Dirs_Set + I) := Set_Word (C.Dirs_Set, I);
+      end loop;
       W (W_Cur_Dir) := Unsigned_64 (C.Cur_Dir);
       W (W_Work) := Unsigned_64 (Role_Kind'Pos (C.Work));
       W (W_Seg_N) := Unsigned_64 (C.Seg_N);
@@ -128,16 +141,10 @@ package body Core.C_Compact with SPARK_Mode => Off is
       if Unsigned_64 (H) /= W (Check_Word) then
          return False;
       end if;
-      for I in Used_Words .. Check_Word - 1 loop
-         if W (I) /= 0 then
-            return False;
-         end if;
-      end loop;
       if W (W_Phase) > Unsigned_64 (Compact_Phase'Pos (Compact_Phase'Last))
         or else W (W_Flags) >= Flag_Max
         or else W (W_Last_Dir) > Max_Dir_Word
-        or else W (W_Dirs_Seen) > Max_Dir_Word
-        or else W (W_Dirs_Done) > Max_Dir_Word
+        or else W (W_Last_Done) > Max_Dir_Word
         or else W (W_Cur_Dir) > 255
         or else W (W_Work) > Unsigned_64 (Role_Kind'Pos (Role_Kind'Last))
         or else W (W_Seg_End) > Max_Len
@@ -167,8 +174,12 @@ package body Core.C_Compact with SPARK_Mode => Off is
       C.Rm_I := U64 (W (W_Rm_I));
       C.Obj_N := U64 (W (W_Obj_N));
       C.Last_Dir := Integer (W (W_Last_Dir)) - 1;
-      C.Dirs_Seen := Integer (W (W_Dirs_Seen));
-      C.Dirs_Done := Integer (W (W_Dirs_Done));
+      C.Last_Done := Integer (W (W_Last_Done)) - 1;
+      for I in 0 .. 3 loop
+         for B in 0 .. 63 loop
+            C.Dirs_Set (Byte (I * 64 + B)) := (W (W_Dirs_Set + I) / Shift_Left (Unsigned_64'(1), B)) mod 2 = 1;
+         end loop;
+      end loop;
       C.Cur_Dir := Byte (W (W_Cur_Dir));
       C.Work := Role_Kind'Val (W (W_Work));
       C.Seg_N := U64 (W (W_Seg_N));

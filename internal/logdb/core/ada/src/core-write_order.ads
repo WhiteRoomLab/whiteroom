@@ -829,9 +829,23 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Hdr_Durable = C'Old.Hdr_Durable
        and then C.Name_Durable = C'Old.Name_Durable;
 
+   --  Where the writer is, against the compaction K that it takes up: a compaction makes a generation after the one
+   --  that it began from (Old_Gen), so the writer, whose segment is of that generation or an earlier one, only goes
+   --  forward; the replacement of the empty segment is of the writer's own segment, which is still of an older
+   --  version, without records. So the same compaction is not taken twice, and an earlier one not after a later one.
+   function Compact_Fits (C : Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context) return Boolean
+   is (if K.Cfg.Replace
+       then
+         C.Seg_Gen = Core.Compact_Order.Last_Gen (K)
+         and then C.Seg_Index = Core.Compact_Order.Last_Index (K)
+         and then C.Seg_Ver /= Inp.P.Current
+         and then not C.Seg_Recs
+       else C.Seg_Gen <= K.Cfg.Old_Gen);
+
    --  A compaction has left a new last segment: its own context says that the writer is switched to it and that its
    --  header and name are durable (Core.Compact_Order.Adoptable), and Go's values are that context's. The context goes
    --  on in it, with the flags that the compaction proved, not that Go says; whether it has stopped does not change.
+   --  The writer is not turned back (Compact_Fits): its generation grows, or stays for the replacement.
    procedure Adopt_Compacted
      (C : in out Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context; A : Adopt_In)
    with
@@ -841,6 +855,7 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then Adopt_In_Ok (A)
        and then Core.Compact_Order.Valid_Compact (K)
        and then Core.Compact_Order.Adoptable (K)
+       and then Compact_Fits (C, Inp, K)
        and then A.Gen = Core.Compact_Order.Last_Gen (K)
        and then A.Index = Core.Compact_Order.Last_Index (K)
        and then A.First = K.Cfg.First
@@ -856,7 +871,10 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Seg_End = A.End_Off
        and then C.Seg_Ver = Inp.P.Current
        and then C.Hdr_Durable
-       and then C.Name_Durable;
+       and then C.Name_Durable
+       and then (if K.Cfg.Replace
+                 then C.Seg_Gen = C'Old.Seg_Gen and then C.Seg_Index = C'Old.Seg_Index
+                 else C.Seg_Gen > C'Old.Seg_Gen);
 
    --  The outcome of the instruction that is waiting: the next instruction.
    procedure Next (C : in out Context; Inp : Inputs; Tab : Dir_Table; O : Outcome_Kind; Ins : out Instr)

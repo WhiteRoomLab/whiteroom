@@ -16,7 +16,9 @@ with Core.Write_Model;
 --    Rule_5c:     a base frame goes in a segment of the new generation whose header and name are durable (Hdr_Durable,
 --                 Name_Durable: set only by the OK syncs of the segment and of log/); the next segment is made only
 --                 after the OK sync of the current one (Seg_Synced).
---    Rule_Files:  the new generation is made only after the files of the objects and their directories are done.
+--    Rule_Files:  the new generation is made only after the files of the objects and all the directories that Go has
+--                 looked at are done: a directory is synced only when it is the next one that was looked at (the
+--                 ascending order, once each), and the new generation is made only when none is left.
 --    Rule_Commit: the commit point is the sync of the base-end: the writer goes on in the new generation (Switch),
 --                 and the state is published, only after the OK sync that follows the base-end frame (End_Written,
 --                 Seg_Synced); a checkpoint is asked only after Switch.
@@ -24,12 +26,15 @@ with Core.Write_Model;
 --                 a segment of another generation only before the new generation is made.
 --    Rule_6:      Stopped never turns False; a failed stopping instruction sets it; while it is set the instruction is
 --                 a close or the end Stop, never a write, a checkpoint or Done.
+--    Rule_Dirs:   the set of the directories that Go looked at only grows, and only where Go offers a file; the last
+--                 that was synced changes only by the OK sync of the directory under sync (Rule_Files' other half).
 --    Rule_Settled: the segment that the writer goes on in has its header and name durable and the writer is switched to
 --                 it (Settled, which Core.Write_Order.Adopt_Compacted needs): it stays so, with the same segment, in
 --                 whatever way the compaction ends afterwards.
 --  That Go does what the instructions say, and what the outcomes mean (a sync that returned OK makes the file durable;
---  a failed sync makes nothing durable), is not proved: it is the model of the file system (docs 3.5, 3.6). So is that
---  Go offers every directory that it has looked at, and the items that it computes.
+--  a failed sync makes nothing durable), is not proved: it is the model of the file system (docs 3.5, 3.6). So are
+--  the items that Go computes, and that the directories that Go offers (Of_Object) are those of the files it has
+--  looked at.
 package Core.Compact_Order with SPARK_Mode, Pure is
    use Core.Write_Model;
 
@@ -151,8 +156,8 @@ package Core.Compact_Order with SPARK_Mode, Pure is
       Rm_I         : U64 := 0;           --  the segments of other generations that were removed
       Obj_N        : U64 := 0;           --  the files of objects that were written again (the one under work)
       Last_Dir     : Integer range -1 .. 255 := -1;   --  the directory of the last file that Go looked at
-      Dirs_Seen    : Integer range 0 .. 256 := 0;     --  the directories that Go has looked at
-      Dirs_Done    : Integer range 0 .. 256 := 0;     --  the directories that were synced
+      Dirs_Set     : Dir_Set := No_Dirs;              --  the directories that Go has looked at
+      Last_Done    : Integer range -1 .. 255 := -1;   --  the last one that was synced: all of them up to it were
       Cur_Dir      : Byte := 0;
       Work         : Role_Kind := R_None;             --  the file under work: an object's or a segment's
       Work_Synced  : Boolean := False;   --  it was synced with OK, and nothing was written since
@@ -171,6 +176,16 @@ package Core.Compact_Order with SPARK_Mode, Pure is
       Old_I        : U64 := 0;
       Ab_I         : U64 := 0;
    end record;
+
+   --  The directories that Go has looked at, in ascending order: the last is Last. The next one after After is B.
+   function Seen_Ok (S : Dir_Set; Last : Integer) return Boolean
+   is ((for all B in Byte => (if S (B) then Integer (B) <= Last))
+       and then (if Last in 0 .. 255 then S (Byte (Last))));
+
+   function Is_Next (S : Dir_Set; After : Integer; B : Byte) return Boolean
+   is (S (B)
+       and then Integer (B) > After
+       and then (for all D in Byte => (if S (D) and then Integer (D) > After then D >= B)));
 
    --  The writer goes on in a segment whose header and name are durable.
    function Settled (C : Compact_Context) return Boolean
@@ -255,9 +270,9 @@ package Core.Compact_Order with SPARK_Mode, Pure is
        and then (if C.Stopped then C.Failed)
        and then C.Rm_I <= C.Cfg.N_Other
        and then C.Obj_N <= Max_Count
-       and then C.Dirs_Done <= C.Dirs_Seen
-       and then C.Dirs_Seen <= C.Last_Dir + 1
-       and then (C.Dirs_Seen = 0) = (C.Last_Dir = -1)
+       and then Seen_Ok (C.Dirs_Set, C.Last_Dir)
+       and then C.Last_Done <= C.Last_Dir
+       and then (if C.Last_Done >= 0 then C.Dirs_Set (Byte (C.Last_Done)))
        and then C.Seg_N <= Max_Seg_Index
        and then C.Seg_End <= Max_Len
        and then C.Frame_Len <= Max_Frame_Len
@@ -289,8 +304,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
    function No_Objects (C : Compact_Context) return Boolean
    is (C.Obj_N = 0
        and then C.Last_Dir = -1
-       and then C.Dirs_Seen = 0
-       and then C.Dirs_Done = 0
+       and then C.Last_Done = -1
        and then C.Work = R_None
        and then not C.Work_Synced
        and then not C.Clean_Remove);
@@ -309,7 +323,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
        and then C.Work = R_None
        and then not C.Clean_Remove
        and then C.Rm_I = C.Cfg.N_Other
-       and then C.Dirs_Done = C.Dirs_Seen);
+       and then C.Last_Done = C.Last_Dir);
 
    --  The writer has gone on in the new generation, and is not done with the old one.
    function Taken (C : Compact_Context) return Boolean
@@ -357,7 +371,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
            and then C.Work = R_None
            and then not C.Work_Synced
            and then not C.Clean_Remove
-           and then C.Dirs_Done = 0,
+           and then C.Last_Done = -1,
          when Ph_Ob_Create | Ph_Ob_Write | Ph_Ob_Sync =>
            Early (C)
            and then C.Cfg.Files
@@ -366,7 +380,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
            and then C.Work = R_Obj_Temp
            and then not C.Work_Synced
            and then not C.Clean_Remove
-           and then C.Dirs_Done = 0,
+           and then C.Last_Done = -1,
          when Ph_Ob_Close | Ph_Ob_Rename =>
            Early (C)
            and then C.Cfg.Files
@@ -375,7 +389,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
            and then C.Work = R_Obj_Temp
            and then C.Work_Synced
            and then not C.Clean_Remove
-           and then C.Dirs_Done = 0,
+           and then C.Last_Done = -1,
          when Ph_Wt_Dir | Ph_Dr_Sync =>
            Early (C)
            and then C.Cfg.Files
@@ -383,7 +397,8 @@ package Core.Compact_Order with SPARK_Mode, Pure is
            and then C.Work = R_None
            and then not C.Work_Synced
            and then not C.Clean_Remove
-           and then C.Dirs_Done < C.Dirs_Seen,
+           and then C.Last_Done < C.Last_Dir
+           and then (if C.Phase = Ph_Dr_Sync then Is_Next (C.Dirs_Set, C.Last_Done, C.Cur_Dir)),
          when Ph_G_Create | Ph_G_Write =>
            not C.Failed
            and then not C.Cfg.Replace
@@ -392,7 +407,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
            and then not C.Clean_Remove
            and then C.Seg_N < Max_Seg_Index
            and then C.Rm_I = C.Cfg.N_Other
-           and then C.Dirs_Done = C.Dirs_Seen
+           and then C.Last_Done = C.Last_Dir
            and then (if C.Seg_N = 0
                      then Early (C)
                      else
@@ -580,7 +595,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
                 Integer (X.Dir) >= C.Last_Dir and then (if X.Rewrite then C.Obj_N < Max_Count),
               when Of_Objects_End | Of_Abort => True,
               when others                    => False),
-         when Ph_Wt_Dir    => X.Kind = Of_Dir,
+         when Ph_Wt_Dir    => X.Kind = Of_Dir and then Is_Next (C.Dirs_Set, C.Last_Done, X.Dir),
          when Ph_Wt_Frame  =>
            (case X.Kind is
               when Of_Frame                 =>
@@ -734,11 +749,15 @@ package Core.Compact_Order with SPARK_Mode, Pure is
    --  The new generation is made only after the files of the objects and their directories are done.
    function Rule_Files (Nw : Compact_Context; Ins : Instr) return Boolean
    is ((if Ins.Kind = K_Create and then Ins.Role = R_Gen_Seg
-        then Nw.Dirs_Done = Nw.Dirs_Seen and then Nw.Rm_I = Nw.Cfg.N_Other)
+        then Nw.Last_Done = Nw.Last_Dir and then Nw.Rm_I = Nw.Cfg.N_Other)
        and then (if Ins.Kind = K_Create and then Ins.Role = R_Obj_Temp
                  then Nw.Cfg.Files and then Nw.Rm_I = Nw.Cfg.N_Other)
        and then (if Ins.Kind = K_Sync_Dir and then Ins.Role = R_Obj_Dir
-                 then Nw.Cfg.Files and then Nw.Dirs_Done < Nw.Dirs_Seen));
+                 then
+          Nw.Cfg.Files
+          and then Nw.Last_Done < Nw.Last_Dir
+          and then Ins.Index <= 255
+          and then Is_Next (Nw.Dirs_Set, Nw.Last_Done, Byte (Ins.Index))));
 
    --  The commit point: the writer goes on in the new generation, and the state is published, only after the OK sync
    --  that follows the base-end; a checkpoint is asked only after the switch.
@@ -814,6 +833,17 @@ package Core.Compact_Order with SPARK_Mode, Pure is
         then O = O_Ok and then Old.Phase in Ph_F_Switch | Ph_P_Sync_Root)
        and then (if Settled (Old) then Settled (Nw)));
 
+   --  The directories: the set that Go has looked at, and its last, change only where Go offers a file (Ph_Wt_Object),
+   --  and the set only grows; the last that was synced changes only by the OK sync of the directory under sync, to it.
+   --  With Rule_Files, which makes each sync the next of the set and the new generation wait until the last of the set
+   --  is synced, every directory that Go looked at is synced, once, before the new generation is made.
+   function Rule_Dirs (Old : Compact_Context; Nw : Compact_Context; O : Outcome_Kind) return Boolean
+   is ((if Nw.Last_Done /= Old.Last_Done
+        then O = O_Ok and then Old.Phase = Ph_Dr_Sync and then Nw.Last_Done = Integer (Old.Cur_Dir))
+       and then (if Nw.Last_Dir /= Old.Last_Dir or else Nw.Dirs_Set /= Old.Dirs_Set then Old.Phase = Ph_Wt_Object)
+       and then Nw.Last_Dir >= Old.Last_Dir
+       and then (for all B in Byte => (if Old.Dirs_Set (B) then Nw.Dirs_Set (B))));
+
    --  The order of the steps of a file and of the base: each phase comes only after the one before it, with its OK
    --  where the outcome matters.
    function Rule_Order (Old : Compact_Context; Nw : Compact_Context; O : Outcome_Kind) return Boolean
@@ -877,6 +907,7 @@ package Core.Compact_Order with SPARK_Mode, Pure is
        and then Rule_Old (Old, Nw, O, Ins)
        and then Rule_Ends (Old, Nw, O, Ins)
        and then Rule_Settled (Old, Nw, O)
+       and then Rule_Dirs (Old, Nw, O)
        and then Rule_Order (Old, Nw, O)
        and then Seg_Kept (Old, Nw, O)
        and then (if Ins.Kind in K_Done | K_Fail | K_Stop
