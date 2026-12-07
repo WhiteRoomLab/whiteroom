@@ -26,6 +26,7 @@ type compactShape struct {
 	big     bool // one more commit, of a value that nearly fills a record
 	upgrade bool // the store is of version 1, the run of version 2
 	leave   bool // a compaction that failed has left a new generation before it
+	late    bool // with leave: it has left all of it, in many segments, as it failed at the sync of the base-end
 	bytes   int  // baseBytes, if not 0
 	maxBody int  // if not 0
 	fails   bool // the compaction returns an error
@@ -76,6 +77,7 @@ func compactShapes() []compactShape {
 		{name: "a base in many segments", o: small, updates: 10, bytes: 200, rw: dropTwo},
 		{name: "an empty store", o: matrix(Hybrid)},
 		{name: "after a compaction that failed", o: small, updates: 8, leave: true, bytes: 200},
+		{name: "after a compaction that failed in many segments", o: small, updates: 10, leave: true, late: true, bytes: 200},
 		{name: "files written again", o: matrix(Files), updates: 8, upgrade: true},
 		{name: "files written again in many segments", o: small, updates: 8, upgrade: true, bytes: 200, rw: dropTwo},
 		{name: "files written again after a compaction that failed", o: matrix(Hybrid), updates: 8, upgrade: true, leave: true},
@@ -167,11 +169,14 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 	ctx := context.Background()
 	var texts []string
 	note := func(what string, err error) { texts = append(texts, fmt.Sprintf("%s: %v", what, err)) }
-	armed, reached := false, false
+	armed, reached, baseDone := false, false, false
 	forward := o.Hook
 	o.Hook = func(p string) error {
 		if err := forward(p); err != nil {
 			return err
+		}
+		if p == "compact:base" {
+			baseDone = true
 		}
 		if armed && p == sh.after {
 			reached = true
@@ -189,7 +194,7 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 	m := &Maintenance{db: db}
 	if sh.leave {
 		tr.fsys.Inject(simfs.Fault{Match: func(op simfs.Op) bool {
-			return op.Kind == simfs.OpSync && strings.HasPrefix(op.Path, "log/0000000000000002-")
+			return (baseDone || !sh.late) && op.Kind == simfs.OpSync && strings.HasPrefix(op.Path, "log/0000000000000002-")
 		}, Err: syscall.EIO, Times: 1})
 		note("compact that fails", m.Compact(ctx, dropTwo))
 		note("close", db.Close())
