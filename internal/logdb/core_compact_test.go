@@ -40,6 +40,10 @@ type compactShape struct {
 	after, hook string
 	left        int
 
+	// chain: a second compaction follows the first with no Update between, which fails at the hook hook2 if there is one.
+	chain bool
+	hook2 string
+
 	// The calls that the simulated file system does not count: the first Close or Open, in the compaction, of a file whose
 	// name matches fails.
 	closeFails, openFails func(name string) bool
@@ -178,6 +182,10 @@ func compactShapes() []compactShape {
 				return simfs.Fault{Match: gen2(simfs.OpSync), Err: syscall.EIO, Drop: true, Times: 1}
 			}},
 		{name: "checkpoint", o: small, updates: 8, fails: true, fault: faultOf(ckpTemp(simfs.OpSync), syscall.EIO)},
+		{name: "two compactions, the first fails at the checkpoint, the second ends", o: small, updates: 8, fails: true, chain: true,
+			fault: faultOf(ckpTemp(simfs.OpSync), syscall.EIO)},
+		{name: "two compactions, the first fails at the checkpoint, the second fails at the base", o: small, updates: 8, fails: true,
+			chain: true, hook2: "compact:base", fault: faultOf(ckpTemp(simfs.OpSync), syscall.EIO)},
 		{name: "head", o: small, updates: 8, fault: faultOf(func(op simfs.Op) bool {
 			return op.Kind == simfs.OpWrite && op.Path == "head"
 		}, syscall.EIO)},
@@ -235,7 +243,7 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 	ctx := context.Background()
 	var texts []string
 	note := func(what string, err error) { texts = append(texts, fmt.Sprintf("%s: %v", what, err)) }
-	armed, reached, baseDone := false, false, false
+	armed, reached, baseDone, second := false, false, false, false
 	forward := o.Hook
 	o.Hook = func(p string) error {
 		if err := forward(p); err != nil {
@@ -247,7 +255,7 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 		if armed && p == sh.after {
 			reached = true
 		}
-		if armed && p == sh.hook {
+		if armed && ((second && p == sh.hook2) || (!second && p == sh.hook)) {
 			return errCompactHook
 		}
 		return nil
@@ -289,6 +297,11 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 	armed = true
 	note("compact", m.Compact(cctx, sh.rw))
 	armed = false
+	if sh.chain {
+		second, armed = true, true
+		note("compact second", m.Compact(ctx, sh.rw))
+		armed = false
+	}
 	for i := range 3 {
 		note(fmt.Sprintf("update %d", i), db.Update(ctx, shapeUpdate(20+i).run))
 	}

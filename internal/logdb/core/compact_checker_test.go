@@ -402,8 +402,11 @@ func randomScn(r *rand.Rand) *cscn {
 	if r.IntN(2) == 0 {
 		in.Files = true
 		d := 0
+		if r.IntN(2) == 0 {
+			d = []int{0, 62, 63, 64, 126, 127, 128, 190, 191, 192, 250}[r.IntN(11)]
+		}
 		for range r.IntN(7) {
-			d += r.IntN(3)
+			d = min(d+r.IntN(3), 255)
 			s.files = append(s.files, cfile{dir: uint8(d), rewrite: r.IntN(3) > 0})
 		}
 	}
