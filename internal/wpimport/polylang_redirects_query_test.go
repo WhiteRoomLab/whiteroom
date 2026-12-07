@@ -42,11 +42,11 @@ func TestPolylangRedirectsPlainPermalinks(t *testing.T) {
 	// The addresses with lang=: a post has one, a page has two (?p= and ?page_id=), and so has each category and tag.
 	// French has the pages 101 and 111, the post 201, the category 21 and the tag; German the page 102, the post 202 and the
 	// category 22; English the pages 100 and 110, the post 200 and the categories 20 and 23 (not the post 300, which has no
-	// language).
+	// language). The site writes the language in the query as a whole, so the default language has them too if it hides it.
 	for _, tt := range []struct {
 		hideDefault bool
 		want        int
-	}{{true, 4 + 1 + 1 + 1 + 2 + 1 + 1}, {false, 4 + 1 + 1 + 1 + 2 + 1 + 1 + 4 + 1 + 2}} {
+	}{{true, 4 + 1 + 1 + 1 + 2 + 1 + 1 + 4 + 1 + 2}, {false, 4 + 1 + 1 + 1 + 2 + 1 + 1 + 4 + 1 + 2}} {
 		t.Run(fmt.Sprintf("the default language is hidden: %v", tt.hideDefault), func(t *testing.T) {
 			imp, _, redirects, _ := plRedirects(t, plRedirectSettings(), terms, plPlainLinks(items, tt.hideDefault)...)
 			for target, want := range map[string]string{
@@ -81,6 +81,24 @@ func TestPolylangRedirectsPlainPermalinks(t *testing.T) {
 				t.Errorf("%d addresses with lang= and others, want %d", withLang, tt.want)
 			}
 		})
+	}
+}
+
+func TestPolylangRedirectsPlainPermalinksOfALanguageWithoutLinks(t *testing.T) {
+	// German has a category and no item with a link, so the links do not say that it had lang= too: the site as a whole did.
+	terms, items := plSample()
+	var kept []wxrEntry
+	for _, it := range items {
+		if len(it.terms) == 0 || it.terms[0].nicename != "de" {
+			kept = append(kept, it)
+		}
+	}
+	imp, _, redirects, _ := plRedirects(t, plRedirectSettings(), terms, plPlainLinks(kept, true)...)
+	if r, ok := resolveOld(redirects, "/?cat=22&lang=de"); !ok || r.To != termIDOf(t, imp, "category", "nachrichten") {
+		t.Errorf("/?cat=22&lang=de goes to %q (%s), %v, want the category nachrichten", r.To, r.From, ok)
+	}
+	if r, ok := resolveOld(redirects, "/?cat=20&lang=en"); !ok || r.To != termIDOf(t, imp, "category", "news") {
+		t.Errorf("/?cat=20&lang=en goes to %q (%s), %v, want the category news", r.To, r.From, ok)
 	}
 }
 

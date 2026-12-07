@@ -225,7 +225,7 @@ func TestPolylangEntryTerms(t *testing.T) {
 	wantItem(t, imp, docs, 201, `skipped: the term "news" of category is in the language "en", not "fr"; it is left out -> {R}#/terms/category`)
 	wantItem(t, imp, docs, 200, `skipped: the term "actualites" of category is in the language "fr", not "en"; it is left out -> {R}#/terms/category`,
 		`changed: the entry has no category; it has the default category "news" here, which {category} needs -> {R}#/terms/category`)
-	wantItem(t, imp, docs, 202, `changed: the entry has no category; it has the default category "news" here, which {category} needs -> {R}#/terms/category`)
+	wantItem(t, imp, docs, 202, `changed: the entry has no category; it has the default category "nachrichten" here, which {category} needs -> {R}#/terms/category`)
 	wantItem(t, imp, docs, 203, `changed: the entry has no category; it has the default category "news" here, which {category} needs -> {R}#/terms/category`)
 	checkAcrossEntries(t, imp, site, docs)
 }

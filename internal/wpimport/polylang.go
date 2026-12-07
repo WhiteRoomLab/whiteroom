@@ -36,6 +36,9 @@ type plLang struct {
 	// OtherHost those whose link has another host or port than the home, and Query those whose link is in the home and has the
 	// query lang=<slug>, as Polylang writes the links of a site with plain permalinks.
 	Links, Dir, Lang, OtherHost, Query int
+	// Plain is the number of the items whose link is in the home and has a query without lang, as the link of the default
+	// language of a site with plain permalinks has.
+	Plain int
 }
 
 // Prefix returns the path at the beginning of the paths of the language in the old site: "/<slug>/", "/language/<slug>/",
@@ -113,6 +116,10 @@ type polylangModel struct {
 	termInfo   map[plTermKey]plTermInfo
 	termGroups []plTermGroup
 	notes      []plNote
+	// queryURLs tells that the old site wrote the language in the query (?lang=): some language had links so, and none had the
+	// language in its path. noLanguageURLs tells that it wrote none: some language had links with a path, and none had its
+	// language in the path or the query, or was on another host.
+	queryURLs, noLanguageURLs bool
 }
 
 // polylang returns what the WXR says of Polylang, reading it when it is first needed.
@@ -182,7 +189,7 @@ func readPolylang(imp *Import) *polylangModel {
 		termInfo:  make(map[plTermKey]plTermInfo),
 	}
 	e := imp.WXR
-	if e == nil {
+	if e == nil || !seesPolylang(e) {
 		return m
 	}
 	for i := range e.Terms {
@@ -203,6 +210,60 @@ func readPolylang(imp *Import) *polylangModel {
 			plural(n+len(m.langs), "language", "languages"), maxPolylangLanguages)
 	}
 	return m
+}
+
+// seesPolylang reports whether the WXR is of a site that had Polylang (6.10.5): a taxonomy named language is also one that a
+// site without Polylang may have. Polylang shows itself in a language term whose description is a serialized array with a
+// locale, in the terms and the item references of its translation groups, and in the translated strings of a language. A WXR
+// with no language term, which a partial export is, has the languages of its items if some item is in a translation group of
+// posts, or if each language that the items name is a language code.
+func seesPolylang(e *wxr.Export) bool {
+	var signs, postGroup, languageTerms bool
+	for i := range e.Terms {
+		t := &e.Terms[i]
+		switch t.Taxonomy {
+		case plPostGroupTax, plTermGroupTax:
+			signs = true
+		case plLanguageTax:
+			languageTerms = true
+			for _, mt := range t.Meta {
+				if mt.Key == plStringsMetaKey {
+					signs = true
+				}
+			}
+			if v, err := Unserialize(nil, Source{}, wxr.Meta{Pos: t.Pos, Key: "description", Value: t.Description}); err == nil && v.Kind == phpserialize.Array {
+				if _, ok := v.Lookup("locale"); ok {
+					signs = true
+				}
+			}
+		}
+	}
+	codes := make(map[string]struct{})
+	for i := range e.Items {
+		for _, r := range e.Items[i].Terms {
+			switch {
+			case r.Slug == "":
+			case r.Taxonomy == plPostGroupTax:
+				signs, postGroup = true, true
+			case r.Taxonomy == plTermGroupTax:
+				signs = true
+			case r.Taxonomy == plLanguageTax:
+				codes[r.Slug] = struct{}{}
+			}
+		}
+	}
+	if languageTerms || len(codes) == 0 && !postGroup {
+		return signs
+	}
+	if postGroup {
+		return true
+	}
+	for slug := range codes {
+		if content.CheckLanguage(slug) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // addLanguage adds the language, if it is not there, and returns it. It returns nil if there are too many.
@@ -304,8 +365,7 @@ func (m *polylangModel) readItems(imp *Import) {
 			continue
 		}
 		m.postLang[it.ID] = lang.Slug
-		m.addLanguage(lang.Slug, lang.Name)
-		if group == nil {
+		if m.addLanguage(lang.Slug, lang.Name) == nil || group == nil {
 			continue
 		}
 		g, ok := groupOf[group.Slug]
@@ -459,10 +519,14 @@ func (m *polylangModel) readTermGroups(imp *Import) {
 		}
 		for _, tax := range taxonomies {
 			g := len(m.termGroups)
-			m.termGroups = append(m.termGroups, plTermGroup{Name: t.Slug, Taxonomy: tax, Members: members[tax]})
+			var kept []plTermMember
 			for _, mem := range members[tax] {
 				m.termInfo[mem.Term] = plTermInfo{lang: mem.Lang, group: g}
+				if !m.Dropped(mem.Lang) {
+					kept = append(kept, mem)
+				}
 			}
+			m.termGroups = append(m.termGroups, plTermGroup{Name: t.Slug, Taxonomy: tax, Members: kept})
 		}
 	}
 }
@@ -478,6 +542,7 @@ func (m *polylangModel) readPrefixes(imp *Import) {
 	if home == nil {
 		return
 	}
+	defer m.readURLForms()
 	for i := range e.Items {
 		it := &e.Items[i]
 		l := m.bySlug[m.postLang[it.ID]]
@@ -488,8 +553,10 @@ func (m *polylangModel) readPrefixes(imp *Import) {
 		if !ok {
 			if otherHost(home, it.Link) {
 				l.OtherHost++
-			} else if queryLanguage(home, it.Link) == l.Slug {
+			} else if lang, in := queryLanguage(home, it.Link); in && lang == l.Slug {
 				l.Query++
+			} else if in && lang == "" && strings.Contains(it.Link, "?") {
+				l.Plain++
 			}
 			continue
 		}
@@ -503,16 +570,30 @@ func (m *polylangModel) readPrefixes(imp *Import) {
 	}
 }
 
-// queryLanguage returns the value of the query parameter lang of link, a link in the site at home, or "" if it has none.
-func queryLanguage(home *url.URL, link string) string {
+// readURLForms tells, from the counts of the links, how the old site wrote the language in its URLs.
+func (m *polylangModel) readURLForms() {
+	known, query, prefixed, other := false, false, false, false
+	for _, l := range m.langs {
+		known = known || l.Known()
+		query = query || l.Query > 0
+		prefixed = prefixed || l.Prefix() != ""
+		other = other || l.OtherHost > 0
+	}
+	m.queryURLs = query && !prefixed
+	m.noLanguageURLs = known && !query && !prefixed && !other
+}
+
+// queryLanguage returns the value of the query parameter lang of link, or "" if it has none, and whether link is in the site at
+// home.
+func queryLanguage(home *url.URL, link string) (lang string, in bool) {
 	u, err := url.Parse(strings.TrimSpace(link))
 	if err != nil {
-		return ""
+		return "", false
 	}
 	if _, ok := sitePathOf(home, homeBase(home), u); !ok {
-		return ""
+		return "", false
 	}
-	return u.Query().Get("lang")
+	return u.Query().Get("lang"), true
 }
 
 // otherHost reports whether link is of a host or a port other than the home's.

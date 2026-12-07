@@ -792,6 +792,59 @@ func TestFormsPolylangDefaultsAndOneLanguage(t *testing.T) {
 	}
 }
 
+// A translation group that has many members in languages over the limit does not make the policy of each consent slow: the
+// group keeps the members of the languages that are imported.
+func TestFormsPolylangPolicyOfGroupWithManyDroppedMembers(t *testing.T) {
+	const dropped, consents = 2000, 2000
+	var terms []string
+	s := plSiteSettings()
+	s.Languages = map[string]LanguageSettings{}
+	for i := range maxPolylangLanguages {
+		code := string(rune('a'+i/26)) + string(rune('a'+i%26))
+		terms = append(terms, plLanguageXML(1000+i, code, "L"+code, ""))
+		ls := LanguageSettings{Code: code}
+		if i > 0 {
+			ls.Name = "N"
+		}
+		s.Languages[code] = ls
+	}
+	s.Site.Language = "aa"
+	items := []wxrEntry{plItem(1, "page", "https://example.com/policy/", "aa", "pll_g"), plItem(2, "page", "https://example.com/ab/policy/", "ab", "pll_g")}
+	for i := range dropped {
+		items = append(items, plItem(10+i, "page", fmt.Sprintf("https://example.com/zz%d/p/", i), fmt.Sprintf("zz%d", i), "pll_g"))
+	}
+	for i := range consents {
+		items = append(items, formItem(100000+i, `[text a] [acceptance x]<a href="https://example.com/policy/">Policy</a>[/acceptance]`))
+	}
+	e, rep := readString(t, "site.xml", plWXR("", terms, items...))
+	imp := New("site.xml", e, rep)
+	if err := imp.PlanEntries(s, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := imp.PlanMedia(); err != nil {
+		t.Fatal(err)
+	}
+	site, err := imp.Site(s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := imp.polylang().PostGroup(1); g == nil || len(g.Members) != 2 || len(imp.unplanned) != dropped {
+		t.Fatalf("the group is %+v, and %d items are not planned", g, len(imp.unplanned))
+	}
+	start := time.Now()
+	forms, err := imp.Forms(site, s)
+	if err != nil || len(forms) != consents {
+		t.Fatalf("Forms = %d, %v", len(forms), err)
+	}
+	if took := time.Since(start); took > time.Minute {
+		t.Errorf("Forms took %v", took)
+	}
+	policy := forms[0].Fields[1].Policy
+	if len(policy) != 2 || policy["aa"] == "" || policy["ab"] == "" {
+		t.Errorf("the policy is %v, want it in aa and ab", policy)
+	}
+}
+
 func TestFormsPolylangPolicyOfDiscardedEntry(t *testing.T) {
 	imp, site, forms := plForms(t, nil, formItem(7, `[text a] [acceptance x]<a href="https://example.com/home/">Home</a>[/acceptance]`))
 	if len(forms) != 1 || len(forms[0].Fields[1].Policy) != 3 {

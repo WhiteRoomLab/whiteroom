@@ -47,7 +47,8 @@ func (imp *Import) languageSource(l *plLang) Source {
 
 // defaultLanguage guesses the default language of Polylang, which the WXR does not say: the only language whose links in the
 // old site have no language code, which Polylang does for the default language unless it is told not to, and else the first.
-// A language with no published link to tell by is not counted. tells says that the links told it.
+// With plain permalinks, which give no path to tell by, it is the only language that has links in the home with a query and
+// none with lang=. A language with no published link to tell by is not counted. told says that the links told it.
 func (m *polylangModel) defaultLanguage() (def *plLang, told bool) {
 	var plain []*plLang
 	for _, l := range m.langs {
@@ -57,6 +58,18 @@ func (m *polylangModel) defaultLanguage() (def *plLang, told bool) {
 	}
 	if len(plain) == 1 {
 		return plain[0], true
+	}
+	if len(plain) == 0 {
+		// The links of a site with plain permalinks have no path, and only those of the languages that are not the default one
+		// have lang=.
+		for _, l := range m.langs {
+			if l.Plain > 0 && l.Query == 0 {
+				plain = append(plain, l)
+			}
+		}
+		if len(plain) == 1 {
+			return plain[0], true
+		}
 	}
 	return m.langs[0], false
 }
@@ -184,8 +197,8 @@ func (imp *Import) translatedSiteTexts(l *plLang) (name, tagline string) {
 		if original.Kind != phpserialize.String || translation.Kind != phpserialize.String {
 			continue
 		}
-		text, _ := oneLine(translation.Str)
-		o := strings.TrimSpace(original.Str)
+		text := languageName(translation.Str)
+		o := decodeRefs(strings.TrimSpace(original.Str))
 		switch {
 		case text == "":
 		case o == title && name == "" && title != "":
@@ -205,7 +218,27 @@ type languageSet struct {
 	// bySlug gives the code of each language of Polylang that has a good one, by its slug; slugOf gives the slug by the code.
 	bySlug, slugOf map[string]string
 	defaultSlug    string // "" if site.language is the code of none
-	failed         bool   // a language of the settings was wrong, and Site has said so
+	// said are the languages of the settings that were wrong, by the key as it is in a JSON Pointer, and Site has said so;
+	// defaultSaid tells the same of site.language.
+	said        map[string]struct{}
+	defaultSaid bool
+}
+
+// saidAbout reports whether the validation error at path, a JSON Pointer of the settings, is about what languageSet has said.
+// Without a default language, which of the languages need a name is not known: the names are not said.
+func (ls *languageSet) saidAbout(path string) bool {
+	if path == "/site/language" {
+		return ls.defaultSaid
+	}
+	rest, ok := strings.CutPrefix(path, "/languages/")
+	if !ok {
+		return false
+	}
+	key, field, _ := strings.Cut(rest, "/")
+	if _, said := ls.said[key]; said {
+		return true
+	}
+	return ls.defaultSaid && field == "name"
 }
 
 // languageSet reads the languages of the settings, and calls fail for each that is wrong: the key of each language of the
@@ -216,18 +249,18 @@ func (imp *Import) languageSet(s *Settings, fail func(pointer, format string, ar
 	if imp.WXR == nil || (len(m.langs) == 0 && len(s.Languages) == 0) {
 		return languageSet{codes: []string{st.Language}}
 	}
-	ls := languageSet{on: true, bySlug: make(map[string]string), slugOf: make(map[string]string)}
-	failed := func(pointer, format string, args ...any) {
-		ls.failed = true
+	ls := languageSet{on: true, bySlug: make(map[string]string), slugOf: make(map[string]string), said: make(map[string]struct{})}
+	failed := func(slug, pointer, format string, args ...any) {
+		ls.said[pointerEscaper.Replace(slug)] = struct{}{}
 		fail(pointer, format, args...)
 	}
 	for _, slug := range slices.Sorted(maps.Keys(s.Languages)) {
 		switch pointer := "/languages/" + pointerEscaper.Replace(slug); {
 		case m.Lang(slug) != nil:
 		case m.Dropped(slug):
-			failed(pointer, "the language %q of Polylang is over the limit of %d languages, so it is not imported", slug, maxPolylangLanguages)
+			failed(slug, pointer, "the language %q of Polylang is over the limit of %d languages, so it is not imported", slug, maxPolylangLanguages)
 		default:
-			failed(pointer, "%q is not the slug of a language of Polylang in the WXR", slug)
+			failed(slug, pointer, "%q is not the slug of a language of Polylang in the WXR", slug)
 		}
 	}
 	var good []string // the slugs of the languages that have a code, in the order of the WXR
@@ -235,19 +268,19 @@ func (imp *Import) languageSet(s *Settings, fail func(pointer, format string, ar
 		entry, ok := s.Languages[l.Slug]
 		pointer := "/languages/" + pointerEscaper.Replace(l.Slug)
 		if !ok {
-			failed("/languages", "the language %q of the WXR has no entry; add languages.%s with its language code", l.Slug, noAt(l.Slug))
+			failed(l.Slug, "/languages", "the language %q of the WXR has no entry; add languages.%s with its language code", l.Slug, noAt(l.Slug))
 			continue
 		}
 		if entry.Code == "" {
-			failed(pointer+"/code", "the language code is missing: enter one such as \"ja\" or \"en-US\"")
+			failed(l.Slug, pointer+"/code", "the language code is missing: enter one such as \"ja\" or \"en-US\"")
 			continue
 		}
 		if err := content.CheckLanguage(entry.Code); err != nil {
-			failed(pointer+"/code", "%s", err.Error())
+			failed(l.Slug, pointer+"/code", "%s", err.Error())
 			continue
 		}
 		if other, dup := ls.slugOf[entry.Code]; dup {
-			failed(pointer+"/code", "the language code %q is also that of the language %q: languages have different codes, "+
+			failed(l.Slug, pointer+"/code", "the language code %q is also that of the language %q: languages have different codes, "+
 				"and variants such as de_DE_formal have the code of the language without them", entry.Code, other)
 			continue
 		}
@@ -260,13 +293,14 @@ func (imp *Import) languageSet(s *Settings, fail func(pointer, format string, ar
 			entry := s.Languages[slug]
 			pointer := "/languages/" + pointerEscaper.Replace(slug)
 			if entry.Name != "" {
-				failed(pointer+"/name", "the default language has the name of the site in site.name: leave this empty")
+				failed(slug, pointer+"/name", "the default language has the name of the site in site.name: leave this empty")
 			}
 			if entry.Tagline != "" {
-				failed(pointer+"/tagline", "the default language has the tagline of the site in site.tagline: leave this empty")
+				failed(slug, pointer+"/tagline", "the default language has the tagline of the site in site.tagline: leave this empty")
 			}
 		} else {
-			failed("/site/language", "site.language %q is not the language code of a language in languages: use the code of the default language", st.Language)
+			ls.defaultSaid = true
+			fail("/site/language", "site.language %q is not the language code of a language in languages: use the code of the default language", st.Language)
 		}
 	}
 	if ls.defaultSlug != "" {

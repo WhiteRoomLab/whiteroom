@@ -288,7 +288,9 @@ func (rc *redirectSources) links() []oldURL {
 // (/pt/ or /language/pt/) is not that of the language in the new site. Where the REST API gave no link of the term, the old
 // path is taken to be the path of the new rule, as it is for a site of one language: the path of the old language and the rest
 // of the path of the term in the new site. A language that the old site had on another host, or in the query (?lang=), and one
-// that the links do not tell, has none. There is one for each term.
+// that the links do not tell, has none. If the old site wrote no language in its URLs (force_lang 0), the path of every language
+// there was empty: the old path is the path of the term in the new site without the path of its language, if that differs from
+// it. There is one for each term.
 func (rc *redirectSources) termArchives() []oldURL {
 	imp := rc.imp
 	if len(imp.polylang().Languages()) == 0 {
@@ -306,6 +308,7 @@ func (rc *redirectSources) termArchives() []oldURL {
 			}
 		}
 	}
+	noLanguage := imp.polylang().noLanguageURLs
 	var out []oldURL
 	for i := range imp.WXR.Terms {
 		t := &imp.WXR.Terms[i]
@@ -325,11 +328,11 @@ func (rc *redirectSources) termArchives() []oldURL {
 			}
 		}
 		l := imp.polylang().Lang(slug)
-		if l == nil || !l.Known() || l.OtherHost > l.Links {
+		if l == nil {
 			continue
 		}
 		now := rc.site.LanguagePath(code)
-		if l.Prefix() == "" || siteplan.FromKey(l.Prefix()) == siteplan.FromKey(now) {
+		if !noLanguage && (!l.Known() || l.OtherHost > l.Links || l.Prefix() == "" || siteplan.FromKey(l.Prefix()) == siteplan.FromKey(now)) {
 			continue
 		}
 		path, made := rc.rp.plan.TermPaths[id]
@@ -337,7 +340,7 @@ func (rc *redirectSources) termArchives() []oldURL {
 			continue
 		}
 		rest, ok := dropLanguagePrefix(now, path)
-		if !ok {
+		if !ok || noLanguage && rest == path {
 			continue
 		}
 		out = append(out, oldURL{from: imp.withLanguagePrefix(slug, rest), to: id, src: TermSource(imp.File, t),
@@ -407,11 +410,12 @@ func (rc *redirectSources) basics() []oldURL {
 }
 
 // queryLanguage reports whether the old site wrote the language of Polylang with the slug in the query (lang=fr), as it does
-// with plain permalinks: the links of the items of the language had it. The old addresses of the settings Basic of what is in
-// the language have lang too then, which makes them match more of the request than ?lang= does, so that they win over it.
+// with plain permalinks: the links of the items of some language had it, and none had a path of its language. It is so for every
+// language of the site, also one that has no item with a link. The old addresses of the settings Basic of what is in the language
+// have lang too then, which makes them match more of the request than ?lang= does, so that they win over it.
 func (rc *redirectSources) queryLanguage(slug string) bool {
-	l := rc.imp.polylang().Lang(slug)
-	return l != nil && l.Query > 0
+	m := rc.imp.polylang()
+	return m.Lang(slug) != nil && m.queryURLs
 }
 
 // queryEscape escapes the characters of a slug that would end its value or change it in a query. The rest is as written, for

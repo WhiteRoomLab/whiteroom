@@ -385,6 +385,12 @@ func TestTableAlias(t *testing.T) {
 	if err := tb.Alias(post(1), post(4)); err != nil {
 		t.Fatalf("Alias = %v, want none: nothing is an alias of post 1 now", err)
 	}
+
+	// An Assign of another kind is refused, and leaves the alias as it is.
+	if _, err := tb.Assign(post(2), content.RefEntry); err == nil {
+		t.Error("Assign of an alias as another kind succeeded")
+	}
+	want(2, 4)
 }
 
 func TestTableAliasConcurrentLookup(t *testing.T) {

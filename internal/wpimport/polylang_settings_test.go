@@ -375,6 +375,47 @@ func TestSiteLanguageErrorsOfPolylang(t *testing.T) {
 	}
 }
 
+// The errors of the other languages are said with the one of a language that is wrong.
+func TestSiteLanguageErrorsOfPolylangAreAllSaid(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		edit func(s *Settings)
+		want []string
+	}{
+		{"a code that is not one, and a missing name", func(s *Settings) {
+			s.Languages["fr"] = LanguageSettings{Code: "xx_YY", Name: "N"}
+			s.Languages["de"] = LanguageSettings{Code: "de"}
+		}, []string{
+			`/languages/de/name: missing value; every language of the site needs one`,
+			`/languages/fr/code: invalid language code "xx_YY": use a language tag such as "ja", "en-US" or "zh-Hant"`,
+		}},
+		{"a default that is none, and a code that is not one", func(s *Settings) {
+			s.Site.Language = "ja"
+			s.Languages["fr"] = LanguageSettings{Code: "xx_YY", Name: "N"}
+		}, []string{
+			`/languages/fr/code: invalid language code "xx_YY": use a language tag such as "ja", "en-US" or "zh-Hant"`,
+			`/site/language: site.language "ja" is not the language code of a language in languages: use the code of the default language`,
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := plSiteSettings()
+			tt.edit(s)
+			_, err := plPlanned(t, s, nil).Site(s, nil)
+			got := errorLines(t, err)
+			slices.Sort(got)
+			if len(got) != len(tt.want) {
+				t.Fatalf("the errors are %q, want ones that begin %q", got, tt.want)
+			}
+			for i := range tt.want {
+				if !strings.HasPrefix(got[i], tt.want[i]) {
+					t.Errorf("the errors are %q, want ones that begin %q", got, tt.want)
+					break
+				}
+			}
+		})
+	}
+}
+
 func TestSiteLanguagesLeaveOutPages(t *testing.T) {
 	// The French front page is in the trash, so the French posts page of the translation group has no front page to go with.
 	s := plSiteSettings()
@@ -472,5 +513,23 @@ func TestImportPointerOfLanguages(t *testing.T) {
 		if got := importPointer(in, s); got != want {
 			t.Errorf("importPointer(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// WordPress keeps the title and the tagline escaped, and Polylang keeps the original and the translation of them so: the
+// channel has them once decoded by XML.
+func TestProposeLanguagesEscapedTexts(t *testing.T) {
+	terms, items := plSample()
+	terms[1] = plLanguageXML(4, "fr", "Français", "fr_FR", plStrings(
+		[2]string{"Bob&#039;s &amp; Co", "Chez Bob &amp; L&#039;&#233;quipe"}, [2]string{"Tea &amp; cake", "C&#039;est &quot;&#231;a&quot;"}))
+	in := plWXR("", terms, items...)
+	in = strings.Replace(in, "<title>Site Title</title>", "<title>Bob&#039;s &amp; Co</title>", 1)
+	in = strings.Replace(in, "<description>The tagline</description>", "<description>Tea &amp; cake</description>", 1)
+	s, _ := proposeFrom(t, in, nil, nil)
+	if st := s.Site; st.Name != "Bob's & Co" || st.Tagline != "Tea & cake" {
+		t.Errorf("the site is %+v", st)
+	}
+	if fr := s.Languages["fr"]; fr.Name != "Chez Bob & L'équipe" || fr.Tagline != `C'est "ça"` {
+		t.Errorf("languages.fr = %+v", fr)
 	}
 }

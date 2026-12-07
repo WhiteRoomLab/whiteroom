@@ -468,3 +468,47 @@ func TestPolylangRedirectsTermArchiveOfTheRESTAPIWins(t *testing.T) {
 		t.Error("the old archive that the rule makes is redirected as well as the link of the REST API")
 	}
 }
+
+func TestPolylangRedirectsTermArchivesWithoutLanguageInTheURLs(t *testing.T) {
+	// Polylang set the language from the content: no URL had a language, so the archives of the terms of French and of German were
+	// at the path of the rule alone, and are at /fr/ and /de/ now. The archives of English are where they were.
+	terms, items := plSample()
+	bases := map[string]string{"": "https://example.com", "en": "https://example.com", "fr": "https://example.com", "de": "https://example.com"}
+	imp, _, redirects, lines := plRedirects(t, plRedirectSettings(), terms, plRelink(items, bases)...)
+	if got, want := plTermArchives(redirects), []string{"/category/actualites/", "/category/nachrichten/"}; !slices.Equal(got, want) {
+		t.Errorf("the redirects for the archives of the terms are from %q, want %q", got, want)
+	}
+	by := redirectsByFrom(redirects)
+	for from, slug := range map[string]string{"/category/actualites/": "actualites", "/category/nachrichten/": "nachrichten"} {
+		if by[from] != termIDOf(t, imp, "category", slug) {
+			t.Errorf("%s goes to %q, want the category %s", from, by[from], slug)
+		}
+	}
+	if len(lines) != 0 {
+		t.Errorf("Redirects recorded %q, want nothing", lines)
+	}
+
+	// Another host, a prefix or the query is a language in the URLs.
+	for name, edit := range map[string]func(it *wxrEntry){
+		"another host": func(it *wxrEntry) {
+			it.link = strings.Replace(it.link, "https://example.com/", "https://fr.example.com/", 1)
+		},
+		"a prefix": func(it *wxrEntry) {
+			it.link = strings.Replace(it.link, "https://example.com/", "https://example.com/fr/", 1)
+		},
+		"the query": func(it *wxrEntry) { it.link = fmt.Sprintf("https://example.com/?p=%d&lang=fr", it.id) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := plRelink(items, bases)
+			for i := range items {
+				if len(items[i].terms) > 0 && items[i].terms[0].nicename == "fr" {
+					edit(&items[i])
+				}
+			}
+			_, _, redirects, _ := plRedirects(t, plRedirectSettings(), terms, items...)
+			if got := plTermArchives(redirects); slices.Contains(got, "/category/actualites/") {
+				t.Errorf("the redirects for the archives of the terms are from %q", got)
+			}
+		})
+	}
+}

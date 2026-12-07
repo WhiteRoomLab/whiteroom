@@ -1114,7 +1114,7 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 		for _, e := range invalid {
 			path := importPointer(e.Path, s)
 			// The errors of the languages that Site has said are not said again.
-			if ls.failed && (path == "/site/language" || strings.HasPrefix(path, "/languages/")) {
+			if ls.saidAbout(path) {
 				continue
 			}
 			errs = append(errs, &content.Error{Path: path, Msg: e.Msg})

@@ -159,8 +159,12 @@ func (c *entryConv) setTerms(ei *entryItem) {
 			picks[content.TaxonomyCategory] = c.firstCategory(ei, cats)
 		} else if d := c.defaultCategory(ei.entry.Language); d.ok {
 			picks[content.TaxonomyCategory] = []termPick{d.pick}
+			name, err := wxr.DecodeSlug(d.pick.t.Slug)
+			if err != nil {
+				name = d.pick.t.Slug
+			}
 			c.revisionNote(Changed, ei, "/terms/"+content.TaxonomyCategory,
-				"the entry has no category; it has the default category %q here, which {category} needs", c.opts.Settings.DefaultCategory)
+				"the entry has no category; it has the default category %q here, which {category} needs", name)
 		} else if d.missing {
 			c.revisionNote(Review, ei, "/terms/"+content.TaxonomyCategory,
 				"the entry has no category, and the default category %q has no translation in the language %q; it has none here",

@@ -176,11 +176,11 @@ func (t *Table) Assign(o Object, kind content.RefKind) (string, error) {
 	if err := o.check(); err != nil {
 		return "", err
 	}
+	if a, ok := t.assigned[o]; ok && a.kind != kind {
+		return "", fmt.Errorf("%s is already imported as %s", o, a.kind)
+	}
 	t.unalias(o)
 	if a, ok := t.assigned[o]; ok {
-		if a.kind != kind {
-			return "", fmt.Errorf("%s is already imported as %s", o, a.kind)
-		}
 		a.dropped = false
 		return a.id, nil
 	}

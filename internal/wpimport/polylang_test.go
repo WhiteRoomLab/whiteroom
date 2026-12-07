@@ -220,6 +220,45 @@ func TestPolylangPrefixes(t *testing.T) {
 	}
 }
 
+// With plain permalinks the links have no path: the default language is the only one whose links have no lang=, whatever the
+// order of the languages in the WXR (WordPress orders the terms by name).
+func TestPolylangDefaultLanguageWithPlainPermalinks(t *testing.T) {
+	terms := []string{plLanguageXML(5, "de", "Deutsch", "de_DE"), plLanguageXML(3, "en", "English", "en_US"), plLanguageXML(4, "fr", "Français", "fr_FR")}
+	for _, tt := range []struct {
+		name  string
+		items []wxrEntry
+		want  string
+		told  bool
+	}{
+		{"one language has bare links", []wxrEntry{
+			plItem(100, "post", "https://example.com/?p=100", "en", ""), plItem(101, "post", "https://example.com/?p=101&lang=fr", "fr", ""),
+			plItem(102, "post", "https://example.com/?p=102&lang=de", "de", ""), plItem(103, "post", "https://example.com/?p=103", "en", "")}, "en", true},
+		{"two languages have bare links", []wxrEntry{
+			plItem(100, "post", "https://example.com/?p=100", "en", ""), plItem(101, "post", "https://example.com/?p=101", "fr", ""),
+			plItem(102, "post", "https://example.com/?p=102&lang=de", "de", "")}, "de", false},
+		{"the language that has bare links has some with lang=", []wxrEntry{
+			plItem(100, "post", "https://example.com/?p=100", "en", ""), plItem(101, "post", "https://example.com/?p=101&lang=en", "en", ""),
+			plItem(102, "post", "https://example.com/?p=102&lang=de", "de", "")}, "de", false},
+		{"a language has links with a path", []wxrEntry{
+			plItem(100, "post", "https://example.com/?p=100", "fr", ""), plItem(101, "post", "https://example.com/a/", "en", ""),
+			plItem(102, "post", "https://example.com/de/b/", "de", "")}, "en", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			def, told := plImport(t, "", terms, tt.items...).polylang().defaultLanguage()
+			if def.Slug != tt.want || told != tt.told {
+				t.Errorf("the default language is %s, told %v, want %s, %v", def.Slug, told, tt.want, tt.told)
+			}
+		})
+	}
+	items := []wxrEntry{
+		plItem(100, "post", "https://example.com/?p=100", "en", ""), plItem(101, "post", "https://example.com/?p=101&lang=fr", "fr", ""),
+		plItem(102, "post", "https://example.com/?p=102&lang=de", "de", "")}
+	s, _ := proposeFrom(t, plWXR("", terms, items...), nil, nil)
+	if s.Site.Language != "en" || s.Site.PrefixDefaultLanguage {
+		t.Errorf("site.language is %q, prefixed %v", s.Site.Language, s.Site.PrefixDefaultLanguage)
+	}
+}
+
 func TestPolylangWithoutLanguageTerms(t *testing.T) {
 	// A WXR of one post type has the languages of the items only, with no locale.
 	items := []wxrEntry{
@@ -346,6 +385,38 @@ func TestPolylangLanguageLimit(t *testing.T) {
 	})
 	if lang, ok := m.postLang[2]; !ok || lang != "l70" {
 		t.Errorf("the language of the item 2 is %q, %v: it is told, though the language is not imported", lang, ok)
+	}
+}
+
+// A group has one member in each language that is imported, so the work over the members of a group is bounded by the limit;
+// the items and the terms of the languages over the limit keep their language, and are left out.
+func TestPolylangGroupsLeaveOutLanguagesOverTheLimit(t *testing.T) {
+	var terms []string
+	for i := range maxPolylangLanguages + 6 {
+		terms = append(terms, plLanguageXML(i+1, fmt.Sprintf("l%d", i), fmt.Sprintf("L%d", i), "en_US"))
+	}
+	for i := range 6 {
+		terms = append(terms, wxrTerm{id: 500 + i, taxonomy: "category", slug: fmt.Sprintf("c%d", i), name: "C"}.xml())
+	}
+	terms = append(terms, plTermXML(900, "term_translations", "pll_t", "pll_t", phpA(
+		phpS("l0"), phpI(500), phpS("l1"), phpI(501), phpS("l64"), phpI(502), phpS("l65"), phpI(503), phpS("l70"), phpI(504))))
+	items := []wxrEntry{
+		plItem(1, "page", "https://example.com/a/", "l0", "pll_g"), plItem(2, "page", "https://example.com/b/", "l1", "pll_g"),
+		plItem(3, "page", "https://example.com/c/", "l64", "pll_g"), plItem(4, "page", "https://example.com/d/", "l70", "pll_g"),
+		plItem(5, "page", "https://example.com/e/", "extra", "pll_g"),
+	}
+	m := plImport(t, "", terms, items...).polylang()
+	if g := m.PostGroup(1); g == nil || len(g.Members) != 2 || m.PostGroup(3) != nil || m.PostGroup(5) != nil {
+		t.Errorf("the group of the post 1 is %+v, the groups of 3 and 5 are %v and %v", g, m.PostGroup(3), m.PostGroup(5))
+	}
+	for post, lang := range map[int64]string{3: "l64", 4: "l70", 5: "extra"} {
+		if m.postLang[post] != lang || !m.Dropped(lang) {
+			t.Errorf("the language of the post %d is %q", post, m.postLang[post])
+		}
+	}
+	lang, g, ok := m.TermLanguage("category", 502)
+	if !ok || lang != "l64" || len(g.Members) != 2 {
+		t.Errorf("the language of the category 502 is %q in %+v, %v: it has the language, and the group has no member over the limit", lang, g, ok)
 	}
 }
 

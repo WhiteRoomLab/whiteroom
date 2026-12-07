@@ -110,6 +110,8 @@ type formConv struct {
 	src      Source
 	id       string
 	notes    []Entry
+	// groupEntries has, for each translation group of posts that a consent names, the ID of the entry in each language code.
+	groupEntries map[*plGroup]map[string]string
 }
 
 // note adds an entry about the form: at pointer in its document if pointer is not empty, and about the postmeta key if it
@@ -620,23 +622,32 @@ func (f *formFieldConv) policies(from policyLink) content.Localized {
 }
 
 // translatedEntry returns the ID of the entry of the member of the translation group of Polylang that is in the language code, if
-// it is imported.
+// it is imported. The group is read once for the form.
 func (c *formConv) translatedEntry(group *plGroup, code string) string {
 	if group == nil {
 		return ""
 	}
-	for _, mem := range group.Members {
-		if c.imp.langCodes[mem.Lang] != code {
-			continue
-		}
-		if kind, id, ok := c.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: mem.Post}); ok && kind == content.RefEntry {
-			if ref, ok := c.imp.Ref(content.RefEntry, id); ok && ref.Language == code {
-				return id
+	ids, ok := c.groupEntries[group]
+	if !ok {
+		ids = make(map[string]string, len(group.Members))
+		for _, mem := range group.Members {
+			own := c.imp.langCodes[mem.Lang]
+			if _, seen := ids[own]; own == "" || seen {
+				continue
+			}
+			ids[own] = ""
+			if kind, id, ok := c.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: mem.Post}); ok && kind == content.RefEntry {
+				if ref, ok := c.imp.Ref(content.RefEntry, id); ok && ref.Language == own {
+					ids[own] = id
+				}
 			}
 		}
-		return ""
+		if c.groupEntries == nil {
+			c.groupEntries = make(map[*plGroup]map[string]string)
+		}
+		c.groupEntries[group] = ids
 	}
-	return ""
+	return ids[code]
 }
 
 // consent returns the text of the consent of an acceptance tag, and the entry that a link in it is the address of, if it is
