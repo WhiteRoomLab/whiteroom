@@ -48,18 +48,22 @@ func (imp *Import) languageSource(l *plLang) Source {
 // defaultLanguage guesses the default language of Polylang, which the WXR does not say: the only language whose links in the
 // old site have no language code, which Polylang does for the default language unless it is told not to, and else the first.
 // With plain permalinks, which give no path to tell by, it is the only language that has links in the home with a query and
-// none with lang=. A language with no published link to tell by is not counted. told says that the links told it.
+// none with lang=, and only if no language has a path prefix. A language with no published link to tell by is not counted. told
+// says that the links told it.
 func (m *polylangModel) defaultLanguage() (def *plLang, told bool) {
 	var plain []*plLang
+	prefixed := false
 	for _, l := range m.langs {
 		if l.Known() && l.Prefix() == "" {
 			plain = append(plain, l)
+		} else if l.Known() {
+			prefixed = true
 		}
 	}
 	if len(plain) == 1 {
 		return plain[0], true
 	}
-	if len(plain) == 0 {
+	if len(plain) == 0 && !prefixed {
 		// The links of a site with plain permalinks have no path, and only those of the languages that are not the default one
 		// have lang=.
 		for _, l := range m.langs {
@@ -305,6 +309,8 @@ func (imp *Import) languageSet(s *Settings, fail func(pointer, format string, ar
 	}
 	if ls.defaultSlug != "" {
 		ls.codes = append(ls.codes, st.Language)
+	} else {
+		ls.defaultSaid = true
 	}
 	for _, slug := range good {
 		if slug != ls.defaultSlug {

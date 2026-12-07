@@ -193,3 +193,50 @@ func TestPolylangUntranslatedTaxonomyWithoutPolylang(t *testing.T) {
 		t.Errorf("%d terms and %d copies were made, and the entry has %v", len(made), len(imp.copies), docOf(docs, 200).Revision.Terms)
 	}
 }
+
+// A menu in a language links the copy in that language of a term that Polylang does not translate, if the entries made one; it
+// makes none itself.
+func TestPolylangUntranslatedTaxonomyInMenus(t *testing.T) {
+	terms, _ := plSample()
+	terms = append(terms,
+		wxrTerm{id: 51, taxonomy: "genre", slug: "jazz", name: "Jazz"}.xml(),
+		wxrTerm{id: 52, taxonomy: "genre", slug: "rock", name: "Rock"}.xml(),
+		wxrTerm{id: 60, taxonomy: "nav_menu", slug: "frmenu", name: "FRMENU"}.xml(),
+		wxrTerm{id: 61, taxonomy: "nav_menu", slug: "enmenu", name: "ENMENU"}.xml(),
+		wxrTerm{id: 62, taxonomy: "nav_menu", slug: "demenu", name: "DEMENU"}.xml(),
+	)
+	items := []wxrEntry{
+		// Only a French entry uses jazz, so French has a copy of it, and German and English have none.
+		withTerms(plItem(201, "post", "https://example.com/fr/2026/01/b/", "fr", ""), termRefs("genre", "jazz")...),
+		mi(911, 1, 0, "Jazz", "taxonomy", "genre", 51).inMenu("frmenu"),
+		mi(912, 2, 0, "Rock", "taxonomy", "genre", 52).inMenu("frmenu"),
+		mi(913, 1, 0, "Jazz", "taxonomy", "genre", 51).inMenu("enmenu"),
+		mi(914, 1, 0, "Jazz", "taxonomy", "genre", 51).inMenu("demenu"),
+	}
+	s := plSiteSettings()
+	s.Menus = map[string]MenuSettings{
+		"frmenu": {Locations: []string{"header"}, Language: "fr"},
+		"enmenu": {Locations: []string{"footer"}, Language: "en"},
+		"demenu": {Locations: []string{"social"}, Language: "de"},
+	}
+	imp, site, _, _ := plMake(t, s, plCopiesDefs(t), terms, items...)
+	menus, err := imp.Menus(site, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jazz, rock := termIDOf(t, imp, "genre", "jazz"), termIDOf(t, imp, "genre", "rock")
+	frCopy := imp.copyIDs[termCopyKey{jazz, "fr"}]
+	if frCopy == "" || len(imp.copies) != 1 {
+		t.Fatalf("the French copy of jazz is %q, and %d copies were made", frCopy, len(imp.copies))
+	}
+	want := map[string]string{"FRMENU/Jazz": frCopy, "FRMENU/Rock": rock, "ENMENU/Jazz": jazz, "DEMENU/Jazz": jazz}
+	got := make(map[string]string)
+	for _, m := range menus {
+		for _, it := range m.Items {
+			got[m.Title+"/"+it.Label] = it.Term
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the menus link %v, want %v", got, want)
+	}
+}

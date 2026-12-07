@@ -469,6 +469,20 @@ func TestPolylangRedirectsTermArchiveOfTheRESTAPIWins(t *testing.T) {
 	}
 }
 
+func TestPolylangRedirectsTermArchivesWhenOnlyOneLanguageHasLinks(t *testing.T) {
+	// The links of one language do not tell whether the others had a language in their URLs: nothing is said of the archives of
+	// the others (the old site had /fr/ for French).
+	terms, _ := plSample()
+	items := []wxrEntry{
+		plItem(100, "post", "https://example.com/a/", "en", ""),
+		plItem(101, "post", "https://example.com/fr/b/", "fr", "").withStatus("draft"),
+	}
+	_, _, redirects, _ := plRedirects(t, plRedirectSettings(), terms, items...)
+	if got := plTermArchives(redirects); len(got) != 0 {
+		t.Errorf("the redirects for the archives of the terms are from %q, want none", got)
+	}
+}
+
 func TestPolylangRedirectsTermArchivesWithoutLanguageInTheURLs(t *testing.T) {
 	// Polylang set the language from the content: no URL had a language, so the archives of the terms of French and of German were
 	// at the path of the rule alone, and are at /fr/ and /de/ now. The archives of English are where they were.

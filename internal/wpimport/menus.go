@@ -654,7 +654,8 @@ func (c *menuConv) entryOf(id int64) (to, why string) {
 	return "", fmt.Sprintf("the item %d, which is not imported as an entry", id)
 }
 
-// termOf returns the ID of the term of the taxonomy of WordPress with the ID id, or else why there is none.
+// termOf returns the ID of the term of the taxonomy of WordPress with the ID id, or else why there is none. If the term has a
+// copy in the language of the menu (Entries made them), that is the one.
 func (c *menuConv) termOf(taxonomy string, id int64) (to, why string) {
 	t := c.imp.WXR.Term(taxonomy, id)
 	if t == nil {
@@ -662,6 +663,9 @@ func (c *menuConv) termOf(taxonomy string, id int64) (to, why string) {
 	}
 	if kind, to, ok := c.imp.IDs.Lookup(TermObject(t)); ok && kind == content.RefTerm {
 		if _, ok := c.imp.Ref(kind, to); ok {
+			if cp, ok := c.imp.copyIDs[termCopyKey{to, c.lang}]; ok {
+				return cp, ""
+			}
 			return to, ""
 		}
 	}

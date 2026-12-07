@@ -119,8 +119,8 @@ type polylangModel struct {
 	translatedTax map[string]bool
 	notes         []plNote
 	// queryURLs tells that the old site wrote the language in the query (?lang=): some language had links so, and none had the
-	// language in its path. noLanguageURLs tells that it wrote none: some language had links with a path, and none had its
-	// language in the path or the query, or was on another host.
+	// language in its path. noLanguageURLs tells that it wrote none: at least two languages had links with a path, and none had
+	// its language in the path or the query, or was on another host.
 	queryURLs, noLanguageURLs bool
 }
 
@@ -220,7 +220,8 @@ func readPolylang(imp *Import) *polylangModel {
 // site without Polylang may have. Polylang shows itself in a language term whose description is a serialized array with a
 // locale, in the terms and the item references of its translation groups, and in the translated strings of a language. A WXR
 // with no language term, which a partial export is, has the languages of its items if some item is in a translation group of
-// posts, or if each language that the items name is a language code.
+// posts, or if each language that the items name is a language code (Polylang writes the slugs in lower case, so a region
+// may be in lower case).
 func seesPolylang(e *wxr.Export) bool {
 	var signs, postGroup, languageTerms bool
 	for i := range e.Terms {
@@ -263,7 +264,7 @@ func seesPolylang(e *wxr.Export) bool {
 		return true
 	}
 	for slug := range codes {
-		if content.CheckLanguage(slug) != nil {
+		if _, dropped, ok := siteLanguage(slug); !ok || dropped {
 			return false
 		}
 	}
@@ -577,15 +578,17 @@ func (m *polylangModel) readPrefixes(imp *Import) {
 
 // readURLForms tells, from the counts of the links, how the old site wrote the language in its URLs.
 func (m *polylangModel) readURLForms() {
-	known, query, prefixed, other := false, false, false, false
+	known, query, prefixed, other := 0, false, false, false
 	for _, l := range m.langs {
-		known = known || l.Known()
+		if l.Known() {
+			known++
+		}
 		query = query || l.Query > 0
 		prefixed = prefixed || l.Prefix() != ""
 		other = other || l.OtherHost > 0
 	}
 	m.queryURLs = query && !prefixed
-	m.noLanguageURLs = known && !query && !prefixed && !other
+	m.noLanguageURLs = known >= 2 && !query && !prefixed && !other
 }
 
 // queryLanguage returns the value of the query parameter lang of link, or "" if it has none, and whether link is in the site at

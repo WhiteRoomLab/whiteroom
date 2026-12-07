@@ -533,3 +533,62 @@ func TestProposeLanguagesEscapedTexts(t *testing.T) {
 		t.Errorf("languages.fr = %+v", fr)
 	}
 }
+
+// The default language of a site that has every language in its paths is not told by the one link with a query: the rule of the
+// plain permalinks is for a site whose links have no path.
+func TestProposeLanguagesPrefixedLinkWithQuery(t *testing.T) {
+	terms, _ := plSample()
+	items := []wxrEntry{
+		plItem(100, "post", "https://example.com/en/a/", "en", ""),
+		plItem(101, "post", "https://example.com/fr/b/", "fr", ""),
+		plItem(102, "post", "https://example.com/de/c/", "de", ""),
+		plItem(103, "book", "https://example.com/de/?book=d", "de", ""),
+	}
+	s, imp := proposeFrom(t, plWXR("", terms, items...), nil, nil)
+	if s.Site.Language != "en" || !s.Site.PrefixDefaultLanguage {
+		t.Errorf("site.language is %q and prefixDefaultLanguage %v, want en and true", s.Site.Language, s.Site.PrefixDefaultLanguage)
+	}
+	got := strings.Join(settingsEntries(imp.Report), "\n")
+	for _, w := range []string{
+		`the language "en" here, the first language of the WXR, as the links do not tell it, so site.language is "en"; check it -> /defaultLanguage`,
+		`the old site had the language code in the URLs of its default language, "/en/"; site.prefixDefaultLanguage is true -> /prefixDefaultLanguage`,
+	} {
+		if !strings.Contains(got, w) {
+			t.Errorf("the entries do not have\n%s\nbut they are\n%s", w, got)
+		}
+	}
+}
+
+// Languages in the settings of a WXR that has no sign of Polylang are all said to be wrong, and nothing else is said about the
+// languages.
+func TestSiteLanguagesOfAWXRWithoutPolylang(t *testing.T) {
+	s := entrySettings()
+	s.URLs = URLSettings{}
+	s.Languages = map[string]LanguageSettings{"en": {Code: "en"}, "fr": {Code: "fr", Name: "N"}}
+	items := []wxrEntry{{id: 10, typ: "post", title: "A", name: "a", link: "https://example.com/a/"}}
+	imp := plImport(t, "", nil, items...)
+	if err := imp.PlanEntries(s, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := imp.PlanMedia(); err != nil {
+		t.Fatal(err)
+	}
+	site, err := imp.Site(s, nil)
+	if site != nil || err == nil {
+		t.Fatalf("Site = %v, %v, want an error", site, err)
+	}
+	var got []string
+	for _, line := range errorLines(t, err) {
+		if strings.HasPrefix(line, "/languages") || strings.HasPrefix(line, "/site/language") {
+			got = append(got, line)
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		`/languages/en: "en" is not the slug of a language of Polylang in the WXR`,
+		`/languages/fr: "fr" is not the slug of a language of Polylang in the WXR`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the errors are %q, want %q", got, want)
+	}
+}

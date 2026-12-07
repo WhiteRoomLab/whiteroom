@@ -237,6 +237,31 @@ func withTerms(x wxrEntry, refs ...wxrTermRef) wxrEntry {
 	return x
 }
 
+// The record names the slug that the category has here, not the one that WordPress wrote.
+func TestPolylangDefaultCategoryNamesTheImportedSlug(t *testing.T) {
+	s := plSiteSettings()
+	s.URLs.Post = "/{category}/{slug}/"
+	s.DefaultCategory = "news"
+	terms, _ := plSample()
+	for i := range terms {
+		terms[i] = strings.Replace(terms[i], "<wp:category_nicename><![CDATA[nachrichten]]>", "<wp:category_nicename><![CDATA[info%40example.com]]>", 1)
+	}
+	imp, _, made, docs := plMake(t, s, nil, terms, plItem(202, "post", "https://example.com/de/x/c/", "de", ""))
+	if got := docOf(docs, 202).Revision.Terms["category"]; len(got) != 1 {
+		t.Fatalf("the categories of item 202 are %v", got)
+	}
+	var slug string
+	for _, m := range made {
+		if m.Language == "de" && m.ID == docOf(docs, 202).Revision.Terms["category"][0] {
+			slug = m.Slug
+		}
+	}
+	if slug != "info-example-com" {
+		t.Fatalf("the German category has the slug %q", slug)
+	}
+	wantItem(t, imp, docs, 202, `changed: the entry has no category; it has the default category "info-example-com" here, which {category} needs -> {R}#/terms/category`)
+}
+
 func TestPolylangDefaultCategoryWithoutTranslation(t *testing.T) {
 	s := plSiteSettings()
 	s.URLs.Post = "/{category}/{slug}/"
