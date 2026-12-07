@@ -10,7 +10,9 @@
 // then decides which items are entries and what state each has, makes the revision of each, calling Body for its content
 // to get its blocks, and gives the entries to a function one at a time, in the order of the WXR, without holding the
 // content after that; it finds the IDs of the others with the Table's Lookup and Ref, drops from the Table what it
-// cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry; Menus
+// cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry;
+// TermCopies then gives the copies, in the languages of the entries that use them, of the terms of the taxonomies that
+// Polylang does not translate, which are written with the terms and passed with them to Redirects; Menus
 // then makes the menus, whose items link to the entries and the terms that were imported, with the places that Settings
 // gives them; Redirects then makes the redirects from the old addresses of the site to the entries, the terms, the authors
 // and the media that were imported (the links that the new rules do not make, the old slugs and dates, the addresses of the

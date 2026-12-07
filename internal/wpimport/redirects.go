@@ -17,8 +17,8 @@ import (
 // RedirectOptions is what Redirects needs besides the WXR: the schema file, with which the old permalinks are guessed
 // again, and the documents that the other conversions made, with which the outputs of the new site are planned.
 type RedirectOptions struct {
-	Defs    *content.Site // as InferPermalinks takes it; nil defines no type or taxonomy
-	Terms   []content.Term
+	Defs    *content.Site  // as InferPermalinks takes it; nil defines no type or taxonomy
+	Terms   []content.Term // those of Terms and of TermCopies
 	Authors []content.AuthorProfile
 	Media   []content.Media
 	Forms   []content.Form

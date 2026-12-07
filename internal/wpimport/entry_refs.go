@@ -164,6 +164,9 @@ func (c *entryConv) setTerms(ei *entryItem) {
 		} else if d := c.defaultCategory(ei.entry.Language); d.ok {
 			picks[content.TaxonomyCategory] = []termPick{d.pick}
 			name, _ := importSlug(d.pick.t.Slug)
+			if p, ok := c.imp.PathRef(content.RefTerm, d.pick.id); ok {
+				name = p.Slug
+			}
 			c.revisionNote(Changed, ei, "/terms/"+content.TaxonomyCategory,
 				"the entry has no category; it has the default category %s here, which {category} needs", quotedText(name))
 		} else if d.missing {
