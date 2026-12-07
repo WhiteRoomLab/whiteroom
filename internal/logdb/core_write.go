@@ -24,6 +24,9 @@ type coreDriver struct {
 	w    *core.Writer
 	seg  *segment
 	seen func(runMode, core.Instr, core.Outcome)
+
+	// pending is the compaction that has gone on in a new segment, which the writer adopts at its next commit.
+	pending *core.CompactWriter
 }
 
 // driverBug stops the program when the core and the engine mean something else by the same thing: it is a bug of the
@@ -125,15 +128,19 @@ func (d *coreDriver) closeHead(st *state) error {
 	return x.end(x.run(d.w.BeginClose(d.db.failed != nil)))
 }
 
-// adopt tells the core about the last segment that a compaction has made, which it has synced with its name.
+// adopt makes the writer of the core go on in the last segment that a compaction has made, which the core has seen it make
+// and sync with its name.
 func (d *coreDriver) adopt() {
 	s := d.db.seg
 	if s == d.seg {
 		return
 	}
-	d.w.Adopt(core.AdoptIn{Gen: uint64(s.gen), Index: uint64(s.index), FirstSeq: uint64(s.firstSeq), EndOff: nonNeg(int64(s.end)),
-		Version: s.version, HasRecords: s.records > 0})
-	d.seg = s
+	if d.pending == nil {
+		driverBug("the segment %d/%d of the DB is not the one of the writer, and no compaction has left it", s.gen, s.index)
+	}
+	d.w.AdoptCompacted(d.pending, core.AdoptIn{Gen: uint64(s.gen), Index: uint64(s.index), FirstSeq: uint64(s.firstSeq),
+		EndOff: nonNeg(int64(s.end)), Version: s.version, HasRecords: s.records > 0})
+	d.seg, d.pending = s, nil
 }
 
 type runMode int
@@ -143,6 +150,7 @@ const (
 	modeCommit
 	modeClose
 	modeCheckpoint
+	modeCompact
 )
 
 // tempFile is the open temporary file of an object, and its name.
@@ -329,7 +337,15 @@ func pointName(p core.Point) string {
 		return "checkpoint:renamed"
 	case core.PointCkpDone:
 		return "checkpoint:done"
-	case core.PointNone, core.PointCompactBase, core.PointCompactBaseEnd, core.PointCompactCheckpoint, core.PointCompactDelete:
+	case core.PointCompactBase:
+		return "compact:base"
+	case core.PointCompactBaseEnd:
+		return "compact:base-end"
+	case core.PointCompactCheckpoint:
+		return "compact:checkpoint"
+	case core.PointCompactDelete:
+		return "compact:delete"
+	case core.PointNone:
 	}
 	driverBug("a point %d", p)
 	return ""

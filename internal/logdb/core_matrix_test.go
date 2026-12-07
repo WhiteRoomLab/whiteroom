@@ -60,15 +60,35 @@ func TestCoreWritersWriteTheVersion(t *testing.T) {
 // as the Go engine's (the tests check it).
 
 func TestCoreCrashCompactRewrite(t *testing.T) {
-	crashCompactRewrite(t, coreEngine)
+	crashCompactRewrite(t, compactSeeing(t, "compact create objtemp", "compact rename objtemp", "compact syncdir objdir",
+		"compact create genseg", "compact switch genseg", "compact done"))
 }
 
 func TestCoreFaultCompactRewrite(t *testing.T) {
-	faultCompactRewrite(t, coreEngine)
+	faultCompactRewrite(t, compactSeeing(t, "compact create objtemp", "compact rename objtemp", "compact syncdir objdir",
+		"compact create genseg", "compact switch genseg", "compact done", "compact stop"))
 }
 
 func TestCoreCompactRewriteFailures(t *testing.T) {
-	compactRewriteFailures(t, coreEngine)
+	compactRewriteFailures(t, compactSeeing(t, "compact create objtemp", "compact write objtemp data", "compact rename objtemp",
+		"compact remove objtemp (ignored)", "compact stop", "compact fail"))
+}
+
+// compactSeeing returns the core engine that counts the instructions that it gives, and checks, once the test and its
+// subtests have ended, that it has given each of the instructions of a compaction that wants.
+func compactSeeing(t *testing.T, wants ...string) engine {
+	tally := new(instrTally)
+	t.Cleanup(func() {
+		if t.Failed() {
+			return
+		}
+		for _, want := range wants {
+			if tally.n[want] == 0 {
+				t.Errorf("the cases make the core give no instruction %q", want)
+			}
+		}
+	})
+	return coreEngineSeeing(tally.seen)
 }
 
 // The checkpoint, which stops once the writer has stopped, on the engine of the core: the three tests of the Go engine.
@@ -192,12 +212,14 @@ func TestCoreCheckpointCallers(t *testing.T) {
 // Go engine, and finds no difference in the files of the store, of the copies, or in the operations.
 func TestCoreSameFilesMaintenance(t *testing.T) {
 	withBaseBytes(t, 400)
+	e := compactSeeing(t, "compact want frame", "compact create genseg", "compact write genseg baseframe", "compact switch genseg",
+		"compact publish", "compact checkpoint", "compact want old", "compact remove oldseg", "compact done")
 	for _, pl := range matrixPlacements {
 		t.Run(pl.name, func(t *testing.T) {
 			o := matrixOptions(pl.p)
 			k := &engineCase{name: "maintenance", run: maintenanceRun}
 			want := observeCase(t, goEngine, o, simfs.New(simDir), k)
-			got := observeCase(t, coreEngine, o, simfs.New(simDir), k)
+			got := observeCase(t, e, o, simfs.New(simDir), k)
 			if d := diffStages(want, got); d != "" {
 				t.Fatal(d)
 			}
@@ -334,16 +356,20 @@ type instrTally struct {
 	trail [len(runModes)][]string // by operation: what has failed or been aborted in the one that runs
 }
 
-var runModes = [...]string{"open", "commit", "close", "checkpoint"}
+var runModes = [...]string{"open", "commit", "close", "checkpoint", "compact"}
 
 func instrKey(mode runMode, ins core.Instr) string {
 	kinds := [...]string{"none", "create", "write", "sync", "close", "rename", "remove", "truncate", "mkdir", "syncdir",
-		"headwrite", "headsync", "point", "switch", "publish", "done", "fail", "stop", "mark"}
+		"headwrite", "headsync", "point", "switch", "publish", "done", "fail", "stop", "mark", "checkpoint", "want"}
 	roles := [...]string{"", "objtemp", "objdir", "objects", "curseg", "newseg", "segtemp", "tornseg", "log", "root", "head",
-		"ckptemp"}
-	whats := [...]string{"", "data", "header", "frame", "ckpbody", "ckpheader"}
-	points := [...]string{"", "objects", "written", "synced", "published", "ckpsynced", "ckprenamed", "ckpdone"}
+		"ckptemp", "otherseg", "genseg", "oldseg"}
+	whats := [...]string{"", "data", "header", "frame", "ckpbody", "ckpheader", "baseframe"}
+	points := [...]string{"", "objects", "written", "synced", "published", "ckpsynced", "ckprenamed", "ckpdone", "base", "baseend",
+		"compckp", "delete"}
 	parts := []string{runModes[mode], kinds[ins.Kind]}
+	if ins.Kind == core.InstrWant {
+		parts = append(parts, [...]string{"object", "dir", "frame", "end", "old"}[ins.Index])
+	}
 	if ins.Role != core.RoleNone {
 		parts = append(parts, roles[ins.Role])
 	}

@@ -61,18 +61,10 @@ func (db *DB) compact(ctx context.Context, r Rewrite) error {
 		case base == currentVersion():
 			return nil
 		case old.gen == 1 && db.seg.records == 0:
-			return db.replaceSegment()
+			return db.writer().replaceEmpty()
 		}
 	}
-	if _, err := db.removeOthers(old.gen); err != nil {
-		return err
-	}
-	c := db.newCompaction(old, r)
-	c.files = base != currentVersion()
-	if err := c.commit(ctx); err != nil {
-		return err
-	}
-	return c.finish()
+	return db.writer().compact(ctx, old, r, base != currentVersion())
 }
 
 func (db *DB) newCompaction(old *state, r Rewrite) *compaction {
@@ -133,6 +125,9 @@ type compaction struct {
 	// whose first segment is of this version has none, and a repair always looks.
 	files bool
 
+	// sink, if not nil, takes the frames of the base in the place of write: the core's driver sets it.
+	sink func(body []byte, rec *record, end bool) error
+
 	// A repair's. events gives the events that the old state keeps, if they are not in its log; puts, in the order of
 	// their tables and keys, and added, with their numbers and sequence number, go in the base besides what the old
 	// state has. removed counts the segments of the old generation that finish has removed.
@@ -168,15 +163,23 @@ func (c *compaction) writeBase(ctx context.Context) error {
 	if err := c.durable(seg); err != nil {
 		return err
 	}
-	for _, add := range []func(context.Context) error{c.addTables, c.addObjects, c.addEvents, c.flush} {
-		if err := add(ctx); err != nil {
-			return err
-		}
+	if err := c.fill(ctx); err != nil {
+		return err
 	}
 	if err := c.last().f.Sync(); err != nil {
 		return c.db.fail(err)
 	}
 	return c.db.hook("compact:base")
+}
+
+// fill adds the tables, the objects and the events to the base, and writes what is left.
+func (c *compaction) fill(ctx context.Context) error {
+	for _, add := range []func(context.Context) error{c.addTables, c.addObjects, c.addEvents, c.flush} {
+		if err := add(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *compaction) addTables(ctx context.Context) error {
@@ -268,26 +271,17 @@ func (c *compaction) upgradeFiles(ctx context.Context) error {
 	if !c.files {
 		return nil
 	}
-	var err error
 	var dirs []string // in ascending order, as the hashes are
-	c.old.objects.Ascend("", func(k string, loc objLoc) bool {
-		hash := [32]byte([]byte(k))
-		if loc.placement == placeInline || c.r.Object != nil && !c.r.Object(hash) {
-			return true
-		}
-		if err = ctx.Err(); err != nil {
-			return false
-		}
-		var dir string
-		if dir, err = c.upgradeObjectFile(hash, loc.size); err != nil {
-			return false
+	if err := c.eachFile(ctx, func(hash [32]byte, size int64) error {
+		dir, err := c.upgradeObjectFile(hash, size)
+		if err != nil {
+			return err
 		}
 		if len(dirs) == 0 || dirs[len(dirs)-1] != dir {
 			dirs = append(dirs, dir)
 		}
-		return true
-	})
-	if err != nil {
+		return nil
+	}); err != nil {
 		return err
 	}
 	for _, dir := range dirs {
@@ -296,6 +290,24 @@ func (c *compaction) upgradeFiles(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// eachFile calls fn for each object of the old state that is in a file and that c.r keeps, in the order of the hashes,
+// until fn fails or ctx ends, and returns that error.
+func (c *compaction) eachFile(ctx context.Context, fn func(hash [32]byte, size int64) error) error {
+	var err error
+	c.old.objects.Ascend("", func(k string, loc objLoc) bool {
+		hash := [32]byte([]byte(k))
+		if loc.placement == placeInline || c.r.Object != nil && !c.r.Object(hash) {
+			return true
+		}
+		if err = ctx.Err(); err != nil {
+			return false
+		}
+		err = fn(hash, loc.size)
+		return err == nil
+	})
+	return err
 }
 
 // upgradeObjectFile writes the file of the object hash again, as this program's version, if it is of the version
@@ -380,7 +392,7 @@ func (c *compaction) flush(ctx context.Context) error {
 		return err
 	}
 	rec := record{typ: recBase, seq: c.st.seq, part: c.part, ops: c.ops}
-	if err := c.write(c.db.codec.appendBase(nil, c.st.seq, c.part, c.ops), &rec, false); err != nil {
+	if err := c.put(c.db.codec.appendBase(nil, c.st.seq, c.part, c.ops), &rec, false); err != nil {
 		return err
 	}
 	c.part++
@@ -391,14 +403,8 @@ func (c *compaction) flush(ctx context.Context) error {
 
 // writeEnd writes the base-end and syncs it: the commit point of the compaction.
 func (c *compaction) writeEnd() error {
-	keys := 0
-	for _, m := range c.st.tables {
-		keys += m.Len()
-	}
-	e := baseEnd{parts: c.part, keys: fromInt(keys), objects: fromInt(c.st.objects.Len()), events: c.st.events,
-		nextEvent: max(c.old.nextEvent, c.st.nextEvent)}
-	rec := record{typ: recBaseEnd, seq: c.st.seq, end: e}
-	if err := c.write(c.db.codec.appendBaseEnd(nil, c.st.seq, e), &rec, true); err != nil {
+	body, rec := c.endRecord()
+	if err := c.write(body, &rec, true); err != nil {
 		return err
 	}
 	if err := c.last().f.Sync(); err != nil {
@@ -409,12 +415,31 @@ func (c *compaction) writeEnd() error {
 	return nil
 }
 
+// endRecord returns the body and the record of the base-end.
+func (c *compaction) endRecord() ([]byte, record) {
+	keys := 0
+	for _, m := range c.st.tables {
+		keys += m.Len()
+	}
+	e := baseEnd{parts: c.part, keys: fromInt(keys), objects: fromInt(c.st.objects.Len()), events: c.st.events,
+		nextEvent: max(c.old.nextEvent, c.st.nextEvent)}
+	return c.db.codec.appendBaseEnd(nil, c.st.seq, e), record{typ: recBaseEnd, seq: c.st.seq, end: e}
+}
+
+// put writes a frame of the base: c.write, or the sink that the core's driver sets.
+func (c *compaction) put(body []byte, rec *record, end bool) error {
+	if c.sink != nil {
+		return c.sink(body, rec, end)
+	}
+	return c.write(body, rec, end)
+}
+
 // write appends the frame of body, which holds rec, to the new generation, in a new segment if it does not fit in the
 // last one, and applies rec to c.st as recovery does. If end, rec is the base-end, and an error of its WriteAt stops
 // the store.
 func (c *compaction) write(body []byte, rec *record, end bool) error {
-	if len(body) > maxBody {
-		return fmt.Errorf("a base record is too large: %d bytes (max %d)", len(body), maxBody)
+	if err := checkBase(body); err != nil {
+		return err
 	}
 	n := int64(frameLen(len(body)))
 	if seg := c.last(); seg.records > 0 && int64(seg.end)+n > c.db.o.SegmentBytes {
@@ -423,22 +448,42 @@ func (c *compaction) write(body []byte, rec *record, end bool) error {
 		}
 	}
 	seg := c.last()
-	frame := c.db.codec.appendFrame(make([]byte, 0, n), seg.salt, body)
-	if reason := c.st.applyRecord(c.own, rec, seg.index, seg.end); reason != "" {
-		panic(fmt.Sprintf("logdb: a base that recovery would refuse: %s", reason))
-	}
+	frame := c.frame(seg, body, rec, n)
 	if err := seg.append(frame); err != nil {
 		if end {
 			return c.db.fail(err)
 		}
 		return err
 	}
+	c.appended(seg, frame, n)
+	return nil
+}
+
+// checkBase returns an error if body is too large for the record of a base.
+func checkBase(body []byte) error {
+	if len(body) > maxBody {
+		return fmt.Errorf("a base record is too large: %d bytes (max %d)", len(body), maxBody)
+	}
+	return nil
+}
+
+// frame returns the frame of body, which holds rec and goes after the last record of seg, n bytes long, and applies rec to
+// c.st as recovery does.
+func (c *compaction) frame(seg *segment, body []byte, rec *record, n int64) []byte {
+	frame := c.db.codec.appendFrame(make([]byte, 0, n), seg.salt, body)
+	if reason := c.st.applyRecord(c.own, rec, seg.index, seg.end); reason != "" {
+		panic(fmt.Sprintf("logdb: a base that recovery would refuse: %s", reason))
+	}
+	return frame
+}
+
+// appended is the bookkeeping once frame, n bytes long, is in seg.
+func (c *compaction) appended(seg *segment, frame []byte, n int64) {
 	c.st.seg, c.st.off, c.st.lastCRC = seg.index, seg.end, binary.LittleEndian.Uint32(frame[4:])
 	seg.end += segOff(n)
 	seg.records++
 	c.st.end = seg.end
 	c.st.logBytes += n
-	return nil
 }
 
 // rollover goes on in a new segment of the new generation, once the last one is synced.
@@ -471,11 +516,7 @@ func (c *compaction) durable(seg *segment) error {
 // removes the old generation, unless the checkpoint failed.
 func (c *compaction) finish() error {
 	db, st := c.db, c.st
-	st.segments = c.last().index.count()
-	for _, s := range c.segs {
-		db.handles.add(s.gen, s.index, s.f)
-	}
-	db.seg, db.logBytes, db.autoFrom = c.last(), st.logBytes, st.logBytes
+	c.switchTo()
 	db.cur.Store(st)
 	db.ckptMu.Lock()
 	err := db.checkpointLocked(st)
@@ -489,6 +530,16 @@ func (c *compaction) finish() error {
 	}
 	c.removed, err = db.removeGeneration(c.old.gen)
 	return err
+}
+
+// switchTo makes the writer go on in the last segment of the new generation, before the state is published.
+func (c *compaction) switchTo() {
+	db, st := c.db, c.st
+	st.segments = c.last().index.count()
+	for _, s := range c.segs {
+		db.handles.add(s.gen, s.index, s.f)
+	}
+	db.seg, db.logBytes, db.autoFrom = c.last(), st.logBytes, st.logBytes
 }
 
 // removeGeneration removes the segments of the old generation gen, and returns how many it has removed. It opens them
