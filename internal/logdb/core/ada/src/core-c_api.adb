@@ -711,12 +711,12 @@ package body Core.C_API with SPARK_Mode => Off is
          return Status_Bad_Call;
       end if;
       if N = 0 then
-         Frames.Parse_Frame (Empty, U64 (Salt), Pr, Bl, Fl, Fa);
+         Frames.Parse_Frame (Empty, 0, U64 (Salt), Pr, Bl, Fl, Fa);
       else
          declare
             Buf : constant Bytes (0 .. Offset (N) - 1) with Import, Address => B;
          begin
-            Frames.Parse_Frame (Buf, U64 (Salt), Pr, Bl, Fl, Fa);
+            Frames.Parse_Frame (Buf, 0, U64 (Salt), Pr, Bl, Fl, Fa);
             if Fa.Kind = Failures.Ok then
                Cr := Le.Get32 (Buf, 4);
             end if;

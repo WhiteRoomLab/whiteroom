@@ -350,12 +350,12 @@ package Core.Decisions with SPARK_Mode, Pure is
                    C'Old.I + 1 = C'Old.Scan_Cnt
                    and then C'Old.Scan_Cnt = C'Old.Count
                    and then C.Cut = I64 (C'Old.Off)
-                   and then not Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
+                   and then not Frames.Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
                    and then not Frames.Valid_Frame (Buf, C'Old.Off, C'Old.Salt, Inp.P)
                    and then (for all K in Offset range 1 .. Scan_Count (Buf'Length, C'Old.Off) =>
                                not Follows_At (Buf, C'Old.Off + 8 * K, C'Old.Salt, Inp.P, C'Old.Q)))
        and then (if C'Old.Off < Buf'Length
-                   and then Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
+                   and then Frames.Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
                  then C.Cut = C'Old.Cut and then (Ev.Kind = Ev_Need_Body or else Ev.Kind = Ev_Fail));
 
    --  checkFirstSegment: the first 64 bytes of segment 1 of the generation that was chosen are not there (Absent) or

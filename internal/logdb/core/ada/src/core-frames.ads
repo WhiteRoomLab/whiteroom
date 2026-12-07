@@ -5,12 +5,14 @@ with Core.Le;
 --  The frame of a record in a segment (docs 3.5): the length of the body, the CRC, the body and zeros to a multiple of
 --  8. The CRC covers the salt of the segment, the length field and the body.
 --
---  The encoder states the CRC field as the CRC of the body that it is given; the decoder compares the CRC of the bytes
---  it reads. Two slices with the same elements have the same CRC (Core.Crc.Lemma_Model_Equal), so the decoder accepts
---  what the encoder wrote (Lemma_Frame_Round_Trip).
+--  The decoder reads a frame at any position of a segment buffer, as the scan of a segment needs. The encoder states
+--  the CRC field as the CRC of the body that it is given; the decoder compares the CRC of the bytes it reads. Two
+--  slices with the same elements have the same CRC (Core.Crc.Lemma_Model_Equal), so the decoder accepts what the
+--  encoder wrote (Lemma_Frame_Round_Trip).
 package Core.Frames with SPARK_Mode, Pure is
    use Core.Le;
    use type Failures.Failure_Kind;
+   use type Failures.I64;
    use type Failures.Reason;
 
    Min_Body : constant := 9;
@@ -95,18 +97,33 @@ package Core.Frames with SPARK_Mode, Pure is
        or else Code = Failures.Bad_Record_Length
        or else Code = Failures.Bad_Record_CRC);
 
-   --  parseFrame: the frame at the start of B, a segment with the salt. The body is at 8, Body_Len long. N is the
-   --  length of the frame, whenever the length field is valid, also with a reason, and 0 otherwise; Body_Len is the
-   --  length then and 0 otherwise.
+   --  The frame at Pos is whole and its length is one that a frame can have, and its CRC is the CRC of the salt, the
+   --  length field and the body: whatever its padding is. A frame whose reason is not one that a crash can leave
+   --  (May_Be_Torn) has this, and one that is cut or has another CRC does not.
+   function Crc_Good (B : Bytes; Pos : Offset; Salt : U64; P : Params) return Boolean
+   is (Length_Ok (B, Pos, P)
+       and then Fits (B, Pos, Frame_Len (Len_At (B, Pos)))
+       and then Get32 (B, Pos + 4) = Frame_Crc (Salt, Get32 (B, Pos), B (Pos + 8 .. Pos + 7 + Len_At (B, Pos))))
+   with Ghost, Pre => Valid (P) and then B'Last < Max_Len and then Pos <= Max_Len;
+
+   --  parseFrame (and readFrame of the salvage scan) at Pos of B, a segment with the salt. The body is at Pos + 8,
+   --  Body_Len long. N is the length of the frame, whenever the length field is valid, also with a reason, and 0
+   --  otherwise; Body_Len is the length then and 0 otherwise. The failure has no offset: the caller names the frame.
    procedure Parse_Frame
-     (B : Bytes; Salt : U64; P : Params; Body_Len : out U32; N : out Offset; F : out Failures.Failure)
+     (B        : Bytes;
+      Pos      : Offset;
+      Salt     : U64;
+      P        : Params;
+      Body_Len : out U32;
+      N        : out Offset;
+      F        : out Failures.Failure)
    with
-     Pre  => Valid (P) and then B'First = 0 and then B'Last < Max_Len,
+     Pre  => Valid (P) and then B'First = 0 and then B'Last < Max_Len and then Pos <= B'Length,
      Post =>
        (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
-       and then (F.Kind = Failures.Ok) = Valid_Frame (B, 0, Salt, P)
-       and then Body_Len = (if Length_Ok (B, 0, P) then Get32 (B, 0) else 0)
-       and then N = (if Length_Ok (B, 0, P) then Frame_Len (Len_At (B, 0)) else 0)
+       and then (F.Kind = Failures.Ok) = Valid_Frame (B, Pos, Salt, P)
+       and then Body_Len = (if Length_Ok (B, Pos, P) then Get32 (B, Pos) else 0)
+       and then N = (if Length_Ok (B, Pos, P) then Frame_Len (Len_At (B, Pos)) else 0)
        and then (if F.Kind = Failures.Ok then F.Code = Failures.None)
        and then (if F.Kind = Failures.Corrupt
                  then
@@ -114,21 +131,27 @@ package Core.Frames with SPARK_Mode, Pure is
                     or else F.Code = Failures.Bad_Record_Length
                     or else F.Code = Failures.Bad_Record_CRC
                     or else F.Code = Failures.Nonzero_Padding))
-       and then (if not Fits (B, 0, 8) then F.Code = Failures.Truncated_Record)
-       and then (if Fits (B, 0, 8) and then not Length_Ok (B, 0, P)
-                 then F.Code = Failures.Bad_Record_Length and then F.Args (1) = U64 (Get32 (B, 0)))
-       and then (if Length_Ok (B, 0, P) and then not Fits (B, 0, Frame_Len (Len_At (B, 0)))
+       and then (if not Fits (B, Pos, 8) then F.Code = Failures.Truncated_Record)
+       and then (if Fits (B, Pos, 8) and then not Length_Ok (B, Pos, P)
+                 then F.Code = Failures.Bad_Record_Length and then F.Args (1) = U64 (Get32 (B, Pos)))
+       and then (if F.Code = Failures.Bad_Record_Length
+                 then Fits (B, Pos, 8) and then F.Args (1) = U64 (Get32 (B, Pos)))
+       and then (if Length_Ok (B, Pos, P) and then not Fits (B, Pos, Frame_Len (Len_At (B, Pos)))
                  then F.Code = Failures.Truncated_Record)
-       and then (if Length_Ok (B, 0, P)
-                   and then Fits (B, 0, Frame_Len (Len_At (B, 0)))
-                   and then Get32 (B, 4) /= Frame_Crc (Salt, Get32 (B, 0), B (8 .. 7 + Len_At (B, 0)))
+       and then (if Length_Ok (B, Pos, P)
+                   and then Fits (B, Pos, Frame_Len (Len_At (B, Pos)))
+                   and then Get32 (B, Pos + 4)
+                            /= Frame_Crc (Salt, Get32 (B, Pos), B (Pos + 8 .. Pos + 7 + Len_At (B, Pos)))
                  then F.Code = Failures.Bad_Record_CRC)
        and then (if F.Kind = Failures.Corrupt and then not May_Be_Torn (F.Code)
                  then
                    F.Code = Failures.Nonzero_Padding
-                   and then Length_Ok (B, 0, P)
-                   and then Fits (B, 0, Frame_Len (Len_At (B, 0)))
-                   and then Get32 (B, 4) = Frame_Crc (Salt, Get32 (B, 0), B (8 .. 7 + Len_At (B, 0))));
+                   and then Length_Ok (B, Pos, P)
+                   and then Fits (B, Pos, Frame_Len (Len_At (B, Pos)))
+                   and then Get32 (B, Pos + 4)
+                            = Frame_Crc (Salt, Get32 (B, Pos), B (Pos + 8 .. Pos + 7 + Len_At (B, Pos))))
+       and then F.File_Offset = -1
+       and then ((F.Kind = Failures.Corrupt and then May_Be_Torn (F.Code)) = not Crc_Good (B, Pos, Salt, P));
 
    --  appendFrame: writes the frame of Payload, for a segment with the salt, at the start of Out_B. The CRC field is
    --  the CRC of Payload, the bytes of the body are those of Payload, the rest of the frame is zeros, and the bytes

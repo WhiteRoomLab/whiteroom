@@ -68,7 +68,7 @@ package body Core.Decisions with SPARK_Mode is
                     or else F.Code = Failures.Nonzero_Padding))
        and then F.File_Offset = -1
        and then ((F.Kind = Failures.Corrupt and then Frames.May_Be_Torn (F.Code))
-                 = not Crc_Good (Buf, Pos, Salt, P));
+                 = not Frames.Crc_Good (Buf, Pos, Salt, P));
 
    procedure Fresh_Start (C : in out Context; Inp : Inputs; Segs : Seg_List; Blen : Offset; Ev : out Event)
    with
@@ -262,15 +262,17 @@ package body Core.Decisions with SPARK_Mode is
       Crc  : out U32;
       F    : out Failures.Failure)
    is
+      Bl32 : U32;
    begin
       BL := 0;
       Crc := 0;
-      Parse_Frame_At (Buf, Pos, Salt, P, N, F);
+      Frames.Parse_Frame (Buf, Pos, Salt, P, Bl32, N, F);
       if F.Kind = Failures.Ok then
          Frames.Lemma_Valid_Parts (Buf, Pos, Salt, P);
          Frames.Lemma_Len_Bound (Buf, Pos, P);
          Frames.Lemma_Len_At (Buf, Pos);
          BL := Frames.Len_At (Buf, Pos);
+         pragma Assert (Offset (Bl32) = BL);
          Crc := Get32 (Buf, Pos + 4);
       end if;
    end Frame_In;

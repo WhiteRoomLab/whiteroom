@@ -1,52 +1,4 @@
 package body Core.Salvage_Frames with SPARK_Mode is
-   procedure Read_Frame
-     (B        : Bytes;
-      Pos      : Offset;
-      Salt     : U64;
-      P        : Params;
-      Body_Len : out U32;
-      N        : out Offset;
-      Pad      : out Offset;
-      F        : out Failures.Failure)
-   is
-      L  : U32;
-      LO : Offset;
-   begin
-      Body_Len := 0;
-      N := 0;
-      Pad := 0;
-      F := Failures.No_Failure;
-      if not Fits (B, Pos, 8) then
-         F := Failures.Corruption (Failures.Truncated_Record);
-         return;
-      end if;
-      L := Get32 (B, Pos);
-      Frames.Lemma_Len_At (B, Pos);
-      LO := Frames.Len_At (B, Pos);
-      if L < Frames.Min_Body or else L > P.Max_Body then
-         F := Failures.Corruption (Failures.Bad_Record_Length, U64 (L));
-         return;
-      end if;
-      Body_Len := L;
-      N := Frames.Frame_Len (LO);
-      if not Fits (B, Pos, N) then
-         F := Failures.Corruption (Failures.Truncated_Record);
-         return;
-      end if;
-      if Get32 (B, Pos + 4) /= Frames.Frame_Crc (Salt, L, B (Pos + 8 .. Pos + 7 + LO)) then
-         F := Failures.Corruption (Failures.Bad_Record_CRC);
-         return;
-      end if;
-      for J in Pos + 8 + LO .. Pos + N - 1 loop
-         pragma Loop_Invariant (for all K in Pos + 8 + LO .. J - 1 => B (K) = 0);
-         if B (J) /= 0 then
-            Pad := N - 8 - LO;
-            F := Failures.Corruption (Failures.Nonzero_Padding);
-            return;
-         end if;
-      end loop;
-   end Read_Frame;
-
    procedure Read_Head_At (S : Bytes; Info : out Body_Info; F : out Failures.Failure)
    with
      Pre  => S'Last < Max_Len,
@@ -203,7 +155,6 @@ package body Core.Salvage_Frames with SPARK_Mode is
    is
       Bl   : U32;
       N    : Offset;
-      Pad  : Offset;
       F    : Failures.Failure;
       Info : Body_Info;
       Ev   : Ev_State;
@@ -211,17 +162,20 @@ package body Core.Salvage_Frames with SPARK_Mode is
       Fol  : Salvage_Seq.Follow_Result;
    begin
       R := Null_Probe;
-      Read_Frame (B, Pos, Salt, P, Bl, N, Pad, F);
+      Frames.Parse_Frame (B, Pos, Salt, P, Bl, N, F);
       R.N := N;
       R.Body_Len := Bl;
       if F.Kind = Failures.Corrupt and then F.Code /= Failures.Nonzero_Padding then
-         --  The failures of Read_Frame other than the padding are those that a crash can leave.
+         --  The failures of Parse_Frame other than the padding are those that a crash can leave.
          R.Torn := True;
          R.Why := F;
          return;
       end if;
       R.Frame_Ok := True;
-      R.Pad := Pad;
+      if F.Code = Failures.Nonzero_Padding then
+         Frames.Lemma_Len_At (B, Pos);
+         R.Pad := N - 8 - Offset (Bl);
+      end if;
       R.Crc := Get32 (B, Pos + 4);
       declare
          LO : constant Offset := Frames.Len_At (B, Pos);
@@ -260,7 +214,11 @@ package body Core.Salvage_Frames with SPARK_Mode is
          Pad      => 0,
          Info     => Null_Info,
          Ev       => Ev_Start (0));
-      Read_Frame (B, Pos, Salt, P, W.Body_Len, W.N, W.Pad, F);
+      Frames.Parse_Frame (B, Pos, Salt, P, W.Body_Len, W.N, F);
+      if F.Code = Failures.Nonzero_Padding then
+         Frames.Lemma_Len_At (B, Pos);
+         W.Pad := W.N - 8 - Offset (W.Body_Len);
+      end if;
       W.Frame_Ok := F.Kind = Failures.Ok or else F.Code = Failures.Nonzero_Padding;
       if not W.Frame_Ok then
          return;

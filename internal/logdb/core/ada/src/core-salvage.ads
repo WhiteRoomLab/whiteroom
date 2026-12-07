@@ -248,7 +248,7 @@ package Core.Salvage with SPARK_Mode, Pure is
                      C'Old.Last
                      and then not Own_Lost (C'Old)
                      and then E.Off = C'Old.Pos
-                     and then not Crc_Good (B, E.Off, C'Old.Salt, P)
+                     and then not Frames.Crc_Good (B, E.Off, C'Old.Salt, P)
                      and then not Frames.Valid_Frame (B, E.Off, C'Old.Salt, P)
                      and then Nothing_Follows
                                 (B, E.Off, C'Old.Salt, P, C'Old.Q, C'Old.Use_Ck, C'Old.Ck_Seq, C'Old.Last_Ev)
