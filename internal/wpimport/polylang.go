@@ -33,8 +33,9 @@ type plLang struct {
 
 	// What the links of its published items tell of the URLs of the old site: Links is the number of the items whose link has a
 	// path in the site, Dir those whose path begins with /<slug>/, Lang those whose path begins with /language/<slug>/, and
-	// OtherHost those whose link has another host or port than the home.
-	Links, Dir, Lang, OtherHost int
+	// OtherHost those whose link has another host or port than the home, and Query those whose link is in the home and has the
+	// query lang=<slug>, as Polylang writes the links of a site with plain permalinks.
+	Links, Dir, Lang, OtherHost, Query int
 }
 
 // Prefix returns the path at the beginning of the paths of the language in the old site: "/<slug>/", "/language/<slug>/",
@@ -487,6 +488,8 @@ func (m *polylangModel) readPrefixes(imp *Import) {
 		if !ok {
 			if otherHost(home, it.Link) {
 				l.OtherHost++
+			} else if queryLanguage(home, it.Link) == l.Slug {
+				l.Query++
 			}
 			continue
 		}
@@ -498,6 +501,18 @@ func (m *polylangModel) readPrefixes(imp *Import) {
 			l.Lang++
 		}
 	}
+}
+
+// queryLanguage returns the value of the query parameter lang of link, a link in the site at home, or "" if it has none.
+func queryLanguage(home *url.URL, link string) string {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil {
+		return ""
+	}
+	if _, ok := sitePathOf(home, homeBase(home), u); !ok {
+		return ""
+	}
+	return u.Query().Get("lang")
 }
 
 // otherHost reports whether link is of a host or a port other than the home's.
@@ -575,14 +590,44 @@ func (imp *Import) newLinkPath(site *content.Site, it *wxr.Item, language, path 
 	}
 	rest := path
 	if old := l.Prefix(); old != "" {
-		switch {
-		case path == strings.TrimSuffix(old, "/"):
-			rest = "/"
-		case strings.HasPrefix(path, old):
-			rest = "/" + path[len(old):]
-		default:
+		var ok bool
+		if rest, ok = dropLanguagePrefix(old, path); !ok {
 			return path
 		}
 	}
 	return strings.TrimSuffix(site.LanguagePath(language), "/") + rest
+}
+
+// dropLanguagePrefix returns path without prefix, the path of a language in the old site such as "/fr/", and "/" if path is
+// the prefix without the "/" at its end. ok is false, and rest is path, if path does not begin with prefix.
+func dropLanguagePrefix(prefix, path string) (rest string, ok bool) {
+	switch {
+	case path == strings.TrimSuffix(prefix, "/"):
+		return "/", true
+	case strings.HasPrefix(path, prefix):
+		return "/" + path[len(prefix):], true
+	}
+	return path, false
+}
+
+// withoutLanguagePrefix returns path, the path of a link in the old site of something in the language of Polylang slug (""
+// if it has none), as the permalink structure of WordPress makes it: without the path of the language, if it has one and path
+// begins with it.
+func (imp *Import) withoutLanguagePrefix(slug, path string) string {
+	l := imp.polylang().Lang(slug)
+	if l == nil || l.Prefix() == "" {
+		return path
+	}
+	rest, _ := dropLanguagePrefix(l.Prefix(), path)
+	return rest
+}
+
+// withLanguagePrefix returns path, a path that the permalink structure of WordPress makes, with the path of the language of
+// Polylang slug in the old site before it, as its address was there.
+func (imp *Import) withLanguagePrefix(slug, path string) string {
+	l := imp.polylang().Lang(slug)
+	if l == nil || l.Prefix() == "" {
+		return path
+	}
+	return strings.TrimSuffix(l.Prefix(), "/") + path
 }

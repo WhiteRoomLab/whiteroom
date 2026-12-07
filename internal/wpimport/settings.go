@@ -819,13 +819,25 @@ func (imp *Import) frontPageByLink() int64 {
 	if home == nil {
 		home = parseHome(imp.WXR.Channel.BaseBlogURL)
 	}
+	// With Polylang, every language has a front page, whose link is the home page without the path of its language, so only
+	// those of the default language are counted.
+	m := imp.polylang()
+	defSlug := ""
+	if len(m.Languages()) > 0 {
+		def, _ := m.defaultLanguage()
+		defSlug = def.Slug
+	}
 	var found []int64
 	for i := range imp.WXR.Items {
 		it := &imp.WXR.Items[i]
 		if it.Type != "page" || it.Status != "publish" {
 			continue
 		}
-		if path, ok := linkPath(home, it.Link); ok && path == "/" {
+		slug := m.ItemLanguage(it)
+		if defSlug != "" && slug != "" && slug != defSlug {
+			continue
+		}
+		if path, ok := linkPath(home, it.Link); ok && imp.withoutLanguagePrefix(slug, path) == "/" {
 			found = append(found, it.ID)
 		}
 	}

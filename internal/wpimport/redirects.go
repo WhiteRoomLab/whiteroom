@@ -44,8 +44,12 @@ const redirectStatus = 301
 //     the new site;
 //   - the paths that the old slugs and the old dates of an entry (_wp_old_slug, _wp_old_date) make with the permalink
 //     structure that the links tell, as the guess of the permalinks gives it again, quietly;
-//   - the addresses of the settings Basic of WordPress (?p=, ?page_id=, ?cat=, ?tag=, ?author=);
-//   - the files of the media, as MediaURLs gives them.
+//   - the addresses of the settings Basic of WordPress (?p=, ?page_id=, ?cat=, ?tag=, ?author=), and with lang=<slug> as well
+//     for what is in a language of Polylang whose links had it;
+//   - the files of the media, as MediaURLs gives them;
+//   - the addresses of the languages of Polylang: the path that the home of each language had in the old site (/fr/ or
+//     /language/fr/), if it is not that of the language in the new site, and /?lang=fr, which Polylang shows as the home of the
+//     language. A language that the old site had on another host has none, and is recorded.
 //
 // An address that cannot be the from of a redirect, that is a path that the new site outputs (siteplan.Site.Plan, without a
 // theme: the 404 pages and the assets of a theme are for the build to check), other than the page of its own target, or that
@@ -75,7 +79,7 @@ func (imp *Import) Redirects(site *content.Site, opts RedirectOptions) ([]conten
 	rp := imp.planOutputs(site, opts)
 	rc := &redirectSources{imp: imp, site: site, rp: rp, pl: pl, in: newPermInference(imp, opts.Defs)}
 	rc.collect()
-	cands := slices.Concat(rc.links(), rc.oldSlugs(), rc.basics(), rc.files())
+	cands := slices.Concat(rc.links(), rc.oldSlugs(), rc.basics(), rc.files(), rc.languageURLs())
 	return imp.settleRedirects(site, rp, cands), nil
 }
 
@@ -284,11 +288,20 @@ func (rc *redirectSources) basics() []oldURL {
 	var out []oldURL
 	for _, p := range rc.published {
 		src := rc.itemSource(p.it)
+		lang := rc.imp.polylang().ItemLanguage(p.it)
 		out = append(out, oldURL{from: "/?p=" + strconv.FormatInt(p.it.ID, 10), to: p.id, src: src,
 			origin: fmt.Sprintf("the address ?p= of item %d", p.it.ID)})
+		if rc.queryLanguage(lang) {
+			out = append(out, oldURL{from: "/?p=" + strconv.FormatInt(p.it.ID, 10) + "&lang=" + queryEscape(lang), to: p.id, src: src,
+				origin: fmt.Sprintf("the address ?p= and ?lang= of item %d", p.it.ID)})
+		}
 		if p.sum.e.E.Type == content.TypePage {
 			out = append(out, oldURL{from: "/?page_id=" + strconv.FormatInt(p.it.ID, 10), to: p.id, src: src,
 				origin: fmt.Sprintf("the address ?page_id= of item %d", p.it.ID)})
+			if rc.queryLanguage(lang) {
+				out = append(out, oldURL{from: "/?page_id=" + strconv.FormatInt(p.it.ID, 10) + "&lang=" + queryEscape(lang), to: p.id, src: src,
+					origin: fmt.Sprintf("the address ?page_id= and ?lang= of item %d", p.it.ID)})
+			}
 		}
 	}
 	for i := range rc.imp.WXR.Terms {
@@ -297,13 +310,22 @@ func (rc *redirectSources) basics() []oldURL {
 		if !ok {
 			continue
 		}
+		lang, _, _ := rc.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
 		switch {
 		case t.Taxonomy == "category" && t.ID >= 1:
 			out = append(out, oldURL{from: "/?cat=" + strconv.FormatInt(t.ID, 10), to: id, src: TermSource(rc.imp.File, t),
 				origin: fmt.Sprintf("the address ?cat= of term %d", t.ID)})
+			if rc.queryLanguage(lang) {
+				out = append(out, oldURL{from: "/?cat=" + strconv.FormatInt(t.ID, 10) + "&lang=" + queryEscape(lang), to: id, src: TermSource(rc.imp.File, t),
+					origin: fmt.Sprintf("the address ?cat= and ?lang= of term %d", t.ID)})
+			}
 		case t.Taxonomy == "post_tag" && t.Slug != "":
 			out = append(out, oldURL{from: "/?tag=" + queryEscape(t.Slug), to: id, src: TermSource(rc.imp.File, t),
 				origin: fmt.Sprintf("the address ?tag= of term %d", t.ID)})
+			if rc.queryLanguage(lang) {
+				out = append(out, oldURL{from: "/?tag=" + queryEscape(t.Slug) + "&lang=" + queryEscape(lang), to: id, src: TermSource(rc.imp.File, t),
+					origin: fmt.Sprintf("the address ?tag= and ?lang= of term %d", t.ID)})
+			}
 		}
 	}
 	for _, a := range rc.users() {
@@ -317,6 +339,14 @@ func (rc *redirectSources) basics() []oldURL {
 		}
 	}
 	return out
+}
+
+// queryLanguage reports whether the old site wrote the language of Polylang with the slug in the query (lang=fr), as it does
+// with plain permalinks: the links of the items of the language had it. The old addresses of the settings Basic of what is in
+// the language have lang too then, which makes them match more of the request than ?lang= does, so that they win over it.
+func (rc *redirectSources) queryLanguage(slug string) bool {
+	l := rc.imp.polylang().Lang(slug)
+	return l != nil && l.Query > 0
 }
 
 // queryEscape escapes the characters of a slug that would end its value or change it in a query. The rest is as written, for
@@ -334,6 +364,41 @@ func (rc *redirectSources) files() []oldURL {
 			src = rc.itemSource(it)
 		}
 		out = append(out, oldURL{from: m.Path, to: m.Media, src: src, origin: fmt.Sprintf("a file of item %d", m.Post)})
+	}
+	return out
+}
+
+// languageURLs returns the addresses of the homes of the languages of Polylang in the old site, which go to the home of the
+// language in the new site: its front page, if the site has one in the language, and else its path. They are the path of the
+// language in the old site, unless the new site has the language at the same path, and /?lang=<slug>, which Polylang serves as
+// the home of the language. A language that the old site had on another host has none, as the new site has one host: it is
+// recorded once. The number of the addresses is that of the languages.
+func (rc *redirectSources) languageURLs() []oldURL {
+	imp := rc.imp
+	var out []oldURL
+	for _, l := range imp.polylang().Languages() {
+		code, ok := imp.langCodes[l.Slug]
+		if !ok {
+			continue
+		}
+		src := imp.languageSource(l)
+		if l.OtherHost > l.Links {
+			imp.Report.Add(Entry{Kind: Review, Source: src, Message: noAt(fmt.Sprintf(
+				"the language %s of Polylang had another host than the home in the old site (published items with a link on it: %d), "+
+					"and the new site has one host, so the old addresses of the language have no redirects; the language is at %q here",
+				quotedText(l.Slug), l.OtherHost, rc.site.LanguagePath(code)))})
+			continue
+		}
+		to := rc.site.FrontPage[code]
+		now := rc.site.LanguagePath(code)
+		if to == "" {
+			to = now
+		}
+		if old := l.Prefix(); old != "" && siteplan.FromKey(old) != siteplan.FromKey(now) {
+			out = append(out, oldURL{from: old, to: to, src: src, origin: fmt.Sprintf("the path %s of the language %s", strconv.Quote(old), quotedText(l.Slug))})
+		}
+		out = append(out, oldURL{from: "/?lang=" + queryEscape(l.Slug), to: to, src: src,
+			origin: fmt.Sprintf("the address ?lang= of the language %s", quotedText(l.Slug))})
 	}
 	return out
 }
@@ -525,6 +590,7 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 			}
 			return true
 		}
+		path = imp.withLanguagePrefix(imp.polylang().ItemLanguage(it), path)
 		out = append(out, oldURL{from: path, to: p.id, src: MetaSource(itemSrc, *m), origin: fmt.Sprintf("%s of item %d", what, it.ID)})
 		return true
 	}
@@ -557,7 +623,7 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 // the structure tokens, and else the path of the first category of its revision as the WXR writes it, or of the default
 // category if it has none.
 func (rc *redirectSources) category(p publishedEntry, tokens template, base *sample) string {
-	if path, ok := linkPath(rc.in.home, p.it.Link); ok {
+	if path, ok := rc.in.itemPath(p.it); ok {
 		s := *base
 		s.path = path
 		if c, ok := tokens.category(&s); ok {
