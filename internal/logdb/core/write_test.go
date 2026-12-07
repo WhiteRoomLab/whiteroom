@@ -630,38 +630,6 @@ func TestWriteClose(t *testing.T) {
 	}
 }
 
-func TestWriteAdopt(t *testing.T) {
-	// A new last segment that maintenance has left, synced by Go: the next record goes in it.
-	w := openOK(t, stdOpen)
-	w.Adopt(AdoptIn{Gen: 3, Index: 1, FirstSeq: 900, EndOff: 64, Version: 1})
-	first := w.BeginCommit(commitIn(0, bigLimit), nil)
-	play(t, w, first, append(okSteps(point(PointObjects)), record(seg{3, 1, 900}, 64, frameSize)...), false)
-	// With a version that is not this program's and no record, it is replaced.
-	w = openOK(t, stdOpen)
-	w.Adopt(AdoptIn{Gen: 3, Index: 1, FirstSeq: 900, EndOff: 64, Version: 2})
-	s := seg{3, 1, 900}
-	first = w.BeginCommit(commitIn(0, bigLimit), nil)
-	play(t, w, first, cat(okSteps(point(PointObjects), s.on(InstrCreate, RoleSegTemp), s.header(RoleSegTemp), s.on(InstrSync, RoleSegTemp),
-		s.on(InstrRename, RoleSegTemp), s.on(InstrSwitch, RoleSegTemp), plain(InstrSyncDir, RoleLog), plain(InstrSyncDir, RoleRoot)),
-		record(s, 64, frameSize)), false)
-	// A segment with records and a limit under its end goes on in a new one.
-	w = openOK(t, stdOpen)
-	w.Adopt(AdoptIn{Gen: 3, Index: 4, FirstSeq: 900, EndOff: 500, Version: 1, HasRecords: true})
-	n := seg{3, 5, seq}
-	first = w.BeginCommit(commitIn(0, 600), nil)
-	play(t, w, first, cat(okSteps(point(PointObjects), n.on(InstrCreate, RoleNewSeg), n.header(RoleNewSeg), n.on(InstrSync, RoleNewSeg),
-		plain(InstrSyncDir, RoleLog), n.on(InstrSwitch, RoleNewSeg)), record(n, 64, frameSize)), false)
-	// The stop stays.
-	w = openOK(t, stdOpen)
-	first = w.BeginCommit(commitIn(0, bigLimit), nil)
-	play(t, w, first, []step{{point(PointObjects), OutcomeOK}, {seg{2, 5, 100}.frame(4096, frameSize), OutcomeOK}, {point(PointWritten), OutcomeOK},
-		{seg{2, 5, 100}.cur(InstrSync), OutcomeFailed}, {end(InstrStop), 0}}, false)
-	w.Adopt(AdoptIn{Gen: 3, Index: 1, FirstSeq: 900, EndOff: 64, Version: 1})
-	if got := w.BeginCommit(commitIn(0, bigLimit), nil); got != end(InstrStop) {
-		t.Errorf("a commit after an adopt of a context that has stopped: %+v", got)
-	}
-}
-
 // A segment of the version before this program's, as an upgrade leaves it (Version 1, Current 2: the other tests use a
 // newer segment): with no record it is replaced, with records the commit goes on in a new segment.
 func TestWritePreviousVersion(t *testing.T) {
@@ -765,7 +733,6 @@ func TestGuardsWrite(t *testing.T) {
 		}
 		return out
 	}
-	adoptW := func() []uint64 { return []uint64{3, 1, 900, 64, 1} }
 	ptr := func(s []uint64) unsafe.Pointer {
 		if len(s) == 0 {
 			return nil
@@ -966,30 +933,6 @@ func TestGuardsWrite(t *testing.T) {
 	closeCall("a stop flag of -1", slices.Clone(idleW), cp, -1, false)
 	closeCall("an operation that runs", slices.Clone(commitWords), cp, 0, false)
 
-	// adopt
-	adoptCall := func(name string, ctx []uint64, p *Params, in []uint64) {
-		t.Helper()
-		before := slices.Clone(ctx)
-		if st := writeAdoptRaw(ptr(ctx), p, ptr(in)); st != statusBadCall || !slices.Equal(ctx, before) {
-			t.Errorf("adopt, %s: status %d", name, st)
-		}
-	}
-	adoptCall("NULL context", nil, cp, adoptW())
-	adoptCall("NULL params", slices.Clone(idleW), nil, adoptW())
-	adoptCall("NULL input", slices.Clone(idleW), cp, nil)
-	adoptCall("invalid params", slices.Clone(idleW), &Params{Current: 0, MaxBody: 100}, adoptW())
-	adoptCall("an operation that runs", slices.Clone(commitWords), cp, adoptW())
-	adoptCall("generation 0", slices.Clone(idleW), cp, []uint64{0, 1, 900, 64, 1})
-	adoptCall("index 0", slices.Clone(idleW), cp, []uint64{3, 0, 900, 64, 1})
-	adoptCall("an end under the header", slices.Clone(idleW), cp, []uint64{3, 1, 900, 63, 1})
-	adoptCall("an end over 2^60", slices.Clone(idleW), cp, []uint64{3, 1, 900, 1<<60 + 1, recs})
-	adoptCall("an end over 2^62", slices.Clone(idleW), cp, []uint64{3, 1, 900, 1<<62 + 1, recs})
-	adoptCall("an end of 2^64-1", slices.Clone(idleW), cp, []uint64{3, 1, 900, ^uint64(0), recs})
-	adoptCall("version 0", slices.Clone(idleW), cp, []uint64{3, 1, 900, 64, 0})
-	adoptCall("a flag of 2", slices.Clone(idleW), cp, []uint64{3, 1, 900, 64, 1 | 2<<32})
-	adoptCall("records and an end at the header", slices.Clone(idleW), cp, []uint64{3, 1, 900, 64, recs})
-	adoptCall("no records and an end past the header", slices.Clone(idleW), cp, []uint64{3, 1, 900, 4096, 1})
-
 	// next
 	next := func(name string, ctx []uint64, p *Params, in []uint64, d []uint64, n uint64, outcome uint32, insNil bool) {
 		t.Helper()
@@ -1078,12 +1021,10 @@ func TestGuardsWrite(t *testing.T) {
 	running := words(w)
 	commit("a commit while a commit runs", slices.Clone(running), cp, commitW(0, frameSize, seq, bigLimit, 0), nil, 0, false)
 	closeCall("a close while a commit runs", slices.Clone(running), cp, 0, false)
-	adoptCall("an adopt while a commit runs", slices.Clone(running), cp, adoptW())
 	w2, _ := OpenWriter(wp, stdOpen)
 	opening := words(w2)
 	commit("a commit while Open runs", slices.Clone(opening), cp, commitW(0, frameSize, seq, bigLimit, 0), nil, 0, false)
 	closeCall("a close while Open runs", slices.Clone(opening), cp, 0, false)
-	adoptCall("an adopt while Open runs", slices.Clone(opening), cp, adoptW())
 	for _, f := range []func() bool{
 		func() bool { _, ok := w.tryBeginCommit(commitIn(0, bigLimit), nil); return ok },
 	} {
@@ -1112,7 +1053,7 @@ func TestWriteCodes(t *testing.T) {
 			t.Errorf("%s: %d, %d", s.name, s.ada, s.cgo)
 		}
 	}
-	if instrKindCount != 19 || roleCount != 12 || whatCount != 6 || pointCount != 8 {
+	if instrKindCount != 21 || roleCount != 15 || whatCount != 7 || pointCount != 12 {
 		t.Errorf("the counts: %d %d %d %d", instrKindCount, roleCount, whatCount, pointCount)
 	}
 	for _, c := range writeCodes() {

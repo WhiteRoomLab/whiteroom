@@ -1,5 +1,7 @@
 package logdb
 
+import "context"
+
 // writeDriver runs the write paths of a DB. The Go driver runs the code of the engine; the core's runs the instructions
 // of the core. The impl of the DB makes it: the default of the build, or what the tests set in the unexported field impl
 // of Options.
@@ -12,6 +14,11 @@ type writeDriver interface {
 	open(r *recovery) error
 	// closeHead writes the head of st and syncs it, when Close finds the store not failed.
 	closeHead(st *state) error
+	// compact writes old, as r changes it, as a new generation, goes on in it and removes the old one (DB.compact, once it
+	// has found there is one to make). files says whether to write again the files of the objects of the previous version.
+	compact(ctx context.Context, old *state, r Rewrite, files bool) error
+	// replaceEmpty replaces the last segment, which is of the previous version and has no record, by one of this version.
+	replaceEmpty() error
 }
 
 // goDriver is the write driver of the engine: it calls the code that the engine has always run. goImpl makes it, and the
@@ -44,6 +51,23 @@ func (g goDriver) closeHead(st *state) error {
 		return err
 	}
 	return db.head.f.Sync()
+}
+
+func (g goDriver) compact(ctx context.Context, old *state, r Rewrite, files bool) error {
+	db := g.db
+	if _, err := db.removeOthers(old.gen); err != nil {
+		return err
+	}
+	c := db.newCompaction(old, r)
+	c.files = files
+	if err := c.commit(ctx); err != nil {
+		return err
+	}
+	return c.finish()
+}
+
+func (g goDriver) replaceEmpty() error {
+	return g.db.replaceSegment()
 }
 
 // writer returns the write driver of db: the Go one for a DB that open did not build.

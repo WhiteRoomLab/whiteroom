@@ -22,7 +22,9 @@ package Core.Write_Model with SPARK_Mode, Pure is
       K_Done,
       K_Fail,        --  the operation's first error
       K_Stop,        --  stopped: the last error is the cause, or the stop that came before
-      K_Mark);       --  Go marks the checkpoint as the last one
+      K_Mark,        --  Go marks the checkpoint as the last one
+      K_Checkpoint,  --  Go writes a checkpoint of the state that it has published, in the context of the checkpoint
+      K_Want);       --  Go offers the next item (Index says which: Core.Compact_Order)
 
    function Is_Write (K : Instr_Kind) return Boolean
    is (K in K_Create | K_Write | K_Rename | K_Remove | K_Truncate | K_Mkdir | K_Head_Write);
@@ -39,12 +41,26 @@ package Core.Write_Model with SPARK_Mode, Pure is
       R_Log,
       R_Root,       --  the engine's directory
       R_Head,
-      R_Ckp_Temp);  --  the temporary file of a checkpoint
+      R_Ckp_Temp,   --  the temporary file of a checkpoint
+      R_Other_Seg,  --  a segment of another generation that a compaction removes: the Index-th, the last first
+      R_Gen_Seg,    --  a segment of the new generation of a compaction, Gen, Seg, First
+      R_Old_Seg);   --  a segment of the old generation that a compaction removes: the Index-th, the last first
 
-   type What_Kind is (W_None, W_Obj_Data, W_Seg_Header, W_Frame, W_Ckp_Body, W_Ckp_Header);
+   type What_Kind is (W_None, W_Obj_Data, W_Seg_Header, W_Frame, W_Ckp_Body, W_Ckp_Header, W_Base_Frame);
 
    type Point_Kind is
-     (P_None, P_Objects, P_Written, P_Synced, P_Published, P_Ckp_Synced, P_Ckp_Renamed, P_Ckp_Done);
+     (P_None,
+      P_Objects,
+      P_Written,
+      P_Synced,
+      P_Published,
+      P_Ckp_Synced,
+      P_Ckp_Renamed,
+      P_Ckp_Done,
+      P_Compact_Base,
+      P_Compact_Base_End,
+      P_Compact_Checkpoint,
+      P_Compact_Delete);
 
    --  What Go answers: Ok; Failed (the I/O failed); Aborted (the hook of a point returned an error).
    type Outcome_Kind is (O_Ok, O_Failed, O_Aborted);

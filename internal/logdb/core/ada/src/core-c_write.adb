@@ -1,7 +1,8 @@
 with Core.C_API;
+with Core.C_Compact;
 with Core.Ckpt_Order;
+with Core.Compact_Order;
 with Core.Failures;
-with Core.Write_Model;
 with Core.Write_Order;
 
 package body Core.C_Write with SPARK_Mode => Off is
@@ -309,8 +310,6 @@ package body Core.C_Write with SPARK_Mode => Off is
       return Ok;
    end Of_Words;
 
-   procedure Store_Instr (A : System.Address; X : Instr);
-
    procedure Store_Instr (A : System.Address; X : Instr) is
       Out_I : C_Instr with Import, Address => A;
    begin
@@ -328,8 +327,6 @@ package body Core.C_Write with SPARK_Mode => Off is
          Off    => Integer_64 (X.Off),
          Size   => Integer_64 (X.Size));
    end Store_Instr;
-
-   procedure Clear_Instr (A : System.Address);
 
    procedure Clear_Instr (A : System.Address) is
       Out_I : C_Instr with Import, Address => A;
@@ -512,14 +509,20 @@ package body Core.C_Write with SPARK_Mode => Off is
       return Status_OK;
    end Write_Close;
 
-   function Write_Adopt (W : System.Address; P : System.Address; A : System.Address) return C.int is
+   function Write_Adopt_Compacted
+     (W : System.Address; P : System.Address; K : System.Address; A : System.Address) return C.int
+   is
       Pr  : Params;
       Ctx : Context;
+      Kc  : Compact_Order.Compact_Context;
    begin
       if W = System.Null_Address
         or else A = System.Null_Address
         or else not Read_Params (P, Pr)
         or else not Idle_Context (W, Pr, Ctx)
+        or else not C_Compact.Read_Context (K, Kc)
+        or else not Compact_Order.Adoptable (Kc)
+        or else not Compact_Fits (Ctx, (P => Pr, Commit => Null_Commit), Kc)
       then
          return Status_Bad_Call;
       end if;
@@ -537,14 +540,20 @@ package body Core.C_Write with SPARK_Mode => Off is
             End_Off     => Offset (In_A.End_Off),
             Version     => U32 (In_A.Version),
             Has_Records => In_A.Has_Records = 1);
-         if not Adopt_In_Ok (X) then
+         if not Adopt_In_Ok (X)
+           or else X.Gen /= Compact_Order.Last_Gen (Kc)
+           or else X.Index /= Compact_Order.Last_Index (Kc)
+           or else X.First /= Kc.Cfg.First
+           or else X.End_Off /= Kc.Seg_End
+           or else X.Version /= Pr.Current
+         then
             return Status_Bad_Call;
          end if;
-         Adopt (Ctx, (P => Pr, Commit => Null_Commit), X);
+         Adopt_Compacted (Ctx, (P => Pr, Commit => Null_Commit), Kc, X);
       end;
       Store_Context (W, Ctx, 0, Pr);
       return Status_OK;
-   end Write_Adopt;
+   end Write_Adopt_Compacted;
 
    function Write_Next
      (W       : System.Address;

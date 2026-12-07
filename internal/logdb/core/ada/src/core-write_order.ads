@@ -1,3 +1,4 @@
+with Core.Compact_Order;
 with Core.Failures;
 with Core.Write_Model;
 
@@ -7,7 +8,7 @@ with Core.Write_Model;
 --  of the state in memory (docs 3.6).
 --
 --  What the steps prove (each is a postcondition of every step, in Step_Post; Begin_Open, Begin_Commit and Begin_Close
---  carry the first, and Adopt keeps the context valid):
+--  carry the first, and Adopt_Compacted keeps the context valid):
 --    Instr_Of: the instruction that a step returns is the one that the phase it enters waits for: its kind, its file
 --             (the object, the directory, the segment and its identity), its offset and its length; an end is Done,
 --             Fail or Stop and nothing else. So a sync that sets a flag is the sync of that file.
@@ -26,7 +27,8 @@ with Core.Write_Model;
 --             mkdir (Objs_Dirty); every directory of the table is known at the frame, and becomes known durable only at
 --             the OK sync of objects/ (Known).
 --    Rule_5c: the frame comes only when the header and the name of the current segment are durable (Hdr_Durable,
---             Name_Durable: set only by the OK syncs of Open, of a rollover or of a replacement, or by Adopt).
+--             Name_Durable: set only by the OK syncs of Open, of a rollover or of a replacement, or by Adopt_Compacted,
+--             from the compaction that proved them).
 --    Rule_Commit_Point: the publish of a commit comes only after the OK sync of its record (Rec_Synced); after a
 --             failed frame or an aborted update:written, a truncate to the old end and its sync come before the end.
 --  That Go does what the instructions say, and what the outcomes mean (a sync that returned OK makes the file durable;
@@ -827,11 +829,38 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Hdr_Durable = C'Old.Hdr_Durable
        and then C.Name_Durable = C'Old.Name_Durable;
 
-   --  Maintenance has left a new last segment, which Go has synced, with its name: Go says so (outside the proof).
-   --  The context goes on in it; whether it has stopped does not change.
-   procedure Adopt (C : in out Context; Inp : Inputs; A : Adopt_In)
+   --  Where the writer is, against the compaction K that it takes up: a compaction makes a generation after the one
+   --  that it began from (Old_Gen), so the writer, whose segment is of that generation or an earlier one, only goes
+   --  forward; the replacement of the empty segment is of the writer's own segment, which is still of an older
+   --  version, without records. So the same compaction is not taken twice, and an earlier one not after a later one.
+   function Compact_Fits (C : Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context) return Boolean
+   is (if K.Cfg.Replace
+       then
+         C.Seg_Gen = Core.Compact_Order.Last_Gen (K)
+         and then C.Seg_Index = Core.Compact_Order.Last_Index (K)
+         and then C.Seg_Ver /= Inp.P.Current
+         and then not C.Seg_Recs
+       else C.Seg_Gen <= K.Cfg.Old_Gen);
+
+   --  A compaction has left a new last segment: its own context says that the writer is switched to it and that its
+   --  header and name are durable (Core.Compact_Order.Adoptable), and Go's values are that context's. The context goes
+   --  on in it, with the flags that the compaction proved, not that Go says; whether it has stopped does not change.
+   --  The writer is not turned back (Compact_Fits): its generation grows, or stays for the replacement.
+   procedure Adopt_Compacted
+     (C : in out Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context; A : Adopt_In)
    with
-     Pre  => C.Phase = Ph_Idle and then Valid_Ctx (C, Inp, Empty_Table) and then Adopt_In_Ok (A),
+     Pre  =>
+       C.Phase = Ph_Idle
+       and then Valid_Ctx (C, Inp, Empty_Table)
+       and then Adopt_In_Ok (A)
+       and then Core.Compact_Order.Valid_Compact (K)
+       and then Core.Compact_Order.Adoptable (K)
+       and then Compact_Fits (C, Inp, K)
+       and then A.Gen = Core.Compact_Order.Last_Gen (K)
+       and then A.Index = Core.Compact_Order.Last_Index (K)
+       and then A.First = K.Cfg.First
+       and then A.End_Off = K.Seg_End
+       and then A.Version = Inp.P.Current,
      Post =>
        Valid_Ctx (C, Inp, Empty_Table)
        and then C.Stopped = C'Old.Stopped
@@ -839,7 +868,13 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Seg_Gen = A.Gen
        and then C.Seg_Index = A.Index
        and then C.Seg_First = A.First
-       and then C.Seg_End = A.End_Off;
+       and then C.Seg_End = A.End_Off
+       and then C.Seg_Ver = Inp.P.Current
+       and then C.Hdr_Durable
+       and then C.Name_Durable
+       and then (if K.Cfg.Replace
+                 then C.Seg_Gen = C'Old.Seg_Gen and then C.Seg_Index = C'Old.Seg_Index
+                 else C.Seg_Gen > C'Old.Seg_Gen);
 
    --  The outcome of the instruction that is waiting: the next instruction.
    procedure Next (C : in out Context; Inp : Inputs; Tab : Dir_Table; O : Outcome_Kind; Ins : out Instr)

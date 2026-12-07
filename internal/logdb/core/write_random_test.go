@@ -11,8 +11,8 @@ import (
 )
 
 type stats struct {
-	commits, rollovers, replaces, undos, closes, adopts, opens, openFails, objects int
-	ends                                                                           [instrKindCount]int // of the commits
+	commits, rollovers, replaces, undos, closes, compactAdopts, opens, openFails, objects int
+	ends                                                                                  [instrKindCount]int // of the commits
 }
 
 func (s *stats) String() string { return fmt.Sprintf("%+v", *s) }
@@ -95,7 +95,7 @@ func randomCommit(r *rand.Rand, end int64) (CommitIn, []DirEntry) {
 	return cin, dirs
 }
 
-// TestWriteRandom drives writers through opens, commits of random shapes, adopts and closes, with random failures, and
+// TestWriteRandom drives writers through opens, commits of random shapes, adopts of compactions and closes, with random failures, and
 // checks the rules of the proof at every step of every operation, across operations.
 func TestWriteRandom(t *testing.T) {
 	rounds := 3000
@@ -154,16 +154,42 @@ func TestWriteRandom(t *testing.T) {
 					c.errorf("a call after the end of a commit was accepted")
 				}
 			case k < 90:
-				st.adopts++
-				a := AdoptIn{Gen: c.cur.gen + 1, Index: uint64(1 + r.IntN(4)), FirstSeq: uint64(1 + r.IntN(100000)), Version: p.Current, EndOff: 64}
-				if r.IntN(2) == 0 {
-					a.EndOff, a.HasRecords = uint64(65+r.IntN(5000)), true
+				st.compactAdopts++
+				sc := randomScn(r)
+				if r.IntN(4) != 0 {
+					// mostly a compaction that began from where the writer is
+					if sc.in.Replace {
+						if !c.recs && c.ver != p.Current {
+							sc.in.OldGen, sc.in.Seg, sc.in.FirstSeq = c.cur.gen, c.cur.idx, c.cur.first
+						}
+					} else {
+						sc.in.OldGen = c.cur.gen + uint64(r.IntN(2))
+					}
 				}
-				if r.IntN(4) == 0 {
-					a.Version = 3 - p.Current
+				fits := c.cur.gen <= sc.in.OldGen
+				if sc.in.Replace {
+					fits = c.cur.gen == sc.in.OldGen && c.cur.idx == sc.in.Seg && c.ver != p.Current && !c.recs
 				}
-				w.Adopt(a)
-				c.cur, c.end, c.recs, c.ver, c.hdr, c.name = seg{a.Gen, a.Index, a.FirstSeq}, int64(a.EndOff), a.HasRecords, a.Version, true, true
+				cc, cfirst := BeginCompact(sc.in)
+				pl := &cplayer{scn: sc, fail: func(int, Instr) bool { return r.Float64() < pf }}
+				evs := pl.play(t, cc, cfirst)
+				last, endOff, switched := segLeft(evs)
+				if sc.in.Replace {
+					switched = switched && evs[len(evs)-1].ins.Kind == InstrDone
+				}
+				a := AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: p.Current, HasRecords: endOff > 64}
+				if !switched || !fits {
+					before := w.words()
+					if w.tryAdoptCompacted(cc, a) {
+						c.errorf("a compaction that has not switched, or that the writer is past, was adopted (fits %v)", fits)
+					}
+					if !slices.Equal(before, w.words()) {
+						c.errorf("a refused adopt changed the context of the writer")
+					}
+					continue
+				}
+				w.AdoptCompacted(cc, a)
+				c.cur, c.end, c.recs, c.ver, c.hdr, c.name = last, endOff, a.HasRecords, a.Version, true, true
 			default:
 				st.closes++
 				goStop := r.IntN(30) == 0
@@ -187,7 +213,7 @@ func TestWriteRandom(t *testing.T) {
 	}
 	t.Logf("%d rounds: %v", rounds, &st)
 	if st.rollovers == 0 || st.replaces == 0 || st.undos == 0 || st.ends[InstrStop] == 0 || st.ends[InstrDone] == 0 ||
-		st.ends[InstrFail] == 0 || st.adopts == 0 || st.closes == 0 || st.openFails == 0 {
+		st.ends[InstrFail] == 0 || st.compactAdopts == 0 || st.closes == 0 || st.openFails == 0 {
 		t.Errorf("the random runs do not reach everything: %v", &st)
 	}
 }
@@ -334,11 +360,6 @@ func TestGuardsForgedWrite(t *testing.T) {
 		begin(e.name, sealed(idle, e.edit), cinW, dirsW, true)
 		next(e.name+", in a commit", sealed(inCommit, e.edit), cinW, dirsW, 0, true)
 		next(e.name+", in Open", sealed(opened, e.edit), nil, nil, 0, true)
-		f := sealed(idle, e.edit)
-		before := slices.Clone(f)
-		if st := writeAdoptRaw(wordsPtr(f), &p, wordsPtr([]uint64{3, 1, 900, 64, 1})); st != statusBadCall || !slices.Equal(f, before) {
-			t.Errorf("%s, adopt: status %d", e.name, st)
-		}
 	}
 	number := func(w []uint64) { w[17] = 1 }
 	closeIt("a commit's number in an idle context", sealed(idle, number), true)

@@ -1,6 +1,7 @@
 with Ada.Unchecked_Conversion;
 with Core.Bodies;
 with Core.C_API.Decide;
+with Core.C_Compact;
 with Core.C_Salvage;
 with Core.C_Write;
 with Core.Checkpoints;
@@ -1602,6 +1603,9 @@ package body Core.C_API with SPARK_Mode => Off is
 
          when 20 .. 30 =>
             return C_Write.Abi_Size (What);
+
+         when 31 .. 33 =>
+            return C_Compact.Abi_Size (What);
 
          when others =>
             return 0;

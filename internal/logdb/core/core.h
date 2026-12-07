@@ -205,6 +205,9 @@ typedef struct {
 #define WR_ABI_WHATS 28
 #define WR_ABI_POINTS 29
 #define WR_ABI_CKPT 30
+#define WR_ABI_COMPACT 31
+#define WR_ABI_COMPACT_IN 32
+#define WR_ABI_OFFER 33
 
 /* *out is set to the CRC-32C of p[0..n) continued from init (hash/crc32.Update); 0 on a bad call. */
 int wr_crc32c(const uint8_t *p, size_t n, uint32_t init, uint32_t *out);
@@ -583,6 +586,8 @@ typedef struct {
 #define WR_I_FAIL 16      /* the operation's first error */
 #define WR_I_STOP 17      /* stopped: the last error is the cause, or the stop that came before */
 #define WR_I_MARK 18      /* Go marks the checkpoint as the last one (a marker, answered WR_O_OK) */
+#define WR_I_CHECKPOINT 19 /* Go writes a checkpoint of the state that it has published, in a context of its own */
+#define WR_I_WANT 20      /* Go offers the next item (index says which): a compaction's, answered by an offer */
 
 /* The roles of the files, in the order of Core.Write_Model.Role_Kind. */
 #define WR_R_NONE 0
@@ -597,6 +602,9 @@ typedef struct {
 #define WR_R_ROOT 9       /* the engine's directory */
 #define WR_R_HEAD 10
 #define WR_R_CKP_TEMP 11  /* the temporary file of a checkpoint */
+#define WR_R_OTHER_SEG 12 /* a segment of another generation that a compaction removes: the index-th, the last first */
+#define WR_R_GEN_SEG 13   /* a segment of the new generation of a compaction: gen, seg, first_seq */
+#define WR_R_OLD_SEG 14   /* a segment of the old generation that a compaction removes: the index-th, the last first */
 
 /* What a write writes, in the order of Core.Write_Model.What_Kind. */
 #define WR_W_NONE 0
@@ -605,6 +613,7 @@ typedef struct {
 #define WR_W_FRAME 3      /* the frame of the record, at the end of the current segment */
 #define WR_W_CKP_BODY 4   /* 64 zero bytes and the body of a checkpoint, which Go streams in as many writes as it needs */
 #define WR_W_CKP_HEADER 5 /* the header of a checkpoint, at 0, size 64 */
+#define WR_W_BASE_FRAME 6 /* the frame of a base record of a compaction, at off, size bytes */
 
 /* The points of the hooks, in the order of Core.Write_Model.Point_Kind: "update:objects" and the others. */
 #define WR_P_NONE 0
@@ -615,6 +624,10 @@ typedef struct {
 #define WR_P_CKP_SYNCED 5   /* "checkpoint:synced" */
 #define WR_P_CKP_RENAMED 6  /* "checkpoint:renamed" */
 #define WR_P_CKP_DONE 7     /* "checkpoint:done" */
+#define WR_P_COMPACT_BASE 8       /* "compact:base" */
+#define WR_P_COMPACT_BASE_END 9   /* "compact:base-end" */
+#define WR_P_COMPACT_CHECKPOINT 10 /* "compact:checkpoint" */
+#define WR_P_COMPACT_DELETE 11    /* "compact:delete" */
 
 /* What Go answers: the I/O went well, it failed, or the hook of a point returned an error (only for a point). */
 #define WR_O_OK 0
@@ -681,8 +694,8 @@ typedef struct {
 } wr_dir_entry;
 
 /*
- * The segment that maintenance has left, which Go has synced with its name. has_records is 1 exactly when end_off is
- * past the header.
+ * What Go has of the segment that a compaction has left; the call compares it with the compaction's context. has_records is
+ * 1 exactly when end_off is past the header.
  */
 typedef struct {
 	uint64_t gen;
@@ -705,9 +718,6 @@ int wr_write_commit(wr_writer *w, const wr_params *p, const wr_commit_in *in, co
 
 /* Begins Close's head; stopped is 1 if Go's engine has stopped. If it or the context has, the instruction is DONE. */
 int wr_write_close(wr_writer *w, const wr_params *p, int stopped, wr_instr *ins);
-
-/* The context goes on in the segment that maintenance has left; w has no operation running. Stopped stays. */
-int wr_write_adopt(wr_writer *w, const wr_params *p, const wr_adopt_in *in);
 
 /*
  * The outcome of the instruction that is waiting, and the next one. in and dirs are those of the commit that w is in;
@@ -740,5 +750,95 @@ int wr_ckpt_begin(wr_ckpt *w, int stopped, wr_instr *ins);
 
 /* The outcome of the instruction that is waiting, and whether the writer has stopped by now: the next instruction. */
 int wr_ckpt_next(wr_ckpt *w, uint32_t outcome, int stopped, wr_instr *ins);
+
+/*
+ * The write order of a compaction (Core.Compact_Order), a context of its own: compact.go's compact (removeOthers,
+ * upgradeFiles, the new generation's segments with their base frames, the end frame, the checkpoint and the head,
+ * removeGeneration) and replaceSegment, as instructions. Go decides what is written and tells the core each item when
+ * the core asks for it (the instruction WR_I_WANT, whose index says which: WR_WANT_*); the core orders the I/O of the
+ * item (a rewritten file's create, write, sync, close and rename; a segment's create, header, sync and its frames) and
+ * names the files by role and number: WR_R_OTHER_SEG and WR_R_OLD_SEG (the index-th, the last first), WR_R_OBJ_TEMP (the
+ * index-th rewritten file), WR_R_OBJ_DIR (the byte), WR_R_GEN_SEG (gen, seg, first_seq) and WR_R_SEG_TEMP (gen, seg,
+ * first_seq of the replaced segment). A WR_I_CHECKPOINT is the checkpoint of the new generation: Go writes it with a
+ * wr_ckpt of its own, and answers WR_O_OK or WR_O_FAILED. wr_compact holds scalars and no pointer.
+ *
+ * The calls return WR_BAD_CALL (a NULL pointer, a number out of its range, a context that the core did not write, an
+ * outcome that the instruction cannot have, an offer that the wanted item does not take, a call after an end or at an
+ * instruction that is not a want or is: the instruction is zero then, and the context is as it was; wr_compact_begin
+ * zeroes it) or WR_OK. After DONE, FAIL or STOP no call is valid.
+ */
+typedef struct {
+	uint64_t w[24];
+} wr_compact;
+
+/*
+ * What a compaction starts from. old_gen is the generation that it makes the next of (1 up to 2^62 - 1); n_other the
+ * segments of other generations that it removes first (up to 2^60); limit the size of a segment (any number: a frame goes
+ * in a new segment if the last has a record and the frame would take it past limit); files 1
+ * if objects are rewritten; replace 1 for the replacement of the empty segment seg (1 up to 2^62: then n_other is 0 and
+ * files 0), else seg is 0.
+ */
+typedef struct {
+	uint64_t old_gen;
+	uint64_t first_seq;
+	int64_t limit;
+	uint64_t n_other;
+	uint64_t seg;
+	uint32_t files;
+	uint32_t replace;
+} wr_compact_in;
+
+/* What a WR_I_WANT asks for (its index). */
+#define WR_WANT_OBJECT 0 /* offer WR_OFFER_OBJECT (a file that Go has looked at) or WR_OFFER_OBJECTS_END, or abort */
+#define WR_WANT_DIR 1    /* offer WR_OFFER_DIR: the next directory that Go looked at after the last synced one */
+#define WR_WANT_FRAME 2  /* offer WR_OFFER_FRAME (the length of the next base frame), WR_OFFER_BASE_DONE, or abort */
+#define WR_WANT_END 3    /* offer WR_OFFER_END_FRAME (the length of the base-end frame) */
+#define WR_WANT_OLD 4    /* offer WR_OFFER_OLD (the number of segments of the old generation), or abort */
+
+/* The kinds of offer, in the order of Core.Compact_Order.Offer_Kind. */
+#define WR_OFFER_OBJECT 0      /* dir (the byte of its directory, not below the last) and rewrite (1: it is written again) */
+#define WR_OFFER_OBJECTS_END 1
+#define WR_OFFER_DIR 2         /* dir */
+#define WR_OFFER_FRAME 3       /* len: 1 up to 2^32 */
+#define WR_OFFER_BASE_DONE 4
+#define WR_OFFER_END_FRAME 5   /* len: 1 up to 2^32 */
+#define WR_OFFER_OLD 6         /* len: the number of segments, up to 2^60 */
+#define WR_OFFER_ABORT 7       /* Go's own error: the core closes what it opened and ends with FAIL (a phase that waits is not failed) */
+
+/*
+ * An offer: the fields that the kind does not use are zero (the call refuses a number there), and reserved is 0.
+ */
+typedef struct {
+	uint32_t kind;
+	uint32_t dir;
+	uint32_t rewrite;
+	uint32_t reserved;
+	uint64_t len;
+} wr_offer;
+
+/* Begins a compaction and returns its first instruction. */
+int wr_compact_begin(wr_compact *c, const wr_compact_in *in, wr_instr *ins);
+
+/* The outcome of the instruction that is waiting (not a want): the next instruction. */
+int wr_compact_next(wr_compact *c, uint32_t outcome, wr_instr *ins);
+
+/* The answer to the instruction WR_I_WANT that is waiting: the next instruction. */
+int wr_compact_offer(wr_compact *c, const wr_offer *x, wr_instr *ins);
+
+/*
+ * The segment that a compaction has left, as the core's context of it says (wr_compact: the segment is the last one that
+ * it made, the writer is switched to it, and its header and name are durable): the writer goes on in it. w has no
+ * operation running; in is what Go has of the segment, and the call refuses it if it differs from the context's (gen,
+ * index, first_seq, end_off), if version is not the params' current one, or if k is not at its end after the switch (a
+ * replacement whose syncs of log/ and of the engine's directory did not both go well, or any compaction that did not
+ * reach its switch). It refuses a compaction that the writer is already past: a compaction makes a generation after
+ * old_gen, so the writer's own generation must be at most old_gen (the same context taken twice, or an earlier one after a
+ * later one, is refused); the replacement of the empty segment must be of the writer's segment (its generation and
+ * index), which is still of an older version and has no records (the same replacement again is refused). Stopped stays;
+ * the flags of the segment are the context's, not Go's. The call returns WR_BAD_CALL (a NULL pointer, bad params, a
+ * context that the core did not write, an operation running, a number out of its range) and changes neither context, or
+ * WR_OK.
+ */
+int wr_write_adopt_compacted(wr_writer *w, const wr_params *p, const wr_compact *k, const wr_adopt_in *in);
 
 #endif

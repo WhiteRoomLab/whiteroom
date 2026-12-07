@@ -32,6 +32,8 @@ const (
 	InstrFail
 	InstrStop
 	InstrMark
+	InstrCheckpoint
+	InstrWant
 	instrKindCount
 )
 
@@ -51,6 +53,9 @@ const (
 	RoleRoot
 	RoleHead
 	RoleCkpTemp
+	RoleOtherSeg
+	RoleGenSeg
+	RoleOldSeg
 	roleCount
 )
 
@@ -64,6 +69,7 @@ const (
 	WhatFrame
 	WhatCkpBody
 	WhatCkpHeader
+	WhatBaseFrame
 	whatCount
 )
 
@@ -79,6 +85,10 @@ const (
 	PointCkpSynced
 	PointCkpRenamed
 	PointCkpDone
+	PointCompactBase
+	PointCompactBaseEnd
+	PointCompactCheckpoint
+	PointCompactDelete
 	pointCount
 )
 
@@ -131,7 +141,7 @@ type DirEntry struct {
 	First uint64
 }
 
-// AdoptIn is the segment that maintenance has left, which Go has synced with its name.
+// AdoptIn is what Go has of the segment that a compaction has left; the core compares it with the compaction's context.
 type AdoptIn struct {
 	Gen, Index, FirstSeq, EndOff uint64
 	Version                      uint32
@@ -207,17 +217,6 @@ func (w *Writer) BeginClose(stopped bool) Instr {
 		panic("core: wr_write_close refused a valid call")
 	}
 	return instrOf(&out)
-}
-
-// Adopt makes the writer go on in the segment that maintenance has left.
-func (w *Writer) Adopt(in AdoptIn) {
-	ai := C.wr_adopt_in{
-		gen: C.uint64_t(in.Gen), index: C.uint64_t(in.Index), first_seq: C.uint64_t(in.FirstSeq),
-		end_off: C.uint64_t(in.EndOff), version: C.uint32_t(in.Version), has_records: cFlag(in.HasRecords),
-	}
-	if C.wr_write_adopt(&w.w, &w.p, &ai) != C.WR_OK {
-		panic("core: wr_write_adopt refused a valid call")
-	}
 }
 
 // Next answers the instruction that is waiting and returns the next one. It panics if the core refuses the call: an
@@ -346,12 +345,6 @@ func writeCloseRaw(w unsafe.Pointer, p *Params, stopped int32, ins unsafe.Pointe
 	})
 }
 
-func writeAdoptRaw(w unsafe.Pointer, p *Params, in unsafe.Pointer) int {
-	return withParams(p, func(cp *C.wr_params) int {
-		return int(C.wr_write_adopt((*C.wr_writer)(w), cp, (*C.wr_adopt_in)(in)))
-	})
-}
-
 func writeNextRaw(w unsafe.Pointer, p *Params, in, dirs unsafe.Pointer, n uint64, outcome uint32, ins unsafe.Pointer) int {
 	return withParams(p, func(cp *C.wr_params) int {
 		return int(C.wr_write_next((*C.wr_writer)(w), cp, (*C.wr_commit_in)(in), (*C.wr_dir_entry)(dirs), C.size_t(n),
@@ -412,6 +405,8 @@ func writeCodes() []codePair {
 		{"WR_I_FAIL", uint64(C.WR_I_FAIL), uint64(InstrFail)},
 		{"WR_I_STOP", uint64(C.WR_I_STOP), uint64(InstrStop)},
 		{"WR_I_MARK", uint64(C.WR_I_MARK), uint64(InstrMark)},
+		{"WR_I_CHECKPOINT", uint64(C.WR_I_CHECKPOINT), uint64(InstrCheckpoint)},
+		{"WR_I_WANT", uint64(C.WR_I_WANT), uint64(InstrWant)},
 		{"WR_R_NONE", uint64(C.WR_R_NONE), uint64(RoleNone)},
 		{"WR_R_OBJ_TEMP", uint64(C.WR_R_OBJ_TEMP), uint64(RoleObjTemp)},
 		{"WR_R_OBJ_DIR", uint64(C.WR_R_OBJ_DIR), uint64(RoleObjDir)},
@@ -424,12 +419,16 @@ func writeCodes() []codePair {
 		{"WR_R_ROOT", uint64(C.WR_R_ROOT), uint64(RoleRoot)},
 		{"WR_R_HEAD", uint64(C.WR_R_HEAD), uint64(RoleHead)},
 		{"WR_R_CKP_TEMP", uint64(C.WR_R_CKP_TEMP), uint64(RoleCkpTemp)},
+		{"WR_R_OTHER_SEG", uint64(C.WR_R_OTHER_SEG), uint64(RoleOtherSeg)},
+		{"WR_R_GEN_SEG", uint64(C.WR_R_GEN_SEG), uint64(RoleGenSeg)},
+		{"WR_R_OLD_SEG", uint64(C.WR_R_OLD_SEG), uint64(RoleOldSeg)},
 		{"WR_W_NONE", uint64(C.WR_W_NONE), uint64(WhatNone)},
 		{"WR_W_OBJ_DATA", uint64(C.WR_W_OBJ_DATA), uint64(WhatObjData)},
 		{"WR_W_SEG_HEADER", uint64(C.WR_W_SEG_HEADER), uint64(WhatSegHeader)},
 		{"WR_W_FRAME", uint64(C.WR_W_FRAME), uint64(WhatFrame)},
 		{"WR_W_CKP_BODY", uint64(C.WR_W_CKP_BODY), uint64(WhatCkpBody)},
 		{"WR_W_CKP_HEADER", uint64(C.WR_W_CKP_HEADER), uint64(WhatCkpHeader)},
+		{"WR_W_BASE_FRAME", uint64(C.WR_W_BASE_FRAME), uint64(WhatBaseFrame)},
 		{"WR_P_NONE", uint64(C.WR_P_NONE), uint64(PointNone)},
 		{"WR_P_OBJECTS", uint64(C.WR_P_OBJECTS), uint64(PointObjects)},
 		{"WR_P_WRITTEN", uint64(C.WR_P_WRITTEN), uint64(PointWritten)},
@@ -438,6 +437,10 @@ func writeCodes() []codePair {
 		{"WR_P_CKP_SYNCED", uint64(C.WR_P_CKP_SYNCED), uint64(PointCkpSynced)},
 		{"WR_P_CKP_RENAMED", uint64(C.WR_P_CKP_RENAMED), uint64(PointCkpRenamed)},
 		{"WR_P_CKP_DONE", uint64(C.WR_P_CKP_DONE), uint64(PointCkpDone)},
+		{"WR_P_COMPACT_BASE", uint64(C.WR_P_COMPACT_BASE), uint64(PointCompactBase)},
+		{"WR_P_COMPACT_BASE_END", uint64(C.WR_P_COMPACT_BASE_END), uint64(PointCompactBaseEnd)},
+		{"WR_P_COMPACT_CHECKPOINT", uint64(C.WR_P_COMPACT_CHECKPOINT), uint64(PointCompactCheckpoint)},
+		{"WR_P_COMPACT_DELETE", uint64(C.WR_P_COMPACT_DELETE), uint64(PointCompactDelete)},
 		{"WR_O_OK", uint64(C.WR_O_OK), uint64(OutcomeOK)},
 		{"WR_O_FAILED", uint64(C.WR_O_FAILED), uint64(OutcomeFailed)},
 		{"WR_O_ABORTED", uint64(C.WR_O_ABORTED), uint64(OutcomeAborted)},
