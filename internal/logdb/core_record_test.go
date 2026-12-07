@@ -739,3 +739,105 @@ func TestCoreRecordManyOps(t *testing.T) {
 		}
 	}
 }
+
+// lowerCoreOps sets the start and the most of the room for the descriptors of ops of coreDecide, until the end of t.
+func lowerCoreOps(t *testing.T, start, most int) {
+	t.Helper()
+	oldStart, oldMost := coreOpsStart, coreOpsMax
+	coreOpsStart, coreOpsMax = start, most
+	t.Cleanup(func() { coreOpsStart, coreOpsMax = oldStart, oldMost })
+}
+
+// roomOps makes n ops that apply to the state: puts of distinct keys, and, if del, a delete of the key before it for
+// every second op.
+func roomOps(n int, del bool) []op {
+	ops := make([]op, n)
+	for i := range ops {
+		ops[i] = op{code: opPut, table: 1, key: fmt.Sprintf("k%07d", i), value: []byte{byte(i), byte(i >> 8)}}
+		if del && i%2 == 1 {
+			ops[i] = op{code: opDelete, table: 1, key: fmt.Sprintf("k%07d", i-1)}
+		}
+	}
+	return ops
+}
+
+// TestCoreDecideOpsRoom compares decide and coreDecide on logs whose records have as many ops as the room for the
+// descriptors of the core holds, one more, and more than the room grows to, in orders that grow the room and that find
+// it grown, and on records with a damaged body, which both refuse the same whatever the room is.
+func TestCoreDecideOpsRoom(t *testing.T) {
+	base, _ := build(t, Options{}, 3)
+	clear(decideTally)
+	t.Cleanup(func() { logTally(t, "writer found", "writer corrupt") })
+	// A log of generation 1 and one of generation 2 whose records have ns ops; for generation 2, the first is the base.
+	check := func(t *testing.T, ns []int, damage func(b []byte) []byte) {
+		t.Helper()
+		for _, gen := range []genNum{1, 2} {
+			fsys := copyFS(base)
+			removeFile(t, fsys, seg1)
+			var bodies [][]byte
+			seq, rest := seqNum(1), ns
+			if gen == 2 {
+				bodies = append(bodies, appendBase(nil, 3, 0, roomOps(ns[0], false)),
+					appendBaseEnd(nil, 3, baseEnd{parts: 1, keys: uint64(ns[0]), nextEvent: 1}))
+				seq, rest = 4, ns[1:]
+			}
+			for i, n := range rest {
+				body := appendCommit(nil, seq, roomOps(n, true))
+				if damage != nil && i == len(rest)/2 {
+					body = damage(body)
+				}
+				bodies = append(bodies, body)
+				seq++
+			}
+			first := seqNum(1)
+			if gen == 2 {
+				first = 3
+			}
+			writeSeg(t, fsys, gen, 1, first, bodies...)
+			what := fmt.Sprintf("generation %d, %v ops, start %d, most %d", gen, ns, coreOpsStart, coreOpsMax)
+			compareDecideAll(t, fsys, what)
+			if damage == nil {
+				if _, err := decide(fsys, func(s segFile, off, end segOff) ([]byte, error) {
+					return readRange(fsys, s.name, off, end, false)
+				}); err != nil {
+					t.Fatalf("%s: decide: %v", what, err)
+				}
+			}
+		}
+	}
+	damages := []struct {
+		name string
+		do   func(b []byte) []byte
+	}{
+		{"cut in an op", func(b []byte) []byte { return b[:max(len(b)-2, minBody)] }},
+		{"a byte after the ops", func(b []byte) []byte { return append(slices.Clone(b), 0) }},
+		{"cut before the ops", func(b []byte) []byte { return b[:minBody] }},
+	}
+	for _, c := range []struct{ start, most int }{{4, 16}, {0, 16}, {1, 1}, {0, 0}, {3, 3}, {256, 1 << 16}} {
+		t.Run(fmt.Sprintf("room %d to %d", c.start, c.most), func(t *testing.T) {
+			lowerCoreOps(t, c.start, c.most)
+			s, m := c.start, c.most
+			whole := [][]int{
+				{s}, {s + 1}, {0, s, s + 1, s, s + 1, 0}, {s + 1, s + 1, s}, {s + 3, s + 2, s + 1, s},
+				{m}, {m + 1}, {m + 1, m + 1}, {m, m + 1, m, 3}, {s + 1, m - 1, m, m + 1, m, s, m + 1},
+			}
+			for _, ns := range whole {
+				if slices.Min(ns) < 0 {
+					continue
+				}
+				check(t, ns, nil)
+			}
+			for _, d := range damages {
+				t.Run(d.name, func(t *testing.T) {
+					for _, n := range []int{1, s, s + 1, m, m + 1} {
+						if m > 1000 && n > 1000 {
+							continue // the default room: the long records are whole
+						}
+						check(t, []int{2, n, 3}, d.do)
+						check(t, []int{n, 0, n}, d.do)
+					}
+				})
+			}
+		})
+	}
+}
