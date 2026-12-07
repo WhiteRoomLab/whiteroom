@@ -7,8 +7,8 @@ with Core.Uvs;
 
 --  A whole record body (parseBody): the type and the sequence number, then the ops of a commit, the part and the ops
 --  of a base, or the five counts that end a base. The ops are walked by a cursor, which the caller keeps in a record
---  of fixed size: no memory is needed for a body of any number of ops. The body can start at any index of its buffer
---  (a slice of a segment): the positions are those of the buffer.
+--  of fixed size: no memory is needed for a body of any number of ops. The predicates, Read_Head and Parse_Body read
+--  a body from the first index of its buffer (a slice of a segment); the cursor needs a buffer that starts at 0.
 package Core.Records with SPARK_Mode, Pure is
    use Core.Bodies;
    use Core.Le;
