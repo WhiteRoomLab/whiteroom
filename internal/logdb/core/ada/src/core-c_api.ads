@@ -1,3 +1,4 @@
+with Core.Records;
 with Interfaces;
 with Interfaces.C;
 with System;
@@ -68,20 +69,8 @@ package Core.C_API with SPARK_Mode => Off is
    with Convention => C;
 
 
-   type C_Op is record
-      Table     : Unsigned_64;
-      Key_Off   : Unsigned_64;
-      Key_Len   : Unsigned_64;
-      Value_Off : Unsigned_64;
-      Value_Len : Unsigned_64;
-      Hash_Off  : Unsigned_64;
-      Size      : Unsigned_64;
-      Number    : Unsigned_64;
-      Seq       : Unsigned_64;
-      Code      : Unsigned_32;
-      Reserved  : Unsigned_32;
-   end record
-   with Convention => C;
+   --  The descriptor of an op: wr_op in core.h, and what Core.Records.Parse_Ops writes.
+   subtype C_Op is Records.Desc;
 
    type C_Counts is record
       Parts      : Unsigned_64;
@@ -348,4 +337,11 @@ package Core.C_API with SPARK_Mode => Off is
 
    function Nop (N : C.size_t) return C.size_t
    with Export, Convention => C, External_Name => "wr_nop";
+
+private
+   --  Cap is limited so that the array of descriptors is a size that a caller can have.
+   Max_Batch : constant := 2**20;
+
+   --  The two stretches share a byte (Core.C_API.Decide uses it too).
+   function Overlap (A : System.Address; AL : C.size_t; B : System.Address; BL : C.size_t) return Boolean;
 end Core.C_API;

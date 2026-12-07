@@ -305,6 +305,8 @@ int wr_body_parse(const uint8_t *b, size_t n, wr_body_info *info, wr_failure *f)
  * cursor. wr_ops_next reads up to cap ops from the cursor into ops, and sets *got. It checks every op again, and after
  * the last, that no byte is left: the first failure is that of parseBody, after the ops that came before it, which
  * *got counts. A cursor that was not made for a body of n bytes is a bad call; the cursor with no ops left gives *got 0.
+ * The read decisions (wr_decide_next) read the body of a record once, and give the descriptors of its first ops with the
+ * event: the cursor is for a record that has more ops than that call had room for.
  */
 int wr_ops_begin(const uint8_t *b, size_t n, wr_ops_cursor *cursor, wr_body_info *info, wr_failure *f);
 int wr_ops_next(const uint8_t *b, size_t n, wr_ops_cursor *cursor, wr_op *ops, size_t cap, size_t *got, wr_failure *f);
@@ -434,8 +436,16 @@ typedef struct {
 } wr_decide_event;
 
 int wr_decide_begin(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_seg_name *segs, size_t nsegs);
+/*
+ * ops, cap and got: when the event is WR_EV_RECORD, the core has read the body of the record once (the parse of
+ * wr_body_parse), and has written the descriptors of its first min (n, cap) ops, in order, at ops, and *got is n, the
+ * number of its ops, which may be more than cap (then the rest is for wr_ops_begin and wr_ops_next). For any other event
+ * *got is 0, and what is at ops is not said. cap 0 gives *got and no descriptors (ops may be NULL then). The call is bad
+ * (WR_BAD_CALL, and *got is 0 if it can be) if got is NULL, cap is over 2^20, ops is NULL with cap over 0, or the cap
+ * descriptors (cap * sizeof (wr_op) bytes) share a byte with buf, the context, the event, got, or the inputs.
+ */
 int wr_decide_next(wr_decide *d, const wr_params *p, const wr_ckp_header *ck, const wr_seg_name *segs, size_t nsegs,
-	const uint8_t *buf, size_t len, int absent, wr_decide_event *ev);
+	const uint8_t *buf, size_t len, int absent, wr_decide_event *ev, wr_op *ops, size_t cap, size_t *got);
 
 /* The size in bytes of the struct the code names, as Ada lays it out; 0 for an unknown code. */
 uint64_t wr_abi(uint32_t what);

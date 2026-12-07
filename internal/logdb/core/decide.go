@@ -83,6 +83,51 @@ type Decider struct {
 	p    C.wr_params
 	ck   *C.wr_ckp_header
 	segs []C.wr_seg_name
+	ops  []C.wr_op
+	got  C.size_t
+}
+
+// MaxOpsCap is the most descriptors that SetOpsCap makes room for (Max_Batch of the core).
+const MaxOpsCap = 1 << 20
+
+// OpDesc has the layout of wr_op, so that Go reads the descriptors that the core writes in place. The offsets are
+// positions in the body of the record.
+type OpDesc struct {
+	Table, KeyOff, KeyLen, ValueOff, ValueLen, HashOff, Size, Number, Seq uint64
+	Code, Reserved                                                        uint32
+}
+
+// SetOpsCap makes room for n descriptors (0 to MaxOpsCap, otherwise the nearest) that the next calls of Next fill with
+// the first ops of the record that they return. The room starts at 0. It drops the descriptors of the last event.
+func (d *Decider) SetOpsCap(n int) {
+	n = min(max(n, 0), MaxOpsCap)
+	if n == len(d.ops) {
+		return
+	}
+	d.ops = make([]C.wr_op, n)
+	d.got = 0
+}
+
+// RecordOps returns the descriptors of the ops of the record of the last event of Next, in place (they are valid until
+// the next call of Next or SetOpsCap), and how many ops it has. ok is false if they did not all fit in the room
+// (SetOpsCap): then ops is nil, and the first ops of the record are in the room, which is not returned: Go reads the
+// ops with an OpsCursor. After any other event it returns no ops and 0.
+func (d *Decider) RecordOps() (ops []OpDesc, n uint64, ok bool) {
+	n = uint64(d.got)
+	if n > uint64(len(d.ops)) {
+		return nil, n, false
+	}
+	if n == 0 {
+		return nil, 0, true
+	}
+	return unsafe.Slice((*OpDesc)(unsafe.Pointer(&d.ops[0])), n), n, true
+}
+
+func opsPtr(s []C.wr_op) *C.wr_op {
+	if len(s) == 0 {
+		return nil
+	}
+	return &s[0]
 }
 
 // BeginDecision starts the decision for the segments segs of log/ (in the order of generation and index), the
@@ -139,7 +184,7 @@ func (d *Decider) tryNext(buf []byte, absent bool) (Event, bool) {
 		a = 1
 	}
 	st := C.wr_decide_next(&d.d, &d.p, d.ck, segsPtr(d.segs), C.size_t(len(d.segs)), bytesPtr(buf), C.size_t(len(buf)),
-		a, &d.ev)
+		a, &d.ev, opsPtr(d.ops), C.size_t(len(d.ops)), &d.got)
 	if st != C.WR_OK {
 		return Event{}, false
 	}
@@ -182,11 +227,22 @@ func decideBeginRaw(d unsafe.Pointer, p *Params, ck, segs unsafe.Pointer, n uint
 }
 
 func decideNextRaw(d unsafe.Pointer, p *Params, ck, segs unsafe.Pointer, n uint64, buf unsafe.Pointer, l uint64,
-	absent int32, ev unsafe.Pointer) int {
+	absent int32, ev, ops unsafe.Pointer, capacity uint64, got *uint64) int {
 	return withParams(p, func(cp *C.wr_params) int {
 		return int(C.wr_decide_next((*C.wr_decide)(d), cp, (*C.wr_ckp_header)(ck), (*C.wr_seg_name)(segs),
-			C.size_t(n), (*C.uint8_t)(buf), C.size_t(l), C.int(absent), (*C.wr_decide_event)(ev)))
+			C.size_t(n), (*C.uint8_t)(buf), C.size_t(l), C.int(absent), (*C.wr_decide_event)(ev), (*C.wr_op)(ops),
+			C.size_t(capacity), (*C.size_t)(unsafe.Pointer(got))))
 	})
+}
+
+// opDescLayout is the size, the alignment and the offsets of the fields of wr_op, in the order of OpDesc.
+func opDescLayout() (size, align uintptr, offsets []uintptr) {
+	var o C.wr_op
+	return unsafe.Sizeof(o), unsafe.Alignof(o), []uintptr{
+		unsafe.Offsetof(o.table), unsafe.Offsetof(o.key_off), unsafe.Offsetof(o.key_len), unsafe.Offsetof(o.value_off),
+		unsafe.Offsetof(o.value_len), unsafe.Offsetof(o.hash_off), unsafe.Offsetof(o.size), unsafe.Offsetof(o.number),
+		unsafe.Offsetof(o.seq), unsafe.Offsetof(o.code), unsafe.Offsetof(o.reserved),
+	}
 }
 
 func abiDecide() []abiSize {
