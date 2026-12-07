@@ -11,8 +11,8 @@ import (
 )
 
 type stats struct {
-	commits, rollovers, replaces, undos, closes, adopts, opens, openFails, objects int
-	ends                                                                           [instrKindCount]int // of the commits
+	commits, rollovers, replaces, undos, closes, adopts, compactAdopts, opens, openFails, objects int
+	ends                                                                                          [instrKindCount]int // of the commits
 }
 
 func (s *stats) String() string { return fmt.Sprintf("%+v", *s) }
@@ -153,6 +153,25 @@ func TestWriteRandom(t *testing.T) {
 				if _, ok := w.tryNext(OutcomeOK); ok {
 					c.errorf("a call after the end of a commit was accepted")
 				}
+			case k < 86:
+				st.compactAdopts++
+				sc := randomScn(r)
+				cc, cfirst := BeginCompact(sc.in)
+				pl := &cplayer{scn: sc, fail: func(int, Instr) bool { return r.Float64() < pf }}
+				evs := pl.play(t, cc, cfirst)
+				last, endOff, switched := segLeft(evs)
+				if sc.in.Replace {
+					switched = switched && evs[len(evs)-1].ins.Kind == InstrDone
+				}
+				a := AdoptIn{Gen: last.gen, Index: last.idx, FirstSeq: last.first, EndOff: uint64(endOff), Version: p.Current, HasRecords: endOff > 64}
+				if !switched || a.Version != p.Current {
+					if w.tryAdoptCompacted(cc, a) {
+						c.errorf("a compaction that has not switched was adopted")
+					}
+					continue
+				}
+				w.AdoptCompacted(cc, a)
+				c.cur, c.end, c.recs, c.ver, c.hdr, c.name = last, endOff, a.HasRecords, a.Version, true, true
 			case k < 90:
 				st.adopts++
 				a := AdoptIn{Gen: c.cur.gen + 1, Index: uint64(1 + r.IntN(4)), FirstSeq: uint64(1 + r.IntN(100000)), Version: p.Current, EndOff: 64}
@@ -187,7 +206,7 @@ func TestWriteRandom(t *testing.T) {
 	}
 	t.Logf("%d rounds: %v", rounds, &st)
 	if st.rollovers == 0 || st.replaces == 0 || st.undos == 0 || st.ends[InstrStop] == 0 || st.ends[InstrDone] == 0 ||
-		st.ends[InstrFail] == 0 || st.adopts == 0 || st.closes == 0 || st.openFails == 0 {
+		st.ends[InstrFail] == 0 || st.adopts == 0 || st.compactAdopts == 0 || st.closes == 0 || st.openFails == 0 {
 		t.Errorf("the random runs do not reach everything: %v", &st)
 	}
 }

@@ -1,6 +1,7 @@
 with Interfaces;
 with Interfaces.C;
 with System;
+with Core.Write_Model;
 
 --  The C entry points of the write order (Core.Write_Order); core.h declares the same names, structs and codes.
 package Core.C_Write with SPARK_Mode => Off is
@@ -100,6 +101,10 @@ package Core.C_Write with SPARK_Mode => Off is
    function Write_Adopt (W : System.Address; P : System.Address; A : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_write_adopt";
 
+   function Write_Adopt_Compacted
+     (W : System.Address; P : System.Address; K : System.Address; A : System.Address) return C.int
+   with Export, Convention => C, External_Name => "wr_write_adopt_compacted";
+
    function Write_Next
      (W       : System.Address;
       P       : System.Address;
@@ -116,6 +121,11 @@ package Core.C_Write with SPARK_Mode => Off is
 
    function Ckpt_Next (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_ckpt_next";
+
+   --  What the other C entry points use: an instruction goes to Go's memory, or zeros go there.
+   procedure Store_Instr (A : System.Address; X : Core.Write_Model.Instr);
+
+   procedure Clear_Instr (A : System.Address);
 
    --  The sizes that wr_abi gives for the codes 20 to 25 and 30, and the numbers of the kinds, roles, writes and
    --  points for the codes 26 to 29.

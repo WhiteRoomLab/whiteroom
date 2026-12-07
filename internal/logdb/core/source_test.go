@@ -19,6 +19,8 @@ var sparkOffFiles = []string{
 	"ada/src/core-c_api-decide.ads",
 	"ada/src/core-c_api.adb",
 	"ada/src/core-c_api.ads",
+	"ada/src/core-c_compact.adb",
+	"ada/src/core-c_compact.ads",
 	"ada/src/core-c_salvage.adb",
 	"ada/src/core-c_salvage.ads",
 	"ada/src/core-c_write.adb",
