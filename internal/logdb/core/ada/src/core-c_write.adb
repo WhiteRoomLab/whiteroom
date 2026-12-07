@@ -509,40 +509,6 @@ package body Core.C_Write with SPARK_Mode => Off is
       return Status_OK;
    end Write_Close;
 
-   function Write_Adopt (W : System.Address; P : System.Address; A : System.Address) return C.int is
-      Pr  : Params;
-      Ctx : Context;
-   begin
-      if W = System.Null_Address
-        or else A = System.Null_Address
-        or else not Read_Params (P, Pr)
-        or else not Idle_Context (W, Pr, Ctx)
-      then
-         return Status_Bad_Call;
-      end if;
-      declare
-         In_A : constant C_Adopt_In with Import, Address => A;
-         X    : Adopt_In;
-      begin
-         if In_A.End_Off > Max_Len or else In_A.Has_Records > 1 or else In_A.Version = 0 then
-            return Status_Bad_Call;
-         end if;
-         X :=
-           (Gen         => U64 (In_A.Gen),
-            Index       => U64 (In_A.Index),
-            First       => U64 (In_A.First),
-            End_Off     => Offset (In_A.End_Off),
-            Version     => U32 (In_A.Version),
-            Has_Records => In_A.Has_Records = 1);
-         if not Adopt_In_Ok (X) then
-            return Status_Bad_Call;
-         end if;
-         Adopt (Ctx, (P => Pr, Commit => Null_Commit), X);
-      end;
-      Store_Context (W, Ctx, 0, Pr);
-      return Status_OK;
-   end Write_Adopt;
-
    function Write_Adopt_Compacted
      (W : System.Address; P : System.Address; K : System.Address; A : System.Address) return C.int
    is

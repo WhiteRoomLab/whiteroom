@@ -330,7 +330,7 @@ func TestSymbols(t *testing.T) {
 		"wr_body_parse", "wr_ops_begin", "wr_ops_next", "wr_body_put_start", "wr_base_end_put", "wr_op_size", "wr_op_put",
 		"wr_ckp_begin", "wr_ckp_next", "wr_ckp_head_put", "wr_ckp_table_put", "wr_ckp_entry_put", "wr_ckp_object_put",
 		"wr_decide_begin", "wr_decide_next", "wr_salvage_begin", "wr_salvage_fit", "wr_salvage_segment", "wr_salvage_next",
-		"wr_write_open", "wr_write_commit", "wr_write_close", "wr_write_adopt", "wr_write_next", "wr_ckpt_begin", "wr_ckpt_next",
+		"wr_write_open", "wr_write_commit", "wr_write_close", "wr_write_next", "wr_ckpt_begin", "wr_ckpt_next",
 		"wr_compact_begin", "wr_compact_next", "wr_compact_offer", "wr_write_adopt_compacted",
 		"__gnat_rcheck_CE_Index_Check",
 	} {

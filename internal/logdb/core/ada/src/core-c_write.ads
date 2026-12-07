@@ -98,9 +98,6 @@ package Core.C_Write with SPARK_Mode => Off is
    function Write_Close (W : System.Address; P : System.Address; Stopped : C.int; Ins : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_write_close";
 
-   function Write_Adopt (W : System.Address; P : System.Address; A : System.Address) return C.int
-   with Export, Convention => C, External_Name => "wr_write_adopt";
-
    function Write_Adopt_Compacted
      (W : System.Address; P : System.Address; K : System.Address; A : System.Address) return C.int
    with Export, Convention => C, External_Name => "wr_write_adopt_compacted";

@@ -8,7 +8,7 @@ with Core.Write_Model;
 --  of the state in memory (docs 3.6).
 --
 --  What the steps prove (each is a postcondition of every step, in Step_Post; Begin_Open, Begin_Commit and Begin_Close
---  carry the first, and Adopt keeps the context valid):
+--  carry the first, and Adopt_Compacted keeps the context valid):
 --    Instr_Of: the instruction that a step returns is the one that the phase it enters waits for: its kind, its file
 --             (the object, the directory, the segment and its identity), its offset and its length; an end is Done,
 --             Fail or Stop and nothing else. So a sync that sets a flag is the sync of that file.
@@ -27,7 +27,8 @@ with Core.Write_Model;
 --             mkdir (Objs_Dirty); every directory of the table is known at the frame, and becomes known durable only at
 --             the OK sync of objects/ (Known).
 --    Rule_5c: the frame comes only when the header and the name of the current segment are durable (Hdr_Durable,
---             Name_Durable: set only by the OK syncs of Open, of a rollover or of a replacement, or by Adopt).
+--             Name_Durable: set only by the OK syncs of Open, of a rollover or of a replacement, or by Adopt_Compacted,
+--             from the compaction that proved them).
 --    Rule_Commit_Point: the publish of a commit comes only after the OK sync of its record (Rec_Synced); after a
 --             failed frame or an aborted update:written, a truncate to the old end and its sync come before the end.
 --  That Go does what the instructions say, and what the outcomes mean (a sync that returned OK makes the file durable;
@@ -827,20 +828,6 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Seg_End = C'Old.Seg_End
        and then C.Hdr_Durable = C'Old.Hdr_Durable
        and then C.Name_Durable = C'Old.Name_Durable;
-
-   --  Maintenance has left a new last segment, which Go has synced, with its name: Go says so (outside the proof).
-   --  The context goes on in it; whether it has stopped does not change.
-   procedure Adopt (C : in out Context; Inp : Inputs; A : Adopt_In)
-   with
-     Pre  => C.Phase = Ph_Idle and then Valid_Ctx (C, Inp, Empty_Table) and then Adopt_In_Ok (A),
-     Post =>
-       Valid_Ctx (C, Inp, Empty_Table)
-       and then C.Stopped = C'Old.Stopped
-       and then C.Known = C'Old.Known
-       and then C.Seg_Gen = A.Gen
-       and then C.Seg_Index = A.Index
-       and then C.Seg_First = A.First
-       and then C.Seg_End = A.End_Off;
 
    --  A compaction has left a new last segment: its own context says that the writer is switched to it and that its
    --  header and name are durable (Core.Compact_Order.Adoptable), and Go's values are that context's. The context goes

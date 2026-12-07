@@ -11,8 +11,8 @@ import (
 )
 
 type stats struct {
-	commits, rollovers, replaces, undos, closes, adopts, compactAdopts, opens, openFails, objects int
-	ends                                                                                          [instrKindCount]int // of the commits
+	commits, rollovers, replaces, undos, closes, compactAdopts, opens, openFails, objects int
+	ends                                                                                  [instrKindCount]int // of the commits
 }
 
 func (s *stats) String() string { return fmt.Sprintf("%+v", *s) }
@@ -95,7 +95,7 @@ func randomCommit(r *rand.Rand, end int64) (CommitIn, []DirEntry) {
 	return cin, dirs
 }
 
-// TestWriteRandom drives writers through opens, commits of random shapes, adopts and closes, with random failures, and
+// TestWriteRandom drives writers through opens, commits of random shapes, adopts of compactions and closes, with random failures, and
 // checks the rules of the proof at every step of every operation, across operations.
 func TestWriteRandom(t *testing.T) {
 	rounds := 3000
@@ -153,7 +153,7 @@ func TestWriteRandom(t *testing.T) {
 				if _, ok := w.tryNext(OutcomeOK); ok {
 					c.errorf("a call after the end of a commit was accepted")
 				}
-			case k < 86:
+			case k < 90:
 				st.compactAdopts++
 				sc := randomScn(r)
 				cc, cfirst := BeginCompact(sc.in)
@@ -172,17 +172,6 @@ func TestWriteRandom(t *testing.T) {
 				}
 				w.AdoptCompacted(cc, a)
 				c.cur, c.end, c.recs, c.ver, c.hdr, c.name = last, endOff, a.HasRecords, a.Version, true, true
-			case k < 90:
-				st.adopts++
-				a := AdoptIn{Gen: c.cur.gen + 1, Index: uint64(1 + r.IntN(4)), FirstSeq: uint64(1 + r.IntN(100000)), Version: p.Current, EndOff: 64}
-				if r.IntN(2) == 0 {
-					a.EndOff, a.HasRecords = uint64(65+r.IntN(5000)), true
-				}
-				if r.IntN(4) == 0 {
-					a.Version = 3 - p.Current
-				}
-				w.Adopt(a)
-				c.cur, c.end, c.recs, c.ver, c.hdr, c.name = seg{a.Gen, a.Index, a.FirstSeq}, int64(a.EndOff), a.HasRecords, a.Version, true, true
 			default:
 				st.closes++
 				goStop := r.IntN(30) == 0
@@ -206,7 +195,7 @@ func TestWriteRandom(t *testing.T) {
 	}
 	t.Logf("%d rounds: %v", rounds, &st)
 	if st.rollovers == 0 || st.replaces == 0 || st.undos == 0 || st.ends[InstrStop] == 0 || st.ends[InstrDone] == 0 ||
-		st.ends[InstrFail] == 0 || st.adopts == 0 || st.compactAdopts == 0 || st.closes == 0 || st.openFails == 0 {
+		st.ends[InstrFail] == 0 || st.compactAdopts == 0 || st.closes == 0 || st.openFails == 0 {
 		t.Errorf("the random runs do not reach everything: %v", &st)
 	}
 }
@@ -353,11 +342,6 @@ func TestGuardsForgedWrite(t *testing.T) {
 		begin(e.name, sealed(idle, e.edit), cinW, dirsW, true)
 		next(e.name+", in a commit", sealed(inCommit, e.edit), cinW, dirsW, 0, true)
 		next(e.name+", in Open", sealed(opened, e.edit), nil, nil, 0, true)
-		f := sealed(idle, e.edit)
-		before := slices.Clone(f)
-		if st := writeAdoptRaw(wordsPtr(f), &p, wordsPtr([]uint64{3, 1, 900, 64, 1})); st != statusBadCall || !slices.Equal(f, before) {
-			t.Errorf("%s, adopt: status %d", e.name, st)
-		}
 	}
 	number := func(w []uint64) { w[17] = 1 }
 	closeIt("a commit's number in an idle context", sealed(idle, number), true)

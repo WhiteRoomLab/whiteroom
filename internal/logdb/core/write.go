@@ -219,17 +219,6 @@ func (w *Writer) BeginClose(stopped bool) Instr {
 	return instrOf(&out)
 }
 
-// Adopt makes the writer go on in the segment that maintenance has left.
-func (w *Writer) Adopt(in AdoptIn) {
-	ai := C.wr_adopt_in{
-		gen: C.uint64_t(in.Gen), index: C.uint64_t(in.Index), first_seq: C.uint64_t(in.FirstSeq),
-		end_off: C.uint64_t(in.EndOff), version: C.uint32_t(in.Version), has_records: cFlag(in.HasRecords),
-	}
-	if C.wr_write_adopt(&w.w, &w.p, &ai) != C.WR_OK {
-		panic("core: wr_write_adopt refused a valid call")
-	}
-}
-
 // Next answers the instruction that is waiting and returns the next one. It panics if the core refuses the call: an
 // outcome that the instruction cannot have, or a call after an end.
 func (w *Writer) Next(o Outcome) Instr {
@@ -353,12 +342,6 @@ func writeCommitRaw(w unsafe.Pointer, p *Params, in, dirs unsafe.Pointer, n uint
 func writeCloseRaw(w unsafe.Pointer, p *Params, stopped int32, ins unsafe.Pointer) int {
 	return withParams(p, func(cp *C.wr_params) int {
 		return int(C.wr_write_close((*C.wr_writer)(w), cp, C.int(stopped), (*C.wr_instr)(ins)))
-	})
-}
-
-func writeAdoptRaw(w unsafe.Pointer, p *Params, in unsafe.Pointer) int {
-	return withParams(p, func(cp *C.wr_params) int {
-		return int(C.wr_write_adopt((*C.wr_writer)(w), cp, (*C.wr_adopt_in)(in)))
 	})
 }
 

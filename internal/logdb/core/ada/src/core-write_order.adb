@@ -1135,19 +1135,6 @@ package body Core.Write_Order with SPARK_Mode is
       Ins := Plain (K_Head_Write, R_Head);
    end Begin_Close;
 
-   procedure Adopt (C : in out Context; Inp : Inputs; A : Adopt_In) is
-      pragma Unreferenced (Inp);
-   begin
-      C.Seg_Gen := A.Gen;
-      C.Seg_Index := A.Index;
-      C.Seg_First := A.First;
-      C.Seg_End := A.End_Off;
-      C.Seg_Recs := A.Has_Records;
-      C.Seg_Ver := A.Version;
-      C.Hdr_Durable := True;
-      C.Name_Durable := True;
-   end Adopt;
-
    procedure Adopt_Compacted
      (C : in out Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context; A : Adopt_In)
    is

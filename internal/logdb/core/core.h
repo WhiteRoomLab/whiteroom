@@ -719,9 +719,6 @@ int wr_write_commit(wr_writer *w, const wr_params *p, const wr_commit_in *in, co
 /* Begins Close's head; stopped is 1 if Go's engine has stopped. If it or the context has, the instruction is DONE. */
 int wr_write_close(wr_writer *w, const wr_params *p, int stopped, wr_instr *ins);
 
-/* The context goes on in the segment that maintenance has left; w has no operation running. Stopped stays. */
-int wr_write_adopt(wr_writer *w, const wr_params *p, const wr_adopt_in *in);
-
 /*
  * The outcome of the instruction that is waiting, and the next one. in and dirs are those of the commit that w is in;
  * in is NULL and ndirs 0 in the other operations (dirs is not read then).
