@@ -306,6 +306,14 @@ func checkPolylangRedirects(t *testing.T, r *entriesRun, resolved []siteplan.Red
 			wantServed(t, r.redirects, resolved, e.old, d.Entry.ID, path)
 		}
 	}
+	// The WXR has no link of a term: the old archive of the category in Portuguese is at its new path after the old /pt/.
+	_, noticias, _ := r.imp.IDs.Lookup(TermObject(r.imp.WXR.TermBySlug("category", "noticias")))
+	wantServed(t, r.redirects, resolved, "/pt/category/noticias/", noticias, "/pt-br/category/noticias/")
+	for _, target := range []string{"/pt/category/news/", "/en/category/news-en/", "/category/news/"} {
+		if rd, ok := resolveOld(r.redirects, target); ok {
+			t.Errorf("a request for %s is served by %+v, want no redirect", target, rd)
+		}
+	}
 	for _, tt := range []struct {
 		target string
 		post   int64

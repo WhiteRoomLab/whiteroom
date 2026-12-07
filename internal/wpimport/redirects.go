@@ -42,6 +42,9 @@ const redirectStatus = 301
 //
 //   - the paths of the links of the entries in the WXR, and of the terms and the users in the REST API, that are not those of
 //     the new site;
+//   - the paths of the archives of the terms in a language of Polylang whose path in the old site was not that of the new site,
+//     for the terms whose links the REST API did not give: the old path of the language and the path of the new rule (what the
+//     import takes the old path of a term to be where it has no link);
 //   - the paths that the old slugs and the old dates of an entry (_wp_old_slug, _wp_old_date) make with the permalink
 //     structure that the links tell, as the guess of the permalinks gives it again, quietly;
 //   - the addresses of the settings Basic of WordPress (?p=, ?page_id=, ?cat=, ?tag=, ?author=), and with lang=<slug> as well
@@ -79,7 +82,7 @@ func (imp *Import) Redirects(site *content.Site, opts RedirectOptions) ([]conten
 	rp := imp.planOutputs(site, opts)
 	rc := &redirectSources{imp: imp, site: site, rp: rp, pl: pl, in: newPermInference(imp, opts.Defs)}
 	rc.collect()
-	cands := slices.Concat(rc.links(), rc.oldSlugs(), rc.basics(), rc.files(), rc.languageURLs())
+	cands := slices.Concat(rc.links(), rc.termArchives(), rc.oldSlugs(), rc.basics(), rc.files(), rc.languageURLs())
 	return imp.settleRedirects(site, rp, cands), nil
 }
 
@@ -277,6 +280,68 @@ func (rc *redirectSources) links() []oldURL {
 					origin: fmt.Sprintf("the link of user %d of the REST API", a.item.user.ID)})
 			}
 		}
+	}
+	return out
+}
+
+// termArchives returns the old paths of the archives of the terms that are in a language of Polylang whose path in the old site
+// (/pt/ or /language/pt/) is not that of the language in the new site. Where the REST API gave no link of the term, the old
+// path is taken to be the path of the new rule, as it is for a site of one language: the path of the old language and the rest
+// of the path of the term in the new site. A language that the old site had on another host, or in the query (?lang=), and one
+// that the links do not tell, has none. There is one for each term.
+func (rc *redirectSources) termArchives() []oldURL {
+	imp := rc.imp
+	if len(imp.polylang().Languages()) == 0 {
+		return nil
+	}
+	given := make(map[string]bool)
+	if r := imp.REST; r != nil {
+		for i := range r.Terms {
+			t := &r.Terms[i]
+			if _, ok := linkPath(rc.in.restHome, t.Link); !ok {
+				continue
+			}
+			if kind, id, ok := imp.IDs.Lookup(Object{Kind: ObjectTerm, Taxonomy: t.Taxonomy, ID: t.ID}); ok && kind == content.RefTerm {
+				given[id] = true
+			}
+		}
+	}
+	var out []oldURL
+	for i := range imp.WXR.Terms {
+		t := &imp.WXR.Terms[i]
+		id, ok := rc.term(t)
+		if !ok || given[id] {
+			continue
+		}
+		code, slug, ok := imp.termLanguage(rc.site, t)
+		if !ok {
+			continue
+		}
+		if slug == "" {
+			for s, c := range imp.langCodes {
+				if c == code {
+					slug = s
+				}
+			}
+		}
+		l := imp.polylang().Lang(slug)
+		if l == nil || !l.Known() || l.OtherHost > l.Links {
+			continue
+		}
+		now := rc.site.LanguagePath(code)
+		if l.Prefix() == "" || siteplan.FromKey(l.Prefix()) == siteplan.FromKey(now) {
+			continue
+		}
+		path, made := rc.rp.plan.TermPaths[id]
+		if !made {
+			continue
+		}
+		rest, ok := dropLanguagePrefix(now, path)
+		if !ok {
+			continue
+		}
+		out = append(out, oldURL{from: imp.withLanguagePrefix(slug, rest), to: id, src: TermSource(imp.File, t),
+			origin: fmt.Sprintf("the archive of term %d in the old path of its language", t.ID)})
 	}
 	return out
 }

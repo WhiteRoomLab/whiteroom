@@ -8,13 +8,20 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 )
 
 // plRedirects imports the items of the Polylang WXR as the commands do, and makes the redirects. It returns the lines that
 // Redirects added to the report.
 func plRedirects(t *testing.T, s *Settings, terms []string, items ...wxrEntry) (*Import, *content.Site, []content.Redirect, []string) {
 	t.Helper()
-	imp, site := plPlan(t, s, nil, terms, items...)
+	return plRedirectsREST(t, nil, s, terms, items...)
+}
+
+// plRedirectsREST is plRedirects for an import that has the REST API rest, if it is not nil.
+func plRedirectsREST(t *testing.T, rest *wprest.Snapshot, s *Settings, terms []string, items ...wxrEntry) (*Import, *content.Site, []content.Redirect, []string) {
+	t.Helper()
+	imp, site := plPlanREST(t, rest, s, nil, terms, items...)
 	made, err := imp.Terms(site)
 	if err != nil {
 		t.Fatalf("Terms = %v", err)
@@ -134,9 +141,11 @@ func TestPolylangRedirectsOtherPrefix(t *testing.T) {
 		"/language/fr/item-201/": id(201),
 		"/de/item-102/":          id(102),
 		"/item-100/":             id(100), // the front page of English is at /
-		"/?lang=en":              id(100),
-		"/?lang=fr":              id(101),
-		"/?lang=de":              id(102),
+		// The French category had no link in the WXR, so its old path is that of the rule after the old path of French.
+		"/language/fr/category/actualites/": termIDOf(t, imp, "category", "actualites"),
+		"/?lang=en":                         id(100),
+		"/?lang=fr":                         id(101),
+		"/?lang=de":                         id(102),
 	}
 	by := redirectsByFrom(redirects)
 	for from, to := range want {
@@ -354,5 +363,108 @@ func TestPolylangRedirectsLinear(t *testing.T) {
 	}
 	if want := 2*n + 1; homes != want {
 		t.Errorf("%d addresses of the languages, want %d", homes, want)
+	}
+}
+
+// plTermArchives returns the froms of the redirects that are the archives of terms, those under /category/ after the path of a
+// language, with the language path stripped to a prefix: the old paths of the categories of the sample.
+func plTermArchives(redirects []content.Redirect) []string {
+	var out []string
+	for _, f := range plPlain(redirects) {
+		if strings.Contains(f, "/category/") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func TestPolylangRedirectsTermArchives(t *testing.T) {
+	// French was at /language/fr/ and is at /fr/ now, and its category had no link in the WXR: its archive was at the path of the
+	// rule after the old path of French. The archives of German and of English are at the same paths as now.
+	terms, items := plSample()
+	bases := map[string]string{"": "https://example.com", "en": "https://example.com", "fr": "https://example.com/language/fr", "de": "https://example.com/de"}
+	imp, _, redirects, lines := plRedirects(t, plRedirectSettings(), terms, plRelink(items, bases)...)
+	if got, want := plTermArchives(redirects), []string{"/language/fr/category/actualites/"}; !slices.Equal(got, want) {
+		t.Errorf("the redirects for the archives of the terms are from %q, want %q", got, want)
+	}
+	if to := redirectsByFrom(redirects)["/language/fr/category/actualites/"]; to != termIDOf(t, imp, "category", "actualites") {
+		t.Errorf("the old archive of French goes to %q, want the category actualites", to)
+	}
+	if len(lines) != 0 {
+		t.Errorf("Redirects recorded %q, want nothing", lines)
+	}
+}
+
+func TestPolylangRedirectsTermArchivesOneForEachTerm(t *testing.T) {
+	// A language with many terms has one old archive for each, and a term of another taxonomy and a term in a language that did not
+	// change its path have none of them.
+	terms, items := plSample()
+	for i := range 30 {
+		terms = append(terms, wxrTerm{id: 500 + i, taxonomy: "category", slug: fmt.Sprintf("c%d", i), name: "C"}.xml())
+	}
+	for i := range 30 {
+		terms = append(terms, plTermXML(900+i, "term_translations", fmt.Sprintf("pll_x%d", i), "g", phpA(phpS("fr"), phpI(500+i))))
+	}
+	bases := map[string]string{"": "https://example.com", "en": "https://example.com", "fr": "https://example.com/language/fr", "de": "https://example.com/de"}
+	_, _, redirects, _ := plRedirects(t, plRedirectSettings(), terms, plRelink(items, bases)...)
+	got := plTermArchives(redirects)
+	if len(got) != 31 {
+		t.Errorf("there are %d redirects for the archives of the terms, want 31 (30 and the category of the sample)", len(got))
+	}
+}
+
+func TestPolylangRedirectsTermArchivesLeftOut(t *testing.T) {
+	terms, items := plSample()
+	base := map[string]string{"": "https://example.com", "en": "https://example.com", "fr": "https://example.com/language/fr", "de": "https://example.com/de"}
+	for name, edit := range map[string]func(items []wxrEntry){
+		// The old site had French on another host.
+		"another host": func(items []wxrEntry) {
+			for i := range items {
+				items[i].link = strings.Replace(items[i].link, "https://example.com/language/fr", "https://fr.example.com", 1)
+			}
+		},
+		// The links of French had the language in the query, so it had no path.
+		"the query": func(items []wxrEntry) {
+			for i := range items {
+				if strings.Contains(items[i].link, "/language/fr/") {
+					items[i].link = fmt.Sprintf("https://example.com/?p=%d&lang=fr", items[i].id)
+				}
+			}
+		},
+		// French has no published item to tell its path by.
+		"no link": func(items []wxrEntry) {
+			for i := range items {
+				if strings.Contains(items[i].link, "/language/fr/") {
+					items[i].status = "draft"
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := plRelink(items, base)
+			edit(items)
+			_, _, redirects, _ := plRedirects(t, plRedirectSettings(), terms, items...)
+			if got := plTermArchives(redirects); got != nil {
+				t.Errorf("the redirects for the archives of the terms are from %q, want none", got)
+			}
+		})
+	}
+}
+
+func TestPolylangRedirectsTermArchiveOfTheRESTAPIWins(t *testing.T) {
+	// The REST API gave the link of the French category: it is the old archive, and the path that is made of the rule is not.
+	terms, items := plSample()
+	bases := map[string]string{"": "https://example.com", "en": "https://example.com", "fr": "https://example.com/language/fr", "de": "https://example.com/de"}
+	rest := &wprest.Snapshot{API: "https://example.com/wp-json/", Index: wprest.Index{Name: "Example", Home: "https://example.com"},
+		Taxonomies: []wprest.Taxonomy{{Slug: "category", Hierarchical: true, RestBase: "categories"}},
+		Terms:      []wprest.Term{{ID: 21, Taxonomy: "category", Slug: "actualites", Name: "Actualités", Link: "https://example.com/language/fr/sujets/actualites/"}}}
+	imp, _, redirects, _ := plRedirectsREST(t, rest, plRedirectSettings(), terms, plRelink(items, bases)...)
+	id := termIDOf(t, imp, "category", "actualites")
+	by := redirectsByFrom(redirects)
+	if by["/language/fr/sujets/actualites/"] != id {
+		t.Errorf("the link of the REST API goes to %q, want %q", by["/language/fr/sujets/actualites/"], id)
+	}
+	if _, ok := by["/language/fr/category/actualites/"]; ok {
+		t.Error("the old archive that the rule makes is redirected as well as the link of the REST API")
 	}
 }

@@ -8,13 +8,23 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 )
 
 // plPlan reads the Polylang WXR of the terms and the items, and does what comes before the conversion of the entries and the
 // terms: the plan and the site. defs is nil for no schema file.
 func plPlan(t *testing.T, s *Settings, defs *content.Site, terms []string, items ...wxrEntry) (*Import, *content.Site) {
 	t.Helper()
+	return plPlanREST(t, nil, s, defs, terms, items...)
+}
+
+// plPlanREST is plPlan for an import that has the REST API rest, if it is not nil.
+func plPlanREST(t *testing.T, rest *wprest.Snapshot, s *Settings, defs *content.Site, terms []string, items ...wxrEntry) (*Import, *content.Site) {
+	t.Helper()
 	imp := plImport(t, "", terms, items...)
+	if rest != nil {
+		imp.REST, imp.RESTFile = rest, "rest.json"
+	}
 	if err := imp.PlanEntries(s, defs); err != nil {
 		t.Fatalf("PlanEntries = %v", err)
 	}
