@@ -98,6 +98,7 @@ package body Core.Records with SPARK_Mode is
    end Lemma_Be_Reencode;
 
    procedure Read_Head (B : Bytes; Info : out Body_Info; F : out Failures.Failure) is
+      Base                   : Offset;
       Typ                    : Byte;
       Seq                    : U64;
       V1, V2, V3, V4, V5, Cn : U64;
@@ -110,11 +111,12 @@ package body Core.Records with SPARK_Mode is
          F := Failures.Corruption (Failures.Truncated_Body);
          return;
       end if;
-      Typ := B (0);
-      Seq := Get64 (B, 1);
+      Base := B'First;
+      Typ := B (Base);
+      Seq := Get64 (B, Base + 1);
       case Typ is
          when Typ_Commit   =>
-            Read_Uv (B, Min_Body, Failures.Truncated_Op, Cn, P1, Why);
+            Read_Uv (B, Base + Min_Body, Failures.Truncated_Op, Cn, P1, Why);
             if Why /= Failures.None then
                F := Failures.Corruption (Why);
                return;
@@ -122,7 +124,7 @@ package body Core.Records with SPARK_Mode is
             Info := (Typ => Typ_Commit, Seq => Seq, Part => 0, Ends => Null_Counts, Op_Count => Cn, Ops_First => P1);
 
          when Typ_Base     =>
-            Read_Uv (B, Min_Body, Failures.Truncated_Body, V1, P1, Why);
+            Read_Uv (B, Base + Min_Body, Failures.Truncated_Body, V1, P1, Why);
             if Why /= Failures.None then
                F := Failures.Corruption (Why);
                return;
@@ -135,7 +137,7 @@ package body Core.Records with SPARK_Mode is
             Info := (Typ => Typ_Base, Seq => Seq, Part => V1, Ends => Null_Counts, Op_Count => Cn, Ops_First => P2);
 
          when Typ_Base_End =>
-            Read_Uv (B, Min_Body, Failures.Truncated_Body, V1, P1, Why);
+            Read_Uv (B, Base + Min_Body, Failures.Truncated_Body, V1, P1, Why);
             if Why /= Failures.None then
                F := Failures.Corruption (Why);
                return;

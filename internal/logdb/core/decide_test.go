@@ -235,11 +235,11 @@ func TestGuardsDecide(t *testing.T) {
 			t.Errorf("word %d of the context changed: %d", i, st)
 		}
 	}
-	// The words that kept the state of a scan bounded by a head are zero, and a sealed context that sets them is refused.
+	// The words that kept the state of a scan bounded by a head, and the one that held the end of the records, are zero, and a sealed context that sets them is refused.
 	for _, f := range []struct {
 		i int
 		v uint64
-	}{{5, 1}, {6, 4}, {6, 8}, {6, 16}, {35, 1}} {
+	}{{5, 1}, {6, 4}, {6, 8}, {6, 16}, {12, 1}, {35, 1}} {
 		forged := slices.Clone(made)
 		forged[f.i] |= f.v
 		sealWords(forged, p, nil, one1)

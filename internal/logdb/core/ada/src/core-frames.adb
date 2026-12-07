@@ -8,7 +8,13 @@ package body Core.Frames with SPARK_Mode is
    end Lemma_Len_At;
 
    procedure Parse_Frame
-     (B : Bytes; Salt : U64; P : Params; Body_Len : out U32; N : out Offset; F : out Failures.Failure)
+     (B        : Bytes;
+      Pos      : Offset;
+      Salt     : U64;
+      P        : Params;
+      Body_Len : out U32;
+      N        : out Offset;
+      F        : out Failures.Failure)
    is
       L  : U32;
       LO : Offset;
@@ -16,34 +22,43 @@ package body Core.Frames with SPARK_Mode is
       Body_Len := 0;
       N := 0;
       F := Failures.No_Failure;
-      if B'Length < 8 then
+      if not Fits (B, Pos, 8) then
          F := Failures.Corruption (Failures.Truncated_Record);
+         pragma Assert (not Crc_Good (B, Pos, Salt, P));
          return;
       end if;
-      L := Get32 (B, 0);
-      Lemma_Len_At (B, 0);
-      LO := Len_At (B, 0);
+      L := Get32 (B, Pos);
+      Lemma_Len_At (B, Pos);
+      LO := Len_At (B, Pos);
       if L < Min_Body or else L > P.Max_Body then
          F := Failures.Corruption (Failures.Bad_Record_Length, U64 (L));
+         pragma Assert (not Crc_Good (B, Pos, Salt, P));
          return;
       end if;
       Body_Len := L;
       N := Frame_Len (LO);
-      if B'Length < N then
+      if not Fits (B, Pos, N) then
          F := Failures.Corruption (Failures.Truncated_Record);
+         pragma Assert (not Crc_Good (B, Pos, Salt, P));
          return;
       end if;
-      if Get32 (B, 4) /= Frame_Crc (Salt, L, B (8 .. 7 + LO)) then
+      if Get32 (B, Pos + 4) /= Frame_Crc (Salt, L, B (Pos + 8 .. Pos + 7 + LO)) then
          F := Failures.Corruption (Failures.Bad_Record_CRC);
+         pragma Assert (not Crc_Good (B, Pos, Salt, P));
          return;
       end if;
-      for J in 8 + LO .. N - 1 loop
-         pragma Loop_Invariant (for all K in 8 + LO .. J - 1 => B (K) = 0);
+      for J in Pos + 8 + LO .. Pos + N - 1 loop
+         pragma Loop_Invariant (for all K in Pos + 8 + LO .. J - 1 => B (K) = 0);
+         pragma Loop_Invariant (F.Kind = Failures.Ok and then F.Code = Failures.None and then F.File_Offset = -1);
          if B (J) /= 0 then
             F := Failures.Corruption (Failures.Nonzero_Padding);
+            pragma Assert (Crc_Good (B, Pos, Salt, P));
+            pragma Assert (not Valid_Frame (B, Pos, Salt, P));
             return;
          end if;
       end loop;
+      pragma Assert (Crc_Good (B, Pos, Salt, P));
+      pragma Assert (Valid_Frame (B, Pos, Salt, P));
    end Parse_Frame;
 
    procedure Put_Frame (Out_B : in out Bytes; Salt : U64; Payload : Bytes; N : out Offset) is

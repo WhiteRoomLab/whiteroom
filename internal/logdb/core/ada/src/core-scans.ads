@@ -3,44 +3,13 @@ with Core.Frames;
 with Core.Le;
 with Core.Sequences;
 
---  What the scan of a segment buffer needs of its frames (recover.go, scan.segment and findRecord): a frame at any
---  position of the buffer, and the search for a valid record after a frame that is not one.
+--  What the scan of a segment buffer needs of its frames (recover.go, scan.segment and findRecord), beside the decoder
+--  of a frame (Core.Frames.Parse_Frame): the search for a valid record after a frame that is not one.
 package Core.Scans with SPARK_Mode, Pure is
    use Core.Frames;
    use Core.Le;
    use type Failures.Failure_Kind;
-   use type Failures.I64;
    use type Failures.Reason;
-
-   --  The frame at Pos is whole and its length is one that a frame can have, and its CRC is the CRC of the salt, the
-   --  length field and the body: whatever its padding is. A frame whose reason is not one that a crash can leave
-   --  (May_Be_Torn) has this, and one that is cut or has another CRC does not.
-   function Crc_Good (B : Bytes; Pos : Offset; Salt : U64; P : Params) return Boolean
-   is (Length_Ok (B, Pos, P)
-       and then Fits (B, Pos, Frame_Len (Len_At (B, Pos)))
-       and then Get32 (B, Pos + 4) = Frame_Crc (Salt, Get32 (B, Pos), B (Pos + 8 .. Pos + 7 + Len_At (B, Pos))))
-   with Ghost, Pre => Valid (P) and then B'Last < Max_Len and then Pos <= Max_Len;
-
-   --  parseFrame at Pos of B: Parse_Frame of the bytes from Pos. N is the length of the frame, whenever the length
-   --  field is valid, also with a reason, and 0 otherwise. The failure has no offset: the caller names the frame.
-   procedure Parse_Frame_At (B : Bytes; Pos : Offset; Salt : U64; P : Params; N : out Offset; F : out Failures.Failure)
-   with
-     Pre  => Valid (P) and then B'First = 0 and then B'Last < Max_Len and then Pos <= B'Length,
-     Post =>
-       (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
-       and then (F.Kind = Failures.Ok) = Valid_Frame (B, Pos, Salt, P)
-       and then N = (if Length_Ok (B, Pos, P) then Frame_Len (Len_At (B, Pos)) else 0)
-       and then (if F.Kind = Failures.Ok then F.Code = Failures.None)
-       and then (if F.Kind = Failures.Corrupt
-                 then
-                   (F.Code = Failures.Truncated_Record
-                    or else F.Code = Failures.Bad_Record_Length
-                    or else F.Code = Failures.Bad_Record_CRC
-                    or else F.Code = Failures.Nonzero_Padding))
-       and then (if F.Code = Failures.Bad_Record_Length
-                 then Fits (B, Pos, 8) and then F.Args (1) = U64 (Get32 (B, Pos)))
-       and then F.File_Offset = -1
-       and then ((F.Kind = Failures.Corrupt and then May_Be_Torn (F.Code)) = not Crc_Good (B, Pos, Salt, P));
 
    --  Whether a valid record follows (findRecord): a later frame, 8 bytes on from Pos or more, at a multiple of 8
    --  from Pos, that has a good CRC and whose type and sequence number show, to the sequence Q, that the frame at

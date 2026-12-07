@@ -5,121 +5,21 @@ with Core.Le;
 with Core.Pieces;
 with Core.Records;
 with Core.Salvage_Seq;
-with Core.Uvs;
 
---  readFrame and accepts of the salvage scan (salvage.go) for the frame at a position of a segment buffer: the frame,
---  its body, whether the record can be the next one, and the events that it has.
+--  readFrame and accepts of the salvage scan (salvage.go) for the frame at a position of a segment buffer: the frame
+--  (Core.Frames), its body, whether the record can be the next one, and the events that it has.
 --
---  The decoders of Core.Frames and Core.Records read a buffer whose first byte is the frame or the body. Here the
---  frame is somewhere in the segment and its body is a slice of the segment: the provers cannot tell the CRC of a
---  slice from that of a copy with the same bytes, so the predicates and the decoders below read the segment at a
---  position, as the views of Core.Bodies do, and say what they say of the very slice that they are called with.
+--  The body is a slice of the segment: Core.Records reads it at the index where the slice starts, and says what it says
+--  of the very slice that it is called with.
 package Core.Salvage_Frames with SPARK_Mode, Pure is
    use Core.Bodies;
    use Core.Le;
    use Core.Pieces;
    use Core.Records;
-   use Core.Uvs;
    use type Failures.Failure;
    use type Failures.Failure_Kind;
    use type Failures.I64;
    use type Failures.Reason;
-
-   ----------------------------------------------------------------------------------------------------------------
-   --  The frame
-
-   --  The frame at Pos has a length in the bound, bytes enough, and the CRC of its salt, its length and its body:
-   --  what readFrame calls a frame. Its padding may be damaged; Core.Frames.Valid_Frame says that it is not.
-   function Crc_Good (B : Bytes; Pos : Offset; Salt : U64; P : Params) return Boolean
-   is (Frames.Length_Ok (B, Pos, P)
-       and then Fits (B, Pos, Frames.Frame_Len (Frames.Len_At (B, Pos)))
-       and then Get32 (B, Pos + 4)
-                = Frames.Frame_Crc (Salt, Get32 (B, Pos), B (Pos + 8 .. Pos + 7 + Frames.Len_At (B, Pos))))
-   with Ghost, Pre => Valid (P) and then B'Last < Max_Len and then Pos <= Max_Len;
-
-   --  parseFrame at Pos. Body_Len and N are the length of the body and of the frame whenever the length field is
-   --  valid, also with a reason, and 0 otherwise. Pad is the number of bytes of padding of a frame whose CRC is good
-   --  and whose padding is not all zero (reason Nonzero_Padding), and 0 otherwise. A frame that a crash can leave
-   --  (Core.Frames.May_Be_Torn) is exactly one whose CRC is not good.
-   procedure Read_Frame
-     (B        : Bytes;
-      Pos      : Offset;
-      Salt     : U64;
-      P        : Params;
-      Body_Len : out U32;
-      N        : out Offset;
-      Pad      : out Offset;
-      F        : out Failures.Failure)
-   with
-     Pre  => Valid (P) and then B'First = 0 and then B'Last < Max_Len and then Pos <= B'Last + 1,
-     Post =>
-       (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
-       and then (F.Kind = Failures.Ok) = Frames.Valid_Frame (B, Pos, Salt, P)
-       and then (F.Kind = Failures.Corrupt and then Frames.May_Be_Torn (F.Code)) = not Crc_Good (B, Pos, Salt, P)
-       and then (if F.Kind = Failures.Ok then F.Code = Failures.None)
-       and then (if F.Kind = Failures.Corrupt
-                 then
-                   (F.Code = Failures.Truncated_Record
-                    or else F.Code = Failures.Bad_Record_Length
-                    or else F.Code = Failures.Bad_Record_CRC
-                    or else F.Code = Failures.Nonzero_Padding))
-       and then Body_Len = (if Frames.Length_Ok (B, Pos, P) then Get32 (B, Pos) else 0)
-       and then N = (if Frames.Length_Ok (B, Pos, P) then Frames.Frame_Len (Frames.Len_At (B, Pos)) else 0)
-       and then (if F.Code = Failures.Nonzero_Padding then Pad = N - 8 - Offset (Body_Len) else Pad = 0);
-
-   ----------------------------------------------------------------------------------------------------------------
-   --  The body of a record in a slice of a segment, whose positions are those of the segment
-
-   --  A body that has its type and its sequence number.
-   function Start_Ok (S : Bytes) return Boolean
-   is (S'Last < Max_Len and then S'Length >= Min_Body);
-
-   --  Everything before the first op of a commit or a base, or the whole of a base-end.
-   function Head_Ok_At (S : Bytes) return Boolean
-   is (case S (S'First) is
-         when Typ_Commit   => Uv_Ok (S, S'First + Min_Body),
-         when Typ_Base     => Uv_Ok (S, S'First + Min_Body) and then Uv_Ok (S, Uv_Next (S, S'First + Min_Body)),
-         when Typ_Base_End =>
-           Be_Ok (S, S'First + Min_Body) and then Be_Next (S, S'First + Min_Body) = S'Last + 1,
-         when others       => False)
-   with Pre => Start_Ok (S);
-
-   function Info_At (S : Bytes) return Body_Info
-   is (case S (S'First) is
-         when Typ_Commit   =>
-           Body_Info'
-             (Typ       => Typ_Commit,
-              Seq       => Get64 (S, S'First + 1),
-              Part      => 0,
-              Ends      => Null_Counts,
-              Op_Count  => Uv_Val (S, S'First + Min_Body),
-              Ops_First => Uv_Next (S, S'First + Min_Body)),
-         when Typ_Base     =>
-           Body_Info'
-             (Typ       => Typ_Base,
-              Seq       => Get64 (S, S'First + 1),
-              Part      => Uv_Val (S, S'First + Min_Body),
-              Ends      => Null_Counts,
-              Op_Count  => Uv_Val (S, Uv_Next (S, S'First + Min_Body)),
-              Ops_First => Uv_Next (S, Uv_Next (S, S'First + Min_Body))),
-         when Typ_Base_End =>
-           Body_Info'
-             (Typ       => Typ_Base_End,
-              Seq       => Get64 (S, S'First + 1),
-              Part      => 0,
-              Ends      => Be_Of (S, S'First + Min_Body),
-              Op_Count  => 0,
-              Ops_First => S'Last + 1),
-         when others       => Null_Info)
-   with Pre => Start_Ok (S);
-
-   --  parseBody: the head, and, for a commit or a base, the ops that the count says, which end where the body ends.
-   function Body_Ok_At (S : Bytes) return Boolean
-   is (Start_Ok (S)
-       and then Head_Ok_At (S)
-       and then (S (S'First) = Typ_Base_End
-                 or else Walk (S, Info_At (S).Ops_First, Info_At (S).Op_Count) = S'Last + 1))
-   with Ghost;
 
    --  The events of a record that the checkpoint covers, which checkEvents checks: they follow Last, as applying them
    --  would check, but with gaps. Typ and Seq are those of the record.
@@ -213,10 +113,10 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
      Pre  => S'Last < Max_Len,
      Post =>
        (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
-       and then (F.Kind = Failures.Ok) = Body_Ok_At (S)
+       and then (F.Kind = Failures.Ok) = Body_Ok (S)
        and then (if F.Kind = Failures.Ok
                  then
-                   Info = Info_At (S)
+                   Info = Info_Of (S)
                    and then (if Checked (Use_Ck, Ck_Seq, Info.Seq)
                              then
                                (Ev.Why = Failures.None)
@@ -229,14 +129,14 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
    --  The frame at At_Pos is a record that the order Q takes as the next one (readFrame has no reason, and accepts
    --  none), the checkpoint, if it is used, having the events up to Last_Ev.
    function Rec_Accepts (S : Bytes; Q : Salvage_Seq.Seq_State; Use_Ck : Boolean; Ck_Seq, Last_Ev : U64) return Boolean
-   is (Body_Ok_At (S)
+   is (Body_Ok (S)
        and then Salvage_Seq.Follow
-                  (Q, Info_At (S).Typ, Info_At (S).Seq, Info_At (S).Part, Info_At (S).Ends.Parts).Why
+                  (Q, Info_Of (S).Typ, Info_Of (S).Seq, Info_Of (S).Part, Info_Of (S).Ends.Parts).Why
                 = Failures.None
-       and then (if Checked (Use_Ck, Ck_Seq, Info_At (S).Seq)
+       and then (if Checked (Use_Ck, Ck_Seq, Info_Of (S).Seq)
                  then
                    Events_Ok
-                     (S, Info_At (S).Ops_First, Info_At (S).Op_Count, Last_Ev, Info_At (S).Typ, Info_At (S).Seq)))
+                     (S, Info_Of (S).Ops_First, Info_Of (S).Op_Count, Last_Ev, Info_Of (S).Typ, Info_Of (S).Seq)))
    with Ghost, Pre => S'Last < Max_Len;
 
    function Accepts_At
@@ -248,7 +148,7 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
       Use_Ck  : Boolean;
       Ck_Seq  : U64;
       Last_Ev : U64) return Boolean
-   is (Crc_Good (B, At_Pos, Salt, P)
+   is (Frames.Crc_Good (B, At_Pos, Salt, P)
        and then Rec_Accepts
                   (B (At_Pos + 8 .. At_Pos + 7 + Frames.Len_At (B, At_Pos)), Q, Use_Ck, Ck_Seq, Last_Ev))
    with Ghost, Pre => Valid (P) and then B'Last < Max_Len and then At_Pos <= Max_Len;
@@ -306,8 +206,8 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
    with
      Pre  => Valid (P) and then B'First = 0 and then B'Last < Max_Len and then Pos <= B'Last + 1,
      Post =>
-       R.Frame_Ok = Crc_Good (B, Pos, Salt, P)
-       and then R.Torn = not Crc_Good (B, Pos, Salt, P)
+       R.Frame_Ok = Frames.Crc_Good (B, Pos, Salt, P)
+       and then R.Torn = not Frames.Crc_Good (B, Pos, Salt, P)
        and then R.Accepted = Accepts_At (B, Pos, Salt, P, Q, Use_Ck, Ck_Seq, Last_Ev)
        and then (if R.Frame_Ok
                  then R.N = Frames.Frame_Len (Frames.Len_At (B, Pos)) and then Fits (B, Pos, R.N))
@@ -330,7 +230,7 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
    with
      Pre  => Valid (P) and then B'First = 0 and then B'Last < Max_Len and then Pos <= B'Last + 1,
      Post =>
-       W.Frame_Ok = Crc_Good (B, Pos, Salt, P)
+       W.Frame_Ok = Frames.Crc_Good (B, Pos, Salt, P)
        and then (if W.Rec_Ok then W.Frame_Ok)
        and then (if W.Frame_Ok then W.N = Frames.Frame_Len (Frames.Len_At (B, Pos)));
 end Core.Salvage_Frames;
