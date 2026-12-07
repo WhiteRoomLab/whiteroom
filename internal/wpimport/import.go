@@ -38,6 +38,11 @@ type Import struct {
 	entrySummaries map[string]*entrySummary
 	// attachments are the attachments of the WXR by the post ID of their parent, collected when a gallery first needs them.
 	attachments map[int64][]*wxr.Item
+	// pll is what the WXR says of Polylang, read when it is first needed (polylang).
+	pll *polylangModel
+	// unplanned are the items that PlanEntries did not plan because the language of Polylang that they are in has no usable
+	// language code in the settings, by the post ID, with the slug of that language.
+	unplanned map[int64]string
 }
 
 // entrySummary is an entry that Entries emitted, as siteplan sees it, with the post ID of its item.

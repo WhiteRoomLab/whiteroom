@@ -11,8 +11,10 @@
     "postsPage": 31,
     "logo": 50,
     "icon": 51,
-    "allowHtml": false
+    "allowHtml": false,
+    "prefixDefaultLanguage": false
   },
+  "languages": {},
   "urls": {
     "post": "/{yyyy}/{mm}/{dd}/{slug}/",
     "page": "/{path}/",

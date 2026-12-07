@@ -562,6 +562,7 @@ func TestImportWithoutREST(t *testing.T) {
 			Name: "見本サイト & ブログ", Tagline: "手で書いた見本のサイトです", URL: "https://example.com", Language: "ja",
 			PostsPerPage: 10, FrontPage: 30,
 		},
+		Languages: map[string]LanguageSettings{},
 		URLs: URLSettings{
 			Post: "/{yyyy}/{mm}/{dd}/{slug}/", Page: "/{path}/", Author: "/author/{slug}/",
 			Taxonomies: map[string]string{"category": "/category/{path}/", "genre": "/genre/{slug}/", "tag": "/tag/{slug}/"},

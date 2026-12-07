@@ -27,7 +27,11 @@ import (
 // and Site makes the site settings of it. An empty text and 0 stand for no value.
 type Settings struct {
 	Site SiteSettings `json:"site"`
-	URLs URLSettings  `json:"urls"`
+	// Languages gives the language code, and the name and the tagline of the site, of each language of Polylang (6.10.5): the
+	// keys are its slugs, as written in the WXR. It is empty for a site that did not have Polylang. The default language has no
+	// name and no tagline here: it has those of Site.
+	Languages map[string]LanguageSettings `json:"languages"`
+	URLs      URLSettings                 `json:"urls"`
 	// DefaultCategory is the slug, decoded, of the category that %category% takes for a post without one: "" if the
 	// permalink structure of the posts has no such tag.
 	DefaultCategory string `json:"defaultCategory"`
@@ -54,6 +58,14 @@ type Settings struct {
 	Menus map[string]MenuSettings `json:"menus"`
 }
 
+// LanguageSettings is a language of Polylang in the settings.
+type LanguageSettings struct {
+	// Code is the language code (6.4.5) that the language has in whiteroom.
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Tagline string `json:"tagline"`
+}
+
 // MenuSettings tells where a menu is shown.
 type MenuSettings struct {
 	// Locations are the names of the places that the theme of the site defines (5.4.2), such as "header". The menu is
@@ -73,7 +85,7 @@ type SiteSettings struct {
 	Name         string `json:"name"`
 	Tagline      string `json:"tagline"`
 	URL          string `json:"url"`
-	Language     string `json:"language"`
+	Language     string `json:"language"` // the default language of Polylang, for a site that had it
 	TimeZone     string `json:"timeZone"`
 	PostsPerPage int    `json:"postsPerPage"`
 	NoIndex      bool   `json:"noindex"`
@@ -84,6 +96,9 @@ type SiteSettings struct {
 	Icon      int64 `json:"icon"`
 	// AllowHTML is the site setting allowHtml (6.6.8): if it is false, custom HTML becomes a legacy block.
 	AllowHTML bool `json:"allowHtml"`
+	// PrefixDefaultLanguage is the site setting prefixDefaultLanguage (6.6.8): true if the old site had the language code in the
+	// URLs of its default language too.
+	PrefixDefaultLanguage bool `json:"prefixDefaultLanguage"`
 }
 
 // URLSettings are the URL rules of the schema file (6.6.8) by the names in whiteroom. An empty rule is the default one.
@@ -310,7 +325,9 @@ func (imp *Import) postSource(id int64) Source {
 // inline elements) are listed in Blocks, and the page templates that the pages use in PageTemplates, for the person who
 // imports to map them (6.10.5). The SEO plugin that most items have postmeta of is SEO.Plugin, and the custom fields that the
 // items of each post type have are in Fields, for the person to map to the fields of the schema file, and the menus in Menus, for the person to give the places that show them. defs is the schema file of
-// the developer, as UnmarshalSchema reads it, or nil. The URL rules in it are kept; the others are guessed. It is an error,
+// the developer, as UnmarshalSchema reads it, or nil. The URL rules in it are kept; the others are guessed. For a site that
+// had Polylang, Languages, site.language (the default language of Polylang, which the WXR does not say) and
+// site.prefixDefaultLanguage are guessed from its languages and the links, not from the language of the channel (6.10.5). It is an error,
 // and nothing is recorded, if the REST API is not that of the site of the WXR, or does not say whose it is.
 func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 	if imp.WXR == nil {
@@ -324,6 +341,7 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 	}
 	ch := &imp.WXR.Channel
 	s := &Settings{
+		Languages:     map[string]LanguageSettings{},
 		URLs:          URLSettings{Taxonomies: map[string]string{}, Types: map[string]TypeURLs{}},
 		PageTemplates: map[string]string{},
 		Fields:        map[string]map[string]string{},
@@ -337,7 +355,14 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 		imp.channelEntry(Review, settingsTarget("/name"), "the site has no title; enter site.name")
 	}
 	st.URL = imp.proposeURL()
-	st.Language = imp.proposeLanguage()
+	for _, n := range imp.polylang().notes {
+		imp.Report.Add(Entry{Kind: n.kind, Source: n.src, Message: n.msg})
+	}
+	if len(imp.polylang().langs) > 0 {
+		imp.proposeLanguages(s)
+	} else {
+		st.Language = imp.proposeLanguage()
+	}
 	st.TimeZone = imp.proposeTimeZone()
 	st.PostsPerPage = content.DefaultPostsPerPage
 	imp.channelEntry(Review, settingsTarget("/postsPerPage"),
@@ -970,20 +995,40 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 	}
 
 	st := &s.Site
+	ls := imp.languageSet(s, fail)
 	site := &content.Site{
-		URL:             st.URL,
-		TimeZone:        st.TimeZone,
-		Languages:       []string{st.Language},
-		DefaultLanguage: st.Language,
-		PostsPerPage:    st.PostsPerPage,
-		SEO:             content.SiteSEO{NoIndex: st.NoIndex},
-		AllowHTML:       st.AllowHTML,
+		URL:                   st.URL,
+		TimeZone:              st.TimeZone,
+		Languages:             ls.codes,
+		DefaultLanguage:       st.Language,
+		PrefixDefaultLanguage: st.PrefixDefaultLanguage,
+		PostsPerPage:          st.PostsPerPage,
+		SEO:                   content.SiteSEO{NoIndex: st.NoIndex},
+		AllowHTML:             st.AllowHTML,
 	}
-	if st.Name != "" {
-		site.Name = content.Localized{st.Language: st.Name}
+	// The default language has the name and the tagline of the site; the others have those of languages.
+	names, taglines := content.Localized{}, content.Localized{}
+	text := func(code, name, tagline string) {
+		if name != "" {
+			names[code] = name
+		}
+		if tagline != "" {
+			taglines[code] = tagline
+		}
 	}
-	if st.Tagline != "" {
-		site.Tagline = content.Localized{st.Language: st.Tagline}
+	if !ls.on || ls.defaultSlug != "" {
+		text(st.Language, st.Name, st.Tagline)
+	}
+	for _, slug := range slices.Sorted(maps.Keys(ls.bySlug)) {
+		if slug != ls.defaultSlug {
+			text(ls.bySlug[slug], s.Languages[slug].Name, s.Languages[slug].Tagline)
+		}
+	}
+	if len(names) > 0 {
+		site.Name = names
+	}
+	if len(taglines) > 0 {
+		site.Tagline = taglines
 	}
 	// found returns the ID of the entity of kind that the post n of WordPress became. If there is none, it records that
 	// n was not imported, as the thing that what names at pointer in the settings and in the settings document.
@@ -1001,11 +1046,32 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 		imp.entryAt(Skipped, imp.postSource(n), settingsTarget("/"+pointer), "the %s, %s %d, is not imported", what, noun, n)
 		return ""
 	}
-	if id := found(st.FrontPage, content.RefEntry, "frontPage", "front page", "page"); id != "" {
-		site.FrontPage = content.Localized{st.Language: id}
-	}
-	if id := found(st.PostsPage, content.RefEntry, "postsPage", "posts page", "page"); id != "" {
-		site.PostsPage = content.Localized{st.Language: id}
+	if ls.on {
+		var postsOwn string
+		site.FrontPage, _ = imp.pages(&ls, st.Language, st.FrontPage, "frontPage", "front page", found)
+		site.PostsPage, postsOwn = imp.pages(&ls, st.Language, st.PostsPage, "postsPage", "posts page", found)
+		// A posts page that the translation group of the named page gives needs a front page in its language, which the settings
+		// cannot give: it is left out. The one that the settings name is checked, so that the error is at the setting.
+		for _, code := range slices.Sorted(maps.Keys(site.PostsPage)) {
+			if code != postsOwn && site.FrontPage[code] == "" {
+				imp.entryAt(Skipped, imp.postSource(st.PostsPage), settingsTarget("/postsPage/"+pointerEscaper.Replace(code)),
+					"the posts page in the language %q is left out: the site has no front page in that language", code)
+				delete(site.PostsPage, code)
+			}
+		}
+		if len(site.FrontPage) == 0 {
+			site.FrontPage = nil
+		}
+		if len(site.PostsPage) == 0 {
+			site.PostsPage = nil
+		}
+	} else {
+		if id := found(st.FrontPage, content.RefEntry, "frontPage", "front page", "page"); id != "" {
+			site.FrontPage = content.Localized{st.Language: id}
+		}
+		if id := found(st.PostsPage, content.RefEntry, "postsPage", "posts page", "page"); id != "" {
+			site.PostsPage = content.Localized{st.Language: id}
+		}
 	}
 	site.Logo = found(st.Logo, content.RefMedia, "logo", "logo", "attachment")
 	site.Icon = found(st.Icon, content.RefMedia, "icon", "icon", "attachment")
@@ -1030,7 +1096,12 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 			invalid = content.Errors{{Msg: err.Error()}}
 		}
 		for _, e := range invalid {
-			errs = append(errs, &content.Error{Path: importPointer(e.Path, s), Msg: e.Msg})
+			path := importPointer(e.Path, s)
+			// The errors of the languages that Site has said are not said again.
+			if ls.failed && (path == "/site/language" || strings.HasPrefix(path, "/languages/")) {
+				continue
+			}
+			errs = append(errs, &content.Error{Path: path, Msg: e.Msg})
 		}
 	}
 	if len(errs) > 0 {
@@ -1248,7 +1319,15 @@ var pointerUnescaper = strings.NewReplacer("~1", "/", "~0", "~")
 func importPointer(p string, s *Settings) string {
 	key, rest, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
 	switch key {
-	case "name", "tagline", "url", "timeZone", "postsPerPage", "frontPage", "postsPage", "logo", "icon":
+	case "name", "tagline":
+		// The default language has the name and the tagline of the site, and the others those of their languages in the settings.
+		if lang := pointerUnescaper.Replace(rest); lang != "" && lang != s.Site.Language {
+			if slug := languageSlug(s, lang); slug != "" {
+				return "/languages/" + pointerEscaper.Replace(slug) + "/" + key
+			}
+		}
+		return "/site/" + key
+	case "url", "timeZone", "postsPerPage", "frontPage", "postsPage", "logo", "icon":
 		return "/site/" + key
 	case "languages", "defaultLanguage":
 		return "/site/language"
@@ -1272,6 +1351,17 @@ func importPointer(p string, s *Settings) string {
 		}
 	}
 	return p
+}
+
+// languageSlug returns the slug of the language of Polylang that has the code in the settings, or "" if none has it. Of
+// several, it is the first by the slug.
+func languageSlug(s *Settings, code string) string {
+	for _, slug := range slices.Sorted(maps.Keys(s.Languages)) {
+		if s.Languages[slug].Code == code {
+			return slug
+		}
+	}
+	return ""
 }
 
 // dedupe removes the errors that repeat the path and the message of an earlier one.

@@ -11,8 +11,10 @@
     "postsPage": 0,
     "logo": 0,
     "icon": 0,
-    "allowHtml": false
+    "allowHtml": false,
+    "prefixDefaultLanguage": false
   },
+  "languages": {},
   "urls": {
     "post": "/{category}/{slug}/",
     "page": "/{path}/",
