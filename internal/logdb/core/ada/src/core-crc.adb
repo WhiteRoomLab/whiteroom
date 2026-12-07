@@ -4,8 +4,8 @@ with Core.Crc.Hw;
 with Core.Crc.Tables; use Core.Crc.Tables;
 
 package body Core.Crc with SPARK_Mode is
-   --  The C side asks CPUID on each call (30 ns here, microseconds in a VM); software takes 8 us for 16 KiB: it pays.
-   Hw_Min : constant := 16384;
+   --  The C side asks CPUID on each call (0.05 us here, 0.7 us in a KVM guest); software takes 1.8 us for 4 KiB.
+   Hw_Min : constant := 4096;
 
    function Model (C : U32; B : Bytes) return U32
    is (not Fold (not C, B, B'Length));
