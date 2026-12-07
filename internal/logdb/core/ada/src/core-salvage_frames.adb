@@ -1,94 +1,4 @@
 package body Core.Salvage_Frames with SPARK_Mode is
-   procedure Read_Head_At (S : Bytes; Info : out Body_Info; F : out Failures.Failure)
-   with
-     Pre  => S'Last < Max_Len,
-     Post =>
-       (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
-       and then (F.Kind = Failures.Ok) = (Start_Ok (S) and then Head_Ok_At (S))
-       and then (if F.Kind = Failures.Ok then Info = Info_At (S) else Info = Null_Info);
-
-   procedure Read_Head_At (S : Bytes; Info : out Body_Info; F : out Failures.Failure) is
-      Base                   : Offset;
-      Typ                    : Byte;
-      Seq                    : U64;
-      V1, V2, V3, V4, V5, Cn : U64;
-      P1, P2, P3, P4, P5     : Offset;
-      Why                    : Failures.Reason;
-   begin
-      Info := Null_Info;
-      F := Failures.No_Failure;
-      if S'Length < Min_Body then
-         F := Failures.Corruption (Failures.Truncated_Body);
-         return;
-      end if;
-      Base := S'First;
-      Typ := S (Base);
-      Seq := Get64 (S, Base + 1);
-      case Typ is
-         when Typ_Commit   =>
-            Read_Uv (S, Base + Min_Body, Failures.Truncated_Op, Cn, P1, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Info := (Typ => Typ_Commit, Seq => Seq, Part => 0, Ends => Null_Counts, Op_Count => Cn, Ops_First => P1);
-
-         when Typ_Base     =>
-            Read_Uv (S, Base + Min_Body, Failures.Truncated_Body, V1, P1, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Read_Uv (S, P1, Failures.Truncated_Op, Cn, P2, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Info := (Typ => Typ_Base, Seq => Seq, Part => V1, Ends => Null_Counts, Op_Count => Cn, Ops_First => P2);
-
-         when Typ_Base_End =>
-            Read_Uv (S, Base + Min_Body, Failures.Truncated_Body, V1, P1, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Read_Uv (S, P1, Failures.Truncated_Body, V2, P2, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Read_Uv (S, P2, Failures.Truncated_Body, V3, P3, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Read_Uv (S, P3, Failures.Truncated_Body, V4, P4, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            Read_Uv (S, P4, Failures.Truncated_Body, V5, P5, Why);
-            if Why /= Failures.None then
-               F := Failures.Corruption (Why);
-               return;
-            end if;
-            if P5 /= S'Last + 1 then
-               F := Failures.Corruption (Failures.Trailing_Bytes);
-               return;
-            end if;
-            Info :=
-              (Typ       => Typ_Base_End,
-               Seq       => Seq,
-               Part      => 0,
-               Ends      => (Parts => V1, Keys => V2, Objects => V3, Events => V4, Next_Event => V5),
-               Op_Count  => 0,
-               Ops_First => S'Last + 1);
-
-         when others       =>
-            F := Failures.Corruption (Failures.Unknown_Record_Type, U64 (Typ));
-      end case;
-   end Read_Head_At;
-
    procedure Read_Record
      (S       : Bytes;
       Use_Ck  : Boolean;
@@ -107,7 +17,7 @@ package body Core.Salvage_Frames with SPARK_Mode is
       A1   : U64;
    begin
       Ev := Ev_Start (Last_Ev);
-      Read_Head_At (S, Info, F);
+      Read_Head (S, Info, F);
       if F.Kind /= Failures.Ok or else Info.Typ = Typ_Base_End then
          return;
       end if;

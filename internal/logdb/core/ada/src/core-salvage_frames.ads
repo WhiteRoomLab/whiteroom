@@ -5,78 +5,21 @@ with Core.Le;
 with Core.Pieces;
 with Core.Records;
 with Core.Salvage_Seq;
-with Core.Uvs;
 
 --  readFrame and accepts of the salvage scan (salvage.go) for the frame at a position of a segment buffer: the frame
 --  (Core.Frames), its body, whether the record can be the next one, and the events that it has.
 --
---  The decoder of Core.Records reads a buffer whose first byte is the body. Here the body is a slice of the segment
---  at a position, so the predicates and the decoders of the body below read the segment at a position, as the views
---  of Core.Bodies do, and say what they say of the very slice that they are called with.
+--  The body is a slice of the segment: Core.Records reads it at the index where the slice starts, and says what it says
+--  of the very slice that it is called with.
 package Core.Salvage_Frames with SPARK_Mode, Pure is
    use Core.Bodies;
    use Core.Le;
    use Core.Pieces;
    use Core.Records;
-   use Core.Uvs;
    use type Failures.Failure;
    use type Failures.Failure_Kind;
    use type Failures.I64;
    use type Failures.Reason;
-
-   ----------------------------------------------------------------------------------------------------------------
-   --  The body of a record in a slice of a segment, whose positions are those of the segment
-
-   --  A body that has its type and its sequence number.
-   function Start_Ok (S : Bytes) return Boolean
-   is (S'Last < Max_Len and then S'Length >= Min_Body);
-
-   --  Everything before the first op of a commit or a base, or the whole of a base-end.
-   function Head_Ok_At (S : Bytes) return Boolean
-   is (case S (S'First) is
-         when Typ_Commit   => Uv_Ok (S, S'First + Min_Body),
-         when Typ_Base     => Uv_Ok (S, S'First + Min_Body) and then Uv_Ok (S, Uv_Next (S, S'First + Min_Body)),
-         when Typ_Base_End =>
-           Be_Ok (S, S'First + Min_Body) and then Be_Next (S, S'First + Min_Body) = S'Last + 1,
-         when others       => False)
-   with Pre => Start_Ok (S);
-
-   function Info_At (S : Bytes) return Body_Info
-   is (case S (S'First) is
-         when Typ_Commit   =>
-           Body_Info'
-             (Typ       => Typ_Commit,
-              Seq       => Get64 (S, S'First + 1),
-              Part      => 0,
-              Ends      => Null_Counts,
-              Op_Count  => Uv_Val (S, S'First + Min_Body),
-              Ops_First => Uv_Next (S, S'First + Min_Body)),
-         when Typ_Base     =>
-           Body_Info'
-             (Typ       => Typ_Base,
-              Seq       => Get64 (S, S'First + 1),
-              Part      => Uv_Val (S, S'First + Min_Body),
-              Ends      => Null_Counts,
-              Op_Count  => Uv_Val (S, Uv_Next (S, S'First + Min_Body)),
-              Ops_First => Uv_Next (S, Uv_Next (S, S'First + Min_Body))),
-         when Typ_Base_End =>
-           Body_Info'
-             (Typ       => Typ_Base_End,
-              Seq       => Get64 (S, S'First + 1),
-              Part      => 0,
-              Ends      => Be_Of (S, S'First + Min_Body),
-              Op_Count  => 0,
-              Ops_First => S'Last + 1),
-         when others       => Null_Info)
-   with Pre => Start_Ok (S);
-
-   --  parseBody: the head, and, for a commit or a base, the ops that the count says, which end where the body ends.
-   function Body_Ok_At (S : Bytes) return Boolean
-   is (Start_Ok (S)
-       and then Head_Ok_At (S)
-       and then (S (S'First) = Typ_Base_End
-                 or else Walk (S, Info_At (S).Ops_First, Info_At (S).Op_Count) = S'Last + 1))
-   with Ghost;
 
    --  The events of a record that the checkpoint covers, which checkEvents checks: they follow Last, as applying them
    --  would check, but with gaps. Typ and Seq are those of the record.
@@ -170,10 +113,10 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
      Pre  => S'Last < Max_Len,
      Post =>
        (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
-       and then (F.Kind = Failures.Ok) = Body_Ok_At (S)
+       and then (F.Kind = Failures.Ok) = Body_Ok (S)
        and then (if F.Kind = Failures.Ok
                  then
-                   Info = Info_At (S)
+                   Info = Info_Of (S)
                    and then (if Checked (Use_Ck, Ck_Seq, Info.Seq)
                              then
                                (Ev.Why = Failures.None)
@@ -186,14 +129,14 @@ package Core.Salvage_Frames with SPARK_Mode, Pure is
    --  The frame at At_Pos is a record that the order Q takes as the next one (readFrame has no reason, and accepts
    --  none), the checkpoint, if it is used, having the events up to Last_Ev.
    function Rec_Accepts (S : Bytes; Q : Salvage_Seq.Seq_State; Use_Ck : Boolean; Ck_Seq, Last_Ev : U64) return Boolean
-   is (Body_Ok_At (S)
+   is (Body_Ok (S)
        and then Salvage_Seq.Follow
-                  (Q, Info_At (S).Typ, Info_At (S).Seq, Info_At (S).Part, Info_At (S).Ends.Parts).Why
+                  (Q, Info_Of (S).Typ, Info_Of (S).Seq, Info_Of (S).Part, Info_Of (S).Ends.Parts).Why
                 = Failures.None
-       and then (if Checked (Use_Ck, Ck_Seq, Info_At (S).Seq)
+       and then (if Checked (Use_Ck, Ck_Seq, Info_Of (S).Seq)
                  then
                    Events_Ok
-                     (S, Info_At (S).Ops_First, Info_At (S).Op_Count, Last_Ev, Info_At (S).Typ, Info_At (S).Seq)))
+                     (S, Info_Of (S).Ops_First, Info_Of (S).Op_Count, Last_Ev, Info_Of (S).Typ, Info_Of (S).Seq)))
    with Ghost, Pre => S'Last < Max_Len;
 
    function Accepts_At

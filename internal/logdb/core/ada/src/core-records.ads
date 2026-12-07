@@ -7,7 +7,8 @@ with Core.Uvs;
 
 --  A whole record body (parseBody): the type and the sequence number, then the ops of a commit, the part and the ops
 --  of a base, or the five counts that end a base. The ops are walked by a cursor, which the caller keeps in a record
---  of fixed size: no memory is needed for a body of any number of ops.
+--  of fixed size: no memory is needed for a body of any number of ops. The body can start at any index of its buffer
+--  (a slice of a segment): the positions are those of the buffer.
 package Core.Records with SPARK_Mode, Pure is
    use Core.Bodies;
    use Core.Le;
@@ -22,7 +23,7 @@ package Core.Records with SPARK_Mode, Pure is
 
    --  A body that has its type and its sequence number.
    function Has_Start (B : Bytes) return Boolean
-   is (B'First = 0 and then B'Last >= Min_Body - 1 and then B'Last < Max_Len);
+   is (B'Length >= Min_Body and then B'Last < Max_Len);
 
    ----------------------------------------------------------------------------------------------------------------
    --  The type and the sequence number (appendBodyStart): the byte, and 8 bytes of the number.
@@ -156,37 +157,38 @@ package Core.Records with SPARK_Mode, Pure is
    --  Everything before the first op of a commit (the count of the ops) or a base (the part, the count), or the
    --  whole of a base-end, whose bytes end with the counts.
    function Head_Ok (B : Bytes) return Boolean
-   is (case B (0) is
-         when Typ_Commit   => Uv_Ok (B, Min_Body),
-         when Typ_Base     => Uv_Ok (B, Min_Body) and then Uv_Ok (B, Uv_Next (B, Min_Body)),
-         when Typ_Base_End => Be_Ok (B, Min_Body) and then Be_Next (B, Min_Body) = B'Last + 1,
+   is (case B (B'First) is
+         when Typ_Commit   => Uv_Ok (B, B'First + Min_Body),
+         when Typ_Base     => Uv_Ok (B, B'First + Min_Body) and then Uv_Ok (B, Uv_Next (B, B'First + Min_Body)),
+         when Typ_Base_End =>
+           Be_Ok (B, B'First + Min_Body) and then Be_Next (B, B'First + Min_Body) = B'Last + 1,
          when others       => False)
    with Pre => Has_Start (B);
 
    function Info_Of (B : Bytes) return Body_Info
-   is (case B (0) is
+   is (case B (B'First) is
          when Typ_Commit   =>
            Body_Info'
              (Typ       => Typ_Commit,
-              Seq       => Get64 (B, 1),
+              Seq       => Get64 (B, B'First + 1),
               Part      => 0,
               Ends      => Null_Counts,
-              Op_Count  => Uv_Val (B, Min_Body),
-              Ops_First => Uv_Next (B, Min_Body)),
+              Op_Count  => Uv_Val (B, B'First + Min_Body),
+              Ops_First => Uv_Next (B, B'First + Min_Body)),
          when Typ_Base     =>
            Body_Info'
              (Typ       => Typ_Base,
-              Seq       => Get64 (B, 1),
-              Part      => Uv_Val (B, Min_Body),
+              Seq       => Get64 (B, B'First + 1),
+              Part      => Uv_Val (B, B'First + Min_Body),
               Ends      => Null_Counts,
-              Op_Count  => Uv_Val (B, Uv_Next (B, Min_Body)),
-              Ops_First => Uv_Next (B, Uv_Next (B, Min_Body))),
+              Op_Count  => Uv_Val (B, Uv_Next (B, B'First + Min_Body)),
+              Ops_First => Uv_Next (B, Uv_Next (B, B'First + Min_Body))),
          when Typ_Base_End =>
            Body_Info'
              (Typ       => Typ_Base_End,
-              Seq       => Get64 (B, 1),
+              Seq       => Get64 (B, B'First + 1),
               Part      => 0,
-              Ends      => Be_Of (B, Min_Body),
+              Ends      => Be_Of (B, B'First + Min_Body),
               Op_Count  => 0,
               Ops_First => B'Last + 1),
          when others       => Null_Info)
@@ -207,15 +209,15 @@ package Core.Records with SPARK_Mode, Pure is
    function Body_Ok (B : Bytes) return Boolean
    is (Has_Start (B)
        and then Head_Ok (B)
-       and then (B (0) = Typ_Base_End
+       and then (B (B'First) = Typ_Base_End
                  or else Walk (B, Info_Of (B).Ops_First, Info_Of (B).Op_Count) = B'Last + 1))
-   with Ghost, Pre => B'First = 0 and then B'Last < Max_Len;
+   with Ghost, Pre => B'Last < Max_Len;
 
    --  parseBody up to its ops, which a cursor reads: a commit or a base is checked as far as the count of its ops,
    --  and a base-end whole.
    procedure Read_Head (B : Bytes; Info : out Body_Info; F : out Failures.Failure)
    with
-     Pre  => B'First = 0 and then B'Last < Max_Len,
+     Pre  => B'Last < Max_Len,
      Post =>
        (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
        and then (F.Kind = Failures.Ok) = (Has_Start (B) and then Head_Ok (B))
@@ -224,7 +226,7 @@ package Core.Records with SPARK_Mode, Pure is
    --  parseBody: the whole body, ops and all.
    procedure Parse_Body (B : Bytes; Info : out Body_Info; F : out Failures.Failure)
    with
-     Pre  => B'First = 0 and then B'Last < Max_Len,
+     Pre  => B'Last < Max_Len,
      Post =>
        (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
        and then (F.Kind = Failures.Ok) = Body_Ok (B)
