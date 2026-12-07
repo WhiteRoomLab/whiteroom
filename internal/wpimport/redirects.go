@@ -160,6 +160,9 @@ type redirectSources struct {
 	in   *permInference
 
 	published []publishedEntry
+	// authors are the authors that were imported, found by the first call of users.
+	authors     []importedAuthor
+	authorsMade bool
 	// categories are the categories of the WXR that were imported, by their IDs.
 	categories map[string]*wxr.Term
 }
@@ -206,6 +209,10 @@ func (rc *redirectSources) itemSource(it *wxr.Item) Source {
 
 // users returns the authors that were imported, with the user of the REST API that each is, if the users were given.
 func (rc *redirectSources) users() []importedAuthor {
+	if rc.authorsMade {
+		return rc.authors
+	}
+	rc.authorsMade = true
 	imp := rc.imp
 	cands := imp.authorCandidates()
 	imp.matchUsers(cands)
@@ -219,6 +226,7 @@ func (rc *redirectSources) users() []importedAuthor {
 			out = append(out, importedAuthor{item: c, id: id})
 		}
 	}
+	rc.authors = out
 	return out
 }
 
@@ -372,7 +380,9 @@ func (rc *redirectSources) structure(typ string) (tokens template, reason string
 
 // oldSlugs returns the old addresses that the old slugs and the old dates of the published entries make: the entry has the
 // slug and the date that it has now, and the old ones, and each pair of them makes the path of the structure, except the pair
-// that it has now. An entry of a type whose structure cannot make them is counted in a record of its type.
+// that it has now. They are in the order that WordPress tries them in: the old slugs with the current date, the current slug
+// with the old dates, and the old slugs with the old dates. An entry of a type whose structure cannot make them is counted in
+// a record of its type.
 func (rc *redirectSources) oldSlugs() []oldURL {
 	var out []oldURL
 	var skipped []*oldSkip
@@ -408,6 +418,16 @@ func (rc *redirectSources) oldSlugs() []oldURL {
 	}
 	return out
 }
+
+func oldAddresses(n int) string {
+	if n == 1 {
+		return "1 old address"
+	}
+	return fmt.Sprintf("%d old addresses", n)
+}
+
+// maxOldURLs is the number of old addresses that are made from the old slugs and the old dates of one entry.
+const maxOldURLs = 100
 
 // entryOldURLs returns the old addresses of the entry p whose structure is tokens, from its old slugs and dates.
 func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs, dates []oldValue) []oldURL {
@@ -470,32 +490,65 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 	if hasCategory {
 		category = rc.category(p, tokens, base)
 	}
+	// WordPress finds a post by an old slug with the current date, by the current slug with an old date, and else by any
+	// old slug with any old date, in this order. Only the first maxOldURLs pairs are tried, so that an entry with many
+	// old values cannot make a quadratic number of them.
+	oldSlugs, oldDates := slugChoices[1:], dateChoices[1:]
+	total := len(oldSlugs) + len(oldDates) + len(oldSlugs)*len(oldDates)
 	var out []oldURL
-	for _, sc := range slugChoices {
-		for _, dc := range dateChoices {
-			if sc.meta == nil && dc.meta == nil {
-				continue
-			}
-			c := *base
-			c.vals[tagSlug] = sc.slug
-			s := &c
-			if dc.meta != nil {
-				s, _ = c.withDate(dc.date)
-			}
-			m, what := sc.meta, fmt.Sprintf("the old slug %q", sc.slug)
-			switch {
-			case sc.meta != nil && dc.meta != nil:
-				what += fmt.Sprintf(" and the old date %q", dc.date)
-			case sc.meta == nil:
-				m, what = dc.meta, fmt.Sprintf("the old date %q", dc.date)
-			}
-			path, ok := tokens.fill(s, category)
-			if !ok {
-				skip(*m, "%s is not used: the old address cannot be made, because the item has no value for the structure of its permalinks", what)
-				continue
-			}
-			out = append(out, oldURL{from: path, to: p.id, src: MetaSource(itemSrc, *m), origin: fmt.Sprintf("%s of item %d", what, it.ID)})
+	cannot := 0
+	var cannotMeta *wxr.Meta
+	tried := 0
+	try := func(sc, dc choice) bool {
+		if tried == maxOldURLs {
+			return false
 		}
+		tried++
+		c := *base
+		c.vals[tagSlug] = sc.slug
+		s := &c
+		if dc.meta != nil {
+			s, _ = c.withDate(dc.date)
+		}
+		m, what := sc.meta, fmt.Sprintf("the old slug %q", sc.slug)
+		switch {
+		case sc.meta != nil && dc.meta != nil:
+			what += fmt.Sprintf(" and the old date %q", dc.date)
+		case sc.meta == nil:
+			m, what = dc.meta, fmt.Sprintf("the old date %q", dc.date)
+		}
+		path, ok := tokens.fill(s, category)
+		if !ok {
+			cannot++
+			if cannotMeta == nil {
+				cannotMeta = m
+			}
+			return true
+		}
+		out = append(out, oldURL{from: path, to: p.id, src: MetaSource(itemSrc, *m), origin: fmt.Sprintf("%s of item %d", what, it.ID)})
+		return true
+	}
+	cur0, curDate := slugChoices[0], dateChoices[0]
+	for _, sc := range oldSlugs {
+		try(sc, curDate)
+	}
+	for _, dc := range oldDates {
+		try(cur0, dc)
+	}
+	for _, sc := range oldSlugs {
+		for _, dc := range oldDates {
+			if !try(sc, dc) {
+				break
+			}
+		}
+	}
+	first := slices.Concat(slugs, dates)
+	if cannot > 0 {
+		skip(*cannotMeta, "%s of the old slugs and dates are not used: the old addresses cannot be made, because the item has no value for the structure of its permalinks",
+			oldAddresses(cannot))
+	}
+	if left := total - tried; left > 0 && len(first) > 0 {
+		skip(first[0].meta, "%s of the old slugs and dates are not used: only the first %d are made for an item", oldAddresses(left), maxOldURLs)
 	}
 	return out
 }
@@ -538,6 +591,7 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 	type found struct {
 		oldURL
 		canon string
+		id    string
 	}
 	recorded := make(map[Entry]bool)
 	record := func(src Source, format string, args ...any) {
@@ -550,7 +604,8 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 	groups := make(map[string][]found)
 	for _, c := range cands {
 		canon := content.CanonicalFrom(c.from)
-		r := content.Redirect{ID: imp.IDs.NewID(content.RefRedirect, "redirect\x00"+canon), From: canon, To: c.to, Status: redirectStatus}
+		id := imp.IDs.NewID(content.RefRedirect, "redirect\x00"+canon)
+		r := content.Redirect{ID: id, From: canon, To: c.to, Status: redirectStatus}
 		r.Normalize()
 		if err := r.Validate(site, imp.Ref); err != nil {
 			record(c.src, "the old address %s is not imported as a redirect: %s", strconv.Quote(canon), errorText(err))
@@ -564,7 +619,7 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 			record(c.src, "the old address %s is not imported as a redirect: the new site has %s at the same path", strconv.Quote(canon), o.Src.What)
 			continue
 		}
-		groups[key] = append(groups[key], found{c, canon})
+		groups[key] = append(groups[key], found{c, canon, id})
 	}
 
 	var out []content.Redirect
@@ -575,30 +630,50 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 			targets[f.to] = true
 		}
 		if len(targets) > 1 {
+			// The others of an address are the origins of the addresses of the other targets, which are the same for
+			// the addresses of one target.
+			byOrigin := make(map[string]string)
 			for _, f := range g {
-				var others []string
-				for _, o := range g {
-					if o.to != f.to && !slices.Contains(others, o.origin) {
-						others = append(others, o.origin)
-					}
+				if to, seen := byOrigin[f.origin]; seen && to != f.to {
+					byOrigin[f.origin] = ""
+				} else if !seen {
+					byOrigin[f.origin] = f.to
 				}
-				slices.Sort(others)
+			}
+			origins := slices.Sorted(maps.Keys(byOrigin))
+			own := make(map[string]int)
+			for _, to := range byOrigin {
+				own[to]++
+			}
+			others := make(map[string]string)
+			for _, f := range g {
+				text, ok := others[f.to]
+				if !ok {
+					var shown []string
+					for _, o := range origins {
+						if len(shown) == maxLostShown {
+							break
+						}
+						if byOrigin[o] != f.to {
+							shown = append(shown, o)
+						}
+					}
+					text = shownList(shown)
+					if n := len(origins) - own[f.to] - len(shown); n > 0 {
+						text += fmt.Sprintf(", and %d more", n)
+					}
+					others[f.to] = text
+				}
 				record(f.src, "the old address %s is not imported as a redirect: it is also %s, and a redirect has one target",
-					strconv.Quote(f.canon), strings.Join(others, "; "))
+					strconv.Quote(f.canon), text)
 			}
 			continue
 		}
 		from := slices.MinFunc(g, func(a, b found) int { return strings.Compare(a.canon, b.canon) })
-		r := content.Redirect{ID: imp.IDs.NewID(content.RefRedirect, "redirect\x00"+from.canon), From: from.canon, To: from.to, Status: redirectStatus}
+		r := content.Redirect{ID: from.id, From: from.canon, To: from.to, Status: redirectStatus}
 		imp.AddRef(content.RefRedirect, r.ID, content.Ref{})
 		out = append(out, r)
 	}
 	slices.SortFunc(out, func(a, b content.Redirect) int { return strings.Compare(a.From, b.From) })
 	return out
-}
-
-// noAt writes the @ in a record as %40: an address may have one, as a file name does, but a record must not have an @ that
-// can be taken for an email address (6.10.1).
-func noAt(s string) string {
-	return strings.ReplaceAll(s, "@", "%40")
 }

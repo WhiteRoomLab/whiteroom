@@ -88,10 +88,8 @@ func sampleProblems(t *testing.T, s *siteplan.Site) (problems []string, resolved
 }
 
 // checkSampleRedirects checks the menus, the forms and the redirects of a sample against the rest of its documents: none of
-// them has a problem of the checks that the build runs, and no redirect is in a loop. Another problem is one that the sample
-// has without them, the documents that the other conversions made, which is expected: it is in known, with the same words as
-// the problem, and no problem is left out of it.
-func checkSampleRedirects(t *testing.T, loaded *content.Site, golden map[string]string, known []string) []siteplan.Redirect {
+// them has a problem of the checks that the build runs, and no redirect is in a loop. No other document has one either.
+func checkSampleRedirects(t *testing.T, loaded *content.Site, golden map[string]string) []siteplan.Redirect {
 	t.Helper()
 	site := sampleSite(t, loaded, golden)
 	// The check is of the documents that the import wrote, all of them.
@@ -130,17 +128,8 @@ func checkSampleRedirects(t *testing.T, loaded *content.Site, golden map[string]
 	if len(warnings) > 0 {
 		t.Errorf("the redirects have warnings: %q", warnings)
 	}
-	var others []string
 	for _, p := range problems {
-		switch {
-		case strings.HasPrefix(p, "menus/"), strings.HasPrefix(p, "forms/"), strings.HasPrefix(p, "redirects/"), strings.Contains(p, "redirect loop"):
-			t.Errorf("a menu, a form or a redirect has a problem: %s", p)
-		default:
-			others = append(others, p)
-		}
-	}
-	if !slices.Equal(others, slices.Sorted(slices.Values(known))) {
-		t.Errorf("the other problems of the documents are\n%s\nwant\n%s", strings.Join(others, "\n"), strings.Join(slices.Sorted(slices.Values(known)), "\n"))
+		t.Errorf("the documents have a problem: %s", p)
 	}
 	return resolved
 }
@@ -178,11 +167,6 @@ func wantServed(t *testing.T, redirects []content.Redirect, resolved []siteplan.
 	}
 	t.Errorf("the redirect for %s is not among the redirects that the build resolves", target)
 }
-
-// sampleKnownProblems are the problems that the checks of the build find on the documents of the samples, apart from those
-// of menus, forms and redirects, which are never expected: none. A problem that the samples have without those documents
-// is pinned here, with the words of the problem, as the output paths that overlap across types are (6.12の276).
-var sampleKnownProblems []string
 
 // redirectOpts are what a test of Redirects changes in the import of a wpSite.
 type redirectOpts struct {
@@ -549,6 +533,167 @@ func TestRedirectsOldSlugsAndDates(t *testing.T) {
 		`skipped 12 [_wp_old_slug]: the old slug "a#b" is not used: it cannot be in a path`,
 	}
 	sameSet(t, "the records", r.lines, want)
+}
+
+func TestRedirectsOldOrderAndLimit(t *testing.T) {
+	w := baseSite()
+	w.structure = "/%year%/%monthnum%/%day%/%postname%/"
+	const n = 15
+	date := func(i int) string {
+		return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format("2006-01-02")
+	}
+	var kv []string
+	for i := range n {
+		kv = append(kv, "_wp_old_slug", "s"+strconv.Itoa(i), "_wp_old_date", date(i))
+	}
+	r := runRedirectSite(t, w, redirectOpts{edit: func(e *wxr.Export) { oldMeta(e, 11, kv...) }})
+	rp := r.imp.planOutputs(r.site, RedirectOptions{})
+	pl, err := r.imp.oldPermalinks(permDefs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &redirectSources{imp: r.imp, site: r.site, rp: rp, pl: pl, in: newPermInference(r.imp, permDefs())}
+	rc.collect()
+	cands := rc.oldSlugs()
+	if len(cands) != maxOldURLs {
+		t.Fatalf("%d old addresses of the post 11, want %d", len(cands), maxOldURLs)
+	}
+	// An old slug with the current date, then the current slug with an old date, then an old slug with an old date.
+	for i, c := range cands[:n] {
+		if want := "/2026/10/26/s" + strconv.Itoa(i) + "/"; c.from != want {
+			t.Errorf("address %d is %q, want %q", i, c.from, want)
+		}
+	}
+	for i, c := range cands[n : 2*n] {
+		d := strings.ReplaceAll(date(i), "-", "/")
+		if want := "/" + d + "/hello-world/"; c.from != want {
+			t.Errorf("address %d is %q, want %q", n+i, c.from, want)
+		}
+	}
+	if want := "/2000/01/01/s0/"; cands[2*n].from != want {
+		t.Errorf("address %d is %q, want %q", 2*n, cands[2*n].from, want)
+	}
+	var lines []string
+	for _, l := range r.lines {
+		if strings.HasPrefix(l, "skipped 11 [_wp_old_slug]") {
+			lines = append(lines, strings.TrimPrefix(l, "skipped 11 [_wp_old_slug]: "))
+		}
+	}
+	total := n + n + n*n
+	sameSet(t, "the records", lines, []string{
+		fmt.Sprintf("%d old addresses of the old slugs and dates are not used: only the first %d are made for an item", total-maxOldURLs, maxOldURLs),
+	})
+}
+
+func TestRedirectsOldManyValues(t *testing.T) {
+	w := baseSite()
+	w.structure = "/%year%/%monthnum%/%day%/%postname%/"
+	const n = 400
+	start := time.Now()
+	r := runRedirectSite(t, w, redirectOpts{edit: func(e *wxr.Export) {
+		var kv []string
+		for i := range n {
+			kv = append(kv, "_wp_old_slug", "s"+strconv.Itoa(i), "_wp_old_date", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format("2006-01-02"))
+		}
+		oldMeta(e, 11, kv...)
+	}})
+	d := time.Since(start)
+	t.Logf("%d old slugs and %d old dates: %d redirects, %v", n, n, len(r.redirects), d)
+	if got := plain(r.toEntry(t, 11)); len(got) != maxOldURLs {
+		t.Errorf("%d old addresses of the post 11, want %d", len(got), maxOldURLs)
+	}
+	if d > 5*time.Second {
+		t.Errorf("the import took %v", d)
+	}
+}
+
+func TestRedirectsOldCannotBeMade(t *testing.T) {
+	w := baseSite()
+	w.structure = "/%author%/%postname%/"
+	r := runRedirectSite(t, w, redirectOpts{edit: func(e *wxr.Export) {
+		oldMeta(e, 11, "_wp_old_slug", "a", "_wp_old_slug", "b", "_wp_old_slug", "c")
+		for i := range e.Items {
+			if e.Items[i].ID == 11 {
+				e.Items[i].Creator = ""
+			}
+		}
+	}})
+	if got := plain(r.toEntry(t, 11)); len(got) != 0 {
+		t.Errorf("the post 11 has the old addresses %q, want none", got)
+	}
+	var lines []string
+	for _, l := range r.lines {
+		if strings.HasPrefix(l, "skipped 11 [_wp_old_slug]") {
+			lines = append(lines, l)
+		}
+	}
+	want := []string{"skipped 11 [_wp_old_slug]: 3 old addresses of the old slugs and dates are not used: the old addresses cannot be made, " +
+		"because the item has no value for the structure of its permalinks"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("the records are %q, want one: %q", lines, want)
+	}
+}
+
+func TestRedirectsSettleSharedAddress(t *testing.T) {
+	w := baseSite()
+	w.structure = "/%year%/%monthnum%/%postname%/"
+	r := runRedirectSite(t, w, redirectOpts{})
+	imp := r.imp
+	rp := imp.planOutputs(r.site, RedirectOptions{})
+	newTargets := func(prefix string, base, n int) []oldURL {
+		var cands []oldURL
+		for i := range n {
+			id := imp.IDs.NewID(content.RefEntry, prefix+strconv.Itoa(i))
+			imp.AddRef(content.RefEntry, id, content.Ref{Type: "post", Language: "ja"})
+			src := Source{File: "site.xml", Record: recordItem, ID: int64(base + i), Type: "post"}
+			cands = append(cands, oldURL{from: "/shared/", to: id, src: src, origin: fmt.Sprintf("origin %03d", i)})
+		}
+		return cands
+	}
+	for _, n := range []int{2, 3, 14, 2000} {
+		base := n * 10000
+		cands := newTargets("t"+strconv.Itoa(n)+"-", base, n)
+		start := time.Now()
+		got := imp.settleRedirects(r.site, rp, cands)
+		d := time.Since(start)
+		t.Logf("%d targets: %v", n, d)
+		if len(got) != 0 || d > 5*time.Second {
+			t.Errorf("%d targets: %d redirects in %v, want none and quickly", n, len(got), d)
+		}
+		var entries []Entry
+		for _, e := range imp.Report.Entries() {
+			if e.Source.ID >= int64(base) && e.Source.ID < int64(base+n) {
+				entries = append(entries, e)
+			}
+		}
+		if len(entries) != n {
+			t.Errorf("%d targets: %d records, want one for each", n, len(entries))
+			continue
+		}
+		size := 0
+		for _, e := range entries {
+			size += len(e.Message)
+		}
+		if size > n*400 {
+			t.Errorf("%d targets: the records have %d bytes, want at most 400 for each", n, size)
+		}
+		msg := ""
+		for _, e := range entries {
+			if e.Source.ID == int64(base) {
+				msg = e.Message
+			}
+		}
+		switch n {
+		case 2:
+			if want := `the old address "/shared/" is not imported as a redirect: it is also origin 001, and a redirect has one target`; msg != want {
+				t.Errorf("record = %q, want %q", msg, want)
+			}
+		case 14:
+			if !strings.Contains(msg, "origin 010, and 3 more, and a redirect") || !strings.Contains(msg, "origin 001, origin 002") {
+				t.Errorf("record = %q, want ten of the others and 3 more", msg)
+			}
+		}
+	}
 }
 
 func TestRedirectsStructures(t *testing.T) {

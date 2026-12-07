@@ -31,7 +31,10 @@ type madeForm struct {
 // Call it once, after PlanEntries, Site, Terms and Authors and before Media and Entries, because Body looks the forms up
 // and a consent can link to an entry. Entries takes the link out of a consent if it does not import the entry (it can
 // still leave out an entry that PlanEntries planned), so write the forms after Entries: the slice that Forms returns
-// is the one that Entries changes. The error is for what should not happen, such as a serialized value that cannot be read.
+// is the one that Entries changes. Entries takes the policy that it leaves out from the maps of the fields in place, and
+// those maps are shared by the copies of a form, so a caller that copies the forms still gets what Entries changes. A form
+// that does not pass validation is not made, and recorded. The error is for what should not happen, such as a default
+// language that is not a language code, or two items that get the same ID.
 func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error) {
 	if site == nil {
 		return nil, errors.New("the settings of the site are needed to make forms")
@@ -111,37 +114,35 @@ type formConv struct {
 func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 	src := c.src
 	if key != "" {
-		if m, ok := c.meta(key); ok {
+		if m, ok := findMeta(c.it, key); ok {
 			src = MetaSource(src, m)
 		}
 	}
-	e := Entry{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...)}
+	e := Entry{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
 	if pointer != "" {
 		e.Target = documentTarget(content.RefForm, c.id, pointer)
 	}
 	c.notes = append(c.notes, e)
 }
 
-func (c *formConv) meta(key string) (wxr.Meta, bool) {
-	for _, m := range c.it.Meta {
-		if m.Key == key {
-			return m, true
-		}
-	}
-	return wxr.Meta{}, false
-}
-
-// array reads the postmeta key as a PHP array, or reports that there is none.
-func (c *formConv) array(key string) (phpserialize.Value, bool, error) {
-	m, ok := c.meta(key)
-	if !ok {
-		return phpserialize.Value{}, false, nil
+// array reads the postmeta key as a PHP array. ok is false if there is none, and also if the value cannot be read, which it
+// records, with what the form has instead.
+func (c *formConv) array(key, instead string) (v phpserialize.Value, ok, unreadable bool) {
+	m, found := findMeta(c.it, key)
+	if !found {
+		return phpserialize.Value{}, false, false
 	}
 	v, err := Unserialize(c.imp.Report, c.src, m)
 	if err != nil {
-		return phpserialize.Value{}, false, err
+		msg := err.Error()
+		var ce *content.Error
+		if errors.As(err, &ce) {
+			msg = ce.Msg
+		}
+		c.note(Skipped, key, "", "%s; %s", msg, instead)
+		return phpserialize.Value{}, false, true
 	}
-	return v, v.Kind == phpserialize.Array, nil
+	return v, v.Kind == phpserialize.Array, false
 }
 
 // phpField returns the string at key of the array v, or "".
@@ -187,10 +188,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 	}
 
 	template, _ := it.Meta.Get("_form")
-	fields, submit, lost, err := c.fields(template)
-	if err != nil {
-		return content.Form{}, false, err
-	}
+	fields, submit, lost := c.fields(template)
 	if len(fields) == 0 {
 		c.noteLost("_form", lost)
 		for _, e := range c.notes {
@@ -206,17 +204,12 @@ func (c *formConv) convert() (content.Form, bool, error) {
 
 	form := content.Form{ID: c.id, Title: title, Fields: fields}
 	form.SubmitLabel = content.Localized{c.lang: submit}
-	message, err := c.message()
-	if err != nil {
-		return content.Form{}, false, err
-	}
-	form.Message = content.Localized{c.lang: message}
-	if form.Notify, err = c.notify(); err != nil {
-		return content.Form{}, false, err
-	}
+	form.Message = content.Localized{c.lang: c.message()}
+	form.Notify = c.notify()
 	form.Normalize()
 	if err := form.Validate(c.site, imp.Ref); err != nil {
-		return content.Form{}, false, fmt.Errorf("the form of item %d does not pass validation: %s", it.ID, errorText(err))
+		imp.Report.Add(Entry{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
+		return content.Form{}, false, nil
 	}
 	if _, err := imp.IDs.Assign(PostObject(it), content.RefForm); err != nil {
 		return content.Form{}, false, err
@@ -236,6 +229,9 @@ func (c *formConv) noteLost(key string, lost []string) {
 	c.note(Skipped, key, "", "the tags and options of the template are not imported: %s; whiteroom has no such settings", shownList(lost))
 }
 
+// maxFormErrorText is the length of the reason that the report gives when a form does not pass validation.
+const maxFormErrorText = 300
+
 // shownList lists the items, the first maxLostShown, and the number of the others.
 func shownList(items []string) string {
 	shown := items[:min(len(items), maxLostShown)]
@@ -246,11 +242,6 @@ func shownList(items []string) string {
 	return s
 }
 
-// noAddress takes the "@" out of s, a text of the WXR that the report quotes, so that no email address gets into it.
-func noAddress(s string) string {
-	return strings.ReplaceAll(s, "@", "(at)")
-}
-
 var fieldTypes = map[string]content.FormFieldType{
 	"text": content.FormText, "email": content.FormEmail, "tel": content.FormTel, "textarea": content.FormTextarea,
 	"select": content.FormSelect, "radio": content.FormRadio, "checkbox": content.FormCheckbox, "acceptance": content.FormConsent,
@@ -258,7 +249,7 @@ var fieldTypes = map[string]content.FormFieldType{
 
 // fields makes the fields of the tags of the template, and finds the text of the submit button (the default one if the
 // template has none). lost lists the tags and options that are not imported.
-func (c *formConv) fields(template string) (fields []content.FormField, submit string, lost []string, err error) {
+func (c *formConv) fields(template string) (fields []content.FormField, submit string, lost []string) {
 	tags, more := parseFormTags(template)
 	if more {
 		c.note(Skipped, "_form", "", "the template has more than %d tags; the others are not imported", maxFormTags)
@@ -273,7 +264,7 @@ func (c *formConv) fields(template string) (fields []content.FormField, submit s
 		kind := strings.ToLower(tag.Type)
 		if kind == "submit" {
 			if haveSubmit {
-				lost = append(lost, noAddress("submit (more than one)"))
+				lost = append(lost, "submit (more than one)")
 				continue
 			}
 			haveSubmit = true
@@ -293,7 +284,7 @@ func (c *formConv) fields(template string) (fields []content.FormField, submit s
 			continue
 		}
 		if len(fields) >= content.MaxFormFields {
-			lost = append(lost, noAddress(fmt.Sprintf("%s (more than %d fields)", tag.Type, content.MaxFormFields)))
+			lost = append(lost, fmt.Sprintf("%s (more than %d fields)", tag.Type, content.MaxFormFields))
 			continue
 		}
 		fc := formFieldConv{c: c, tag: tag, typ: typ, label: labels[i], used: used}
@@ -315,7 +306,7 @@ func (c *formConv) fields(template string) (fields []content.FormField, submit s
 		submit, _ = defaultFormTexts(c.lang)
 		c.note(Review, "", "/submitLabel", "the template has no submit button with a text; %q, whiteroom's own word, is the text here", submit)
 	}
-	return fields, submit, lost, nil
+	return fields, submit, lost
 }
 
 // defaultFormTexts returns the text of the submit button and the message after sending that whiteroom uses where Contact Form 7
@@ -337,20 +328,22 @@ func lostTag(tag formTag, keys []string) string {
 	if keys = optionKeys(keys); len(keys) > 0 {
 		s += " (" + strings.Join(keys, ", ") + ")"
 	}
-	return noAddress(s)
+	return s
 }
 
 // optionKeys returns the names of the options, which are what is before the ":" of an option such as autocomplete:name,
 // each once.
 func optionKeys(options []string) []string {
 	var keys []string
+	seen := make(map[string]bool)
 	for _, o := range options {
 		if o == "" {
 			continue
 		}
 		key, _, _ := strings.Cut(o, ":")
 		key = clip(key, 40)
-		if !slices.Contains(keys, key) {
+		if !seen[key] {
+			seen[key] = true
 			keys = append(keys, key)
 		}
 	}
@@ -568,9 +561,6 @@ func (f *formFieldConv) consent() (text, policy string) {
 		lost = slices.DeleteFunc(lost, func(s string) bool { return s == "a link to "+strconv.Quote(href) })
 	}
 	if len(lost) > 0 {
-		for i, s := range lost {
-			lost[i] = noAddress(s)
-		}
 		f.note(Changed, "/label", "%s", lostMessage(lost))
 	}
 	text, _ = oneLine(text)
@@ -744,14 +734,14 @@ func formLabels(template string, tags []formTag) ([]string, error) {
 }
 
 // message makes the text that is shown after sending, from mail_sent_ok of the messages without the HTML tags.
-func (c *formConv) message() (string, error) {
-	v, ok, err := c.array("_messages")
-	if err != nil {
-		return "", err
+func (c *formConv) message() string {
+	v, ok, unreadable := c.array("_messages", fmt.Sprintf("whiteroom's own words, %q, are the message after sending here", defaultMessage(c.lang)))
+	if unreadable {
+		return defaultMessage(c.lang)
 	}
 	if !ok {
 		c.note(Review, "", "/message", "the form has no message for after sending; whiteroom's own words, %q, are the message here", defaultMessage(c.lang))
-		return defaultMessage(c.lang), nil
+		return defaultMessage(c.lang)
 	}
 	others := 0
 	for _, e := range v.Array {
@@ -774,9 +764,9 @@ func (c *formConv) message() (string, error) {
 	text = normal.Message[c.lang]
 	if text == "" || len(text) > content.MaxTextBytes {
 		c.note(Review, "_messages", "/message", "the message after sending, mail_sent_ok, cannot be used; whiteroom's own words, %q, are the message here", defaultMessage(c.lang))
-		return defaultMessage(c.lang), nil
+		return defaultMessage(c.lang)
 	}
-	return text, nil
+	return text
 }
 
 func defaultMessage(language string) string {
@@ -881,15 +871,9 @@ func mailSkipped(values map[string]string) string {
 
 // notify makes the addresses to notify from the recipient of the mail, and records the rest of the mail and the additional
 // settings, which are not imported.
-func (c *formConv) notify() ([]string, error) {
-	mail, hasMail, err := c.array("_mail")
-	if err != nil {
-		return nil, err
-	}
-	mail2, hasMail2, err := c.array("_mail_2")
-	if err != nil {
-		return nil, err
-	}
+func (c *formConv) notify() []string {
+	mail, hasMail, _ := c.array("_mail", "the form has no addresses to notify here")
+	mail2, hasMail2, _ := c.array("_mail_2", "the second mail is not imported")
 	settings, _ := c.it.Meta.Get("_additional_settings")
 	names, values := additionalSettings(settings)
 	if hasMail2 {
@@ -907,7 +891,7 @@ func (c *formConv) notify() ([]string, error) {
 		c.note(Skipped, "_additional_settings", "", "the additional settings %s are not imported; whiteroom has no such settings", shownList(other))
 	}
 	if !hasMail {
-		return nil, nil
+		return nil
 	}
 	var parts []string
 	for _, key := range []struct{ key, name string }{{"subject", "subject"}, {"sender", "sender"}, {"body", "body"}, {"additional_headers", "additional headers"}} {
@@ -920,7 +904,7 @@ func (c *formConv) notify() ([]string, error) {
 	}
 	if which := mailSkipped(values); which != "" {
 		c.note(Changed, "_additional_settings", "/notify", "%s is on in the additional settings, so the old site sent no mail; the form has no addresses to notify here", which)
-		return nil, nil
+		return nil
 	}
 
 	var notify []string
@@ -929,7 +913,7 @@ func (c *formConv) notify() ([]string, error) {
 		addr := r.text
 		if r.tag {
 			if !strings.HasPrefix(r.text, "_") {
-				c.note(Skipped, "_mail", "/notify", "the recipient has the mail tag [%s], a field of the form, which is the address of the person who sent it; it is not imported", noAddress(r.text))
+				c.note(Skipped, "_mail", "/notify", "the recipient has the mail tag [%s], a field of the form, which is the address of the person who sent it; it is not imported", r.text)
 				continue
 			}
 			addr = c.mailTags[r.text]
@@ -952,5 +936,5 @@ func (c *formConv) notify() ([]string, error) {
 		}
 		notify = append(notify, addr)
 	}
-	return notify, nil
+	return notify
 }

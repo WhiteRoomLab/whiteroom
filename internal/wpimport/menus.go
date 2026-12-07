@@ -52,10 +52,10 @@ func (imp *Import) menuMembers() map[string][]*wxr.Item {
 		if it.Type != menuItemType {
 			continue
 		}
-		var slugs []string
+		slugs := make(map[string]bool)
 		for _, ref := range it.Terms {
-			if ref.Taxonomy == menuTaxonomy && !slices.Contains(slugs, ref.Slug) {
-				slugs = append(slugs, ref.Slug)
+			if ref.Taxonomy == menuTaxonomy && !slugs[ref.Slug] {
+				slugs[ref.Slug] = true
 				members[ref.Slug] = append(members[ref.Slug], it)
 			}
 		}
@@ -66,7 +66,8 @@ func (imp *Import) menuMembers() map[string][]*wxr.Item {
 // Menus makes the menus (6.6.4) of the nav_menu terms of the WXR and of their items (the items of the type nav_menu_item),
 // in the default language of site, in the order of the terms (6.10.1): one menu for each of the locations that s gives the
 // menu in Settings.Menus (s may be nil), copies of one another with the IDs of their own, or one with no location if it
-// gives none. The first copy has the ID of the term, as Assign gives it.
+// gives none. The copies are in the order of the names of the locations, and the first has the ID of the term, as Assign
+// gives it, so the order that Settings gives the locations in changes no ID.
 //
 // The items are those that are published, in the order of wp:menu_order and then of the post ID, nested by their parents.
 // An item that is not imported takes its child items with its place; the items that make a cycle, or nest deeper than a menu
@@ -128,12 +129,12 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 	}
 	src := TermSource(imp.File, t)
 	note := func(kind Kind, pointer, format string, args ...any) {
-		imp.Report.Add(Entry{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...), Target: documentTarget(content.RefMenu, first, pointer)})
+		imp.Report.Add(Entry{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...)), Target: documentTarget(content.RefMenu, first, pointer)})
 	}
 	drop := func(reason string) {
 		imp.IDs.Drop(TermObject(t))
 		imp.DropRef(first)
-		imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: "the menu is not imported: " + reason})
+		imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: noAt("the menu is not imported: " + reason)})
 	}
 
 	title, replaced := oneLine(decodeRefs(t.Name))
@@ -155,7 +156,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 	locations := []string{""}
 	if s != nil {
 		if given := s.Menus[key].Locations; len(given) > 0 {
-			locations = given
+			locations = slices.Sorted(slices.Values(given))
 		}
 	}
 	var menus []content.Menu
@@ -172,7 +173,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 				drop(errorText(err))
 			} else {
 				imp.DropRef(id)
-				imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: "the menu of the location " + strconv.Quote(location) + " is not imported: " + errorText(err)})
+				imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: noAt("the menu of the location " + strconv.Quote(location) + " is not imported: " + errorText(err))})
 			}
 			continue
 		}
@@ -507,7 +508,7 @@ func (c *menuConv) report(n *menuNode, below bool) {
 			msg: "the attributes of the menu item are not imported: " + n.attrs + "; whiteroom menu items have none"})
 	}
 	for _, nt := range notes {
-		e := Entry{Kind: nt.kind, Source: nt.src, Message: nt.msg}
+		e := Entry{Kind: nt.kind, Source: nt.src, Message: noAt(nt.msg)}
 		if n.kept {
 			pointer := n.pointer
 			if nt.sub != "" && n.item.Label != "" {
@@ -693,19 +694,19 @@ func (c *menuConv) custom(n *menuNode) menuLink {
 		d := c.imp.linkDest(raw, ref, base.ResolveReference(ref))
 		if d.kind == content.RefEntry {
 			if d.fragment != "" {
-				n.note(Changed, src, "", "the anchor %q of the address is not imported: menu items have no anchor", noAddress(d.fragment))
+				n.note(Changed, src, "", "the anchor %q of the address is not imported: menu items have no anchor", d.fragment)
 			}
 			link.entry = d.id
 			return link
 		}
 		if d.kind == content.RefMedia {
 			n.note(Changed, src, "", "the address %q is that of a file that is imported as a medium, which a menu item cannot link to; "+
-				"it stays an address of the old site", noAddress(raw))
+				"it stays an address of the old site", raw)
 		}
 		href = d.href
 	}
 	if err := content.CheckHref(href); err != nil {
-		n.urlWhy = fmt.Sprintf("the address %q is not imported: %s", noAddress(raw), noAddress(err.Error()))
+		n.urlWhy = fmt.Sprintf("the address %q is not imported: %s", raw, err.Error())
 		return link
 	}
 	link.href = href
@@ -717,12 +718,12 @@ func (c *menuConv) attributes(n *menuNode) string {
 	var parts []string
 	if m, ok := findMeta(n.it, "_menu_item_classes"); ok {
 		if classes := menuClasses(n.src, m); classes != "" {
-			parts = append(parts, "CSS classes "+strconv.Quote(noAddress(classes)))
+			parts = append(parts, "CSS classes "+strconv.Quote(classes))
 		}
 	}
 	if m, ok := findMeta(n.it, "_menu_item_xfn"); ok {
 		if xfn := strings.TrimSpace(m.Value); xfn != "" {
-			parts = append(parts, "XFN "+strconv.Quote(noAddress(xfn)))
+			parts = append(parts, "XFN "+strconv.Quote(xfn))
 		}
 	}
 	if strings.TrimSpace(n.it.Content) != "" {

@@ -22,17 +22,27 @@ type formTag struct {
 var enclosingTags = map[string]bool{"acceptance": true}
 
 // parseFormTags returns the tags of s in order, and whether it left some out because s has more than maxFormTags.
-// "[[" starts text that is not a tag, up to "]]". A "[" that does not start a tag is text.
+// "[[" starts text that is not a tag, up to "]]". A "[" that does not start a tag is text. A tag ends at the first "]"
+// after its type, even inside quotes, as the tag pattern of Contact Form 7 does; a quote with no closing quote before
+// that "]" is part of a word. When no "]" follows a "[", no later tag can end either.
 func parseFormTags(s string) (tags []formTag, more bool) {
-	for i := 0; i < len(s); {
+	last := strings.LastIndexByte(s, ']')
+	noEscapeEnd := false
+	noClosing := map[string]bool{}
+	for i := 0; i < last; {
 		if s[i] != '[' {
 			i++
 			continue
 		}
 		if i+1 < len(s) && s[i+1] == '[' {
-			if end := strings.Index(s[i+2:], "]]"); end >= 0 {
+			end := -1
+			if !noEscapeEnd {
+				end = strings.Index(s[i+2:], "]]")
+			}
+			if end >= 0 {
 				i += 2 + end + 2
 			} else {
+				noEscapeEnd = true
 				i += 2
 			}
 			continue
@@ -45,11 +55,13 @@ func parseFormTags(s string) (tags []formTag, more bool) {
 		if len(tags) == maxFormTags {
 			return tags, true
 		}
-		if enclosingTags[tag.Type] {
+		if enclosingTags[tag.Type] && !noClosing[tag.Type] {
 			closing := "[/" + tag.Type + "]"
 			if n := strings.Index(s[tag.End:], closing); n >= 0 {
 				tag.Content = s[tag.End : tag.End+n]
 				tag.End += n + len(closing)
+			} else {
+				noClosing[tag.Type] = true
 			}
 		}
 		tags = append(tags, tag)
@@ -58,7 +70,8 @@ func parseFormTags(s string) (tags []formTag, more bool) {
 	return tags, false
 }
 
-// parseFormTag reads the tag that starts at s[start], which is "[".
+// parseFormTag reads the tag that starts at s[start], which is "[". It looks for the "]" only after it has checked the
+// type, so that a "[" that starts no tag costs no more than its type.
 func parseFormTag(s string, start int) (formTag, bool) {
 	i := start + 1
 	if i >= len(s) || !asciiLetter(rune(s[i])) {
@@ -76,40 +89,38 @@ func parseFormTag(s string, start int) (formTag, bool) {
 	if i >= len(s) || (s[i] != ']' && !isSpaceByte(s[i])) {
 		return formTag{}, false
 	}
+	n := strings.IndexByte(s[i:], ']')
+	if n < 0 {
+		return formTag{}, false
+	}
+	body := s[i : i+n]
+	tag.End = i + n + 1
 	first := true
-	for {
-		for i < len(s) && isSpaceByte(s[i]) {
-			i++
-		}
-		if i >= len(s) {
-			return formTag{}, false
-		}
-		c := s[i]
-		if c == ']' {
-			tag.End = i + 1
-			return tag, true
-		}
-		if c == '"' || c == '\'' {
-			n := strings.IndexByte(s[i+1:], c)
-			if n < 0 {
-				return formTag{}, false
-			}
-			tag.Values = append(tag.Values, s[i+1:i+1+n])
-			i += n + 2
+	for j := 0; j < len(body); {
+		if isSpaceByte(body[j]) {
+			j++
 			continue
 		}
-		j := i
-		for j < len(s) && s[j] != ']' && !isSpaceByte(s[j]) {
-			j++
+		if c := body[j]; c == '"' || c == '\'' {
+			if k := strings.IndexByte(body[j+1:], c); k >= 0 {
+				tag.Values = append(tag.Values, body[j+1:j+1+k])
+				j += k + 2
+				continue
+			}
 		}
-		if word := s[i:j]; first {
-			tag.Name = word
+		k := j
+		for k < len(body) && !isSpaceByte(body[k]) {
+			k++
+		}
+		if first {
+			tag.Name = body[j:k]
 			first = false
 		} else {
-			tag.Options = append(tag.Options, word)
+			tag.Options = append(tag.Options, body[j:k])
 		}
-		i = j
+		j = k
 	}
+	return tag, true
 }
 
 func isSpaceByte(c byte) bool {

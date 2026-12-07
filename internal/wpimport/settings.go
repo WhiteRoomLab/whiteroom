@@ -1143,13 +1143,7 @@ func (imp *Import) proposeMailTags(s *Settings) {
 		if _, values := additionalSettings(extra); mailSkipped(values) != "" {
 			continue
 		}
-		m := wxr.Meta{Key: "_mail"}
-		for _, meta := range it.Meta {
-			if meta.Key == "_mail" {
-				m = meta
-				break
-			}
-		}
+		m, _ := findMeta(it, "_mail")
 		if m.Value == "" {
 			continue
 		}

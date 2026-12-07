@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseFormTags(t *testing.T) {
@@ -32,7 +33,12 @@ func TestParseFormTags(t *testing.T) {
 		{name: "an escaped tag", in: "[[text a]] [text b]", want: []formTag{{Type: "text", Name: "b", Start: 11, End: 19}}},
 		{name: "an escape without its end", in: "[[text a] [text b]", want: []formTag{{Type: "text", Name: "b", Start: 10, End: 18}}},
 		{name: "an unterminated tag", in: "[text a", want: nil},
-		{name: "an unterminated quote", in: `[text a "b] [text c]`, want: []formTag{{Type: "text", Name: "c", Start: 12, End: 20}}},
+		{name: "a quote with no closing quote before the ]", in: `[text a "b] [text c]`, want: []formTag{
+			{Type: "text", Name: "a", Options: []string{`"b`}, Start: 0, End: 11}, {Type: "text", Name: "c", Start: 12, End: 20}}},
+		{name: "a ] in quotes ends the tag", in: `[radio r "a]b" "c"]`, want: []formTag{
+			{Type: "radio", Name: "r", Options: []string{`"a`}, Start: 0, End: 12}}},
+		{name: "a ] in single quotes ends the tag", in: `[radio r 'x' 'a]b'] [text t]`, want: []formTag{
+			{Type: "radio", Name: "r", Values: []string{"x"}, Options: []string{"'a"}, Start: 0, End: 16}, {Type: "text", Name: "t", Start: 20, End: 28}}},
 		{name: "a nested bracket", in: "[text [a] b]", want: []formTag{{Type: "text", Name: "[a", Start: 0, End: 9}}},
 		{name: "the type must be followed by a space or ]", in: "[text/ a] [text*x]", want: nil},
 	} {
@@ -59,6 +65,19 @@ func TestParseFormTagsLimit(t *testing.T) {
 	got, more = parseFormTags(strings.Repeat("[text a]", maxFormTags+5))
 	if len(got) != maxFormTags || !more {
 		t.Errorf("%d tags, more %t, want %d and true", len(got), more, maxFormTags)
+	}
+}
+
+func TestParseFormTagsLarge(t *testing.T) {
+	const size = 1 << 20
+	for _, unit := range []string{"[a ", "[[", "[acceptance a]", "[a [a ]", "[a \"", "[a b"} {
+		s := strings.Repeat(unit, size/len(unit))
+		start := time.Now()
+		tags, _ := parseFormTags(s)
+		t.Logf("%d bytes of %q: %d tags, %v", len(s), unit, len(tags), time.Since(start))
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("parseFormTags of %d bytes of %q took %v, want it linear", len(s), unit, d)
+		}
 	}
 }
 

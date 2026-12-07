@@ -2,12 +2,13 @@ package wpimport
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 )
@@ -85,9 +86,9 @@ func tryForms(t *testing.T, lang string, tags map[string]string, items ...wxrEnt
 			t.Errorf("the form %s reads back as %+v, %v; want %+v", f.ID, back, err, f)
 		}
 	}
-	for _, l := range r.lines {
-		if strings.Contains(l, "@") {
-			t.Errorf("the report has an email address: %s", l)
+	for _, e := range imp.Report.Entries() {
+		if strings.Contains(e.Message, "@") || strings.Contains(e.Source.Meta, "@") {
+			t.Errorf("the report has an email address: %s", e.Message)
 		}
 	}
 	return r, nil
@@ -541,17 +542,98 @@ func TestFormsTitle(t *testing.T) {
 }
 
 func TestFormsUnreadableValue(t *testing.T) {
-	for _, key := range []string{"_mail", "_mail_2", "_messages"} {
-		_, err := tryForms(t, "en", nil, formItem(7, `[text a]`, [2]string{key, `a:1:{s:9:"recipient";`}))
-		var ce *content.Error
-		if !errors.As(err, &ce) || !strings.Contains(ce.Msg, key) {
-			t.Errorf("Forms with an unreadable %s = %v, want a *content.Error that names it", key, err)
+	const bad = `a:1:{s:9:"recipient";`
+	for _, tt := range []struct {
+		key, instead string
+		notify       bool
+	}{
+		{"_mail", "the form has no addresses to notify here", false},
+		{"_mail_2", "the second mail is not imported", true},
+		{"_messages", `whiteroom's own words, "Your message has been sent.", are the message after sending here`, true},
+	} {
+		meta := [][2]string{{tt.key, bad}}
+		if tt.key != "_mail" {
+			meta = append(meta, mailMeta("a@example.jp"))
+		}
+		r, err := tryForms(t, "en", nil, formItem(7, `[text a]`, meta...))
+		if err != nil || len(r.forms) != 1 {
+			t.Errorf("Forms with an unreadable %s = %d forms, %v, want the form and no error", tt.key, len(r.forms), err)
+			continue
+		}
+		f := r.forms[0]
+		if got := len(f.Notify) == 1; got != tt.notify {
+			t.Errorf("with an unreadable %s the form notifies %q, want an address: %t", tt.key, f.Notify, tt.notify)
+		}
+		if f.Message["en"] != "Your message has been sent." {
+			t.Errorf("with an unreadable %s the message is %q, want the default", tt.key, f.Message["en"])
+		}
+		prefix := `skipped: [` + tt.key + `] the value of "` + tt.key + `": byte `
+		if !slices.ContainsFunc(r.lines, func(l string) bool { return strings.HasPrefix(l, prefix) && strings.HasSuffix(l, "; "+tt.instead) }) {
+			t.Errorf("with an unreadable %s the report is %q, want a line that starts %q and ends %q", tt.key, r.lines, prefix, "; "+tt.instead)
 		}
 	}
 	// Not serialized: not an array, so there is nothing to read.
 	r := runForms(t, "en", nil, formItem(7, `[text a]`, [2]string{"_mail", "plain"}, [2]string{"_messages", "plain"}))
 	if len(r.forms) != 1 || r.forms[0].Notify != nil {
 		t.Errorf("Forms = %+v", r.forms)
+	}
+}
+
+func TestFormsDoNotPassValidation(t *testing.T) {
+	long := strings.Repeat("a", 1<<20+1)
+	start := time.Now()
+	r, err := tryForms(t, "en", nil, formItem(7, "[text "+long+"]"), formItem(8, `[text ok]`))
+	if err != nil {
+		t.Fatalf("Forms = %v, want the import to go on", err)
+	}
+	if len(r.forms) != 1 || r.forms[0].Fields[0].Name != "ok" {
+		t.Errorf("Forms made %+v, want only the form 8", r.forms)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("Forms took %v", d)
+	}
+	var skipped []string
+	for _, l := range r.lines {
+		if strings.HasPrefix(l, "skipped: the form is not imported") {
+			skipped = append(skipped, l)
+		}
+	}
+	if len(skipped) != 1 || len(skipped[0]) > 500 {
+		t.Errorf("the records of the form that is not imported are %q, want one that is short", skipped)
+	}
+	if kind, _, ok := r.imp.IDs.Lookup(PostObject(r.imp.WXR.Post(7))); ok && kind == content.RefForm {
+		t.Error("the form that is not imported has an ID")
+	}
+}
+
+func TestOptionKeysMany(t *testing.T) {
+	const k = 40000
+	var options []string
+	for i := range k {
+		options = append(options, "o"+strconv.Itoa(i%(k/2))+":x")
+	}
+	start := time.Now()
+	keys := optionKeys(options)
+	d := time.Since(start)
+	t.Logf("%d options: %v", k, d)
+	if len(keys) != k/2 || keys[0] != "o0" || keys[1] != "o1" {
+		t.Errorf("%d keys, the first %q, want %d in the order of the options", len(keys), keys[:2], k/2)
+	}
+	if d > 2*time.Second {
+		t.Errorf("optionKeys took %v", d)
+	}
+}
+
+func TestFormsReportHasNoAt(t *testing.T) {
+	// tryForms fails the test if any entry of the report has an @.
+	r := runForms(t, "en", map[string]string{"_x@y": ""}, formItem(7, `[text a autocomplete@x] [bogus@tag b@c] [acceptance c]<a href="mailto:a@b.jp">x@y</a>[/acceptance] [submit s@t]`,
+		mailMeta("[_x@y], [@bad]")))
+	if len(r.forms) != 1 {
+		t.Fatalf("%d forms", len(r.forms))
+	}
+	got := strings.Join(r.lines, "\n")
+	if !strings.Contains(got, "%40") {
+		t.Errorf("the report has no %%40 for the @ of the WXR: %s", got)
 	}
 }
 

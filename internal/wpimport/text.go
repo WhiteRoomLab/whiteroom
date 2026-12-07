@@ -214,6 +214,12 @@ func tidyText(s string) string {
 
 const maxLostShown = 10
 
+// noAt writes the @ in a text of the WXR that a report quotes as %40: an address may have one, as a file name does, but a
+// record must not have an @ that can be taken for an email address (6.10.1).
+func noAt(s string) string {
+	return strings.ReplaceAll(s, "@", "%40")
+}
+
 // lostMessage is the sentence of the report about what htmlText lost.
 func lostMessage(lost []string) string {
 	msg := "kept only the text of the HTML; lost " + strings.Join(lost[:min(len(lost), maxLostShown)], ", ")

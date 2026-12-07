@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
 // menuChannel has the menus main and footer, the category news (3), the tag blog (4), and a term of a taxonomy that the
@@ -637,6 +639,81 @@ func TestMenusLocations(t *testing.T) {
 	other := runMenus(t, "", map[string][]string{"main": {"other"}}, link(701, 1, 0, "One", "https://other.example/1/"))
 	if m := other.menu(t, "Main & Co", "other"); m.ID != header.ID {
 		t.Errorf("the ID of the first copy is %s, want %s", m.ID, header.ID)
+	}
+}
+
+func TestMenuMembersManyTerms(t *testing.T) {
+	const k = 40000
+	it := wxr.Item{ID: 1, Type: menuItemType}
+	for i := range k {
+		it.Terms = append(it.Terms, wxr.TermRef{Taxonomy: menuTaxonomy, Slug: "m" + strconv.Itoa(i%(k/2))})
+	}
+	imp := &Import{WXR: &wxr.Export{Items: []wxr.Item{it}}}
+	start := time.Now()
+	members := imp.menuMembers()
+	d := time.Since(start)
+	t.Logf("%d refs: %v", k, d)
+	if len(members) != k/2 || len(members["m0"]) != 1 {
+		t.Errorf("%d menus with members, %d members in m0, want %d and 1", len(members), len(members["m0"]), k/2)
+	}
+	if d > 2*time.Second {
+		t.Errorf("menuMembers took %v", d)
+	}
+}
+
+func TestMenusLocationsOrder(t *testing.T) {
+	item := link(701, 1, 0, "One", "https://other.example/1/")
+	a := runMenus(t, "", map[string][]string{"main": {"side", "header", "footer"}}, item)
+	b := runMenus(t, "", map[string][]string{"main": {"footer", "side", "header"}}, item)
+	ids := func(r *menuRun) map[string]string {
+		out := make(map[string]string)
+		for _, m := range r.menus {
+			if m.Title == "Main & Co" {
+				out[m.Location] = m.ID
+			}
+		}
+		return out
+	}
+	if !reflect.DeepEqual(ids(a), ids(b)) || len(ids(a)) != 3 {
+		t.Errorf("the IDs by location are %v and %v, want the same for any order of the locations", ids(a), ids(b))
+	}
+	var order []string
+	for _, m := range a.menus {
+		if m.Title == "Main & Co" {
+			order = append(order, m.Location)
+		}
+	}
+	if !slices.Equal(order, []string{"footer", "header", "side"}) {
+		t.Errorf("the copies are in the order %q, want that of the names", order)
+	}
+	var term *Object
+	for i := range a.imp.WXR.Terms {
+		if tm := &a.imp.WXR.Terms[i]; tm.Taxonomy == menuTaxonomy && tm.Slug == "main" {
+			o := TermObject(tm)
+			term = &o
+		}
+	}
+	if _, id, ok := a.imp.IDs.Lookup(*term); !ok || id != ids(a)["footer"] {
+		t.Errorf("the copy for footer is %s, want %s that the table has for the term", ids(a)["footer"], id)
+	}
+}
+
+func TestMenusReportHasNoAt(t *testing.T) {
+	const extra = `<wp:term><wp:term_id>14</wp:term_id><wp:term_taxonomy><![CDATA[nav_menu]]></wp:term_taxonomy><wp:term_slug><![CDATA[a@b]]></wp:term_slug>` +
+		`<wp:term_parent><![CDATA[]]></wp:term_parent><wp:term_name><![CDATA[]]></wp:term_name></wp:term>
+`
+	// runMenus fails the test if a line of the report has an @.
+	r := runMenus(t, extra, nil,
+		link(701, 1, 0, `<a href="mailto:boss@example.com">Mail</a> us`, "https://other.example/1/"),
+		link(702, 2, 0, "Odd", "https://other.example/x@y/ z", [2]string{"_menu_item_xfn", "a@b"}, [2]string{"_menu_item_classes", phpArray(phpString("c@d"))}),
+		link(703, 3, 0, "Anchor", "https://example.com/about/#a@b"),
+		mi(704, 4, 0, "", "post_type", "page", 999),
+	)
+	got := strings.Join(r.lines, "\n")
+	for _, want := range []string{"mailto:boss%40example.com", "a%40b", "c%40d"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the report has no %q:\n%s", want, got)
+		}
 	}
 }
 

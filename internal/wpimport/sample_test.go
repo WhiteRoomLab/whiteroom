@@ -299,7 +299,7 @@ func TestImportSample(t *testing.T) {
 		}
 	}
 
-	resolved := checkSampleRedirects(t, loaded, golden, sampleKnownProblems)
+	resolved := checkSampleRedirects(t, loaded, golden)
 	checkSampleOldURLs(t, imp, loaded, redirects, resolved, docs, terms, media)
 
 	if *update {

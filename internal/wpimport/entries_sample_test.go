@@ -609,7 +609,7 @@ func TestEntriesSample(t *testing.T) {
 	if again := runEntriesSample(t, settings, defs); !maps.Equal(again.golden, r.golden) || entriesText(t, again.imp, again.docs) != entriesText(t, r.imp, r.docs) {
 		t.Error("two imports of entries.xml with the same settings differ")
 	}
-	resolved := checkSampleRedirects(t, r.loaded, golden, sampleKnownProblems)
+	resolved := checkSampleRedirects(t, r.loaded, golden)
 	checkEntriesOldURLs(t, r, resolved)
 	checkSettingsPagesAreDrafts(t, settings, defs)
 
