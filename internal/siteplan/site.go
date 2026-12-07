@@ -41,7 +41,8 @@ type Entry struct {
 //   - of a menu, ID, Language and Location;
 //   - of a form, ID;
 //   - of a redirect, ID, From, To and Status;
-//   - of Theme, the 404 template and the assets (Theme.Template and Theme.Assets).
+//   - of Theme, the 404 template and the assets (Theme.Template and Theme.Assets); Theme may be nil, and then the site
+//     has no 404 pages and no assets.
 //
 // The ID of a document is also its key in its map. The pages that Site.Plan makes have the terms and the authors that
 // they are of, with their IDs.

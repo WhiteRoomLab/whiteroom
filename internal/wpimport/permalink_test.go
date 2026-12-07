@@ -2472,3 +2472,201 @@ func FuzzInferPermalinks(f *testing.F) {
 		}
 	})
 }
+
+// TestPermalinkQuiet checks that the quiet inference gives what InferPermalinks gives, and records nothing.
+func TestPermalinkQuiet(t *testing.T) {
+	structures := []string{
+		"", "/%postname%/", "/%category%/%postname%/", "/archives/%post_id%", "/%year%/%monthnum%/%day%/%postname%/",
+		"/index.php/%year%/%monthnum%/%author%/%postname%.html",
+	}
+	for _, structure := range structures {
+		for _, rest := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%q rest %v", structure, rest), func(t *testing.T) {
+				w := baseSite()
+				w.structure = structure
+				var snap *wprest.Snapshot
+				if rest {
+					snap = w.snapshot()
+				}
+				run := func(infer func(*Import) (*Permalinks, error)) (*Permalinks, *Report) {
+					rep := NewReport(Info{File: "site.xml"})
+					imp := New("site.xml", w.export(), rep)
+					if snap != nil {
+						imp.REST, imp.RESTFile = snap, "rest.json"
+					}
+					pl, err := infer(imp)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return pl, rep
+				}
+				want, loud := run(func(imp *Import) (*Permalinks, error) { return imp.InferPermalinks(permDefs()) })
+				got, quiet := run(func(imp *Import) (*Permalinks, error) { return imp.oldPermalinks(permDefs()) })
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("oldPermalinks = %+v, want %+v", got, want)
+				}
+				if len(loud.Entries()) == 0 {
+					t.Error("InferPermalinks recorded nothing, so the test shows nothing")
+				}
+				if n := len(quiet.Entries()); n != 0 {
+					t.Errorf("oldPermalinks recorded %d entries", n)
+				}
+			})
+		}
+	}
+}
+
+func TestPermalinkQuietErrors(t *testing.T) {
+	w := baseSite()
+	imp := New("site.xml", w.export(), NewReport(Info{File: "site.xml"}))
+	imp.WXR = nil
+	if _, err := imp.oldPermalinks(nil); err == nil {
+		t.Error("oldPermalinks without a WXR succeeded")
+	}
+}
+
+// TestPermalinkFill checks that a structure fills with the values of a link what the same structure matches.
+func TestPermalinkFill(t *testing.T) {
+	posts := []struct {
+		structure string
+		t         template
+	}{
+		{"/%year%/%monthnum%/%postname%/", tpl("/", tagYear, "/", tagMonth, "/", tagSlug, "/")},
+		{"/archives/%post_id%", tpl("/archives/", tagNumber)},
+		{"/%category%/%postname%/", tpl("/", tagCategory, "/", tagSlug, "/")},
+		{"/%postname%.html", tpl("/", tagSlug, ".html")},
+		{
+			"/%year%/%monthnum%/%day%/%hour%/%minute%/%second%/%author%/%postname%/",
+			tpl("/", tagYear, "/", tagMonth, "/", tagDay, "/", tagHour, "/", tagMinute, "/", tagSecond, "/", tagAuthor, "/", tagSlug, "/"),
+		},
+	}
+	for _, tt := range posts {
+		t.Run(tt.structure, func(t *testing.T) {
+			w := baseSite()
+			w.structure = tt.structure
+			in := newPermInference(New("site.xml", w.export(), NewReport(Info{File: "site.xml"})), permDefs())
+			n := 0
+			for _, s := range in.postSamples() {
+				it := w.item(s.id)
+				if plainStatus(it.status) {
+					continue
+				}
+				category := w.postCategory(*it)
+				got, ok := tt.t.fill(s, category)
+				if !ok || got != s.path {
+					t.Errorf("post %d: fill = %q, %v, want %q", s.id, got, ok, s.path)
+				}
+				if m, _ := tt.t.match(s); !m {
+					t.Errorf("post %d: %q does not match the structure that filled it", s.id, s.path)
+				}
+				n++
+			}
+			if n != 6 {
+				t.Errorf("%d posts were checked, want 6", n)
+			}
+		})
+	}
+
+	t.Run("pages", func(t *testing.T) {
+		w := baseSite()
+		w.structure = "/%postname%/"
+		in := newPermInference(New("site.xml", w.export(), NewReport(Info{File: "site.xml"})), permDefs())
+		pages := tpl("/", tagPath, "/")
+		samples := in.itemSamples(content.TypePage, true, true)
+		if len(samples) != 3 {
+			t.Fatalf("%d pages, want 3", len(samples))
+		}
+		for _, s := range samples {
+			if got, ok := pages.fill(s, ""); !ok || got != s.path {
+				t.Errorf("page %d: fill = %q, %v, want %q", s.id, got, ok, s.path)
+			}
+		}
+		if got, _ := pages.fill(samples[1], ""); got != "/about/access/" {
+			t.Errorf("a page below another: fill = %q", got)
+		}
+	})
+
+	t.Run("the slug as written", func(t *testing.T) {
+		s := &sample{}
+		s.vals[tagSlug] = "%e6%97%a5%e6%9c%ac"
+		if got, ok := tpl("/", tagSlug, "/").fill(s, ""); !ok || got != "/%e6%97%a5%e6%9c%ac/" {
+			t.Errorf("fill = %q, %v", got, ok)
+		}
+	})
+}
+
+func TestPermalinkFillMissing(t *testing.T) {
+	full := &sample{}
+	full.vals[tagSlug], full.vals[tagNumber], full.vals[tagAuthor] = "hello", "12", "admin"
+	full.vals[tagYear], full.vals[tagMonth], full.vals[tagDay] = "2026", "10", "12"
+	full.vals[tagHour], full.vals[tagMinute], full.vals[tagSecond] = "09", "30", "00"
+	full.vals[tagPath] = "a/hello"
+	for _, tt := range []struct {
+		name     string
+		t        template
+		category string
+		want     string
+		ok       bool
+	}{
+		{"text alone", tpl("/blog/"), "", "/blog/", true},
+		{"slug", tpl("/", tagSlug), "", "/hello", true},
+		{"path", tpl("/", tagPath, "/"), "", "/a/hello/", true},
+		{"number", tpl("/", tagNumber), "", "/12", true},
+		{"author", tpl("/", tagAuthor, "/", tagSlug), "", "/admin/hello", true},
+		{"hour minute second", tpl("/", tagHour, tagMinute, tagSecond), "", "/093000", true},
+		{"category", tpl("/", tagCategory, "/", tagSlug), "news/press", "/news/press/hello", true},
+		{"no category", tpl("/", tagCategory, "/", tagSlug), "", "", false},
+		{"a category that the structure does not use", tpl("/", tagSlug), "news", "/hello", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, ok := tt.t.fill(full, tt.category); got != tt.want || ok != tt.ok {
+				t.Errorf("fill = %q, %v, want %q, %v", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+	for _, g := range []tag{tagSlug, tagPath, tagNumber, tagYear, tagMonth, tagDay, tagAuthor, tagHour, tagMinute, tagSecond} {
+		s := *full
+		s.vals[g] = ""
+		if got, ok := tpl("/", g).fill(&s, "news"); ok || got != "" {
+			t.Errorf("tag %d with no value: fill = %q, %v", g, got, ok)
+		}
+	}
+}
+
+func TestPermalinkWithDate(t *testing.T) {
+	s := &sample{id: 7}
+	s.vals[tagSlug] = "hello"
+	s.vals[tagYear], s.vals[tagMonth], s.vals[tagDay] = "2026", "10", "12"
+	s.vals[tagHour], s.vals[tagMinute], s.vals[tagSecond] = "09", "30", "45"
+	structure := tpl("/", tagYear, "/", tagMonth, "/", tagDay, "/", tagHour, tagMinute, tagSecond, "/", tagSlug)
+	for _, tt := range []struct {
+		date, want string
+		ok         bool
+	}{
+		{"2025-01-02", "/2025/01/02/093045/hello", true},
+		{"2025-01-02 23:59:58", "/2025/01/02/093045/hello", true},
+		{"2025-1-2", "", false},
+		{"2025-01-02T10:00:00", "", false},
+		{"", "", false},
+		{"20250102", "", false},
+		{"2025-01-0x", "", false},
+	} {
+		c, ok := s.withDate(tt.date)
+		if ok != tt.ok {
+			t.Errorf("withDate(%q) = %v, want %v", tt.date, ok, tt.ok)
+			continue
+		}
+		if !ok {
+			if c != nil {
+				t.Errorf("withDate(%q) gave a sample", tt.date)
+			}
+			continue
+		}
+		if got, _ := structure.fill(c, ""); got != tt.want {
+			t.Errorf("fill with %q = %q, want %q", tt.date, got, tt.want)
+		}
+	}
+	if got, _ := structure.fill(s, ""); got != "/2026/10/12/093045/hello" {
+		t.Errorf("withDate changed the sample: fill = %q", got)
+	}
+}

@@ -212,6 +212,38 @@ func (t template) match(s *sample) (ok bool, category string) {
 	return false, ""
 }
 
+// fill returns the path that t makes of the values of s, the inverse of match, with category as the value of the category
+// tag (the path of a category, as written), or false if a value is missing. A path made of text alone is a path too.
+func (t template) fill(s *sample, category string) (string, bool) {
+	var b strings.Builder
+	for _, tk := range t {
+		v, ok := category, category != ""
+		if tk.tag != tagCategory {
+			v, ok = s.value(tk)
+		}
+		if !ok {
+			return "", false
+		}
+		b.WriteString(v)
+	}
+	return b.String(), true
+}
+
+// withDate returns a copy of s with the year, the month and the day of d, a date of WordPress, "2006-01-02" as _wp_old_date
+// has it, or "2006-01-02 15:04:05" as post_date has it, or false if d is not one.
+func (s *sample) withDate(d string) (*sample, bool) {
+	if len(d) == len("2006-01-02") {
+		d += " 00:00:00"
+	}
+	parts, ok := dateParts(d)
+	if !ok {
+		return nil, false
+	}
+	c := *s
+	c.vals[tagYear], c.vals[tagMonth], c.vals[tagDay] = parts[0], parts[1], parts[2]
+	return &c, true
+}
+
 func countMatches(t template, samples []*sample) int {
 	n := 0
 	for _, s := range samples {
@@ -701,6 +733,7 @@ type permInference struct {
 	known    *categories
 	authors  map[string]string // the slug that the login of each author has in links
 	front    string
+	quiet    bool // records nothing in the report
 }
 
 func parseHome(s string) *url.URL {
@@ -745,6 +778,16 @@ func newPermInference(imp *Import, defs *content.Site) *permInference {
 // review, each time it is called. The error is for what should not happen, and for a REST API that is not that of the
 // site of the WXR, or does not say whose it is; nothing is recorded then.
 func (imp *Import) InferPermalinks(defs *content.Site) (*Permalinks, error) {
+	return imp.inferPermalinks(defs, false)
+}
+
+// oldPermalinks guesses the permalinks as InferPermalinks does, but records nothing in the report, so the redirects can
+// read the structures of the old site again.
+func (imp *Import) oldPermalinks(defs *content.Site) (*Permalinks, error) {
+	return imp.inferPermalinks(defs, true)
+}
+
+func (imp *Import) inferPermalinks(defs *content.Site, quiet bool) (*Permalinks, error) {
 	if imp.WXR == nil {
 		return nil, errors.New("the WXR is needed to guess the permalinks")
 	}
@@ -755,6 +798,7 @@ func (imp *Import) InferPermalinks(defs *content.Site) (*Permalinks, error) {
 		defs = &content.Site{}
 	}
 	in := newPermInference(imp, defs)
+	in.quiet = quiet
 	pl := &Permalinks{Types: make(map[string]Permalink), Taxonomies: make(map[string]Permalink)}
 
 	// The posts come first: the front of their structure is in the default rules of the other pages.
@@ -812,6 +856,9 @@ func (in *permInference) root() string {
 }
 
 func (in *permInference) entry(pointer, format string, args ...any) {
+	if in.quiet {
+		return
+	}
 	in.imp.Report.Add(Entry{
 		Kind:    Review,
 		Source:  ChannelSource(in.imp.File, in.imp.WXR),

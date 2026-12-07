@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
 // TestCheckOutputs checks the duplicates of outputs (4.1) on outputs and redirects made by hand, given in both orders:
@@ -246,5 +247,43 @@ func TestParentDirs(t *testing.T) {
 		if got := parentDirs(tt.in); !slices.Equal(got, tt.want) {
 			t.Errorf("parentDirs(%q) = %q, want %q", tt.in, got, tt.want)
 		}
+	}
+}
+
+func TestPlanWithoutTheme(t *testing.T) {
+	s := smallSite(t, "x", "y")
+	themed := smallSite(t, "x", "y")
+	for _, site := range []*Site{s, themed} {
+		site.Forms = map[string]*Doc[content.Form]{
+			"frm_1": {File: content.SiteFile{Name: "forms/frm_1.json"}, V: content.Form{ID: "frm_1"}},
+		}
+	}
+	s.Theme = nil
+
+	var plan, withTheme *Plan
+	if got := reported(func(report Report) { plan = s.Plan(report) }); got != nil {
+		t.Fatalf("Plan() without a theme reported %q", got)
+	}
+	reported(func(report Report) { withTheme = themed.Plan(report) })
+
+	paths := make(map[string]bool)
+	for _, o := range plan.Outputs {
+		paths[o.Path] = true
+	}
+	for _, path := range []string{"/", "/x/", "/y/", "/feed/", "/sitemap.xml", "/css/site.css", "/.htaccess", "/_forms/frm_1"} {
+		if !paths[path] {
+			t.Errorf("no output at %q without a theme", path)
+		}
+	}
+	if paths["/404.html"] {
+		t.Error("a 404 page without a theme")
+	}
+	for _, pg := range plan.Pages {
+		if pg.Kind == theme.KindNotFound {
+			t.Errorf("page %+v without a theme", pg)
+		}
+	}
+	if len(plan.Outputs) != len(withTheme.Outputs)-1 {
+		t.Errorf("%d outputs without a theme, %d with one that has only 404.html", len(plan.Outputs), len(withTheme.Outputs))
 	}
 }

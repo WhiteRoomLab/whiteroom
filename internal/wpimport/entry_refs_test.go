@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 )
 
 // refsDefs is the schema file of the tests of the references: the type works, which uses the taxonomies genre and tag, the
@@ -1136,5 +1137,67 @@ func TestEntriesReferencesSameOutput(t *testing.T) {
 		if !strings.Contains(texts[0], want) {
 			t.Errorf("the output has no %s: %s", want, texts[0])
 		}
+	}
+}
+
+func TestEntriesSummaries(t *testing.T) {
+	terms := []wxrTerm{
+		{id: 2, taxonomy: "category", slug: "news", name: "News"},
+		{id: 4, taxonomy: "post_tag", slug: "go", name: "Go"},
+	}
+	items := []wxrEntry{
+		{
+			id: 1, title: "One", name: "one", creator: "admin", sticky: true, date: "2026-10-11 12:34:56",
+			content: "<p>Body</p>", excerpt: "Excerpt",
+			terms: joinRefs(termRefs("category", "news"), termRefs("post_tag", "go")),
+		},
+		{id: 2, title: "Draft", name: "draft", status: "draft", creator: "admin", terms: termRefs("category", "news")},
+		{id: 3, title: "Later", name: "later", status: "future"},
+		{id: 4, typ: "page", title: "Page", name: "page"},
+		{id: 5, typ: "page", title: "Child", name: "child", parent: 4},
+		{id: 6, title: "Trash", name: "trash", status: "trash"},
+	}
+	imp, _, docs := makeRefs(t, nil, nil, refsChannel([]wxrAuthor{{id: 1, login: "admin", display: "Admin"}}, terms), items...)
+	if len(docs) != 5 || len(imp.entrySummaries) != len(docs) {
+		t.Fatalf("%d entries and %d summaries, want 5 of each", len(docs), len(imp.entrySummaries))
+	}
+	for _, d := range docs {
+		got := imp.entrySummaries[d.Entry.ID]
+		if got == nil {
+			t.Fatalf("no summary of the entry of post %d", d.Post)
+		}
+		want := siteplan.Entry{
+			File: content.SiteFile{Name: "entries/" + d.Entry.ID + ".json"},
+			E: content.Entry{
+				ID: d.Entry.ID, Number: d.Entry.Number, Type: d.Entry.Type, Language: d.Entry.Language,
+				TranslationGroup: d.Entry.TranslationGroup, CreatedAt: d.Entry.CreatedAt, Status: d.Entry.Status,
+			},
+		}
+		if d.Entry.Status == content.StatusPublished {
+			r := &d.Revision
+			want.RevFile = content.SiteFile{Name: "revisions/" + d.RevisionID + ".json"}
+			want.Rev = &content.Revision{Slug: r.Slug, Parent: r.Parent, Date: r.Date, Author: r.Author, Sticky: r.Sticky, Terms: r.Terms}
+		}
+		if got.post != d.Post || !reflect.DeepEqual(got.e, want) {
+			t.Errorf("summary of post %d = %d, %+v\nwant %d, %+v", d.Post, got.post, got.e, d.Post, want)
+		}
+	}
+	one := imp.entrySummaries[docOf(docs, 1).Entry.ID].e
+	if one.Rev == nil || one.Rev.Slug != "one" || !one.Rev.Sticky || one.Rev.Date == "" || one.Rev.Author == "" ||
+		len(one.Rev.Terms["category"]) != 1 || len(one.Rev.Terms["tag"]) != 1 {
+		t.Errorf("the summary of the post that is published = %+v", one.Rev)
+	}
+	for _, post := range []int64{2, 3} {
+		if e := imp.entrySummaries[docOf(docs, post).Entry.ID].e; e.Rev != nil || e.RevFile.Name != "" || e.E.Status == content.StatusPublished {
+			t.Errorf("the summary of post %d has a revision: %+v", post, e)
+		}
+	}
+	if child := imp.entrySummaries[docOf(docs, 5).Entry.ID].e; child.Rev == nil || child.Rev.Parent != docOf(docs, 4).Entry.ID {
+		t.Errorf("the summary of the child page = %+v", child.Rev)
+	}
+	// What the summary keeps is a copy: the terms of the revision that was given are the caller's.
+	docs[0].Revision.Terms["category"][0] = "changed"
+	if one.Rev.Terms["category"][0] == "changed" {
+		t.Error("the summary shares the terms with the revision that was given")
 	}
 }
