@@ -13,12 +13,14 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
+	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
 // entriesOut holds the golden files of TestEntriesSample, which go test -update writes: settings.json and propose.txt, the
 // settings that the proposal gives for entries.xml and its report; and what the import makes of the corrected settings,
 // which is site/settings.json, site/schema.yaml, terms/<ID>.json, authors/<ID>.json, forms/<ID>.json, media/<ID>.json,
-// entries/<ID>.json, revisions/<ID>.json, menus/<ID>.json and import.txt, the report of the import.
+// entries/<ID>.json, revisions/<ID>.json, menus/<ID>.json, redirects/<ID>.json and import.txt, the report of the import.
 const entriesOut = "testdata/out-entries"
 
 // What becomes of each item of entries.xml that is not an attachment, a form or an item of a menu, as the WXR and the rules say (the numbers are the
@@ -134,12 +136,14 @@ func correctEntriesSettings(t *testing.T, s *Settings) {
 
 // entriesRun is an import of entries.xml that went through every stage.
 type entriesRun struct {
-	imp    *Import
-	docs   []*EntryDoc
-	forms  []content.Form
-	menus  []content.Menu
-	golden map[string]string
-	loaded *content.Site // the site read back from its documents, as the build reads it
+	imp   *Import
+	docs  []*EntryDoc
+	forms []content.Form
+	menus []content.Menu
+	// redirects, and the terms, the authors and the media that Redirects was given
+	redirects []content.Redirect
+	golden    map[string]string
+	loaded    *content.Site // the site read back from its documents, as the build reads it
 }
 
 // document adds the file name, which marshal writes, to the golden files.
@@ -224,6 +228,19 @@ func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *ent
 		var back content.Menu
 		if err := back.UnmarshalJSON([]byte(r.golden["menus/"+m.ID+".json"])); err != nil || !reflect.DeepEqual(back, m) {
 			t.Errorf("menu %s reads back as %+v, %v, want %+v", m.ID, back, err, m)
+		}
+	}
+	// The redirects go to what was imported, after the menus.
+	redirects, err := imp.Redirects(site, RedirectOptions{Defs: defs, Terms: terms, Authors: authors, Media: media, Forms: forms})
+	if err != nil {
+		t.Fatalf("Redirects = %v", err)
+	}
+	r.redirects = redirects
+	for _, rd := range redirects {
+		r.document(t, "redirects/"+rd.ID+".json", rd.MarshalJSON)
+		var back content.Redirect
+		if err := back.UnmarshalJSON([]byte(r.golden["redirects/"+rd.ID+".json"])); err != nil || !reflect.DeepEqual(back, rd) {
+			t.Errorf("redirect %s reads back as %+v, %v, want %+v", rd.ID, back, err, rd)
 		}
 	}
 	r.golden["import.txt"] = reportText(t, imp.Report)
@@ -402,6 +419,83 @@ func checkSampleMenus(t *testing.T, r *entriesRun) {
 	})
 }
 
+// checkEntriesOldURLs checks where the old addresses of entries.xml go: an old slug, the address of a link that the site does not
+// follow, ?p= and ?page_id=, ?cat= and ?tag=, and the files of the media, to the entries, the pages, the terms and the media
+// that were imported; and that what the old site would not have shown, a draft, or what the rules leave out (an address of
+// another page of the new site, and one that two entries have), is served by no redirect.
+func checkEntriesOldURLs(t *testing.T, r *entriesRun, resolved []siteplan.Redirect) {
+	t.Helper()
+	entry := func(post int64) (string, string) {
+		d := docOf(r.docs, post)
+		if d == nil {
+			t.Fatalf("no entry for the item %d", post)
+		}
+		path, err := r.loaded.EntryPath(&d.Entry, &d.Revision, r.imp.PathRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Entry.ID, path
+	}
+	for _, tt := range []struct {
+		target string
+		post   int64
+	}{
+		// Two old slugs of one post, the old slug of a post without a category, which has the default one, and of a custom type.
+		{"/columns/garden-tips/", 106}, {"/columns/gardening-guide/", 106},
+		{"/uncategorized/legacy-no-category/", 105}, {"/works/old-station-project/", 201},
+		// The link of the post 102, which has the category with the smaller term_id, and the new site the other.
+		{"/events/autumn-event/", 102},
+		{"/?p=106", 106}, {"/?p=10", 10}, {"/?p=201", 201}, {"/?page_id=13", 13}, {"/?page_id=10", 10}, {"/?p=13", 13},
+	} {
+		id, path := entry(tt.post)
+		wantServed(t, r.redirects, resolved, tt.target, id, path)
+	}
+	for _, target := range []string{"/wp-content/uploads/2026/10/photo.png", "/wp-content/uploads/2026/10/guide.pdf"} {
+		var id string
+		for _, m := range r.imp.MediaURLs() {
+			if m.Path == target {
+				id = m.Media
+			}
+		}
+		if id == "" {
+			t.Fatalf("%s is not a file of a medium", target)
+		}
+		wantServed(t, r.redirects, resolved, target, id, "/files/"+id)
+	}
+	for _, tt := range []struct {
+		target, taxonomy string
+		id               int64
+	}{{"/?cat=5", "category", 5}, {"/?tag=spring", "post_tag", 0}} {
+		var term *wxr.Term
+		if tt.id != 0 {
+			term = r.imp.WXR.Term(tt.taxonomy, tt.id)
+		} else {
+			term = r.imp.WXR.TermBySlug(tt.taxonomy, "spring")
+		}
+		_, id, ok := r.imp.IDs.Lookup(TermObject(term))
+		if !ok {
+			t.Fatalf("the term %s was not imported", tt.target)
+		}
+		doc := sampleSite(t, r.loaded, r.golden).Terms[id]
+		path, err := r.loaded.TermPath(&doc.V, r.imp.PathRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantServed(t, r.redirects, resolved, tt.target, id, path)
+	}
+	for _, target := range []string{
+		"/?p=17", "/?page_id=17", "/?p=112", "/?p=118", "/?p=119", "/?p=301", // a draft, a scheduled entry, one in the trash, one not imported
+		"/columns/faq/",           // the page of the post 110, and the old slug of the post 108
+		"/columns/shared-old/",    // the old slug of two posts
+		"/works/station-project/", // the page of the item 201, and the link of the item 202, whose slug was made another
+		"/events/draft-old/",      // the old slug of a draft
+	} {
+		if rd, ok := resolveOld(r.redirects, target); ok {
+			t.Errorf("a request for %s is served by %+v, want no redirect", target, rd)
+		}
+	}
+}
+
 // checkEntriesSecrets checks that none of the output has a password or an email address of the WXR, which the WXR has.
 func checkEntriesSecrets(t *testing.T, imp *Import, golden map[string]string) {
 	t.Helper()
@@ -515,6 +609,8 @@ func TestEntriesSample(t *testing.T) {
 	if again := runEntriesSample(t, settings, defs); !maps.Equal(again.golden, r.golden) || entriesText(t, again.imp, again.docs) != entriesText(t, r.imp, r.docs) {
 		t.Error("two imports of entries.xml with the same settings differ")
 	}
+	resolved := checkSampleRedirects(t, r.loaded, golden, sampleKnownProblems)
+	checkEntriesOldURLs(t, r, resolved)
 	checkSettingsPagesAreDrafts(t, settings, defs)
 
 	if *update {

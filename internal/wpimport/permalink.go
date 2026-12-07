@@ -244,6 +244,27 @@ func (s *sample) withDate(d string) (*sample, bool) {
 	return &c, true
 }
 
+// category returns the value that the tag tagCategory of t has in the path of s, when t matches s, or false if it does not.
+func (t template) category(s *sample) (string, bool) {
+	if ok, _ := t.match(s); !ok {
+		return "", false
+	}
+	rest := s.path
+	i := 0
+	for ; i < len(t) && t[i].tag != tagCategory; i++ {
+		v, _ := s.value(t[i])
+		rest = rest[len(v):]
+	}
+	if i == len(t) {
+		return "", false
+	}
+	for j := len(t) - 1; j > i; j-- {
+		v, _ := s.value(t[j])
+		rest = rest[:len(rest)-len(v)]
+	}
+	return rest, rest != ""
+}
+
 func countMatches(t template, samples []*sample) int {
 	n := 0
 	for _, s := range samples {
@@ -1128,30 +1149,35 @@ func (in *permInference) postSamples() []*sample {
 		if !ok {
 			continue
 		}
-		s := &sample{id: it.ID, path: path, known: in.known}
-		s.vals[tagSlug] = slugValue(it.Name)
-		s.vals[tagNumber] = strconv.FormatInt(it.ID, 10)
-		s.vals[tagAuthor] = in.authors[it.Creator]
-		if d, ok := dateParts(it.Date); ok {
-			s.vals[tagYear], s.vals[tagMonth], s.vals[tagDay] = d[0], d[1], d[2]
-			s.vals[tagHour], s.vals[tagMinute], s.vals[tagSecond] = d[3], d[4], d[5]
-		}
-		for _, r := range it.Terms {
-			if r.Taxonomy != "category" {
-				continue
-			}
-			c := slugValue(r.Slug)
-			if in.known.bySlug[r.Slug] != nil {
-				c = in.known.path(r.Slug)
-			}
-			if c != "" {
-				s.cats = append(s.cats, c)
-			}
-		}
-		out = append(out, s)
+		out = append(out, in.postSample(it, path))
 	}
 	sortSamples(out)
 	return out
+}
+
+// postSample returns the sample of the post it, whose link has the path path ("" if it has none).
+func (in *permInference) postSample(it *wxr.Item, path string) *sample {
+	s := &sample{id: it.ID, path: path, known: in.known}
+	s.vals[tagSlug] = slugValue(it.Name)
+	s.vals[tagNumber] = strconv.FormatInt(it.ID, 10)
+	s.vals[tagAuthor] = in.authors[it.Creator]
+	if d, ok := dateParts(it.Date); ok {
+		s.vals[tagYear], s.vals[tagMonth], s.vals[tagDay] = d[0], d[1], d[2]
+		s.vals[tagHour], s.vals[tagMinute], s.vals[tagSecond] = d[3], d[4], d[5]
+	}
+	for _, r := range it.Terms {
+		if r.Taxonomy != "category" {
+			continue
+		}
+		c := slugValue(r.Slug)
+		if in.known.bySlug[r.Slug] != nil {
+			c = in.known.path(r.Slug)
+		}
+		if c != "" {
+			s.cats = append(s.cats, c)
+		}
+	}
+	return s
 }
 
 // itemSamples returns the items of the type typ with a link that has a path, in the order of their IDs: with the path of

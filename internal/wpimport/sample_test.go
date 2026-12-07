@@ -23,6 +23,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/sitedir"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 )
 
@@ -31,7 +32,7 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata/ou
 // sampleOut holds the golden files of TestImportSample, which go test -update writes: settings.json and propose.txt, the
 // settings that the proposal gives and its report; and what the import makes of them, which is site/settings.json,
 // site/schema.yaml, terms/<ID>.json, authors/<ID>.json, media/<ID>.json, entries/<ID>.json, revisions/<ID>.json,
-// menus/<ID>.json and import.txt, the report of the import.
+// menus/<ID>.json, redirects/<ID>.json and import.txt, the report of the import.
 const sampleOut = "testdata/out"
 
 func readTestdata(t *testing.T, name string) []byte {
@@ -227,6 +228,22 @@ func TestImportSample(t *testing.T) {
 	} else if _, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 32}); !ok || menus[0].Items[0].Entry != id {
 		t.Errorf("the item of the menu is %+v, want a link to the entry %q of the page 32", menus[0].Items[0], id)
 	}
+	// The redirects go to what was imported, after the menus.
+	redirects, err := imp.Redirects(site, RedirectOptions{Defs: defs, Terms: terms, Authors: authors, Media: media, Forms: forms})
+	if err != nil {
+		t.Fatalf("Redirects = %v", err)
+	}
+	for _, rd := range redirects {
+		b, err := rd.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden["redirects/"+rd.ID+".json"] = string(b) + "\n"
+		var back content.Redirect
+		if err := back.UnmarshalJSON(b); err != nil || !reflect.DeepEqual(back, rd) {
+			t.Errorf("redirect %s reads back as %+v, %v, want %+v", rd.ID, back, err, rd)
+		}
+	}
 	golden["import.txt"] = reportText(t, imp.Report)
 
 	// The site settings are written after the entries, which can leave the front page and the posts page out of them.
@@ -282,6 +299,9 @@ func TestImportSample(t *testing.T) {
 		}
 	}
 
+	resolved := checkSampleRedirects(t, loaded, golden, sampleKnownProblems)
+	checkSampleOldURLs(t, imp, loaded, redirects, resolved, docs, terms, media)
+
 	if *update {
 		if err := os.RemoveAll(sampleOut); err != nil {
 			t.Fatal(err)
@@ -293,6 +313,60 @@ func TestImportSample(t *testing.T) {
 	}
 	if got := goldenFiles(t, sampleOut); !slices.Equal(got, names) {
 		t.Errorf("%s has %q, want %q", sampleOut, got, names)
+	}
+}
+
+// checkSampleOldURLs checks that the old addresses of the sample go where the issue says: the address ?cat= of a category, the
+// ?p= and ?page_id= of a post and a page, and the files of the logo and the icon, to what was imported, and the address
+// ?cat= of a category that is not imported to nothing. The links of the terms that the REST API gives follow the rules of
+// the site, so no redirect of the sample is made for the old links of the terms, the authors and the entries.
+func checkSampleOldURLs(t *testing.T, imp *Import, site *content.Site, redirects []content.Redirect, resolved []siteplan.Redirect,
+	docs []*EntryDoc, terms []content.Term, media []content.Media) {
+	t.Helper()
+	for _, tt := range []struct {
+		target string
+		post   int64
+	}{{"/?p=20", 20}, {"/?p=40", 40}, {"/?p=32", 32}, {"/?page_id=32", 32}} {
+		d := docOf(docs, tt.post)
+		if d == nil {
+			t.Fatalf("no entry for the item %d", tt.post)
+		}
+		path, err := site.EntryPath(&d.Entry, &d.Revision, imp.PathRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantServed(t, redirects, resolved, tt.target, d.Entry.ID, path)
+	}
+	if _, ok := resolveOld(redirects, "/?page_id=20"); ok {
+		t.Error("/?page_id=20, which is not a page, is served by a redirect")
+	}
+	if _, ok := resolveOld(redirects, "/?p=22"); ok {
+		t.Error("/?p=22, a draft, is served by a redirect")
+	}
+	for _, tt := range []struct {
+		target   string
+		taxonomy string
+		id       int64
+	}{{"/?cat=3", "category", 3}, {"/?cat=4", "category", 4}, {"/?tag=wordpress", "post_tag", 5}} {
+		_, id, ok := imp.IDs.Lookup(TermObject(imp.WXR.Term(tt.taxonomy, tt.id)))
+		i := slices.IndexFunc(terms, func(x content.Term) bool { return x.ID == id })
+		if !ok || i < 0 {
+			t.Fatalf("the term %d of %s was not imported", tt.id, tt.taxonomy)
+		}
+		path, err := site.TermPath(&terms[i], imp.PathRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantServed(t, redirects, resolved, tt.target, id, path)
+	}
+	for _, m := range media {
+		wantServed(t, redirects, resolved, "/wp-content/uploads/2026/10/"+m.FileName, m.ID, "/files/"+m.ID)
+	}
+	// The sample has no link that the rules of the site do not follow, and no old slug.
+	for _, r := range redirects {
+		if !strings.HasPrefix(r.From, "/?") && !strings.HasPrefix(r.From, "/wp-content/") {
+			t.Errorf("the redirect from %q is not an address of the settings Basic or of a file", r.From)
+		}
 	}
 }
 

@@ -12,11 +12,14 @@
 // content after that; it finds the IDs of the others with the Table's Lookup and Ref, drops from the Table what it
 // cannot import, and takes out of the site settings a front page or a posts page that is not published as an entry; Menus
 // then makes the menus, whose items link to the entries and the terms that were imported, with the places that Settings
-// gives them; the writing puts the entities into the site directory. MediaURLs, called after Media, gives the addresses that the files
-// of the media had in the old site, for the redirects. Only reading, the settings, the IDs, the report of what was not
-// imported, Import (the state of an import), the conversion of the terms, of the authors, of the site settings, of the
-// media (with the Downloader that reads from the old site), of the forms, of the entries and of the menus, the conversion of the content of the block
-// editor and of the classic editor into blocks (Body), and the guess of the permalinks are here so far.
+// gives them; Redirects then makes the redirects from the old addresses of the site to the entries, the terms, the authors
+// and the media that were imported (the links that the new rules do not make, the old slugs and dates, the addresses of the
+// settings Basic, and the files of the media, which MediaURLs, called after Media, gives), leaving out those that overlap
+// a path of the new site or one another; the writing puts the entities into the site directory. Only reading, the settings,
+// the IDs, the report of what was not imported, Import (the state of an import), the conversion of the terms, of the
+// authors, of the site settings, of the media (with the Downloader that reads from the old site), of the forms, of the
+// entries, of the menus and of the redirects, the conversion of the content of the block editor and of the classic editor
+// into blocks (Body), and the guess of the permalinks are here so far.
 package wpimport
 
 import (

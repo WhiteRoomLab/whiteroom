@@ -621,6 +621,10 @@
 		<wp:post_type><![CDATA[post]]></wp:post_type>
 		<wp:post_password><![CDATA[]]></wp:post_password>
 		<wp:is_sticky>0</wp:is_sticky>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[legacy-no-category]]></wp:meta_value>
+		</wp:postmeta>
 	</item>
 	<item>
 		<title><![CDATA[ガーデニング入門]]></title>
@@ -665,6 +669,18 @@
 		<wp:postmeta>
 			<wp:meta_key><![CDATA[_yoast_wpseo_opengraph-title]]></wp:meta_key>
 			<wp:meta_value><![CDATA[庭づくりを始めよう]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[garden-tips]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[gardening-guide]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_date]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026-09-30]]></wp:meta_value>
 		</wp:postmeta>
 	</item>
 	<item>
@@ -738,6 +754,10 @@
 			<wp:meta_key><![CDATA[_yoast_wpseo_twitter-title]]></wp:meta_key>
 			<wp:meta_value><![CDATA[ブロックの記事（共有用）]]></wp:meta_value>
 		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[faq]]></wp:meta_value>
+		</wp:postmeta>
 	</item>
 	<item>
 		<title><![CDATA[リンクの見本]]></title>
@@ -769,6 +789,10 @@
 			<wp:meta_key><![CDATA[_yoast_wpseo_canonical]]></wp:meta_key>
 			<wp:meta_value><![CDATA[https://example.com/columns/spring-news/]]></wp:meta_value>
 		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[shared-old]]></wp:meta_value>
+		</wp:postmeta>
 	</item>
 	<item>
 		<title><![CDATA[Q&amp;A：<em>よくある質問</em>と &lt;初心者向け&gt;]]></title>
@@ -796,6 +820,10 @@
 		<wp:post_password><![CDATA[]]></wp:post_password>
 		<wp:is_sticky>0</wp:is_sticky>
 		<category domain="category" nicename="columns"><![CDATA[コラム]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[shared-old]]></wp:meta_value>
+		</wp:postmeta>
 	</item>
 	<item>
 		<title><![CDATA[]]></title>
@@ -850,6 +878,10 @@
 		<wp:post_password><![CDATA[]]></wp:post_password>
 		<wp:is_sticky>0</wp:is_sticky>
 		<category domain="category" nicename="events"><![CDATA[イベント]]></category>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[draft-old]]></wp:meta_value>
+		</wp:postmeta>
 	</item>
 	<item>
 		<title><![CDATA[日付を決めた下書き]]></title>
@@ -1205,6 +1237,14 @@
 		<wp:postmeta>
 			<wp:meta_key><![CDATA[intro]]></wp:meta_key>
 			<wp:meta_value><![CDATA[<p>はじめに</p>]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_slug]]></wp:meta_key>
+			<wp:meta_value><![CDATA[old-station-project]]></wp:meta_value>
+		</wp:postmeta>
+		<wp:postmeta>
+			<wp:meta_key><![CDATA[_wp_old_date]]></wp:meta_key>
+			<wp:meta_value><![CDATA[2026-10-01]]></wp:meta_value>
 		</wp:postmeta>
 	</item>
 	<item>
