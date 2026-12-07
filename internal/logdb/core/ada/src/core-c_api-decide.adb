@@ -46,8 +46,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
 
    Check_Word : constant := Context_Words - 1;
 
-   --  The words that Go does not look at: a field of the context in each, then zeros, then the check. Word 5 and
-   --  the bits 2 to 4 of word 6 are zero too: they held the state of a scan that a head bounded.
+   --  The words that Go does not look at: a field of the context in each, then zeros, then the check. Words 5 and 12
+   --  and the bits 2 to 4 of word 6 are zero too: they held the state of a scan that a head bounded, and the end of
+   --  the records of the bytes (always their length).
    Used_Words : constant := 35;
 
    Seed : constant U64 := 16#CBF2_9CE4_8422_2325#;
@@ -156,7 +157,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       W (9) := Pack (C.Blen);
       W (10) := Pack_Signed (C.Ask_Max);
       W (11) := Pack (C.Off);
-      W (12) := Pack (C.E);
       W (13) := Unsigned_64 (C.Version);
       W (14) := Unsigned_64 (C.First_Seq);
       W (15) := Unsigned_64 (C.Salt);
@@ -239,6 +239,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       end loop;
       if W (0) > Unsigned_64 (Phase_Kind'Pos (Phase_Kind'Last))
         or else W (5) /= 0
+        or else W (12) /= 0
         or else W (6) >= 128
         or else (W (6) / 4) mod 8 /= 0
         or else W (29) > Unsigned_64 (Ckp_Status'Pos (Ckp_Status'Last))
@@ -258,7 +259,6 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       C.Blen := Off_Of (W (9));
       C.Ask_Max := Sig_Of (W (10));
       C.Off := Off_Of (W (11));
-      C.E := Off_Of (W (12));
       C.Version := U32_Of (W (13));
       C.First_Seq := U64 (W (14));
       C.Salt := U64 (W (15));

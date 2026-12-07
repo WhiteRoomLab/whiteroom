@@ -42,7 +42,6 @@ package body Core.Decisions with SPARK_Mode is
 
    procedure Frame_In
      (Buf  : Bytes;
-      E    : Offset;
       Pos  : Offset;
       Salt : U64;
       P    : Params;
@@ -51,7 +50,7 @@ package body Core.Decisions with SPARK_Mode is
       Crc  : out U32;
       F    : out Failures.Failure)
    with
-     Pre  => Valid (P) and then Buf'First = 0 and then Buf'Last < Max_Len and then E <= Buf'Length and then Pos <= E,
+     Pre  => Valid (P) and then Buf'First = 0 and then Buf'Last < Max_Len and then Pos <= Buf'Length,
      Post =>
        (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
        and then (if F.Kind = Failures.Ok
@@ -59,7 +58,7 @@ package body Core.Decisions with SPARK_Mode is
                    N >= 24
                    and then BL >= 9
                    and then BL <= N - 8
-                   and then N <= E - Pos
+                   and then N <= Buf'Length - Pos
                    and then F.Code = Failures.None)
        and then (if F.Kind = Failures.Corrupt
                  then
@@ -68,10 +67,8 @@ package body Core.Decisions with SPARK_Mode is
                     or else F.Code = Failures.Bad_Record_CRC
                     or else F.Code = Failures.Nonzero_Padding))
        and then F.File_Offset = -1
-       and then (if E = Buf'Length
-                 then
-                   ((F.Kind = Failures.Corrupt and then Frames.May_Be_Torn (F.Code))
-                    = not Crc_Good (Buf, Pos, Salt, P)));
+       and then ((F.Kind = Failures.Corrupt and then Frames.May_Be_Torn (F.Code))
+                 = not Crc_Good (Buf, Pos, Salt, P));
 
    procedure Fresh_Start (C : in out Context; Inp : Inputs; Segs : Seg_List; Blen : Offset; Ev : out Event)
    with
@@ -257,7 +254,6 @@ package body Core.Decisions with SPARK_Mode is
 
    procedure Frame_In
      (Buf  : Bytes;
-      E    : Offset;
       Pos  : Offset;
       Salt : U64;
       P    : Params;
@@ -269,28 +265,13 @@ package body Core.Decisions with SPARK_Mode is
    begin
       BL := 0;
       Crc := 0;
-      if E = Buf'Length then
-         Parse_Frame_At (Buf, Pos, Salt, P, N, F);
-         if F.Kind = Failures.Ok then
-            Frames.Lemma_Valid_Parts (Buf, Pos, Salt, P);
-            Frames.Lemma_Len_Bound (Buf, Pos, P);
-            Frames.Lemma_Len_At (Buf, Pos);
-            BL := Frames.Len_At (Buf, Pos);
-            Crc := Get32 (Buf, Pos + 4);
-         end if;
-      else
-         declare
-            View : Bytes renames Buf (0 .. E - 1);
-         begin
-            Parse_Frame_At (View, Pos, Salt, P, N, F);
-            if F.Kind = Failures.Ok then
-               Frames.Lemma_Valid_Parts (View, Pos, Salt, P);
-               Frames.Lemma_Len_Bound (View, Pos, P);
-               Frames.Lemma_Len_At (View, Pos);
-               BL := Frames.Len_At (View, Pos);
-               Crc := Get32 (View, Pos + 4);
-            end if;
-         end;
+      Parse_Frame_At (Buf, Pos, Salt, P, N, F);
+      if F.Kind = Failures.Ok then
+         Frames.Lemma_Valid_Parts (Buf, Pos, Salt, P);
+         Frames.Lemma_Len_Bound (Buf, Pos, P);
+         Frames.Lemma_Len_At (Buf, Pos);
+         BL := Frames.Len_At (Buf, Pos);
+         Crc := Get32 (Buf, Pos + 4);
       end if;
    end Frame_In;
 
@@ -313,7 +294,6 @@ package body Core.Decisions with SPARK_Mode is
            Blen      => 0,
            Ask_Max   => -1,
            Off       => 0,
-           E         => 0,
            Version   => 0,
            First_Seq => 0,
            Salt      => 0,
@@ -495,7 +475,7 @@ package body Core.Decisions with SPARK_Mode is
       then
          Not_Paired (C, Inp, Segs, Buf'Length, Ev);
       else
-         Frame_In (Buf, Buf'Length, Pos, H.Salt, Inp.P, N, BL, Crc, F);
+         Frame_In (Buf, Pos, H.Salt, Inp.P, N, BL, Crc, F);
          if F.Kind /= Failures.Ok or else Crc /= Inp.Ck.Rec_Crc then
             Not_Paired (C, Inp, Segs, Buf'Length, Ev);
          else
@@ -561,7 +541,6 @@ package body Core.Decisions with SPARK_Mode is
       C.Scan_Cnt := C.Count;
       C.I := C.Ck_Idx - 1;
       C.Off := C.St_End;
-      C.E := C.Blen;
       C.Phase := Ph_Scan;
       Scan_Step (C, Inp, Segs, Buf, Ev);
    end Ck_Lstat_Step;
@@ -600,7 +579,6 @@ package body Core.Decisions with SPARK_Mode is
          C.Salt := H.Salt;
          C.Off := Header_Size;
          C.Seg_Recs := 0;
-         C.E := C.Blen;
          C.Phase := Ph_Scan;
          Scan_Step (C, Inp, Segs, Buf, Ev);
       elsif F.Kind = Failures.Corrupt
@@ -626,11 +604,11 @@ package body Core.Decisions with SPARK_Mode is
       At_Pos : Offset;
       Off0   : constant Offset := C.Off;
    begin
-      if C.Off >= C.E then
+      if C.Off >= Buf'Length then
          Finish_Segment (C, Inp, Segs, Buf'Length, Ev);
          return;
       end if;
-      Frame_In (Buf, C.E, C.Off, C.Salt, Inp.P, N, BL, Crc, F);
+      Frame_In (Buf, C.Off, C.Salt, Inp.P, N, BL, Crc, F);
       if F.Kind = Failures.Ok then
          C.Pend_Off := C.Off;
          C.Pend_Len := N;

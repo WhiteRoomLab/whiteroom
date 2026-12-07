@@ -65,7 +65,6 @@ package Core.Decisions with SPARK_Mode, Pure is
       Blen      : Offset;       --  the length of the bytes that were read last
       Ask_Max   : I64;          --  how long they may be (-1: not bounded)
       Off       : Offset;       --  where the next frame is
-      E         : Offset;       --  where the records of the bytes end
       Version   : U32;          --  of the header of the segment under scan
       First_Seq : U64;
       Salt      : U64;
@@ -220,8 +219,7 @@ package Core.Decisions with SPARK_Mode, Pure is
            and then C.Scan_Cnt = C.Count
            and then C.I < C.Scan_Cnt
            and then C.Blen = Blen
-           and then C.E = C.Blen
-           and then C.Off <= C.E,
+           and then C.Off <= C.Blen,
          when Ph_Rec_Body                 =>
            C.Q.Gen = C.Gen
            and then C.Cut = -1
@@ -229,10 +227,9 @@ package Core.Decisions with SPARK_Mode, Pure is
            and then C.Scan_Cnt = C.Count
            and then C.I < C.Scan_Cnt
            and then C.Blen = Blen
-           and then C.E = C.Blen
            and then C.Pend_Off = C.Off
-           and then C.Pend_Len <= C.E
-           and then C.Pend_Off <= C.E - C.Pend_Len
+           and then C.Pend_Len <= C.Blen
+           and then C.Pend_Off <= C.Blen - C.Pend_Len
            and then C.Pend_Len >= 24
            and then C.Pend_Body >= 9
            and then C.Pend_Body <= C.Pend_Len - 8);
@@ -357,8 +354,7 @@ package Core.Decisions with SPARK_Mode, Pure is
                    and then not Frames.Valid_Frame (Buf, C'Old.Off, C'Old.Salt, Inp.P)
                    and then (for all K in Offset range 1 .. Scan_Count (Buf'Length, C'Old.Off) =>
                                not Follows_At (Buf, C'Old.Off + 8 * K, C'Old.Salt, Inp.P, C'Old.Q)))
-       and then (if C'Old.E = Buf'Length
-                   and then C'Old.Off < C'Old.E
+       and then (if C'Old.Off < Buf'Length
                    and then Crc_Good (Buf, C'Old.Off, C'Old.Salt, Inp.P)
                  then C.Cut = C'Old.Cut and then (Ev.Kind = Ev_Need_Body or else Ev.Kind = Ev_Fail));
 
