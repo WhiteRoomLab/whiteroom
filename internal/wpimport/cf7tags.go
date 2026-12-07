@@ -13,6 +13,9 @@ type formTag struct {
 	Options  []string // the other options that are not quoted, such as "autocomplete:name"
 	Values   []string // the quoted strings, without their quotes
 	Content  string   // between the tag and its closing tag, for the types that have one
+	// Invalid is set for a tag whose text after the type does not have the shape that Contact Form 7 reads (see
+	// parseFormAtts), which gives such a tag no name: the old site showed nothing for it. It has no name, options and values.
+	Invalid bool
 	// Start and End are the offsets in the template of the first byte of the tag and of the byte after its last, which
 	// is the "]" of the closing tag if it has one.
 	Start, End int
@@ -23,12 +26,11 @@ var enclosingTags = map[string]bool{"acceptance": true}
 
 // parseFormTags returns the tags of s in order, and whether it left some out because s has more than maxFormTags.
 // "[[" starts text that is not a tag, up to "]]". A "[" that does not start a tag is text. A tag ends at the first "]"
-// after its type, even inside quotes, as the tag pattern of Contact Form 7 does; a quote with no closing quote before
-// that "]" is part of a word. When no "]" follows a "[", no later tag can end either.
+// after its type, even inside quotes, as the tag pattern of Contact Form 7 does. When no "]" follows a "[", no later tag can
+// end either. The content of an enclosing tag has no "[", so its closing tag is looked for only before the next "[".
 func parseFormTags(s string) (tags []formTag, more bool) {
 	last := strings.LastIndexByte(s, ']')
 	noEscapeEnd := false
-	noClosing := map[string]bool{}
 	for i := 0; i < last; {
 		if s[i] != '[' {
 			i++
@@ -55,13 +57,11 @@ func parseFormTags(s string) (tags []formTag, more bool) {
 		if len(tags) == maxFormTags {
 			return tags, true
 		}
-		if enclosingTags[tag.Type] && !noClosing[tag.Type] {
+		if enclosingTags[tag.Type] && !tag.Invalid {
 			closing := "[/" + tag.Type + "]"
-			if n := strings.Index(s[tag.End:], closing); n >= 0 {
+			if n := strings.IndexByte(s[tag.End:], '['); n >= 0 && strings.HasPrefix(s[tag.End+n:], closing) {
 				tag.Content = s[tag.End : tag.End+n]
 				tag.End += n + len(closing)
-			} else {
-				noClosing[tag.Type] = true
 			}
 		}
 		tags = append(tags, tag)
@@ -93,34 +93,59 @@ func parseFormTag(s string, start int) (formTag, bool) {
 	if n < 0 {
 		return formTag{}, false
 	}
-	body := s[i : i+n]
 	tag.End = i + n + 1
-	first := true
-	for j := 0; j < len(body); {
-		if isSpaceByte(body[j]) {
-			j++
-			continue
-		}
-		if c := body[j]; c == '"' || c == '\'' {
-			if k := strings.IndexByte(body[j+1:], c); k >= 0 {
-				tag.Values = append(tag.Values, body[j+1:j+1+k])
-				j += k + 2
-				continue
-			}
-		}
-		k := j
-		for k < len(body) && !isSpaceByte(body[k]) {
-			k++
-		}
-		if first {
-			tag.Name = body[j:k]
-			first = false
-		} else {
-			tag.Options = append(tag.Options, body[j:k])
-		}
-		j = k
+	if !parseFormAtts(&tag, s[i:i+n]) {
+		tag.Invalid = true
+		tag.Name, tag.Options, tag.Values = "", nil, nil
 	}
 	return tag, true
+}
+
+var attSpaces = strings.NewReplacer("\u00a0", " ", "\u200b", " ")
+
+// attWordByte reports whether c can be in an option of a tag, as Contact Form 7 reads it.
+func attWordByte(c byte) bool {
+	return asciiLetter(rune(c)) || asciiDigit(rune(c)) || strings.IndexByte("-+*=:.!?#$&@_/|%", c) >= 0
+}
+
+// parseFormAtts reads the text of a tag after its type: the options, separated by white space, the first of which is the name,
+// and then the quoted values. It is false if the text is not of that shape.
+func parseFormAtts(tag *formTag, text string) bool {
+	text = strings.TrimSpace(attSpaces.Replace(text))
+	first, inValues := true, false
+	for j := 0; j < len(text); {
+		c := text[j]
+		switch {
+		case isSpaceByte(c):
+			j++
+		case c == '"' || c == '\'':
+			k := strings.IndexByte(text[j+1:], c)
+			if k < 0 {
+				return false
+			}
+			inValues = true
+			tag.Values = append(tag.Values, text[j+1:j+1+k])
+			j += k + 2
+		case inValues || !attWordByte(c):
+			return false
+		default:
+			k := j
+			for k < len(text) && attWordByte(text[k]) {
+				k++
+			}
+			if k < len(text) && !isSpaceByte(text[k]) && text[k] != '"' && text[k] != '\'' {
+				return false
+			}
+			if first {
+				tag.Name = text[j:k]
+				first = false
+			} else {
+				tag.Options = append(tag.Options, text[j:k])
+			}
+			j = k
+		}
+	}
+	return true
 }
 
 func isSpaceByte(c byte) bool {

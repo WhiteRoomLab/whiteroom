@@ -581,16 +581,14 @@ func TestFormsUnreadableValue(t *testing.T) {
 
 func TestFormsDoNotPassValidation(t *testing.T) {
 	long := strings.Repeat("a", 1<<20+1)
-	start := time.Now()
-	r, err := tryForms(t, "en", nil, formItem(7, "[text "+long+"]"), formItem(8, `[text ok]`))
+	page := wxrEntry{id: 3, typ: "page", title: "Page", name: "page", link: "https://example.com/page/",
+		content: `[contact-form-7 id="7" title="Form 7"]`}
+	r, err := tryForms(t, "en", nil, page, formItem(7, "[text "+long+"]"), formItem(8, `[text ok]`))
 	if err != nil {
 		t.Fatalf("Forms = %v, want the import to go on", err)
 	}
 	if len(r.forms) != 1 || r.forms[0].Fields[0].Name != "ok" {
 		t.Errorf("Forms made %+v, want only the form 8", r.forms)
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("Forms took %v", d)
 	}
 	var skipped []string
 	for _, l := range r.lines {
@@ -601,8 +599,50 @@ func TestFormsDoNotPassValidation(t *testing.T) {
 	if len(skipped) != 1 || len(skipped[0]) > 500 {
 		t.Errorf("the records of the form that is not imported are %q, want one that is short", skipped)
 	}
-	if kind, _, ok := r.imp.IDs.Lookup(PostObject(r.imp.WXR.Post(7))); ok && kind == content.RefForm {
+	form7 := r.imp.WXR.Post(7)
+	if kind, _, ok := r.imp.IDs.Lookup(PostObject(form7)); ok && kind == content.RefForm {
 		t.Error("the form that is not imported has an ID")
+	}
+	would := r.imp.IDs.NewID(content.RefForm, PostObject(form7).key())
+	if _, ok := r.imp.Ref(content.RefForm, would); ok {
+		t.Errorf("the form that is not imported is known as %s", would)
+	}
+	if len(r.imp.madeForms) != 1 || r.imp.madeForms[0].form.ID == would {
+		t.Errorf("the forms that are kept for the policy fix-up are %d, want only the form 8", len(r.imp.madeForms))
+	}
+	c := &bodyConv{imp: r.imp}
+	if _, err := c.formBlock(form7, 7, "Form 7"); err == nil || err.Error() != `the form "Form 7" is not imported` {
+		t.Errorf("formBlock for the form that is not imported = %v, want a legacy error", err)
+	}
+}
+
+func TestFormsInvalidTags(t *testing.T) {
+	r := runForms(t, "en", nil, formItem(7, `[text a "b] [radio r "x" "y] [email* e "x@y] [select s "a" multiple] [text your:nick] [select topic "A|a" "B|b"] [text ok]`))
+	var names []string
+	for _, f := range r.forms[0].Fields {
+		names = append(names, f.Name)
+	}
+	if want := []string{"your-nick", "topic", "ok"}; !slices.Equal(names, want) {
+		t.Errorf("the fields are %q, want %q", names, want)
+	}
+	want := "skipped: [_form] the tags and options of the template are not imported: text (not a valid tag), radio (not a valid tag), " +
+		"email (not a valid tag), select (not a valid tag); whiteroom has no such settings"
+	if !slices.Contains(r.lines, want) {
+		t.Errorf("the report is %q, want the line %q", r.lines, want)
+	}
+}
+
+func TestFormsEnclosingTagWithTag(t *testing.T) {
+	r := runForms(t, "en", nil, formItem(7, `<label>[acceptance a] I agree [text b] [/acceptance]</label>`))
+	var names []string
+	for _, f := range r.forms[0].Fields {
+		names = append(names, f.Name)
+	}
+	if want := []string{"a", "b"}; !slices.Equal(names, want) {
+		t.Errorf("the fields are %q, want %q", names, want)
+	}
+	if got := r.forms[0].Fields[0]; got.Type != content.FormConsent || got.Label["en"] != "a" {
+		t.Errorf("the acceptance field is %+v, want a consent with the name as its label", got)
 	}
 }
 

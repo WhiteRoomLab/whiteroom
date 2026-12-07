@@ -1165,7 +1165,7 @@ func (imp *Import) proposeMailTags(s *Settings) {
 		names[i] = "[" + name + "]"
 	}
 	imp.channelEntry(Review, Target{}, "the recipients of the forms of Contact Form 7 have the special mail tags %s, whose addresses the WXR does not have; "+
-		"mailTags gives them, and a tag with no address is left out of the addresses to notify", shownList(names))
+		"mailTags gives them, and a tag with no address is left out of the addresses to notify", noAt(shownList(names)))
 }
 
 // checkMailTags fails for each name that is not that of a special mail tag, and each address that whiteroom does not accept.
@@ -1203,7 +1203,7 @@ func (imp *Import) proposeMenus(s *Settings) {
 	}
 	imp.channelEntry(Review, Target{}, "the WXR has %s: %s; the theme of WordPress keeps the places where they are shown, which the WXR does not have; "+
 		"menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere",
-		plural(len(terms), "menu", "menus"), usedNamesOf(counts, "item", "items"))
+		plural(len(terms), "menu", "menus"), noAt(usedNamesOf(counts, "item", "items")))
 }
 
 // checkMenus fails for each key of menus that is not the slug of a menu of the WXR, each location that whiteroom does not

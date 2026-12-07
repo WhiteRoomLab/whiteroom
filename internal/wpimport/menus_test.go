@@ -803,6 +803,25 @@ func TestProposeMenus(t *testing.T) {
 	}
 }
 
+func TestProposeMenusSlugWithAt(t *testing.T) {
+	const extra = `<wp:term><wp:term_id>14</wp:term_id><wp:term_taxonomy><![CDATA[nav_menu]]></wp:term_taxonomy><wp:term_slug><![CDATA[boss%40example.com]]></wp:term_slug>` +
+		`<wp:term_parent><![CDATA[]]></wp:term_parent><wp:term_name><![CDATA[Boss]]></wp:term_name></wp:term>
+`
+	_, imp := proposeFrom(t, entriesWXR(menuChannel+extra), nil, nil)
+	found := false
+	for _, e := range imp.Report.Entries() {
+		if strings.Contains(e.Message, "@") {
+			t.Errorf("the entry %q has an @", e.Message)
+		}
+		if strings.Contains(e.Message, "boss%40example.com") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no entry names the menu boss%40example.com")
+	}
+}
+
 func TestReadSettingsMenus(t *testing.T) {
 	s, err := ReadSettings("settings.json", []byte(`{"menus": {"main": {"locations": ["header", "footer"]}, "x": {"locations": []}, "y": {}}}`))
 	if err != nil {

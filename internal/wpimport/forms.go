@@ -262,6 +262,10 @@ func (c *formConv) fields(template string) (fields []content.FormField, submit s
 	haveSubmit := false
 	for i, tag := range tags {
 		kind := strings.ToLower(tag.Type)
+		if tag.Invalid {
+			lost = append(lost, tag.Type+" (not a valid tag)")
+			continue
+		}
 		if kind == "submit" {
 			if haveSubmit {
 				lost = append(lost, "submit (more than one)")

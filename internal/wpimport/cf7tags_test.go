@@ -34,12 +34,25 @@ func TestParseFormTags(t *testing.T) {
 		{name: "an escape without its end", in: "[[text a] [text b]", want: []formTag{{Type: "text", Name: "b", Start: 10, End: 18}}},
 		{name: "an unterminated tag", in: "[text a", want: nil},
 		{name: "a quote with no closing quote before the ]", in: `[text a "b] [text c]`, want: []formTag{
-			{Type: "text", Name: "a", Options: []string{`"b`}, Start: 0, End: 11}, {Type: "text", Name: "c", Start: 12, End: 20}}},
-		{name: "a ] in quotes ends the tag", in: `[radio r "a]b" "c"]`, want: []formTag{
-			{Type: "radio", Name: "r", Options: []string{`"a`}, Start: 0, End: 12}}},
+			{Type: "text", Invalid: true, Start: 0, End: 11}, {Type: "text", Name: "c", Start: 12, End: 20}}},
+		{name: "a ] in quotes ends the tag", in: `[radio r "a]b" "c"]`, want: []formTag{{Type: "radio", Invalid: true, Start: 0, End: 12}}},
 		{name: "a ] in single quotes ends the tag", in: `[radio r 'x' 'a]b'] [text t]`, want: []formTag{
-			{Type: "radio", Name: "r", Values: []string{"x"}, Options: []string{"'a"}, Start: 0, End: 16}, {Type: "text", Name: "t", Start: 20, End: 28}}},
-		{name: "a nested bracket", in: "[text [a] b]", want: []formTag{{Type: "text", Name: "[a", Start: 0, End: 9}}},
+			{Type: "radio", Invalid: true, Start: 0, End: 16}, {Type: "text", Name: "t", Start: 20, End: 28}}},
+		{name: "an unclosed value in an email tag", in: `[email* e "x@y]`, want: []formTag{{Type: "email", Required: true, Invalid: true, Start: 0, End: 15}}},
+		{name: "an option after a value", in: `[select s "a" multiple]`, want: []formTag{{Type: "select", Invalid: true, Start: 0, End: 23}}},
+		{name: "a character that no option has", in: `[text a<b] [text c;d] [text e,f]`, want: []formTag{
+			{Type: "text", Invalid: true, Start: 0, End: 10}, {Type: "text", Invalid: true, Start: 11, End: 21}, {Type: "text", Invalid: true, Start: 22, End: 32}}},
+		{name: "a name with a colon, and values with a bar", in: `[text your:nick] [select topic "A|a" "B|b"] [radio r "a""b" 'c']`, want: []formTag{
+			{Type: "text", Name: "your:nick", Start: 0, End: 16},
+			{Type: "select", Name: "topic", Values: []string{"A|a", "B|b"}, Start: 17, End: 43},
+			{Type: "radio", Name: "r", Values: []string{"a", "b", "c"}, Start: 44, End: 64}}},
+		{name: "a value that follows a word at once", in: `[radio r"a"]`, want: []formTag{{Type: "radio", Name: "r", Values: []string{"a"}, Start: 0, End: 12}}},
+		{name: "a non-breaking space and a zero-width space are spaces", in: "[text a\u00a0b\u200bc]", want: []formTag{
+			{Type: "text", Name: "a", Options: []string{"b", "c"}, Start: 0, End: 15}}},
+		{name: "a nested bracket", in: "[text [a] b]", want: []formTag{{Type: "text", Invalid: true, Start: 0, End: 9}}},
+		{name: "an enclosing tag with a tag in it", in: `<label>[acceptance a] I agree [text b] [/acceptance]</label>`, want: []formTag{
+			{Type: "acceptance", Name: "a", Start: 7, End: 21}, {Type: "text", Name: "b", Start: 30, End: 38}}},
+		{name: "a closing tag with no opening tag", in: `[/acceptance] [text a]`, want: []formTag{{Type: "text", Name: "a", Start: 14, End: 22}}},
 		{name: "the type must be followed by a space or ]", in: "[text/ a] [text*x]", want: nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
