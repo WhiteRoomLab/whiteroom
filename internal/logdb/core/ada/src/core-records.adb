@@ -247,4 +247,125 @@ package body Core.Records with SPARK_Mode is
       C.Pos := Next;
       C.Left := C.Left - 1;
    end Ops_Next;
+
+   procedure Lemma_Index_Round (V : U64) is
+   begin
+      null;
+   end Lemma_Index_Round;
+
+   procedure Lemma_Index_Order (V : U64; I : Offset) is
+   begin
+      null;
+   end Lemma_Index_Order;
+
+   procedure Lemma_Index_Big (V : U64) is
+   begin
+      null;
+   end Lemma_Index_Big;
+
+   procedure Lemma_Written_Put (B : Bytes; P : Offset; D : Desc_Array; N : U64; I : Offset; X : Desc) is
+      pragma Unreferenced (B, P, D, X);
+   begin
+      Lemma_Index_Order (N, I);
+   end Lemma_Written_Put;
+
+   procedure Lemma_Written_Skip_Idx (B : Bytes; P : Offset; D : Desc_Array; N : U64; I : Offset) is
+      pragma Unreferenced (B, P, D);
+   begin
+      Lemma_Index_Order (N, I);
+   end Lemma_Written_Skip_Idx;
+
+   procedure Lemma_Written_Skip_Big (B : Bytes; P : Offset; D : Desc_Array; N : U64) is
+      pragma Unreferenced (B, P, D);
+   begin
+      Lemma_Index_Big (N);
+   end Lemma_Written_Skip_Big;
+
+   procedure Parse_Ops
+     (B : Bytes; Info : out Body_Info; F : out Failures.Failure; D : in out Desc_Array; Count : out U64)
+   is
+      Left : U64;
+      Done : U64;
+      P    : Offset;
+      O    : Op;
+      Next : Offset;
+      Why  : Failures.Reason;
+      A1   : U64;
+
+      --  Puts the descriptor of the op with the number Done in D, if D has room for it.
+      procedure Store (First : Offset; Done : U64; X : Desc)
+      with
+        Pre  =>
+          D'First = 0
+          and then D'Last < Max_Descs
+          and then In_Buf (B, First)
+          and then Done < U64'Last
+          and then Written (B, First, D, Done)
+          and then X = Nth_Desc (B, First, Done),
+        Post => Written (B, First, D, Done + 1);
+
+      procedure Store (First : Offset; Done : U64; X : Desc) is
+      begin
+         if Done < Max_Descs then
+            Lemma_Index_Round (Done);
+            declare
+               Idx : constant Offset := Offset (Done);
+            begin
+               if Idx <= D'Last then
+                  Lemma_Written_Put (B, First, D, Done, Idx, X);
+                  D (Idx) := X;
+               else
+                  Lemma_Written_Skip_Idx (B, First, D, Done, Idx);
+               end if;
+            end;
+         else
+            Lemma_Written_Skip_Big (B, First, D, Done);
+         end if;
+      end Store;
+   begin
+      Count := 0;
+      Read_Head (B, Info, F);
+      if F.Kind /= Failures.Ok or else Info.Typ = Typ_Base_End then
+         return;
+      end if;
+      Left := Info.Op_Count;
+      Done := 0;
+      P := Info.Ops_First;
+      while Left > 0 loop
+         pragma Loop_Invariant (Has_Start (B) and then Head_Ok (B) and then Info = Info_Of (B));
+         pragma Loop_Invariant (In_Buf (B, Info.Ops_First) and then Info.Typ /= Typ_Base_End);
+         pragma Loop_Invariant (In_Buf (B, P));
+         pragma Loop_Invariant (Left <= Info.Op_Count and then Done = Info.Op_Count - Left);
+         pragma Loop_Invariant (Walk (B, P, Left) = Walk (B, Info.Ops_First, Info.Op_Count));
+         pragma Loop_Invariant (P = Nth_Pos (B, Info.Ops_First, Done));
+         pragma Loop_Invariant (Written (B, Info.Ops_First, D, Done));
+         pragma Loop_Variant (Decreases => Left);
+         Read_Op (B, P, O, Next, Why, A1);
+         if Why /= Failures.None then
+            pragma Assert (not Body_Ok (B));
+            Count := 0;
+            Info := Null_Info;
+            F := Failures.Corruption (Why, A1);
+            return;
+         end if;
+         pragma Assert (Op_Valid (O));
+         pragma Assert (Nth_Pos (B, Info.Ops_First, Done + 1) = Next);
+         pragma Assert (Nth_Ok (B, Info.Ops_First, Done));
+         pragma Assert (Desc_Of (O, P) = Nth_Desc (B, Info.Ops_First, Done));
+         Store (Info.Ops_First, Done, Desc_Of (O, P));
+         P := Next;
+         Left := Left - 1;
+         Done := Done + 1;
+      end loop;
+      if P /= B'Last + 1 then
+         pragma Assert (not Body_Ok (B));
+         Count := 0;
+         Info := Null_Info;
+         F := Failures.Corruption (Failures.Trailing_Bytes);
+         return;
+      end if;
+      pragma Assert (Body_Ok (B));
+      pragma Assert (Done = Info.Op_Count);
+      Count := Info.Op_Count;
+   end Parse_Ops;
 end Core.Records;

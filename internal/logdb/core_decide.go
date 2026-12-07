@@ -82,31 +82,53 @@ func appendCoreOps(body []byte, ops []op, ds []core.Op) []op {
 	at := len(ops)
 	ops = ops[:at+len(ds)]
 	for i := range ds {
-		d, o := &ds[i], &ops[at+i]
-		*o = op{code: opCode(d.Code), table: d.Table, size: fromCore64(d.Size), number: d.Number, seq: seqNum(d.Seq)}
-		switch o.code { //nolint:exhaustive // the codes that have a key
-		case opPut, opDelete:
-			o.key = string(body[d.KeyOff : d.KeyOff+d.KeyLen])
-		}
-		switch o.code { //nolint:exhaustive // the codes that have a value
-		case opPut, opInline, opEvent:
-			o.value, o.valueOff = body[d.ValueOff:d.ValueOff+d.ValueLen], fromCoreInt(d.ValueOff)
-		}
-		switch o.code { //nolint:exhaustive // the codes that have a hash
-		case opInline, opFile:
-			copy(o.hash[:], body[d.HashOff:d.HashOff+32])
-		}
+		fillCoreOp(body, &ops[at+i], &ds[i])
 	}
 	return ops
+}
+
+// appendCoreDescs is appendCoreOps for the descriptors that the core wrote with the event of a record.
+func appendCoreDescs(body []byte, ops []op, ds []core.OpDesc) []op {
+	ops = slices.Grow(ops, len(ds))
+	at := len(ops)
+	ops = ops[:at+len(ds)]
+	for i := range ds {
+		d := &ds[i]
+		fillCoreOp(body, &ops[at+i], &core.Op{
+			Code: fromCoreByte(d.Code), Table: fromCore32(d.Table), KeyOff: d.KeyOff, KeyLen: d.KeyLen, ValueOff: d.ValueOff,
+			ValueLen: d.ValueLen, HashOff: d.HashOff, Size: d.Size, Number: d.Number, Seq: d.Seq,
+		})
+	}
+	return ops
+}
+
+func fillCoreOp(body []byte, o *op, d *core.Op) {
+	*o = op{code: opCode(d.Code), table: d.Table, size: fromCore64(d.Size), number: d.Number, seq: seqNum(d.Seq)}
+	switch o.code { //nolint:exhaustive // the codes that have a key
+	case opPut, opDelete:
+		o.key = string(body[d.KeyOff : d.KeyOff+d.KeyLen])
+	}
+	switch o.code { //nolint:exhaustive // the codes that have a value
+	case opPut, opInline, opEvent:
+		o.value, o.valueOff = body[d.ValueOff:d.ValueOff+d.ValueLen], fromCoreInt(d.ValueOff)
+	}
+	switch o.code { //nolint:exhaustive // the codes that have a hash
+	case opInline, opFile:
+		copy(o.hash[:], body[d.HashOff:d.HashOff+32])
+	}
 }
 
 // coreRecord makes the record that the core has handed out, with the ops that its cursor reads in the body. s is the
 // cursor and the buffer for the descriptors that it fills; the caller reuses it for the next record.
 func coreRecord(body []byte, ev core.Event, s *bodyScratch) (record, error) {
-	rec := record{typ: recType(ev.Typ), seq: seqNum(ev.Seq), part: ev.Part, end: baseEnd{
+	return coreRecordOps(body, coreRecordHead(ev), s)
+}
+
+// coreRecordHead makes the record of an event of the core, without its ops.
+func coreRecordHead(ev core.Event) record {
+	return record{typ: recType(ev.Typ), seq: seqNum(ev.Seq), part: ev.Part, end: baseEnd{
 		parts: ev.Ends.Parts, keys: ev.Ends.Keys, objects: ev.Ends.Objects, events: ev.Ends.Events, nextEvent: ev.Ends.NextEvent,
 	}}
-	return coreRecordOps(body, rec, s)
 }
 
 // coreRecordOps adds to rec, whose header is known, the ops that the cursor of the core reads in its body.
@@ -261,6 +283,14 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 	return &CorruptError{Path: p, Offset: f.Offset, Reason: reason}
 }
 
+// coreOpsStart is how many descriptors of ops a decision makes room for at first, and coreOpsMax is the most that the
+// room grows to (at least twice, for a record that has more); the ops of a record that has more than that are read by
+// the cursor. They are vars so that tests can lower them.
+var (
+	coreOpsStart = 256
+	coreOpsMax   = 1 << 16
+)
+
 // coreDecide is decide with the decisions of the core: it lists log/, reads the files and applies the records, and the
 // core decides which generation, where the log ends and what is damage.
 func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
@@ -281,6 +311,8 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 		ckh = coreCkpHeader(ck.h)
 	}
 	dec := core.BeginDecision(coreParams(), ckh, names)
+	room := coreOpsStart
+	dec.SetOpsCap(room)
 	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
 	scratch := new(bodyScratch)
 	var (
@@ -332,9 +364,21 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 			r.ckp, r.ckpLog = ckpMark{gen: ck.h.gen, seq: ck.h.seq}, st.logBytes+int64(st.end)
 		case core.EventRecord:
 			body := buf[ev.Pos+8 : ev.Pos+8+ev.BodyLen]
-			rec, err := coreRecord(body, ev, scratch)
-			if err != nil {
-				return nil, err
+			var rec record
+			if ds, n, ok := dec.RecordOps(); ok {
+				rec = coreRecordHead(ev)
+				if n > 0 {
+					rec.ops = appendCoreDescs(body, make([]op, 0, min(n, uint64(len(body))/3)), ds)
+				}
+			} else {
+				var err error
+				if rec, err = coreRecord(body, ev, scratch); err != nil {
+					return nil, err
+				}
+				if m, ok := toInt(n); ok && m <= coreOpsMax {
+					room = min(max(m, 2*room), coreOpsMax)
+					dec.SetOpsCap(room)
+				}
 			}
 			off := segOff(ev.Pos)
 			if reason := st.applyRecord(own, &rec, segNum(ev.Seg), off); reason != "" {

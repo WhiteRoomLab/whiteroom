@@ -59,7 +59,10 @@ package Core.C_API.Decide with SPARK_Mode => Off is
       B      : System.Address;
       Len    : C.size_t;
       Absent : C.int;
-      Ev     : System.Address)
+      Ev     : System.Address;
+      Ops    : System.Address;
+      Cap    : C.size_t;
+      Got    : System.Address)
       return C.int
    with Export, Convention => C, External_Name => "wr_decide_next";
 

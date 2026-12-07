@@ -11,7 +11,6 @@ with Core.Frames;
 with Core.Headers;
 with Core.Le;
 with Core.Pieces;
-with Core.Records;
 with Core.Varint;
 
 package body Core.C_API with SPARK_Mode => Off is
@@ -53,8 +52,6 @@ package body Core.C_API with SPARK_Mode => Off is
    function Big_Ok (B : System.Address; N : C.size_t) return Boolean;
 
    function Guard_Big (B : System.Address; N : C.size_t; Par : System.Address; P : out Params) return Boolean;
-
-   function Overlap (A : System.Address; AL : C.size_t; B : System.Address; BL : C.size_t) return Boolean;
 
    procedure Store_Info (I : System.Address; X : Records.Body_Info);
 
@@ -852,9 +849,6 @@ package body Core.C_API with SPARK_Mode => Off is
       Store_Failure (F, Fa);
       return Kind_Of (Fa);
    end Ops_Begin;
-
-   --  Cap is limited so that the array of descriptors is a size that a caller can have.
-   Max_Batch : constant := 2**20;
 
    type C_Op_Array is array (C.size_t range <>) of C_Op with Convention => C;
 

@@ -336,8 +336,106 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       Out_E := Zero_Event;
    end Clear_Event;
 
-   --  The next event, and, if it asks for a body, the event after Go's parse of that body, which the core makes on
-   --  the bytes of the frame (the glue, which the proof does not cover, hands over the bytes of the pending frame).
+   Got_Bytes    : constant C.size_t := C.size_t'Size / System.Storage_Unit;
+   Decide_Bytes : constant C.size_t := C_Decide'Size / System.Storage_Unit;
+   Event_Bytes  : constant C.size_t := C_Decide_Event'Size / System.Storage_Unit;
+   Op_Bytes     : constant C.size_t := C_Op'Size / System.Storage_Unit;
+   Seg_Bytes    : constant C.size_t := Lists.Seg_Name'Size / System.Storage_Unit;
+
+   --  Whether the descriptors share a byte with anything else that the call reads or writes (the proof of Parse_Ops
+   --  has the bytes of the body and the descriptors apart). Cap and N are in their limits, Len is at most Max_Len.
+   function Ops_Clash
+     (Ops  : System.Address;
+      Cap  : C.size_t;
+      D    : System.Address;
+      P    : System.Address;
+      Ck   : System.Address;
+      Segs : System.Address;
+      B    : System.Address;
+      Ev   : System.Address;
+      Got  : System.Address;
+      N    : C.size_t;
+      Len  : C.size_t)
+      return Boolean;
+
+   function Ops_Clash
+     (Ops  : System.Address;
+      Cap  : C.size_t;
+      D    : System.Address;
+      P    : System.Address;
+      Ck   : System.Address;
+      Segs : System.Address;
+      B    : System.Address;
+      Ev   : System.Address;
+      Got  : System.Address;
+      N    : C.size_t;
+      Len  : C.size_t)
+      return Boolean
+   is
+      Ops_Len : constant C.size_t := Cap * Op_Bytes;
+
+      function Hit (A : System.Address; AL : C.size_t) return Boolean
+      is (A /= System.Null_Address and then Overlap (Ops, Ops_Len, A, AL));
+   begin
+      return
+        Cap > 0
+        and then (Hit (D, Decide_Bytes)
+                  or else Hit (P, C_Params'Size / System.Storage_Unit)
+                  or else Hit (Ck, C_Ckp_Header'Size / System.Storage_Unit)
+                  or else Hit (Segs, N * Seg_Bytes)
+                  or else Hit (B, Len)
+                  or else Hit (Ev, Event_Bytes)
+                  or else Hit (Got, Got_Bytes));
+   end Ops_Clash;
+
+   --  Whether the count shares a byte with anything else that the call reads or writes. A stretch whose length is over
+   --  its limit counts as empty: the call is refused without reading it.
+   function Got_Clash
+     (Got  : System.Address;
+      D    : System.Address;
+      P    : System.Address;
+      Ck   : System.Address;
+      Segs : System.Address;
+      N    : C.size_t;
+      B    : System.Address;
+      Len  : C.size_t;
+      Ev   : System.Address;
+      Ops  : System.Address;
+      Cap  : C.size_t)
+      return Boolean;
+
+   function Got_Clash
+     (Got  : System.Address;
+      D    : System.Address;
+      P    : System.Address;
+      Ck   : System.Address;
+      Segs : System.Address;
+      N    : C.size_t;
+      B    : System.Address;
+      Len  : C.size_t;
+      Ev   : System.Address;
+      Ops  : System.Address;
+      Cap  : C.size_t)
+      return Boolean
+   is
+      function Hit (A : System.Address; AL : C.size_t) return Boolean
+      is (A /= System.Null_Address and then Overlap (Got, Got_Bytes, A, AL));
+   begin
+      return
+        Got /= System.Null_Address
+        and then (Hit (D, Decide_Bytes)
+                  or else Hit (P, C_Params'Size / System.Storage_Unit)
+                  or else Hit (Ck, C_Ckp_Header'Size / System.Storage_Unit)
+                  or else Hit (Segs, (if N <= Lists.Max_List then N * Seg_Bytes else 0))
+                  or else Hit (B, (if Len <= Max_Len then Len else 0))
+                  or else Hit (Ev, Event_Bytes)
+                  or else Hit (Ops, (if Cap <= Max_Batch then Cap * Op_Bytes else 0)));
+   end Got_Clash;
+
+   --  The next event, and, if it asks for a body, the event after the parse of that body, which the core makes on the
+   --  bytes of the frame (the glue, which the proof does not cover, hands over the bytes of the pending frame). The
+   --  parse is Records.Parse_Ops: it reads the body once, and writes the descriptors of its first Cap ops at Ops (Go's
+   --  memory); Count is the number of ops, which may be more.
    procedure Run
      (Ctx    : in out Context;
       Inp    : Inputs;
@@ -345,6 +443,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       Buf    : Bytes;
       Base   : System.Address;
       Absent : Boolean;
+      Ops    : System.Address;
+      Cap    : C.size_t;
+      Count  : out U64;
       Ev     : out Event);
 
    procedure Run
@@ -354,18 +455,34 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       Buf    : Bytes;
       Base   : System.Address;
       Absent : Boolean;
+      Ops    : System.Address;
+      Cap    : C.size_t;
+      Count  : out U64;
       Ev     : out Event)
    is
       Info : Records.Body_Info := Records.Null_Info;
       Fa   : Failures.Failure := Failures.No_Failure;
    begin
+      Count := 0;
       Next (Ctx, Inp, List, Buf, Absent, Ev);
       if Ev.Kind = Ev_Need_Body then
          declare
             At_Addr : constant System.Address := Base + Storage_Offset (Ctx.Pend_Off + 8);
             Bdy     : constant Bytes (0 .. Ctx.Pend_Body - 1) with Import, Address => At_Addr;
          begin
-            Records.Parse_Body (Bdy, Info, Fa);
+            if Cap = 0 then
+               declare
+                  No_Ops : Records.Desc_Array (0 .. -1) := [others => Records.Null_Desc];
+               begin
+                  Records.Parse_Ops (Bdy, Info, Fa, No_Ops, Count);
+               end;
+            else
+               declare
+                  Arr : Records.Desc_Array (0 .. Offset (Cap) - 1) with Import, Address => Ops;
+               begin
+                  Records.Parse_Ops (Bdy, Info, Fa, Arr, Count);
+               end;
+            end if;
          end;
          Next_Body (Ctx, Inp, List, Buf, Info, Fa, Ev);
       end if;
@@ -450,30 +567,47 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       B      : System.Address;
       Len    : C.size_t;
       Absent : C.int;
-      Ev     : System.Address)
+      Ev     : System.Address;
+      Ops    : System.Address;
+      Cap    : C.size_t;
+      Got    : System.Address)
       return C.int
    is
-      Inp : Inputs;
-      Ctx : Context;
+      Inp    : Inputs;
+      Ctx    : Context;
       Out_Ev : Event := Null_Event;
+      Clash  : constant Boolean := Got_Clash (Got, D, P, Ck, Segs, N, B, Len, Ev, Ops, Cap);
    begin
-      if Ev = System.Null_Address then
-         return Status_Bad_Call;
+      if Ev /= System.Null_Address then
+         Clear_Event (Ev);
       end if;
-      Clear_Event (Ev);
-      if D = System.Null_Address
+      if Got /= System.Null_Address and then not Clash then
+         declare
+            Out_G : C.size_t with Import, Address => Got;
+         begin
+            Out_G := 0;
+         end;
+      end if;
+      if Ev = System.Null_Address
+        or else Got = System.Null_Address
+        or else D = System.Null_Address
+        or else Clash
+        or else Cap > Max_Batch
+        or else (Cap > 0 and then Ops = System.Null_Address)
         or else N > Lists.Max_List
         or else (N > 0 and then Segs = System.Null_Address)
         or else Len > Max_Len
         or else (Len > 0 and then B = System.Null_Address)
+        or else Ops_Clash (Ops, Cap, D, P, Ck, Segs, B, Ev, Got, N, Len)
         or else (Absent /= 0 and then Absent /= 1)
         or else not Read_Inputs (P, Ck, Inp)
       then
          return Status_Bad_Call;
       end if;
       declare
-         In_D : constant C_Decide with Import, Address => D;
-         Nw   : C_Words;
+         In_D  : constant C_Decide with Import, Address => D;
+         Nw    : C_Words;
+         Count : U64 := 0;
 
          procedure Go (List : Lists.Seg_List; Buf : Bytes; Base : System.Address; Status : out C.int);
 
@@ -494,7 +628,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
             then
                return;
             end if;
-            Run (Ctx, Inp, List, Buf, Base, Absent = 1, Out_Ev);
+            Run (Ctx, Inp, List, Buf, Base, Absent = 1, Ops, Cap, Count, Out_Ev);
             if Out_Ev.Kind = Ev_None or else Out_Ev.Kind = Ev_Need_Body then
                return;
             end if;
@@ -531,8 +665,10 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
          end if;
          declare
             Out_D : C_Decide with Import, Address => D;
+            Out_G : C.size_t with Import, Address => Got;
          begin
             Out_D.W := Nw;
+            Out_G := (if Out_Ev.Kind = Ev_Record then C.size_t (Count) else 0);
          end;
          Store_Event (Ev, Out_Ev);
          return Status_OK;

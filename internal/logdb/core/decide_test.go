@@ -197,17 +197,21 @@ func TestGuardsDecide(t *testing.T) {
 		t.Fatalf("begin: %d", st)
 	}
 	made := slices.Clone(dec)
+	var lastGot uint64
 	next := func(d []uint64, p *Params, ck, segs unsafe.Pointer, n uint64, buf []byte, absent int32) (int, []uint64) {
 		ev := sentinelEv()
-		st := decideNextRaw(unsafe.Pointer(&d[0]), p, ck, segs, n, bytesPtrOf(buf), uint64(len(buf)), absent, unsafe.Pointer(&ev[0]))
+		lastGot = 0xdeadbeef
+		st := decideNextRaw(unsafe.Pointer(&d[0]), p, ck, segs, n, bytesPtrOf(buf), uint64(len(buf)), absent, unsafe.Pointer(&ev[0]),
+			nil, 0, &lastGot)
 		return st, ev
 	}
 	// A bad call leaves no event: every word of it is 0.
 	zero := func(ev []uint64) bool { return !slices.ContainsFunc(ev, func(w uint64) bool { return w != 0 }) }
 	check := func(name string, st int, ev []uint64, d []uint64) {
 		t.Helper()
-		if st != statusBadCall || !zero(ev) || !slices.Equal(d, made) {
-			t.Errorf("%s: status %d, event zero %v, context unchanged %v", name, st, zero(ev), slices.Equal(d, made))
+		if st != statusBadCall || !zero(ev) || !slices.Equal(d, made) || lastGot != 0 {
+			t.Errorf("%s: status %d, event zero %v, context unchanged %v, got %d", name, st, zero(ev), slices.Equal(d, made),
+				lastGot)
 		}
 	}
 	st, ev := next(slices.Clone(dec), cp, nil, sp, 1, nil, 0)
@@ -274,24 +278,26 @@ func TestGuardsDecide(t *testing.T) {
 	}
 	for _, l := range []uint64{1<<60 + 1, 1<<62 + 1, 1 << 63, ^uint64(0)} {
 		ev = sentinelEv()
-		st = decideNextRaw(unsafe.Pointer(&d[0]), cp, nil, sp, 1, unsafe.Pointer(&seg[0]), l, 0, unsafe.Pointer(&ev[0]))
+		lastGot = 0xdeadbeef
+		st = decideNextRaw(unsafe.Pointer(&d[0]), cp, nil, sp, 1, unsafe.Pointer(&seg[0]), l, 0, unsafe.Pointer(&ev[0]), nil, 0,
+			&lastGot)
 		check(fmt.Sprintf("%d bytes", l), st, ev, d)
 	}
-	if st := decideNextRaw(nil, nil, nil, nil, 0, nil, 0, 0, nil); st != statusBadCall {
+	if st := decideNextRaw(nil, nil, nil, nil, 0, nil, 0, 0, nil, nil, 0, nil); st != statusBadCall {
 		t.Errorf("NULL everything: %d", st)
 	}
 	ev = sentinelEv()
-	if st := decideNextRaw(nil, cp, nil, sp, 1, nil, 0, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
+	if st := decideNextRaw(nil, cp, nil, sp, 1, nil, 0, 0, unsafe.Pointer(&ev[0]), nil, 0, &lastGot); st != statusBadCall || !zero(ev) {
 		t.Errorf("NULL context: %d", st)
 	}
 	ev = sentinelEv()
-	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 5, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
+	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 5, 0, unsafe.Pointer(&ev[0]), nil, 0, &lastGot); st != statusBadCall || !zero(ev) {
 		t.Errorf("NULL bytes with a length: %d", st)
 	}
-	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 1<<61, 0, unsafe.Pointer(&ev[0])); st != statusBadCall || !zero(ev) {
+	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 1<<61, 0, unsafe.Pointer(&ev[0]), nil, 0, &lastGot); st != statusBadCall || !zero(ev) {
 		t.Errorf("a length over 2^60: %d", st)
 	}
-	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 0, 0, nil); st != statusBadCall {
+	if st := decideNextRaw(dp, cp, nil, sp, 1, nil, 0, 0, nil, nil, 0, &lastGot); st != statusBadCall {
 		t.Errorf("NULL event: %d", st)
 	}
 }
