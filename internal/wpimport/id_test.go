@@ -294,3 +294,129 @@ func TestSeed(t *testing.T) {
 		}
 	}
 }
+
+func TestTableAlias(t *testing.T) {
+	post := func(n int64) Object { return Object{Kind: ObjectPost, ID: n} }
+	tb := NewTable(testSeed)
+	ids := make(map[int64]string)
+	for _, n := range []int64{1, 2, 3, 4} {
+		id, err := tb.Assign(post(n), content.RefMedia)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = id
+	}
+	want := func(o int64, to int64) {
+		t.Helper()
+		kind, id, ok := tb.Lookup(post(o))
+		if to == 0 {
+			if ok {
+				t.Errorf("Lookup(%d) = %q, %q; want none", o, kind, id)
+			}
+			return
+		}
+		if !ok || kind != content.RefMedia || id != ids[to] {
+			t.Errorf("Lookup(%d) = %q, %q, %v; want the ID of %d", o, kind, id, ok, to)
+		}
+	}
+
+	// An alias answers with the ID of its target, even though it had one of its own.
+	if err := tb.Alias(post(2), post(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tb.Alias(post(3), post(1)); err != nil {
+		t.Fatal(err)
+	}
+	want(1, 1)
+	want(2, 1)
+	want(3, 1)
+	want(4, 4)
+	// An Assign ends the alias, and the object has the ID of its own again.
+	if got, err := tb.Assign(post(2), content.RefMedia); err != nil || got != ids[2] {
+		t.Errorf("Assign = %q, %v; want the ID of its own", got, err)
+	}
+	want(2, 2)
+	if err := tb.Alias(post(2), post(1)); err != nil {
+		t.Fatal(err)
+	}
+
+	// The target dropped: the aliases are not found.
+	tb.Drop(post(1))
+	want(1, 0)
+	want(2, 0)
+	want(3, 0)
+	if _, err := tb.Assign(post(1), content.RefMedia); err != nil {
+		t.Fatal(err)
+	}
+	want(2, 1)
+
+	// Drop of an alias ends it, and the object is not found, as it was dropped.
+	tb.Drop(post(3))
+	want(3, 0)
+	want(1, 1)
+	if _, err := tb.Assign(post(3), content.RefMedia); err != nil {
+		t.Fatal(err)
+	}
+	want(3, 3)
+
+	for _, c := range []struct {
+		name   string
+		o, to  Object
+		prefix string
+	}{
+		{"itself", post(4), post(4), "post 4 cannot be an alias of itself"},
+		{"no ID", post(4), post(9), "post 4 cannot be an alias of post 9, which has no ID"},
+		{"an alias", post(4), post(2), "post 4 cannot be an alias of post 2, which is an alias"},
+		{"a target", post(1), post(4), "post 1 cannot be an alias, as others are aliases of it"},
+		{"invalid", Object{Kind: ObjectPost}, post(4), "invalid object"},
+	} {
+		if err := tb.Alias(c.o, c.to); err == nil || !strings.HasPrefix(err.Error(), c.prefix) {
+			t.Errorf("%s: Alias = %v, want an error that starts with %q", c.name, err, c.prefix)
+		}
+	}
+	want(4, 4)
+	want(2, 1)
+
+	// Another target moves the alias, and the old target has no alias of it any longer.
+	if err := tb.Alias(post(2), post(4)); err != nil {
+		t.Fatal(err)
+	}
+	want(2, 4)
+	if err := tb.Alias(post(1), post(4)); err != nil {
+		t.Fatalf("Alias = %v, want none: nothing is an alias of post 1 now", err)
+	}
+}
+
+func TestTableAliasConcurrentLookup(t *testing.T) {
+	tb := NewTable(testSeed)
+	ids := make(map[int64]string)
+	for i := int64(1); i <= 100; i++ {
+		id, err := tb.Assign(Object{Kind: ObjectPost, ID: i}, content.RefMedia)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = id
+	}
+	for i := int64(51); i <= 100; i++ {
+		if err := tb.Alias(Object{Kind: ObjectPost, ID: i}, Object{Kind: ObjectPost, ID: i - 50}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for i := int64(1); i <= 100; i++ {
+				_, id, ok := tb.Lookup(Object{Kind: ObjectPost, ID: i})
+				target := i
+				if i > 50 {
+					target = i - 50
+				}
+				if !ok || id != ids[target] {
+					t.Errorf("Lookup(%d) = %q, %v", i, id, ok)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
