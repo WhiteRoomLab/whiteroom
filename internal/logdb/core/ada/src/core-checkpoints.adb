@@ -363,61 +363,89 @@ package body Core.Checkpoints with SPARK_Mode is
       Done : out Boolean;
       F    : out Failures.Failure)
    is
-      Cur : Ck_Cursor := C;
       T   : Piece;
       Cnt : U64;
       N1  : Offset;
       Why : Failures.Reason;
    begin
-      Item := Null_Item;
       Done := False;
-      F := Failures.No_Failure;
       --  The keys of a table are checked when all of them have been read, as fromSorted does.
-      if Cur.Viol /= 0 then
+      if C.Viol /= 0 then
+         Item := Null_Item;
          F := Failures.Corruption (Failures.Keys_Out_Of_Order);
-         F.Span_Off := [Cur.Viol_Key_Off, Cur.Viol_Prev_Off];
-         F.Span_Len := [Cur.Viol_Key_Len, Cur.Viol_Prev_Len];
+         F.Span_Off := [C.Viol_Key_Off, C.Viol_Prev_Off];
+         F.Span_Len := [C.Viol_Key_Len, C.Viol_Prev_Len];
          return;
       end if;
-      if Cur.Tables_Left = 0 then
-         Read_Uv (B, Cur.Pos, Failures.Truncated_Body, Cnt, N1, Why);
+      if C.Tables_Left = 0 then
+         Read_Uv (B, C.Pos, Failures.Truncated_Body, Cnt, N1, Why);
          if Why /= Failures.None then
+            Item := Null_Item;
             F := Failures.Corruption (Why);
             return;
          end if;
-         Item := (Null_Item with delta Kind => 4, Count => Cnt);
-         Cur.Pos := N1;
-         Cur.Objects_Left := Cnt;
-         Cur.Section := Section_Objects;
-         Cur.Has_Prev_Hash := 0;
+         Item :=
+           (Kind      => 4,
+            Placement => 0,
+            Id        => 0,
+            Count     => Cnt,
+            Key_Off   => 0,
+            Key_Len   => 0,
+            Val_Off   => 0,
+            Val_Len   => 0,
+            Hash_Off  => 0,
+            Seg       => 0,
+            Off       => 0,
+            Size      => 0);
+         F := Failures.No_Failure;
+         C.Pos := N1;
+         C.Objects_Left := Cnt;
+         C.Section := Section_Objects;
+         C.Has_Prev_Hash := 0;
       else
-         Read_Tbl (B, Cur.Pos, Failures.Truncated_Body, T);
+         Read_Tbl (B, C.Pos, Failures.Truncated_Body, T);
          if T.Why /= Failures.None then
+            Item := Null_Item;
             F := Failures.Corruption (T.Why, T.A1);
             return;
          end if;
-         if T.V <= Cur.Prev_Table then
-            F := Failures.Corruption (Failures.Tables_Out_Of_Order, T.V, Cur.Prev_Table);
+         if T.V <= C.Prev_Table then
+            Item := Null_Item;
+            F := Failures.Corruption (Failures.Tables_Out_Of_Order, T.V, C.Prev_Table);
             return;
          end if;
          Read_Uv (B, T.Next, Failures.Truncated_Body, Cnt, N1, Why);
          if Why /= Failures.None then
+            Item := Null_Item;
             F := Failures.Corruption (Why);
             return;
          end if;
          if Cnt = 0 then
+            Item := Null_Item;
             F := Failures.Corruption (Failures.Table_No_Keys, T.V);
             return;
          end if;
-         Item := (Null_Item with delta Kind => 1, Id => T.V, Count => Cnt);
-         Cur.Pos := N1;
-         Cur.Tables_Left := Cur.Tables_Left - 1;
-         Cur.Keys_Left := Cnt;
-         Cur.Prev_Table := T.V;
-         Cur.Has_Prev_Key := 0;
-         Cur.Section := Section_Entries;
+         Item :=
+           (Kind      => 1,
+            Placement => 0,
+            Id        => T.V,
+            Count     => Cnt,
+            Key_Off   => 0,
+            Key_Len   => 0,
+            Val_Off   => 0,
+            Val_Len   => 0,
+            Hash_Off  => 0,
+            Seg       => 0,
+            Off       => 0,
+            Size      => 0);
+         F := Failures.No_Failure;
+         C.Pos := N1;
+         C.Tables_Left := C.Tables_Left - 1;
+         C.Keys_Left := Cnt;
+         C.Prev_Table := T.V;
+         C.Has_Prev_Key := 0;
+         C.Section := Section_Entries;
       end if;
-      C := Cur;
    end Next_Tables;
 
    procedure Next_Entries
@@ -437,48 +465,53 @@ package body Core.Checkpoints with SPARK_Mode is
       Done : out Boolean;
       F    : out Failures.Failure)
    is
-      Cur  : Ck_Cursor := C;
       K, V : Piece;
    begin
-      Item := Null_Item;
       Done := False;
-      F := Failures.No_Failure;
-      Read_Key (B, Cur.Pos, Failures.Truncated_Body, K);
+      Read_Key (B, C.Pos, Failures.Truncated_Body, K);
       if K.Why /= Failures.None then
+         Item := Null_Item;
          F := Failures.Corruption (K.Why, K.A1);
          return;
       end if;
       Read_Val (B, K.Next, Failures.Truncated_Body, V);
       if V.Why /= Failures.None then
+         Item := Null_Item;
          F := Failures.Corruption (V.Why, V.A1);
          return;
       end if;
       Item :=
-        (Null_Item with delta
-           Kind    => 2,
-           Key_Off => K.Next - K.Len,
-           Key_Len => K.Len,
-           Val_Off => V.Next - V.Len,
-           Val_Len => V.Len);
-      if Cur.Viol = 0
-        and then Cur.Has_Prev_Key /= 0
-        and then Lex_Le (B, K.Next - K.Len, K.Len, Cur.Prev_Key_Off, Cur.Prev_Key_Len)
+        (Kind      => 2,
+         Placement => 0,
+         Id        => 0,
+         Count     => 0,
+         Key_Off   => K.Next - K.Len,
+         Key_Len   => K.Len,
+         Val_Off   => V.Next - V.Len,
+         Val_Len   => V.Len,
+         Hash_Off  => 0,
+         Seg       => 0,
+         Off       => 0,
+         Size      => 0);
+      F := Failures.No_Failure;
+      if C.Viol = 0
+        and then C.Has_Prev_Key /= 0
+        and then Lex_Le (B, K.Next - K.Len, K.Len, C.Prev_Key_Off, C.Prev_Key_Len)
       then
-         Cur.Viol := 1;
-         Cur.Viol_Key_Off := K.Next - K.Len;
-         Cur.Viol_Key_Len := K.Len;
-         Cur.Viol_Prev_Off := Cur.Prev_Key_Off;
-         Cur.Viol_Prev_Len := Cur.Prev_Key_Len;
+         C.Viol := 1;
+         C.Viol_Key_Off := K.Next - K.Len;
+         C.Viol_Key_Len := K.Len;
+         C.Viol_Prev_Off := C.Prev_Key_Off;
+         C.Viol_Prev_Len := C.Prev_Key_Len;
       end if;
-      Cur.Prev_Key_Off := K.Next - K.Len;
-      Cur.Prev_Key_Len := K.Len;
-      Cur.Has_Prev_Key := 1;
-      Cur.Pos := V.Next;
-      Cur.Keys_Left := Cur.Keys_Left - 1;
-      if Cur.Keys_Left = 0 then
-         Cur.Section := Section_Tables;
+      C.Prev_Key_Off := K.Next - K.Len;
+      C.Prev_Key_Len := K.Len;
+      C.Has_Prev_Key := 1;
+      C.Pos := V.Next;
+      C.Keys_Left := C.Keys_Left - 1;
+      if C.Keys_Left = 0 then
+         C.Section := Section_Tables;
       end if;
-      C := Cur;
    end Next_Entries;
 
    procedure Next_Objects
@@ -502,41 +535,44 @@ package body Core.Checkpoints with SPARK_Mode is
       Done    : out Boolean;
       F       : out Failures.Failure)
    is
-      Cur             : Ck_Cursor := C;
       S               : Piece;
       V1, V2, V3      : U64;
       N1, N2, N3      : Offset;
       Why             : Failures.Reason;
    begin
-      Item := Null_Item;
       Done := False;
-      F := Failures.No_Failure;
-      if Cur.Objects_Left = 0 then
-         if Cur.Pos /= B'Last + 1 then
+      if C.Objects_Left = 0 then
+         if C.Pos /= B'Last + 1 then
+            Item := Null_Item;
             F := Failures.Corruption (Failures.Trailing_Bytes);
             return;
          end if;
-         if Cur.Next_Event = 0 or else Cur.Events >= Cur.Next_Event then
-            F := Failures.Corruption (Failures.Bad_Event_Counts, Cur.Events, Cur.Next_Event);
+         if C.Next_Event = 0 or else C.Events >= C.Next_Event then
+            Item := Null_Item;
+            F := Failures.Corruption (Failures.Bad_Event_Counts, C.Events, C.Next_Event);
             return;
          end if;
+         Item := Null_Item;
+         F := Failures.No_Failure;
          Done := True;
-         Cur.Section := Section_Done;
-         C := Cur;
+         C.Section := Section_Done;
          return;
       end if;
-      if B'Last + 1 - Cur.Pos < Hash_Size then
+      if B'Last + 1 - C.Pos < Hash_Size then
+         Item := Null_Item;
          F := Failures.Corruption (Failures.Truncated_Body);
          return;
       end if;
-      if Cur.Has_Prev_Hash /= 0 and then Lex_Le (B, Cur.Pos, Hash_Size, Cur.Prev_Hash_Off, Hash_Size) then
+      if C.Has_Prev_Hash /= 0 and then Lex_Le (B, C.Pos, Hash_Size, C.Prev_Hash_Off, Hash_Size) then
+         Item := Null_Item;
          F := Failures.Corruption (Failures.Object_Out_Of_Order);
-         F.Span_Off := [Cur.Pos, 0];
+         F.Span_Off := [C.Pos, 0];
          F.Span_Len := [Hash_Size, 0];
          return;
       end if;
-      N1 := Cur.Pos + Hash_Size;
+      N1 := C.Pos + Hash_Size;
       if N1 > B'Last then
+         Item := Null_Item;
          F := Failures.Corruption (Failures.Truncated_Body);
          return;
       end if;
@@ -544,52 +580,76 @@ package body Core.Checkpoints with SPARK_Mode is
          when Place_Inline =>
             Read_Uv (B, N1 + 1, Failures.Truncated_Body, V1, N2, Why);
             if Why /= Failures.None then
+               Item := Null_Item;
                F := Failures.Corruption (Why);
                return;
             end if;
             Read_Uv (B, N2, Failures.Truncated_Body, V2, N3, Why);
             if Why /= Failures.None then
+               Item := Null_Item;
                F := Failures.Corruption (Why);
                return;
             end if;
             Read_Uv (B, N3, Failures.Truncated_Body, V3, N2, Why);
             if Why /= Failures.None then
+               Item := Null_Item;
                F := Failures.Corruption (Why);
                return;
             end if;
             if Bad_Location (Seg_Max, V1, V2, V3, P.Max_Body) then
+               Item := Null_Item;
                F := Failures.Corruption (Failures.Bad_Object_Location);
-               F.Span_Off := [Cur.Pos, 0];
+               F.Span_Off := [C.Pos, 0];
                F.Span_Len := [Hash_Size, 0];
                return;
             end if;
             Item :=
-              (Null_Item with delta
-                 Kind      => 3,
-                 Placement => Place_Inline,
-                 Hash_Off  => Cur.Pos,
-                 Seg       => V1,
-                 Off       => V2,
-                 Size      => V3);
-            Cur.Pos := N2;
+              (Kind      => 3,
+               Placement => Place_Inline,
+               Id        => 0,
+               Count     => 0,
+               Key_Off   => 0,
+               Key_Len   => 0,
+               Val_Off   => 0,
+               Val_Len   => 0,
+               Hash_Off  => C.Pos,
+               Seg       => V1,
+               Off       => V2,
+               Size      => V3);
+            F := Failures.No_Failure;
+            C.Pos := N2;
 
          when Place_File =>
             Read_Siz (B, N1 + 1, Failures.Truncated_Body, S);
             if S.Why /= Failures.None then
+               Item := Null_Item;
                F := Failures.Corruption (S.Why, S.A1);
                return;
             end if;
-            Item := (Null_Item with delta Kind => 3, Placement => Place_File, Hash_Off => Cur.Pos, Size => S.V);
-            Cur.Pos := S.Next;
+            Item :=
+              (Kind      => 3,
+               Placement => Place_File,
+               Id        => 0,
+               Count     => 0,
+               Key_Off   => 0,
+               Key_Len   => 0,
+               Val_Off   => 0,
+               Val_Len   => 0,
+               Hash_Off  => C.Pos,
+               Seg       => 0,
+               Off       => 0,
+               Size      => S.V);
+            F := Failures.No_Failure;
+            C.Pos := S.Next;
 
          when others =>
+            Item := Null_Item;
             F := Failures.Corruption (Failures.Unknown_Placement, U64 (B (N1)));
             return;
       end case;
-      Cur.Prev_Hash_Off := Item.Hash_Off;
-      Cur.Has_Prev_Hash := 1;
-      Cur.Objects_Left := Cur.Objects_Left - 1;
-      C := Cur;
+      C.Prev_Hash_Off := Item.Hash_Off;
+      C.Has_Prev_Hash := 1;
+      C.Objects_Left := C.Objects_Left - 1;
    end Next_Objects;
 
    procedure Ck_Next
