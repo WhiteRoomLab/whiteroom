@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
 var errCompactHook = errors.New("the hook of the compaction fails")
@@ -37,6 +39,60 @@ type compactShape struct {
 	fault       func() simfs.Fault
 	after, hook string
 	left        int
+
+	// The calls that the simulated file system does not count: the first Close or Open, in the compaction, of a file whose
+	// name matches fails.
+	closeFails, openFails func(name string) bool
+}
+
+// failingFS is a file system whose first Close of a file that closeFails names, and first Open that openFails names, fail
+// while armed: the simulated file system counts neither, so a fault cannot make them fail. The Close still closes the file.
+type failingFS struct {
+	vfs.FS
+	armed func() bool
+	hit   *bool
+	sh    *compactShape
+}
+
+type failingFile struct {
+	vfs.File
+	name string
+	fsys failingFS
+}
+
+func (f failingFS) fails(match func(string) bool, name string) bool {
+	if !f.armed() || *f.hit || match == nil || !match(name) {
+		return false
+	}
+	*f.hit = true
+	return true
+}
+
+func (f failingFS) Open(name string) (vfs.File, error) {
+	if f.fails(f.sh.openFails, name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: syscall.EIO}
+	}
+	file, err := f.FS.Open(name)
+	if err != nil {
+		return file, err
+	}
+	return failingFile{file, name, f}, nil
+}
+
+func (f failingFS) OpenFile(name string, flag int, perm fs.FileMode) (vfs.File, error) {
+	file, err := f.FS.OpenFile(name, flag, perm)
+	if err != nil {
+		return file, err
+	}
+	return failingFile{file, name, f}, nil
+}
+
+func (f failingFile) Close() error {
+	err := f.File.Close()
+	if err == nil && f.fsys.fails(f.fsys.sh.closeFails, f.name) {
+		return &fs.PathError{Op: "close", Path: f.name, Err: syscall.EIO}
+	}
+	return err
 }
 
 var dropTwo = Rewrite{Value: func(table uint32, _, value []byte) ([]byte, bool) { return value, table != 2 }}
@@ -70,6 +126,7 @@ func compactShapes() []compactShape {
 		}
 	}
 	objects := func(op simfs.Op) bool { return strings.HasPrefix(op.Path, "objects/") }
+	gen1Segment := func(name string) bool { return strings.HasPrefix(name, fmt.Sprintf("log/%016x-", 1)) }
 	shapes := []compactShape{
 		{name: "plain", o: matrix(Hybrid), updates: 8, rw: dropTwo},
 		{name: "plain files", o: matrix(Files), updates: 8},
@@ -144,6 +201,15 @@ func compactShapes() []compactShape {
 			fault: nth(simfs.OpRename, 2, isRewrite)},
 		{name: "the directory of objects is not synced", o: matrix(Files), updates: 8, upgrade: true, fails: true,
 			fault: nth(simfs.OpSyncDir, 1, objects)},
+		{name: "a segment of another generation is not removed", o: small, updates: 8, leave: true, bytes: 200, fails: true,
+			fault: faultOf(gen2(simfs.OpRemove), syscall.EIO)},
+		{name: "the second segment of another generation is not removed", o: small, updates: 10, leave: true, late: true, bytes: 200,
+			fails: true, fault: nth(simfs.OpRemove, 2, gen2(simfs.OpRemove))},
+		{name: "log is not synced after the segments of another generation are removed", o: small, updates: 8, leave: true,
+			bytes: 200, fails: true, fault: nth(simfs.OpSyncDir, 1, on(simfs.OpSyncDir, "log"))},
+		{name: "the file of an object is not closed", o: matrix(Files), updates: 8, upgrade: true, fails: true,
+			closeFails: func(name string) bool { return strings.HasPrefix(name, "objects/") && strings.Contains(name, "/.tmp-") }},
+		{name: "a segment of the old generation cannot be opened to read the events", o: small, updates: 8, fails: true, bytes: 200, openFails: gen1Segment},
 		{name: "a base record too large", o: Options{Placement: Hybrid, Threshold: 100, CheckpointBytes: -1}, big: true, maxBody: 400,
 			fails: true, rw: Rewrite{Value: func(_ uint32, _, v []byte) ([]byte, bool) { return append(v, "ten bytes!"...), true }}},
 	}
@@ -186,7 +252,10 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 		}
 		return nil
 	}
-	db, err := Open(tr.fs(), o)
+	hit := false
+	live := func() bool { return armed }
+	fsys := func() vfs.FS { return failingFS{FS: tr.fs(), armed: live, hit: &hit, sh: sh} }
+	db, err := Open(fsys(), o)
 	note("open", err)
 	if err != nil {
 		return texts
@@ -199,7 +268,7 @@ func (sh *compactShape) run(tr *tracker, o Options) []string {
 		note("compact that fails", m.Compact(ctx, dropTwo))
 		note("close", db.Close())
 		tr.restart()
-		if db, err = Open(tr.fs(), o); err != nil {
+		if db, err = Open(fsys(), o); err != nil {
 			note("open again", err)
 			return texts
 		}
