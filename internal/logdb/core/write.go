@@ -32,6 +32,8 @@ const (
 	InstrFail
 	InstrStop
 	InstrMark
+	InstrCheckpoint
+	InstrWant
 	instrKindCount
 )
 
@@ -51,6 +53,9 @@ const (
 	RoleRoot
 	RoleHead
 	RoleCkpTemp
+	RoleOtherSeg
+	RoleGenSeg
+	RoleOldSeg
 	roleCount
 )
 
@@ -64,6 +69,7 @@ const (
 	WhatFrame
 	WhatCkpBody
 	WhatCkpHeader
+	WhatBaseFrame
 	whatCount
 )
 
@@ -79,6 +85,10 @@ const (
 	PointCkpSynced
 	PointCkpRenamed
 	PointCkpDone
+	PointCompactBase
+	PointCompactBaseEnd
+	PointCompactCheckpoint
+	PointCompactDelete
 	pointCount
 )
 
@@ -412,6 +422,8 @@ func writeCodes() []codePair {
 		{"WR_I_FAIL", uint64(C.WR_I_FAIL), uint64(InstrFail)},
 		{"WR_I_STOP", uint64(C.WR_I_STOP), uint64(InstrStop)},
 		{"WR_I_MARK", uint64(C.WR_I_MARK), uint64(InstrMark)},
+		{"WR_I_CHECKPOINT", uint64(C.WR_I_CHECKPOINT), uint64(InstrCheckpoint)},
+		{"WR_I_WANT", uint64(C.WR_I_WANT), uint64(InstrWant)},
 		{"WR_R_NONE", uint64(C.WR_R_NONE), uint64(RoleNone)},
 		{"WR_R_OBJ_TEMP", uint64(C.WR_R_OBJ_TEMP), uint64(RoleObjTemp)},
 		{"WR_R_OBJ_DIR", uint64(C.WR_R_OBJ_DIR), uint64(RoleObjDir)},
@@ -424,12 +436,16 @@ func writeCodes() []codePair {
 		{"WR_R_ROOT", uint64(C.WR_R_ROOT), uint64(RoleRoot)},
 		{"WR_R_HEAD", uint64(C.WR_R_HEAD), uint64(RoleHead)},
 		{"WR_R_CKP_TEMP", uint64(C.WR_R_CKP_TEMP), uint64(RoleCkpTemp)},
+		{"WR_R_OTHER_SEG", uint64(C.WR_R_OTHER_SEG), uint64(RoleOtherSeg)},
+		{"WR_R_GEN_SEG", uint64(C.WR_R_GEN_SEG), uint64(RoleGenSeg)},
+		{"WR_R_OLD_SEG", uint64(C.WR_R_OLD_SEG), uint64(RoleOldSeg)},
 		{"WR_W_NONE", uint64(C.WR_W_NONE), uint64(WhatNone)},
 		{"WR_W_OBJ_DATA", uint64(C.WR_W_OBJ_DATA), uint64(WhatObjData)},
 		{"WR_W_SEG_HEADER", uint64(C.WR_W_SEG_HEADER), uint64(WhatSegHeader)},
 		{"WR_W_FRAME", uint64(C.WR_W_FRAME), uint64(WhatFrame)},
 		{"WR_W_CKP_BODY", uint64(C.WR_W_CKP_BODY), uint64(WhatCkpBody)},
 		{"WR_W_CKP_HEADER", uint64(C.WR_W_CKP_HEADER), uint64(WhatCkpHeader)},
+		{"WR_W_BASE_FRAME", uint64(C.WR_W_BASE_FRAME), uint64(WhatBaseFrame)},
 		{"WR_P_NONE", uint64(C.WR_P_NONE), uint64(PointNone)},
 		{"WR_P_OBJECTS", uint64(C.WR_P_OBJECTS), uint64(PointObjects)},
 		{"WR_P_WRITTEN", uint64(C.WR_P_WRITTEN), uint64(PointWritten)},
@@ -438,6 +454,10 @@ func writeCodes() []codePair {
 		{"WR_P_CKP_SYNCED", uint64(C.WR_P_CKP_SYNCED), uint64(PointCkpSynced)},
 		{"WR_P_CKP_RENAMED", uint64(C.WR_P_CKP_RENAMED), uint64(PointCkpRenamed)},
 		{"WR_P_CKP_DONE", uint64(C.WR_P_CKP_DONE), uint64(PointCkpDone)},
+		{"WR_P_COMPACT_BASE", uint64(C.WR_P_COMPACT_BASE), uint64(PointCompactBase)},
+		{"WR_P_COMPACT_BASE_END", uint64(C.WR_P_COMPACT_BASE_END), uint64(PointCompactBaseEnd)},
+		{"WR_P_COMPACT_CHECKPOINT", uint64(C.WR_P_COMPACT_CHECKPOINT), uint64(PointCompactCheckpoint)},
+		{"WR_P_COMPACT_DELETE", uint64(C.WR_P_COMPACT_DELETE), uint64(PointCompactDelete)},
 		{"WR_O_OK", uint64(C.WR_O_OK), uint64(OutcomeOK)},
 		{"WR_O_FAILED", uint64(C.WR_O_FAILED), uint64(OutcomeFailed)},
 		{"WR_O_ABORTED", uint64(C.WR_O_ABORTED), uint64(OutcomeAborted)},

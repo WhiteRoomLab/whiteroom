@@ -583,6 +583,8 @@ typedef struct {
 #define WR_I_FAIL 16      /* the operation's first error */
 #define WR_I_STOP 17      /* stopped: the last error is the cause, or the stop that came before */
 #define WR_I_MARK 18      /* Go marks the checkpoint as the last one (a marker, answered WR_O_OK) */
+#define WR_I_CHECKPOINT 19 /* Go writes a checkpoint of the state that it has published, in a context of its own */
+#define WR_I_WANT 20      /* Go offers the next item (index says which): a compaction's, answered by an offer */
 
 /* The roles of the files, in the order of Core.Write_Model.Role_Kind. */
 #define WR_R_NONE 0
@@ -597,6 +599,9 @@ typedef struct {
 #define WR_R_ROOT 9       /* the engine's directory */
 #define WR_R_HEAD 10
 #define WR_R_CKP_TEMP 11  /* the temporary file of a checkpoint */
+#define WR_R_OTHER_SEG 12 /* a segment of another generation that a compaction removes: the index-th, the last first */
+#define WR_R_GEN_SEG 13   /* a segment of the new generation of a compaction: gen, seg, first_seq */
+#define WR_R_OLD_SEG 14   /* a segment of the old generation that a compaction removes: the index-th, the last first */
 
 /* What a write writes, in the order of Core.Write_Model.What_Kind. */
 #define WR_W_NONE 0
@@ -605,6 +610,7 @@ typedef struct {
 #define WR_W_FRAME 3      /* the frame of the record, at the end of the current segment */
 #define WR_W_CKP_BODY 4   /* 64 zero bytes and the body of a checkpoint, which Go streams in as many writes as it needs */
 #define WR_W_CKP_HEADER 5 /* the header of a checkpoint, at 0, size 64 */
+#define WR_W_BASE_FRAME 6 /* the frame of a base record of a compaction, at off, size bytes */
 
 /* The points of the hooks, in the order of Core.Write_Model.Point_Kind: "update:objects" and the others. */
 #define WR_P_NONE 0
@@ -615,6 +621,10 @@ typedef struct {
 #define WR_P_CKP_SYNCED 5   /* "checkpoint:synced" */
 #define WR_P_CKP_RENAMED 6  /* "checkpoint:renamed" */
 #define WR_P_CKP_DONE 7     /* "checkpoint:done" */
+#define WR_P_COMPACT_BASE 8       /* "compact:base" */
+#define WR_P_COMPACT_BASE_END 9   /* "compact:base-end" */
+#define WR_P_COMPACT_CHECKPOINT 10 /* "compact:checkpoint" */
+#define WR_P_COMPACT_DELETE 11    /* "compact:delete" */
 
 /* What Go answers: the I/O went well, it failed, or the hook of a point returned an error (only for a point). */
 #define WR_O_OK 0

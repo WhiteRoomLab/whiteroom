@@ -1,3 +1,4 @@
+with Core.Compact_Order;
 with Core.Failures;
 with Core.Write_Model;
 
@@ -840,6 +841,35 @@ package Core.Write_Order with SPARK_Mode, Pure is
        and then C.Seg_Index = A.Index
        and then C.Seg_First = A.First
        and then C.Seg_End = A.End_Off;
+
+   --  A compaction has left a new last segment: its own context says that the writer is switched to it and that its
+   --  header and name are durable (Core.Compact_Order.Adoptable), and Go's values are that context's. The context goes
+   --  on in it, with the flags that the compaction proved, not that Go says; whether it has stopped does not change.
+   procedure Adopt_Compacted
+     (C : in out Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context; A : Adopt_In)
+   with
+     Pre  =>
+       C.Phase = Ph_Idle
+       and then Valid_Ctx (C, Inp, Empty_Table)
+       and then Adopt_In_Ok (A)
+       and then Core.Compact_Order.Valid_Compact (K)
+       and then Core.Compact_Order.Adoptable (K)
+       and then A.Gen = Core.Compact_Order.Last_Gen (K)
+       and then A.Index = Core.Compact_Order.Last_Index (K)
+       and then A.First = K.Cfg.First
+       and then A.End_Off = K.Seg_End
+       and then A.Version = Inp.P.Current,
+     Post =>
+       Valid_Ctx (C, Inp, Empty_Table)
+       and then C.Stopped = C'Old.Stopped
+       and then C.Known = C'Old.Known
+       and then C.Seg_Gen = A.Gen
+       and then C.Seg_Index = A.Index
+       and then C.Seg_First = A.First
+       and then C.Seg_End = A.End_Off
+       and then C.Seg_Ver = Inp.P.Current
+       and then C.Hdr_Durable
+       and then C.Name_Durable;
 
    --  The outcome of the instruction that is waiting: the next instruction.
    procedure Next (C : in out Context; Inp : Inputs; Tab : Dir_Table; O : Outcome_Kind; Ins : out Instr)

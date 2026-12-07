@@ -299,7 +299,8 @@ func (x *writeRun) exec(ins core.Instr) error {
 	case core.InstrPublish:
 		x.publish()
 		return nil
-	case core.InstrNone, core.InstrDone, core.InstrFail, core.InstrStop, core.InstrMark:
+	case core.InstrNone, core.InstrDone, core.InstrFail, core.InstrStop, core.InstrMark,
+		core.InstrCheckpoint, core.InstrWant:
 	}
 	driverBug("an instruction of the kind %d", ins.Kind)
 	return nil
@@ -328,7 +329,7 @@ func pointName(p core.Point) string {
 		return "checkpoint:renamed"
 	case core.PointCkpDone:
 		return "checkpoint:done"
-	case core.PointNone:
+	case core.PointNone, core.PointCompactBase, core.PointCompactBaseEnd, core.PointCompactCheckpoint, core.PointCompactDelete:
 	}
 	driverBug("a point %d", p)
 	return ""
@@ -379,7 +380,7 @@ func (x *writeRun) file(ins core.Instr) vfs.File {
 		x.curSeg(ins)
 		return x.db.seg.f
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleTornSeg, core.RoleLog, core.RoleRoot, core.RoleHead,
-		core.RoleCkpTemp:
+		core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
 	}
 	driverBug("the instruction %d on the role %d, which is no file that is open", ins.Kind, ins.Role)
 	return nil
@@ -442,7 +443,7 @@ func (x *writeRun) create(ins core.Instr) error {
 		x.tempName = tmp
 		return nil
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog, core.RoleRoot,
-		core.RoleHead, core.RoleCkpTemp:
+		core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
 	}
 	driverBug("a create of the role %d", ins.Role)
 	return nil
@@ -479,7 +480,7 @@ func (x *writeRun) write(ins core.Instr) error {
 		frame := core.AppendFrame(coreParams(), make([]byte, 0, x.frameLen), seg.salt, x.body)
 		x.next = db.next(x.tx, seg, frame)
 		return writeAt(seg.f, frame, int64(seg.end))
-	case core.WhatNone, core.WhatCkpBody, core.WhatCkpHeader:
+	case core.WhatNone, core.WhatCkpBody, core.WhatCkpHeader, core.WhatBaseFrame:
 	}
 	driverBug("a write of the kind %d", ins.What)
 	return nil
@@ -494,7 +495,7 @@ func (x *writeRun) rename(ins core.Instr) error {
 		sameSegment(ins, x.segTemp)
 		return x.db.fsys.Rename(x.tempName, x.segTemp.name)
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg, core.RoleTornSeg, core.RoleLog,
-		core.RoleRoot, core.RoleHead, core.RoleCkpTemp:
+		core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
 	}
 	driverBug("a rename of the role %d", ins.Role)
 	return nil
@@ -516,7 +517,7 @@ func (x *writeRun) removeName(ins core.Instr) string {
 		}
 		driverBug("the core removes %d/%d, the recovery %s", ins.Gen, ins.Seg, x.r.remove)
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleLog, core.RoleRoot, core.RoleHead,
-		core.RoleCkpTemp:
+		core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
 	}
 	driverBug("a remove of the role %d", ins.Role)
 	return ""
@@ -545,7 +546,7 @@ func (x *writeRun) syncDir(ins core.Instr) error {
 	case core.RoleRoot:
 		return db.fsys.SyncDir(".")
 	case core.RoleNone, core.RoleObjTemp, core.RoleCurSeg, core.RoleNewSeg, core.RoleSegTemp, core.RoleTornSeg, core.RoleHead,
-		core.RoleCkpTemp:
+		core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
 	}
 	driverBug("a sync of the directory of the role %d", ins.Role)
 	return nil
@@ -569,7 +570,7 @@ func (x *writeRun) switchSegment(ins core.Instr) {
 		db.seg = s
 		x.d.seg = s
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog,
-		core.RoleRoot, core.RoleHead, core.RoleCkpTemp:
+		core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
 		driverBug("a switch to the role %d", ins.Role)
 	}
 }
@@ -652,7 +653,7 @@ func (x *ckptRun) end(kind core.InstrKind) error {
 		driverBug("the core stops a checkpoint of a writer that has not stopped")
 	case core.InstrNone, core.InstrCreate, core.InstrWrite, core.InstrSync, core.InstrClose, core.InstrRename,
 		core.InstrRemove, core.InstrTruncate, core.InstrMkdir, core.InstrSyncDir, core.InstrHeadWrite, core.InstrHeadSync,
-		core.InstrPoint, core.InstrSwitch, core.InstrPublish, core.InstrMark:
+		core.InstrPoint, core.InstrSwitch, core.InstrPublish, core.InstrMark, core.InstrCheckpoint, core.InstrWant:
 	}
 	driverBug("the end %d of a checkpoint", kind)
 	return nil
@@ -694,7 +695,7 @@ func (x *ckptRun) exec(ins core.Instr) error {
 		db.ckp = ckpMark{gen: x.st.gen, seq: x.st.seq}
 		return nil
 	case core.InstrNone, core.InstrTruncate, core.InstrMkdir, core.InstrHeadWrite, core.InstrHeadSync, core.InstrSwitch,
-		core.InstrPublish, core.InstrDone, core.InstrFail, core.InstrStop:
+		core.InstrPublish, core.InstrDone, core.InstrFail, core.InstrStop, core.InstrCheckpoint, core.InstrWant:
 	}
 	driverBug("an instruction of the kind %d in a checkpoint", ins.Kind)
 	return nil
@@ -728,7 +729,7 @@ func (x *ckptRun) write(ins core.Instr) error {
 			driverBug("the core writes the header of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
 		}
 		return writeAt(x.f, h, 0)
-	case core.WhatNone, core.WhatObjData, core.WhatSegHeader, core.WhatFrame:
+	case core.WhatNone, core.WhatObjData, core.WhatSegHeader, core.WhatFrame, core.WhatBaseFrame:
 	}
 	driverBug("a write of the kind %d in a checkpoint", ins.What)
 	return nil

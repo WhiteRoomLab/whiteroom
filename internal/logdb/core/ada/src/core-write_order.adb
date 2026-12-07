@@ -1147,4 +1147,18 @@ package body Core.Write_Order with SPARK_Mode is
       C.Hdr_Durable := True;
       C.Name_Durable := True;
    end Adopt;
+
+   procedure Adopt_Compacted
+     (C : in out Context; Inp : Inputs; K : Core.Compact_Order.Compact_Context; A : Adopt_In)
+   is
+   begin
+      C.Seg_Gen := A.Gen;
+      C.Seg_Index := A.Index;
+      C.Seg_First := A.First;
+      C.Seg_End := A.End_Off;
+      C.Seg_Recs := A.Has_Records;
+      C.Seg_Ver := Inp.P.Current;
+      C.Hdr_Durable := K.Hdr_Durable;
+      C.Name_Durable := K.Name_Durable;
+   end Adopt_Compacted;
 end Core.Write_Order;
