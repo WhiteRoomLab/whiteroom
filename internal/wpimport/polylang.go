@@ -115,7 +115,9 @@ type polylangModel struct {
 	groups     []plGroup
 	termInfo   map[plTermKey]plTermInfo
 	termGroups []plTermGroup
-	notes      []plNote
+	// translatedTax has the taxonomies that have a term in a translation group of terms.
+	translatedTax map[string]bool
+	notes         []plNote
 	// queryURLs tells that the old site wrote the language in the query (?lang=): some language had links so, and none had the
 	// language in its path. noLanguageURLs tells that it wrote none: some language had links with a path, and none had its
 	// language in the path or the query, or was on another host.
@@ -187,6 +189,8 @@ func readPolylang(imp *Import) *polylangModel {
 		postLang:  make(map[int64]string),
 		postGroup: make(map[int64]int),
 		termInfo:  make(map[plTermKey]plTermInfo),
+
+		translatedTax: make(map[string]bool),
 	}
 	e := imp.WXR
 	if e == nil || !seesPolylang(e) {
@@ -518,6 +522,7 @@ func (m *polylangModel) readTermGroups(imp *Import) {
 			m.note(Review, src, "the translation group of terms has terms of %d taxonomies; it is one group for each taxonomy here", len(taxonomies))
 		}
 		for _, tax := range taxonomies {
+			m.translatedTax[tax] = true
 			g := len(m.termGroups)
 			var kept []plTermMember
 			for _, mem := range members[tax] {

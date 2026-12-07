@@ -111,8 +111,10 @@ func (imp *Import) Terms(site *content.Site) ([]content.Term, error) {
 	items = imp.validateTerms(site, items)
 
 	slices.SortFunc(items, func(a, b *termItem) int { return strings.Compare(a.id, b.id) })
+	imp.shared, imp.copies, imp.copyIDs, imp.copyLangs = nil, nil, nil, nil
 	var terms []content.Term
 	for _, it := range items {
+		imp.addShared(it)
 		terms = append(terms, it.term)
 		imp.setPath(it.id, content.PathRef{Slug: it.term.Slug, Parent: it.term.Parent})
 	}

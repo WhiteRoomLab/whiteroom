@@ -5,11 +5,16 @@ taxonomies:
     url: /category/{path}/
   tag:
     url: /tag/{slug}/
+  series:
+    label: Series
+    url: /series/{slug}/
+    hierarchical: true
 types:
   page:
     url: /{path}/
   post:
     url: /{yyyy}/{mm}/{slug}/
+    taxonomies: [series]
     fields:
       edition:
         type: number

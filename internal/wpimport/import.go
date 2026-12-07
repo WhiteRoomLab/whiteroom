@@ -48,6 +48,12 @@ type Import struct {
 	// its slug.
 	entryLead map[int64]int64
 	langCodes map[string]string
+	// shared are the terms of the taxonomies that Polylang does not translate, by ID, which Terms made. copies are the copies
+	// of them in other languages, which an entry made where it uses a term (term_copies.go).
+	shared    map[string]sharedTerm
+	copies    []content.Term
+	copyIDs   map[termCopyKey]string
+	copyLangs map[string]map[string]int
 }
 
 // entrySummary is an entry that Entries emitted, as siteplan sees it, with the post ID of its item.

@@ -53,6 +53,7 @@ func plMake(t *testing.T, s *Settings, defs *content.Site, terms []string, items
 	if err != nil {
 		t.Fatalf("Entries = %v", err)
 	}
+	made = append(made, imp.TermCopies()...)
 	return imp, site, made, docs
 }
 

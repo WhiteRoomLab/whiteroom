@@ -220,6 +220,7 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 	if err != nil {
 		t.Fatalf("Entries = %v", err)
 	}
+	terms = append(terms, imp.TermCopies()...)
 	r := &entriesRun{imp: imp, docs: docs, golden: make(map[string]string)}
 	for _, term := range terms {
 		r.document(t, "terms/"+term.ID+".json", term.MarshalJSON)

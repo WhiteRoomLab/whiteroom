@@ -144,9 +144,13 @@ func (c *entryConv) setTerms(ei *entryItem) {
 			continue
 		}
 		if tr, _ := c.imp.Ref(content.RefTerm, id); tr.Language != ei.entry.Language {
-			c.revisionNote(Skipped, ei, pointer, "the term %s of %s is in the language %q, not %q; it is left out",
-				quotedText(ref.Slug), typeText(ref.Taxonomy), tr.Language, ei.entry.Language)
-			continue
+			cp, ok := c.imp.termCopy(id, ei.entry.Language)
+			if !ok {
+				c.revisionNote(Skipped, ei, pointer, "the term %s of %s is in the language %q, not %q; it is left out",
+					quotedText(ref.Slug), typeText(ref.Taxonomy), tr.Language, ei.entry.Language)
+				continue
+			}
+			id = cp
 		}
 		if !picked[id] {
 			picked[id] = true

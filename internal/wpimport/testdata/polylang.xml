@@ -91,6 +91,20 @@
 		<wp:tag_name><![CDATA[言語なし]]></wp:tag_name>
 	</wp:tag>
 	<wp:term>
+		<wp:term_id>40</wp:term_id>
+		<wp:term_taxonomy><![CDATA[series]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[series]]></wp:term_slug>
+		<wp:term_parent><![CDATA[]]></wp:term_parent>
+		<wp:term_name><![CDATA[連載]]></wp:term_name>
+	</wp:term>
+	<wp:term>
+		<wp:term_id>41</wp:term_id>
+		<wp:term_taxonomy><![CDATA[series]]></wp:term_taxonomy>
+		<wp:term_slug><![CDATA[part-1]]></wp:term_slug>
+		<wp:term_parent><![CDATA[series]]></wp:term_parent>
+		<wp:term_name><![CDATA[第1部]]></wp:term_name>
+	</wp:term>
+	<wp:term>
 		<wp:term_id>2</wp:term_id>
 		<wp:term_taxonomy><![CDATA[language]]></wp:term_taxonomy>
 		<wp:term_slug><![CDATA[ja]]></wp:term_slug>
@@ -690,6 +704,7 @@
 		<category domain="post_translations" nicename="pll_6b1e3c9a4daf8"><![CDATA[pll_6b1e3c9a4daf8]]></category>
 		<category domain="category" nicename="news"><![CDATA[お知らせ]]></category>
 		<category domain="post_tag" nicename="diary"><![CDATA[日記]]></category>
+		<category domain="series" nicename="part-1"><![CDATA[第1部]]></category>
 		<wp:postmeta>
 			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>
 			<wp:meta_value><![CDATA[301]]></wp:meta_value>
@@ -728,6 +743,7 @@
 		<category domain="post_translations" nicename="pll_6b1e3c9a4daf8"><![CDATA[pll_6b1e3c9a4daf8]]></category>
 		<category domain="category" nicename="news-en"><![CDATA[News]]></category>
 		<category domain="post_tag" nicename="diary-en"><![CDATA[Diary]]></category>
+		<category domain="series" nicename="part-1"><![CDATA[第1部]]></category>
 		<wp:postmeta>
 			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>
 			<wp:meta_value><![CDATA[302]]></wp:meta_value>
@@ -765,6 +781,7 @@
 		<category domain="language" nicename="pt"><![CDATA[Português]]></category>
 		<category domain="post_translations" nicename="pll_6b1e3c9a4daf8"><![CDATA[pll_6b1e3c9a4daf8]]></category>
 		<category domain="category" nicename="noticias"><![CDATA[Notícias]]></category>
+		<category domain="series" nicename="series"><![CDATA[連載]]></category>
 		<wp:postmeta>
 			<wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key>
 			<wp:meta_value><![CDATA[303]]></wp:meta_value>

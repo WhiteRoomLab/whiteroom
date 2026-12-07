@@ -107,7 +107,14 @@ var polylangTerms = []polylangTerm{
 	{"category", "memo", "ja", "memo"}, {"category", "sub-news-en", "en", "sub-news-en"},
 	{"post_tag", "diary", "ja", "diary"}, {"post_tag", "diary-en", "en", "diary"},
 	{"post_tag", "solo", "ja", "solo"}, {"post_tag", "note", "ja", "note"}, {"post_tag", "plain", "ja", "plain"},
+	// The taxonomy that Polylang does not translate: its terms are in the default language.
+	{"series", "series", "ja", "series"}, {"series", "part-1", "ja", "part-1"},
 }
+
+// polylangCopies are the copies that the entries made of the terms of that taxonomy: the English post uses the child and the
+// Portuguese one the parent, so English has both, with the parent of the copy of the child that of the copy of the parent, and
+// Portuguese has one.
+var polylangCopies = []struct{ slug, lang, parent string }{{"series", "en", ""}, {"part-1", "en", "series"}, {"series", "pt-BR", ""}}
 
 // checkPolylangEntries checks the language, the translation group and the path of every entry against polylangEntries, and that
 // the table has every item that is not an attachment, a form or an item of a menu.
@@ -185,8 +192,8 @@ func checkPolylangSynced(t *testing.T, r *entriesRun) {
 // checkPolylangTerms checks the language and the translation group of each term of the documents that were read back.
 func checkPolylangTerms(t *testing.T, r *entriesRun, site *siteplan.Site) {
 	t.Helper()
-	if len(site.Terms) != len(polylangTerms) {
-		t.Errorf("%d terms were made, want %d", len(site.Terms), len(polylangTerms))
+	if len(site.Terms) != len(polylangTerms)+len(polylangCopies) {
+		t.Errorf("%d terms were made, want %d and the %d copies", len(site.Terms), len(polylangTerms), len(polylangCopies))
 	}
 	termOf := func(taxonomy, slug string) *content.Term {
 		_, id, ok := r.imp.IDs.Lookup(TermObject(r.imp.WXR.TermBySlug(taxonomy, slug)))
@@ -205,6 +212,28 @@ func checkPolylangTerms(t *testing.T, r *entriesRun, site *siteplan.Site) {
 			t.Errorf("the groups of %s and of %s %q are one", other, w.taxonomy, w.lead)
 		}
 		groups[term.TranslationGroup] = w.taxonomy + " " + w.lead
+	}
+	copyOf := func(slug, lang string) *content.Term {
+		id := r.imp.IDs.NewID(content.RefTerm, TermObject(r.imp.WXR.TermBySlug("series", slug)).key()+"\x00language\x00"+lang)
+		if site.Terms[id] == nil {
+			t.Fatalf("the copy of the term series %q in %s was not made", slug, lang)
+		}
+		return &site.Terms[id].V
+	}
+	for _, w := range polylangCopies {
+		c, o := copyOf(w.slug, w.lang), termOf("series", w.slug)
+		wantParent := ""
+		if w.parent != "" {
+			wantParent = copyOf(w.parent, w.lang).ID
+		}
+		if c.Language != w.lang || c.TranslationGroup != o.TranslationGroup || c.Slug != o.Slug || c.Name != o.Name || c.Parent != wantParent || c.ID == o.ID {
+			t.Errorf("the copy of the term series %q in %s is %+v, want the group and the name of %+v and the parent %q", w.slug, w.lang, c, o, wantParent)
+		}
+	}
+	for post, want := range map[int64]string{101: termOf("series", "part-1").ID, 102: copyOf("part-1", "en").ID, 103: copyOf("series", "pt-BR").ID} {
+		if got := docOf(r.docs, post).Revision.Terms["series"]; !slices.Equal(got, []string{want}) {
+			t.Errorf("the series of the item %d is %v, want %s", post, got, want)
+		}
 	}
 	if p := termOf("category", "sub-news-en").Parent; p != "" {
 		t.Errorf("the parent of the category in English is %q, which is a category in Japanese: it is at the top", p)
