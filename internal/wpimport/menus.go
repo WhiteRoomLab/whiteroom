@@ -64,14 +64,15 @@ func (imp *Import) menuMembers() map[string][]*wxr.Item {
 }
 
 // Menus makes the menus (6.6.4) of the nav_menu terms of the WXR and of their items (the items of the type nav_menu_item),
-// in the default language of site, in the order of the terms (6.10.1): one menu for each of the locations that s gives the
-// menu in Settings.Menus (s may be nil), copies of one another with the IDs of their own, or one with no location if it
-// gives none. The copies are in the order of the names of the locations, and the first has the ID of the term, as Assign
+// in the language that Settings.Menus gives each (the default language of site if it gives none, and for a site that had no
+// Polylang), in the order of the terms (6.10.1): one menu for each of the locations that s gives the menu in Settings.Menus (s
+// may be nil), copies of one another with the IDs of their own, or one with no location if it gives none. The copies are in the order of the names of the locations, and the first has the ID of the term, as Assign
 // gives it, so the order that Settings gives the locations in changes no ID.
 //
 // The items are those that are published, in the order of wp:menu_order and then of the post ID, nested by their parents.
 // An item that is not imported takes its child items with its place; the items that make a cycle, or nest deeper than a menu
-// may, or are more than a menu may have, are left out. What it leaves out or changes is recorded in the report. The
+// may, or are more than a menu may have, are left out. The items of Polylang's language switcher (a custom link to
+// #pll_switcher) are left out too, and recorded once for each menu. What it leaves out or changes is recorded in the report. The
 // entries and the terms that the items link to are those that were imported, so call Menus once, after Entries, which
 // decides the entries that are imported, and after Terms. The error is for what should not happen, such as a default language
 // that is not a language code.
@@ -150,8 +151,23 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 		note(Changed, "/title", "line breaks and tabs in the name are spaces here")
 	}
 
-	c := &menuConv{imp: imp, site: site, lang: site.DefaultLanguage, id: first}
+	lang := site.DefaultLanguage
+	if s != nil {
+		if slug := s.Menus[key].Language; slug != "" {
+			code, ok := imp.langCodes[slug]
+			if !ok {
+				drop(fmt.Sprintf("its language %s of Polylang is not imported", quotedText(slug)))
+				return nil, nil
+			}
+			lang = code
+		}
+	}
+	c := &menuConv{imp: imp, site: site, lang: lang, id: first}
 	items := c.items(members)
+	if c.switchers > 0 {
+		note(Skipped, "", "the language switcher of Polylang, a link to %s, is not imported (%s of the menu): the theme switches the "+
+			"language with the translations of the page (5.4.4)", pllSwitcher, count(c.switchers, "item"))
+	}
 
 	locations := []string{""}
 	if s != nil {
@@ -165,7 +181,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 		if i > 0 {
 			id = imp.IDs.NewID(content.RefMenu, TermObject(t).key()+"\x00location\x00"+location)
 		}
-		m := content.Menu{ID: id, Title: title, Location: location, Language: site.DefaultLanguage, Items: cloneMenuItems(items)}
+		m := content.Menu{ID: id, Title: title, Location: location, Language: lang, Items: cloneMenuItems(items)}
 		m.Normalize()
 		if err := m.Validate(site, imp.Ref); err != nil {
 			// Nothing that the conversion makes should fail: this only guards the documents.
@@ -177,7 +193,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 			}
 			continue
 		}
-		imp.AddRef(content.RefMenu, id, content.Ref{Language: site.DefaultLanguage})
+		imp.AddRef(content.RefMenu, id, content.Ref{Language: lang})
 		menus = append(menus, m)
 	}
 	return menus, nil
@@ -241,9 +257,14 @@ func (l menuLink) any() bool { return l.entry != "" || l.term != "" || l.href !=
 type menuConv struct {
 	imp  *Import
 	site *content.Site
-	lang string
+	lang string // of the menu
 	id   string // of the first menu made of the term, which the entries of the report name
+	// switchers is the number of the published items that are the language switcher of Polylang, which are not made.
+	switchers int
 }
+
+// pllSwitcher is the address of the custom link that Polylang has for its language switcher in a menu.
+const pllSwitcher = "#pll_switcher"
 
 func findMeta(it *wxr.Item, key string) (wxr.Meta, bool) {
 	for _, m := range it.Meta {
@@ -538,6 +559,13 @@ func (c *menuConv) convert(n *menuNode) {
 	object, objectMeta := "", n.src
 	if m, ok := findMeta(it, "_menu_item_object"); ok {
 		object, objectMeta = strings.TrimSpace(m.Value), MetaSource(n.src, m)
+	}
+	if typ == "custom" {
+		if m, ok := findMeta(it, "_menu_item_url"); ok && strings.TrimSpace(m.Value) == pllSwitcher {
+			n.ok = false
+			c.switchers++
+			return
+		}
 	}
 	label := c.label(n)
 

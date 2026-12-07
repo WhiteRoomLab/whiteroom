@@ -691,3 +691,117 @@ func TestFormsArguments(t *testing.T) {
 		t.Errorf("Forms of a WXR with no form = %v, %v", forms, err)
 	}
 }
+
+// plForms makes the forms of plSample plus the form items, in the site of its three languages.
+func plForms(t *testing.T, edit func(items []wxrEntry), forms ...wxrEntry) (*Import, *content.Site, []content.Form) {
+	t.Helper()
+	s := plSiteSettings()
+	terms, items := plSample()
+	if edit != nil {
+		edit(items)
+	}
+	imp, site := plPlan(t, s, nil, terms, append(items, forms...)...)
+	made, err := imp.Forms(site, s)
+	if err != nil {
+		t.Fatalf("Forms = %v", err)
+	}
+	for _, f := range made {
+		if err := f.Validate(site, imp.Ref); err != nil {
+			t.Errorf("the form %s does not pass Validate: %v", f.ID, err)
+		}
+	}
+	return imp, site, made
+}
+
+func TestFormsPolylang(t *testing.T) {
+	const tpl = `<label>Name [text* name]</label> <label>Topic [select topic "A|a" "B|b"]</label> ` +
+		`[acceptance both]<a href="https://example.com/home/">Home</a>[/acceptance] ` +
+		`[acceptance part]<a href="https://example.com/blog/">Blog</a>[/acceptance] ` +
+		`[acceptance fr]<a href="https://example.com/fr/accueil/">Accueil</a>[/acceptance] [submit "Go"]`
+	french := formItem(8, `[text a]`)
+	french.terms = []wxrTermRef{{"language", "fr", "fr"}}
+	imp, site, forms := plForms(t, nil, formItem(7, tpl, messagesMeta("Sent!")), french)
+	if len(forms) != 2 {
+		t.Fatalf("Forms made %d forms, want one for each item", len(forms))
+	}
+	f := forms[0]
+	for _, code := range site.Languages {
+		if f.SubmitLabel[code] != "Go" || f.Message[code] != "Sent!" || f.Fields[0].Label[code] != "Name" {
+			t.Errorf("in %s the submit button is %q, the message %q, the first label %q", code, f.SubmitLabel[code], f.Message[code], f.Fields[0].Label[code])
+		}
+		for _, o := range f.Fields[1].Options {
+			if o.Label[code] == "" || o.Label[code] != o.Label["en"] {
+				t.Errorf("the option %q has the label %q in %s", o.Value, o.Label[code], code)
+			}
+		}
+	}
+	if len(f.ThanksPage) != 0 {
+		t.Errorf("thanksPage is %v", f.ThanksPage)
+	}
+	id := func(post int64) string { return lookupID(t, imp, post) }
+	for name, want := range map[string]content.Localized{
+		"both": {"en": id(100), "fr": id(101), "de": id(102)},
+		"part": {"en": id(110), "fr": id(111)},
+		"fr":   {"en": id(100), "fr": id(101), "de": id(102)},
+	} {
+		i := slices.IndexFunc(f.Fields, func(x content.FormField) bool { return x.Name == name })
+		if i < 0 || !reflect.DeepEqual(f.Fields[i].Policy, want) {
+			t.Errorf("the policy of %s is %v, want %v", name, f.Fields[i].Policy, want)
+		}
+	}
+	if got := plLines(imp, "Contact Form 7 has one text"); len(got) != 2 {
+		t.Errorf("the same texts are recorded %d times, want once for each form: %q", len(got), got)
+	}
+	want := []string{`review: the page of the link to the privacy policy has no translation of Polylang that is imported in "de"; the consent has no policy in it`}
+	sameStrings(t, "the entries about the missing policy", plLines(imp, "no translation of Polylang"), want)
+
+	// A translation that is not imported is not one.
+	imp, _, forms = plForms(t, func(items []wxrEntry) {
+		for i := range items {
+			if items[i].id == 111 {
+				items[i].status = "trash"
+			}
+		}
+	}, formItem(7, tpl))
+	if p := forms[0].Fields[3].Policy; len(p) != 1 || p["en"] == "" {
+		t.Errorf("the policy with the translation in the trash is %v, want the English page only", p)
+	}
+	if got := plLines(imp, "no translation of Polylang"); len(got) != 1 || !strings.Contains(got[0], `"fr", "de"`) {
+		t.Errorf("the entries about the missing policy: %q", got)
+	}
+}
+
+func TestFormsPolylangDefaultsAndOneLanguage(t *testing.T) {
+	// A form with no submit button, no label and no messages has the default words, in each language.
+	_, _, forms := plForms(t, nil, formItem(7, `[text a] [select b "x"]`))
+	f := forms[0]
+	for _, code := range []string{"en", "fr", "de"} {
+		if f.SubmitLabel[code] != "Send" || f.Message[code] != "Your message has been sent." || f.Fields[1].Options[0].Label[code] != "x" {
+			t.Errorf("in %s: %q, %q, %v", code, f.SubmitLabel[code], f.Message[code], f.Fields[1].Options)
+		}
+	}
+	// A site of one language has no record of the texts.
+	r := runForms(t, "en", nil, formItem(7, `[text a]`))
+	for _, l := range r.lines {
+		if strings.Contains(l, "Contact Form 7 has one text") {
+			t.Errorf("a site of one language has the record %q", l)
+		}
+	}
+	if len(r.forms[0].SubmitLabel) != 1 {
+		t.Errorf("the submit button is %v", r.forms[0].SubmitLabel)
+	}
+}
+
+func TestFormsPolylangPolicyOfDiscardedEntry(t *testing.T) {
+	imp, site, forms := plForms(t, nil, formItem(7, `[text a] [acceptance x]<a href="https://example.com/home/">Home</a>[/acceptance]`))
+	if len(forms) != 1 || len(forms[0].Fields[1].Policy) != 3 {
+		t.Fatalf("the forms are %+v, want one with a policy in three languages", forms)
+	}
+	imp.leaveOutPolicies(forms[0].Fields[1].Policy["fr"])
+	if p := forms[0].Fields[1].Policy; len(p) != 2 || p["fr"] != "" {
+		t.Errorf("after leaving out the French page the policy is %v", p)
+	}
+	if err := forms[0].Validate(site, imp.Ref); err != nil {
+		t.Errorf("Validate = %v", err)
+	}
+}

@@ -24,7 +24,10 @@ type madeForm struct {
 
 // Forms makes the forms (6.6.5) of the forms of Contact Form 7 in the WXR (items of the type wpcf7_contact_form) in the
 // default language of site, in the order of the WXR, and records each as the entity that the form blocks of the bodies
-// refer to (6.10.1). A form with no field that can be imported is not made, and the shortcodes and blocks that use it stay
+// refer to (6.10.1). A form is not split by language, also if Polylang translated it: each item is one form. Its texts are
+// in the default language, and a site of more languages has the same texts in each of them (recorded once for each form for
+// review), as a form has its texts in every language. A consent has the privacy policy in each language that the page of its
+// link has an imported translation of Polylang in. A form with no field that can be imported is not made, and the shortcodes and blocks that use it stay
 // legacy. s gives the addresses of the special mail tags in the recipients (Settings.MailTags), and may be nil. What it
 // leaves out or changes is recorded in the report, which has no email address.
 //
@@ -206,6 +209,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 	form.SubmitLabel = content.Localized{c.lang: submit}
 	form.Message = content.Localized{c.lang: c.message()}
 	form.Notify = c.notify()
+	c.spread(&form)
 	form.Normalize()
 	if err := form.Validate(c.site, imp.Ref); err != nil {
 		imp.Report.Add(Entry{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
@@ -219,6 +223,42 @@ func (c *formConv) convert() (content.Form, bool, error) {
 		imp.Report.Add(e)
 	}
 	return form, true, nil
+}
+
+// spread gives the texts of the form, which are in the default language, to the other languages of the site too, as a form has
+// its texts in each language (6.6.5), and records it once for review. The policies have their own translations.
+func (c *formConv) spread(form *content.Form) {
+	others := slices.DeleteFunc(slices.Clone(c.site.Languages), func(code string) bool { return code == c.lang })
+	if len(others) == 0 {
+		return
+	}
+	fill := func(l content.Localized) {
+		text, ok := l[c.lang]
+		if !ok {
+			return
+		}
+		for _, code := range others {
+			if _, has := l[code]; !has {
+				l[code] = text
+			}
+		}
+	}
+	fill(form.SubmitLabel)
+	fill(form.Message)
+	for i := range form.Fields {
+		f := &form.Fields[i]
+		fill(f.Label)
+		for j := range f.Options {
+			fill(f.Options[j].Label)
+		}
+	}
+	quoted := make([]string, len(others))
+	for i, code := range others {
+		quoted[i] = strconv.Quote(code)
+	}
+	c.notes = append(c.notes, Entry{Kind: Review, Source: c.src, Target: documentTarget(content.RefForm, c.id, ""), Message: noAt(fmt.Sprintf(
+		"Contact Form 7 has one text for each part of the form, so the submit button, the labels of the fields and the options, and the message after sending "+
+			"are the same in %s as in %s; translate them", shownList(quoted), strconv.Quote(c.lang)))})
 }
 
 // noteLost records the tags and options that are not imported, in one entry.
@@ -400,7 +440,8 @@ func (f *formFieldConv) convert() (field content.FormField, keys []string, notes
 	field = content.FormField{Name: name, Type: f.typ}
 
 	var optional, invert, multiple bool
-	var text, policy string
+	var text string
+	var policy policyLink
 	switch f.typ {
 	case content.FormText, content.FormTextarea:
 		minLen, maxLen, rest := f.limits()
@@ -471,11 +512,11 @@ func (f *formFieldConv) convert() (field content.FormField, keys []string, notes
 		if optional {
 			field.Type = content.FormCheckbox
 			field.Options = []content.FormOption{{Value: "on", Label: content.Localized{f.c.lang: label}}}
-			if policy != "" {
+			if policy.id != "" {
 				f.note(Skipped, "/label", "the link to the privacy policy is not imported: an optional consent becomes a checkbox field, which has no policy")
 			}
-		} else if policy != "" {
-			field.Policy = content.Localized{f.c.lang: policy}
+		} else if policy.id != "" {
+			field.Policy = f.policies(policy)
 		}
 	}
 	return field, keys, f.notes, true
@@ -544,24 +585,78 @@ func (f *formFieldConv) options() ([]content.FormOption, string) {
 	return options, ""
 }
 
-// consent returns the text of the consent of an acceptance tag, and the ID of the entry that a link in it is the address of,
-// if it is one that is imported in the default language. The text is the text between the tag and its closing tag, else the
+// policyLink is the entry that the address of a link is: its ID, the post ID in WordPress, and its language.
+type policyLink struct {
+	id       string
+	post     int64
+	language string
+}
+
+// policies makes the privacy policy of a consent in each language of the site: the entry of the link in its own language, and in
+// each of the others the entry of its translation of Polylang. A language that has none has no policy, which is recorded.
+func (f *formFieldConv) policies(from policyLink) content.Localized {
+	c := f.c
+	policy := content.Localized{from.language: from.id}
+	var group *plGroup
+	if len(c.site.Languages) > 1 {
+		group = c.imp.polylang().PostGroup(from.post)
+	}
+	var missing []string
+	for _, code := range c.site.Languages {
+		if code == from.language {
+			continue
+		}
+		if id := c.translatedEntry(group, code); id != "" {
+			policy[code] = id
+		} else {
+			missing = append(missing, strconv.Quote(code))
+		}
+	}
+	if len(missing) > 0 {
+		f.note(Review, "/policy", "the page of the link to the privacy policy has no translation of Polylang that is imported in %s; "+
+			"the consent has no policy in it", shownList(missing))
+	}
+	return policy
+}
+
+// translatedEntry returns the ID of the entry of the member of the translation group of Polylang that is in the language code, if
+// it is imported.
+func (c *formConv) translatedEntry(group *plGroup, code string) string {
+	if group == nil {
+		return ""
+	}
+	for _, mem := range group.Members {
+		if c.imp.langCodes[mem.Lang] != code {
+			continue
+		}
+		if kind, id, ok := c.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: mem.Post}); ok && kind == content.RefEntry {
+			if ref, ok := c.imp.Ref(content.RefEntry, id); ok && ref.Language == code {
+				return id
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+// consent returns the text of the consent of an acceptance tag, and the entry that a link in it is the address of, if it is
+// one that is imported in a language of the site. The text is the text between the tag and its closing tag, else the
 // first quoted value, else the label element around the tag; it is "" if there is none.
-func (f *formFieldConv) consent() (text, policy string) {
+func (f *formFieldConv) consent() (text string, policy policyLink) {
 	raw := f.tag.Content
 	if strings.TrimSpace(raw) == "" && len(f.tag.Values) > 0 {
 		raw = f.tag.Values[0]
 	}
 	if strings.TrimSpace(raw) == "" {
-		return "", ""
+		return "", policyLink{}
 	}
 	text, lost, err := htmlText(raw)
 	if err != nil {
 		f.note(Skipped, "/label", "the text of the consent is not imported: it is too complex to read as HTML")
-		return "", ""
+		return "", policyLink{}
 	}
 	policy, href := f.c.policyLink(raw)
-	if policy != "" {
+	if policy.id != "" {
 		lost = slices.DeleteFunc(lost, func(s string) bool { return s == "a link to "+strconv.Quote(href) })
 	}
 	if len(lost) > 0 {
@@ -570,20 +665,20 @@ func (f *formFieldConv) consent() (text, policy string) {
 	text, _ = oneLine(text)
 	text = content.NormalizeLine(text)
 	if len(text) > content.MaxTextBytes {
-		return "", ""
+		return "", policyLink{}
 	}
 	return text, policy
 }
 
-// policyLink finds the first link in the HTML s that is the address of an entry that is imported in the default language,
-// and returns the ID of the entry, and the address as the HTML has it.
-func (c *formConv) policyLink(s string) (entry, href string) {
+// policyLink finds the first link in the HTML s that is the address of an entry that is imported in a language of the site,
+// and returns the entry, and the address as the HTML has it.
+func (c *formConv) policyLink(s string) (entry policyLink, href string) {
 	if !strings.Contains(s, "<") {
-		return "", ""
+		return policyLink{}, ""
 	}
 	nodes, err := parseIn("div", s)
 	if err != nil {
-		return "", ""
+		return policyLink{}, ""
 	}
 	root := &html.Node{Type: html.DocumentFragmentNode}
 	for _, n := range nodes {
@@ -591,17 +686,17 @@ func (c *formConv) policyLink(s string) (entry, href string) {
 	}
 	idx := c.imp.urlIndex()
 	if idx.home == nil {
-		return "", ""
+		return policyLink{}, ""
 	}
 	walkNodes(root, func(n *html.Node) bool {
-		if entry != "" {
+		if entry.id != "" {
 			return false
 		}
 		if n.Type == html.ElementNode && n.Namespace == html.HTML && n.Name == "a" {
 			if h := strings.TrimSpace(attr(n, "href")); h != "" {
 				if u, err := url.Parse(h); err == nil {
-					if id := c.importedEntry(idx, idx.home.ResolveReference(u)); id != "" {
-						entry, href = id, h
+					if e := c.importedEntry(idx, idx.home.ResolveReference(u)); e.id != "" {
+						entry, href = e, h
 					}
 				}
 			}
@@ -611,20 +706,21 @@ func (c *formConv) policyLink(s string) (entry, href string) {
 	return entry, href
 }
 
-// importedEntry returns the ID of the entry that u is the address of, if it is imported in the default language.
-func (c *formConv) importedEntry(idx *urlIndex, u *url.URL) string {
+// importedEntry returns the entry that u is the address of, if it is imported in a language of the site.
+func (c *formConv) importedEntry(idx *urlIndex, u *url.URL) policyLink {
 	post, _, same := idx.lookup(u)
 	if !same || post < 1 {
-		return ""
+		return policyLink{}
 	}
 	kind, to, ok := c.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: post})
 	if !ok || kind != content.RefEntry {
-		return ""
+		return policyLink{}
 	}
-	if ref, ok := c.imp.Ref(content.RefEntry, to); !ok || ref.Language != c.lang {
-		return ""
+	ref, ok := c.imp.Ref(content.RefEntry, to)
+	if !ok || !slices.Contains(c.site.Languages, ref.Language) {
+		return policyLink{}
 	}
-	return to
+	return policyLink{id: to, post: post, language: ref.Language}
 }
 
 // walkNodes visits the nodes below root in order, calling enter when it gets to one, which tells whether to go into its

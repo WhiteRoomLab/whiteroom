@@ -66,8 +66,11 @@ type LanguageSettings struct {
 	Tagline string `json:"tagline"`
 }
 
-// MenuSettings tells where a menu is shown.
+// MenuSettings tells where a menu is shown, and in which language.
 type MenuSettings struct {
+	// Language is the slug of the language of Polylang that the menu is in, which is a key of Settings.Languages. It is "" for a
+	// site that had no Polylang, and for a menu of the default language.
+	Language string `json:"language,omitempty"`
 	// Locations are the names of the places that the theme of the site defines (5.4.2), such as "header". The menu is
 	// made once for each, and it is shown nowhere if there is none.
 	Locations []string `json:"locations"`
@@ -1088,7 +1091,7 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 	checkSEOPlugin(s.SEO.Plugin, fail)
 	checkFieldTable(site, s.Fields, fail)
 	checkMailTags(s.MailTags, fail)
-	imp.checkMenus(s.Menus, fail)
+	imp.checkMenus(s.Menus, s.Languages, ls.defaultSlug, fail)
 
 	site.NormalizeSettings()
 	if err := site.Validate(imp.Ref); err != nil {
@@ -1255,7 +1258,8 @@ func checkMailTags(tags map[string]string, fail func(pointer, format string, arg
 }
 
 // proposeMenus puts every menu of the WXR in s.Menus, each with no place, for the person who imports to give them (6.10.1),
-// and records the menus, with the number of their published items, once for review.
+// and records the menus, with the number of their published items, once for review. A site that had Polylang has the language
+// of each menu too: the language that most of the entries and the terms that its published items link to are in.
 func (imp *Import) proposeMenus(s *Settings) {
 	terms := imp.menuTerms()
 	if len(terms) == 0 {
@@ -1263,6 +1267,7 @@ func (imp *Import) proposeMenus(s *Settings) {
 	}
 	members := imp.menuMembers()
 	counts := make(map[string]int, len(terms))
+	var languages []string
 	for _, t := range terms {
 		key := menuKey(t)
 		s.Menus[key] = MenuSettings{Locations: []string{}}
@@ -1272,42 +1277,122 @@ func (imp *Import) proposeMenus(s *Settings) {
 				counts[key]++
 			}
 		}
+		if len(imp.polylang().langs) > 0 {
+			slug := imp.menuLanguage(members[t.Slug])
+			s.Menus[key] = MenuSettings{Locations: []string{}, Language: slug}
+			languages = append(languages, quotedText(key)+" is "+quotedText(slug))
+		}
+	}
+	guess := ""
+	if languages != nil {
+		guess = "; the language of each menu, which Polylang keeps where the WXR does not have it, is guessed from the pages and the terms " +
+			"that its items link to (language gives the slug of the language of Polylang): " + shownList(languages)
 	}
 	imp.channelEntry(Review, Target{}, "the WXR has %s: %s; the theme of WordPress keeps the places where they are shown, which the WXR does not have; "+
-		"menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere",
-		plural(len(terms), "menu", "menus"), noAt(usedNamesOf(counts, "item", "items")))
+		"menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere%s",
+		plural(len(terms), "menu", "menus"), noAt(usedNamesOf(counts, "item", "items")), guess)
 }
 
-// checkMenus fails for each key of menus that is not the slug of a menu of the WXR, each location that whiteroom does not
-// accept or that the menu already has, and each location that another menu has.
-func (imp *Import) checkMenus(menus map[string]MenuSettings, fail func(pointer, format string, args ...any)) {
+// menuLanguage guesses the slug of the language of Polylang of a menu whose items are members: the language that most of the
+// entries and the terms that its published items link to are in, the first in the order of the languages of the WXR if
+// two have as many, and the default language if there are none. What has no language of Polylang is in the default language.
+func (imp *Import) menuLanguage(members []*wxr.Item) string {
+	m := imp.polylang()
+	def, _ := m.defaultLanguage()
+	votes := make(map[string]int)
+	for _, it := range members {
+		if it.Status != "publish" {
+			continue
+		}
+		var typ, object string
+		var id int64
+		if v, ok := findMeta(it, "_menu_item_type"); ok {
+			typ = strings.TrimSpace(v.Value)
+		}
+		if v, ok := findMeta(it, "_menu_item_object"); ok {
+			object = strings.TrimSpace(v.Value)
+		}
+		id, _ = metaID(it, "_menu_item_object_id")
+		if id == 0 {
+			continue
+		}
+		slug := ""
+		switch typ {
+		case "post_type":
+			if post := imp.WXR.Post(id); post != nil {
+				slug = m.ItemLanguage(post)
+			} else {
+				continue
+			}
+		case "taxonomy":
+			if imp.WXR.Term(object, id) == nil {
+				continue
+			}
+			slug, _, _ = m.TermLanguage(object, id)
+		default:
+			continue
+		}
+		if slug == "" {
+			slug = def.Slug
+		}
+		if m.Lang(slug) != nil {
+			votes[slug]++
+		}
+	}
+	best := def.Slug
+	most := 0
+	for _, l := range m.langs {
+		if votes[l.Slug] > most {
+			best, most = l.Slug, votes[l.Slug]
+		}
+	}
+	return best
+}
+
+// checkMenus fails for each key of menus that is not the slug of a menu of the WXR, each language that is not a key of languages
+// (and any, if there are no languages), each location that whiteroom does not accept or that the menu already has, and each
+// location that another menu in the same language has. defaultSlug is the slug of the default language, which a menu with no
+// language is in.
+func (imp *Import) checkMenus(menus map[string]MenuSettings, languages map[string]LanguageSettings, defaultSlug string, fail func(pointer, format string, args ...any)) {
 	known := make(map[string]bool)
 	if imp.WXR != nil {
 		for _, t := range imp.menuTerms() {
 			known[menuKey(t)] = true
 		}
 	}
-	owner := make(map[string]string)
+	type place struct{ language, location string }
+	owner := make(map[place]string)
 	for _, key := range slices.Sorted(maps.Keys(menus)) {
 		pointer := "/menus/" + pointerEscaper.Replace(key)
 		if !known[key] {
 			fail(pointer, "%q is not the slug of a menu in the WXR", key)
 			continue
 		}
+		language := menus[key].Language
+		if language != "" {
+			if _, ok := languages[language]; !ok {
+				fail(pointer+"/language", "%q is not the slug of a language in languages", language)
+			}
+		} else {
+			language = defaultSlug
+		}
 		seen := make(map[string]bool)
 		for i, location := range menus[key].Locations {
 			at := pointer + "/locations/" + strconv.Itoa(i)
+			p := place{language, location}
 			switch err := content.CheckName(location); {
 			case err != nil:
 				fail(at, "%s", err.Error())
 			case seen[location]:
 				fail(at, "the menu has the location %q twice", location)
-			case owner[location] != "":
-				fail(at, "the location %q is also that of the menu %q: a place shows one menu", location, owner[location])
+			case owner[p] != "" && len(languages) > 0:
+				fail(at, "the location %q is also that of the menu %q in the same language: a place shows one menu in a language", location, owner[p])
+			case owner[p] != "":
+				fail(at, "the location %q is also that of the menu %q: a place shows one menu", location, owner[p])
 			}
 			seen[location] = true
-			if owner[location] == "" {
-				owner[location] = key
+			if owner[p] == "" {
+				owner[p] = key
 			}
 		}
 	}
