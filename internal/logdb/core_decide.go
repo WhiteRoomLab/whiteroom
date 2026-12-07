@@ -284,8 +284,8 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 }
 
 // coreOpsStart is how many descriptors of ops a decision makes room for at first, and coreOpsMax is the most that the
-// room grows to for a record that has more; the ops of a record that has more than that are read by the cursor. They
-// are vars so that tests can lower them.
+// room grows to (at least twice, for a record that has more); the ops of a record that has more than that are read by
+// the cursor. They are vars so that tests can lower them.
 var (
 	coreOpsStart = 256
 	coreOpsMax   = 1 << 16
@@ -311,7 +311,8 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 		ckh = coreCkpHeader(ck.h)
 	}
 	dec := core.BeginDecision(coreParams(), ckh, names)
-	dec.SetOpsCap(coreOpsStart)
+	room := coreOpsStart
+	dec.SetOpsCap(room)
 	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
 	scratch := new(bodyScratch)
 	var (
@@ -375,7 +376,8 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 					return nil, err
 				}
 				if m, ok := toInt(n); ok && m <= coreOpsMax {
-					dec.SetOpsCap(m)
+					room = min(max(m, 2*room), coreOpsMax)
+					dec.SetOpsCap(room)
 				}
 			}
 			off := segOff(ev.Pos)

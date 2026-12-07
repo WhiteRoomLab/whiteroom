@@ -160,6 +160,11 @@ func TestDecideOps(t *testing.T) {
 						t.Fatalf("record at %d, op %d: %+v, want %+v", ev.Pos, i, got, w[i])
 					}
 				}
+				// The same room drops the descriptors all the same.
+				d.SetOpsCap(capacity)
+				if ops, n, ok := d.RecordOps(); ops != nil || n != 0 || !ok {
+					t.Fatalf("record at %d after SetOpsCap(%d): %d ops (%d, %v)", ev.Pos, capacity, len(ops), n, ok)
+				}
 			})
 			if records != len(counts) {
 				t.Errorf("%d records", records)
@@ -307,17 +312,33 @@ func TestGuardsDecideOps(t *testing.T) {
 				continue
 			}
 			bad(name, st, ctxW, evW)
-			if g != 0 {
-				t.Errorf("%s: got %d", name, g)
+			// A count that shares a byte with the descriptors is not written either.
+			want := uint64(0)
+			if r == got {
+				want = 0xdeadbeef
+			}
+			if g != want {
+				t.Errorf("%s: got %x, want %x", name, g, want)
 			}
 		}
 	}
 
-	// The count is not in a place that the call reads or writes otherwise.
-	for _, r := range []region{ctx, ev, buf} {
+	// The count is not in a place that the call reads or writes otherwise, and the call writes nothing but the event.
+	start := make([]uint64, len(arena))
+	refill(start)
+	copy(start[ctx.start:], dec)
+	copy(start[segs.start:], one)
+	start[got.start] = 0xdeadbeef
+	for _, r := range []region{ctx, ev, segs, buf} {
 		for _, w := range []int{r.start, r.start + r.words - 1} {
 			st, ctxW, evW, _ := call(nil, 0, at(w))
-			bad(fmt.Sprintf("got in the %s at %d", r.name, w), st, ctxW, evW)
+			name := fmt.Sprintf("got in the %s at %d", r.name, w)
+			bad(name, st, ctxW, evW)
+			for i := range arena {
+				if (i < ev.start || i >= ev.start+evWords) && arena[i] != start[i] {
+					t.Errorf("%s: word %d is %x, was %x", name, i, arena[i], start[i])
+				}
+			}
 		}
 	}
 }

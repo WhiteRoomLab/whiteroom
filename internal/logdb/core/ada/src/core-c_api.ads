@@ -339,8 +339,8 @@ package Core.C_API with SPARK_Mode => Off is
    with Export, Convention => C, External_Name => "wr_nop";
 
 private
-   --  Cap is limited so that the array of descriptors is a size that a caller can have.
-   Max_Batch : constant := 2**20;
+   --  Cap is limited so that the array of descriptors is a size that a caller can have, and Parse_Ops takes it.
+   Max_Batch : constant := Records.Max_Descs;
 
    --  The two stretches share a byte (Core.C_API.Decide uses it too).
    function Overlap (A : System.Address; AL : C.size_t; B : System.Address; BL : C.size_t) return Boolean;

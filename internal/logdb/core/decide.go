@@ -101,11 +101,10 @@ type OpDesc struct {
 // the first ops of the record that they return. The room starts at 0. It drops the descriptors of the last event.
 func (d *Decider) SetOpsCap(n int) {
 	n = min(max(n, 0), MaxOpsCap)
-	if n == len(d.ops) {
-		return
-	}
-	d.ops = make([]C.wr_op, n)
 	d.got = 0
+	if n != len(d.ops) {
+		d.ops = make([]C.wr_op, n)
+	}
 }
 
 // RecordOps returns the descriptors of the ops of the record of the last event of Next, in place (they are valid until

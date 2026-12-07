@@ -388,6 +388,50 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
                   or else Hit (Got, Got_Bytes));
    end Ops_Clash;
 
+   --  Whether the count shares a byte with anything else that the call reads or writes. A stretch whose length is over
+   --  its limit counts as empty: the call is refused without reading it.
+   function Got_Clash
+     (Got  : System.Address;
+      D    : System.Address;
+      P    : System.Address;
+      Ck   : System.Address;
+      Segs : System.Address;
+      N    : C.size_t;
+      B    : System.Address;
+      Len  : C.size_t;
+      Ev   : System.Address;
+      Ops  : System.Address;
+      Cap  : C.size_t)
+      return Boolean;
+
+   function Got_Clash
+     (Got  : System.Address;
+      D    : System.Address;
+      P    : System.Address;
+      Ck   : System.Address;
+      Segs : System.Address;
+      N    : C.size_t;
+      B    : System.Address;
+      Len  : C.size_t;
+      Ev   : System.Address;
+      Ops  : System.Address;
+      Cap  : C.size_t)
+      return Boolean
+   is
+      function Hit (A : System.Address; AL : C.size_t) return Boolean
+      is (A /= System.Null_Address and then Overlap (Got, Got_Bytes, A, AL));
+   begin
+      return
+        Got /= System.Null_Address
+        and then (Hit (D, Decide_Bytes)
+                  or else Hit (P, C_Params'Size / System.Storage_Unit)
+                  or else Hit (Ck, C_Ckp_Header'Size / System.Storage_Unit)
+                  or else Hit (Segs, (if N <= Lists.Max_List then N * Seg_Bytes else 0))
+                  or else Hit (B, (if Len <= Max_Len then Len else 0))
+                  or else Hit (Ev, Event_Bytes)
+                  or else Hit (Ops, (if Cap <= Max_Batch then Cap * Op_Bytes else 0)));
+   end Got_Clash;
+
    --  The next event, and, if it asks for a body, the event after the parse of that body, which the core makes on the
    --  bytes of the frame (the glue, which the proof does not cover, hands over the bytes of the pending frame). The
    --  parse is Records.Parse_Ops: it reads the body once, and writes the descriptors of its first Cap ops at Ops (Go's
@@ -532,13 +576,12 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       Inp    : Inputs;
       Ctx    : Context;
       Out_Ev : Event := Null_Event;
+      Clash  : constant Boolean := Got_Clash (Got, D, P, Ck, Segs, N, B, Len, Ev, Ops, Cap);
    begin
       if Ev /= System.Null_Address then
          Clear_Event (Ev);
       end if;
-      if Got /= System.Null_Address
-        and then (D = System.Null_Address or else not Overlap (Got, Got_Bytes, D, Decide_Bytes))
-      then
+      if Got /= System.Null_Address and then not Clash then
          declare
             Out_G : C.size_t with Import, Address => Got;
          begin
@@ -548,15 +591,13 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
       if Ev = System.Null_Address
         or else Got = System.Null_Address
         or else D = System.Null_Address
-        or else Overlap (Got, Got_Bytes, D, Decide_Bytes)
-        or else Overlap (Got, Got_Bytes, Ev, Event_Bytes)
+        or else Clash
         or else Cap > Max_Batch
         or else (Cap > 0 and then Ops = System.Null_Address)
         or else N > Lists.Max_List
         or else (N > 0 and then Segs = System.Null_Address)
         or else Len > Max_Len
         or else (Len > 0 and then B = System.Null_Address)
-        or else Overlap (Got, Got_Bytes, B, Len)
         or else Ops_Clash (Ops, Cap, D, P, Ck, Segs, B, Ev, Got, N, Len)
         or else (Absent /= 0 and then Absent /= 1)
         or else not Read_Inputs (P, Ck, Inp)
