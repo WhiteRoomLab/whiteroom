@@ -996,6 +996,7 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 
 	st := &s.Site
 	ls := imp.languageSet(s, fail)
+	imp.langCodes = ls.bySlug
 	site := &content.Site{
 		URL:                   st.URL,
 		TimeZone:              st.TimeZone,

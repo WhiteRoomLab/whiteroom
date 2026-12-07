@@ -408,7 +408,10 @@ func TestTermsOtherTaxonomies(t *testing.T) {
 		t.Fatalf("no term %d", id)
 		return ""
 	}
+	// The WXR has a language term, so the terms that have no language are recorded, once for each taxonomy.
 	wantLines(t, imp.Report, []string{
+		strings.TrimSuffix(at(1), "skipped: term (") + `review: term 1 (category "News"): 1 term of the taxonomy category has no language of Polylang; in the default language "ja" here`,
+		strings.TrimSuffix(at(13), "skipped: term (") + `review: term 13 (post_tag "T"): 1 term of the taxonomy post_tag has no language of Polylang; in the default language "ja" here`,
 		at(2) + "post_format): 1 term of the taxonomy post_format is not imported; whiteroom does not use it",
 		at(3) + "series): 3 terms of the taxonomy series are not imported; define series in the schema file to import them",
 		at(5) + "gallery): 1 term of the taxonomy gallery is not imported; define gallery in the schema file to import it",
@@ -428,8 +431,8 @@ func TestTermsOtherTaxonomies(t *testing.T) {
 	if len(terms) != 2 {
 		t.Errorf("%d terms with no custom taxonomies, want category news and tag t", len(terms))
 	}
-	if n := len(reportLines(t, imp.Report)); n != 7 {
-		t.Errorf("%d lines in the report, want 7:\n%s", n, strings.Join(reportLines(t, imp.Report), "\n"))
+	if n := len(reportLines(t, imp.Report)); n != 9 {
+		t.Errorf("%d lines in the report, want 9:\n%s", n, strings.Join(reportLines(t, imp.Report), "\n"))
 	}
 }
 

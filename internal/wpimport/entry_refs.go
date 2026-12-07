@@ -47,6 +47,7 @@ const (
 	groupOrder
 	groupTemplate
 	groupParent
+	groupNoLanguage
 )
 
 // groupKey is a group: the kind, the type of the entries and, for the terms, the taxonomy.
@@ -83,6 +84,7 @@ func (c *entryConv) reportGroups() {
 		src := Source{File: c.imp.File, Line: g.first.Line, Column: g.first.Column, Record: recordItem, Type: g.first.Type}
 		items, typ := count(g.n, "item"), typeText(k.typ)
 		var msg string
+		kind := Skipped
 		switch k.kind {
 		case groupTerms:
 			msg = fmt.Sprintf("the terms of the taxonomy %s of %s of the post type %s are not imported; add %s to the taxonomies of %s in the schema file to import them",
@@ -93,8 +95,11 @@ func (c *entryConv) reportGroups() {
 			msg = fmt.Sprintf("the templates of %s of the post type %s are not imported; only pages have templates", items, typ)
 		case groupParent:
 			msg = fmt.Sprintf("the parents of %s of the post type %s are not imported; only pages have parents", items, typ)
+		case groupNoLanguage:
+			kind = Review
+			msg = fmt.Sprintf("%s of the post type %s have no language of Polylang; they are in the default language %q here", items, typ, c.site.DefaultLanguage)
 		}
-		c.imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: msg})
+		c.imp.Report.Add(Entry{Kind: kind, Source: src, Message: msg})
 	}
 	c.groups, c.groupKeys = nil, nil
 }
@@ -138,6 +143,11 @@ func (c *entryConv) setTerms(ei *entryItem) {
 			c.revisionNote(Skipped, ei, pointer, "the term %q of %s is not imported; it is left out", ref.Slug, typeText(ref.Taxonomy))
 			continue
 		}
+		if tr, _ := c.imp.Ref(content.RefTerm, id); tr.Language != ei.entry.Language {
+			c.revisionNote(Skipped, ei, pointer, "the term %s of %s is in the language %q, not %q; it is left out",
+				quotedText(ref.Slug), typeText(ref.Taxonomy), tr.Language, ei.entry.Language)
+			continue
+		}
 		if !picked[id] {
 			picked[id] = true
 			picks[name] = append(picks[name], termPick{id: id, t: t})
@@ -147,10 +157,14 @@ func (c *entryConv) setTerms(ei *entryItem) {
 	if slices.Contains(typ.Taxonomies, content.TaxonomyCategory) && strings.Contains(typ.URLRule(), "{category}") {
 		if cats := picks[content.TaxonomyCategory]; len(cats) > 0 {
 			picks[content.TaxonomyCategory] = c.firstCategory(ei, cats)
-		} else if p, ok := c.defaultCategory(); ok {
-			picks[content.TaxonomyCategory] = []termPick{p}
+		} else if d := c.defaultCategory(ei.entry.Language); d.ok {
+			picks[content.TaxonomyCategory] = []termPick{d.pick}
 			c.revisionNote(Changed, ei, "/terms/"+content.TaxonomyCategory,
 				"the entry has no category; it has the default category %q here, which {category} needs", c.opts.Settings.DefaultCategory)
+		} else if d.missing {
+			c.revisionNote(Review, ei, "/terms/"+content.TaxonomyCategory,
+				"the entry has no category, and the default category %q has no translation in the language %q; it has none here",
+				c.opts.Settings.DefaultCategory, ei.entry.Language)
 		}
 	}
 	for name, list := range picks {
@@ -186,6 +200,7 @@ func (c *entryConv) firstCategory(ei *entryItem, cats []termPick) []termPick {
 	})
 	first := byID[0]
 	if want, ok := linkPath(c.imp.urlIndex().home, ei.it.Link); ok {
+		want = c.imp.newLinkPath(c.site, ei.it, ei.entry.Language, want)
 		for _, cand := range byID {
 			trial := ei.rev
 			trial.Terms = content.Terms{content.TaxonomyCategory: {cand.id}}
@@ -209,14 +224,23 @@ func (c *entryConv) firstCategory(ei *entryItem, cats []termPick) []termPick {
 	return out
 }
 
-// defaultCategory returns the category of the default category of the settings, if the WXR has it and it is imported.
-func (c *entryConv) defaultCategory() (termPick, bool) {
-	if c.defaultCat.done {
-		return c.defaultCat.pick, c.defaultCat.ok
+// defaultCategory returns the category of the default category of the settings in the language, if the WXR has it and it is
+// imported: the category itself if it is in the language, or else its translation in it (6.10.5).
+func (c *entryConv) defaultCategory(language string) defaultCat {
+	if d, ok := c.defaultCats[language]; ok {
+		return d
 	}
-	c.defaultCat.done = true
+	d := c.findDefaultCategory(language)
+	if c.defaultCats == nil {
+		c.defaultCats = make(map[string]defaultCat)
+	}
+	c.defaultCats[language] = d
+	return d
+}
+
+func (c *entryConv) findDefaultCategory(language string) defaultCat {
 	if c.opts.Settings == nil || c.opts.Settings.DefaultCategory == "" {
-		return termPick{}, false
+		return defaultCat{}
 	}
 	for i := range c.imp.WXR.Terms {
 		t := &c.imp.WXR.Terms[i]
@@ -230,12 +254,38 @@ func (c *entryConv) defaultCategory() (termPick, bool) {
 		if slug != c.opts.Settings.DefaultCategory {
 			continue
 		}
-		if id, ok := c.lookup(TermObject(t), content.RefTerm); ok {
-			c.defaultCat.pick, c.defaultCat.ok = termPick{id: id, t: t}, true
+		id, ok := c.lookup(TermObject(t), content.RefTerm)
+		if !ok {
+			return defaultCat{}
 		}
-		break
+		if ref, _ := c.imp.Ref(content.RefTerm, id); ref.Language == language {
+			return defaultCat{pick: termPick{id: id, t: t}, ok: true}
+		}
+		if other := c.translatedTerm(t, language); other != nil {
+			if oid, ok := c.lookup(TermObject(other), content.RefTerm); ok {
+				return defaultCat{pick: termPick{id: oid, t: other}, ok: true}
+			}
+		}
+		return defaultCat{missing: true}
 	}
-	return c.defaultCat.pick, c.defaultCat.ok
+	return defaultCat{}
+}
+
+// translatedTerm returns the term of the translation group of Polylang of t that is in the language code, or nil.
+func (c *entryConv) translatedTerm(t *wxr.Term, language string) *wxr.Term {
+	if t.ID < 1 {
+		return nil
+	}
+	_, g, ok := c.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	if !ok {
+		return nil
+	}
+	for _, mem := range g.Members {
+		if c.imp.langCodes[mem.Lang] == language {
+			return c.imp.WXR.Term(mem.Term.Taxonomy, mem.Term.ID)
+		}
+	}
+	return nil
 }
 
 // setAuthor makes the author of the revision of ei, a post, of the author profile that the import made of its writer.

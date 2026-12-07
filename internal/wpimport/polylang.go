@@ -508,3 +508,81 @@ func otherHost(home *url.URL, link string) bool {
 	}
 	return !strings.EqualFold(u.Hostname(), home.Hostname()) || !samePort(u, home)
 }
+
+// termLanguage returns the language code that the term t has in the site: that of the language of Polylang that it is in, and
+// the default language of site if it is in none. slug is the slug of its language of Polylang, "" if it has none. ok is false
+// if the language of the term is not imported: it has no good code in the settings, or is over the limit. Site must be called
+// first, which tells the codes.
+func (imp *Import) termLanguage(site *content.Site, t *wxr.Term) (code, slug string, ok bool) {
+	m := imp.polylang()
+	if t.ID < 1 || len(m.langs) == 0 {
+		return site.DefaultLanguage, "", true
+	}
+	slug, _, has := m.TermLanguage(t.Taxonomy, t.ID)
+	if !has {
+		return site.DefaultLanguage, "", true
+	}
+	code, ok = imp.langCodes[slug]
+	return code, slug, ok
+}
+
+// planEntryGroups finds, for each translation group of Polylang that has two items or more in planned (by the post ID), the
+// item whose key makes the translation group of the site: the one with the lowest wp:post_id of the planned ones, so that
+// the entries that have no translation keep the ID that they would have without Polylang. A language has one item in a
+// group (the model leaves the others out of it), so the group has at most one entry in a language.
+func (imp *Import) planEntryGroups(planned map[int64]struct{}) {
+	imp.entryLead = make(map[int64]int64)
+	groups := imp.polylang().groups
+	for i := range groups {
+		var members []int64
+		lead := int64(0)
+		for _, mem := range groups[i].Members {
+			if _, ok := planned[mem.Post]; !ok {
+				continue
+			}
+			members = append(members, mem.Post)
+			if lead == 0 || mem.Post < lead {
+				lead = mem.Post
+			}
+		}
+		if len(members) < 2 {
+			continue
+		}
+		for _, post := range members {
+			imp.entryLead[post] = lead
+		}
+	}
+}
+
+// entryGroupKey returns what the translation group of the entry of the item it is made of: the key of the item of the lowest
+// wp:post_id of its translation group that is planned, or its own key.
+func (imp *Import) entryGroupKey(it *wxr.Item) string {
+	if lead, ok := imp.entryLead[it.ID]; ok {
+		return Object{Kind: ObjectPost, ID: lead}.key()
+	}
+	return PostObject(it).key()
+}
+
+// newLinkPath turns path, which is the path of the link of the item it in the old site (as linkPath gives it), into the path
+// that the entry of it, which is in the language language of site, has in the new site: the path of its language in the old
+// site (Polylang's /<slug>/ or /language/<slug>/) is replaced by that of its language in the new one (6.6.8). It is path
+// itself if the item has no language of Polylang, or its path does not begin with the path of the language in the old site.
+func (imp *Import) newLinkPath(site *content.Site, it *wxr.Item, language, path string) string {
+	m := imp.polylang()
+	l := m.Lang(m.ItemLanguage(it))
+	if l == nil {
+		return path
+	}
+	rest := path
+	if old := l.Prefix(); old != "" {
+		switch {
+		case path == strings.TrimSuffix(old, "/"):
+			rest = "/"
+		case strings.HasPrefix(path, old):
+			rest = "/" + path[len(old):]
+		default:
+			return path
+		}
+	}
+	return strings.TrimSuffix(site.LanguagePath(language), "/") + rest
+}

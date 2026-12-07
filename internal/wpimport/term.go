@@ -27,11 +27,18 @@ type termItem struct {
 	onPath   bool // on the path that the search is following
 
 	slugFirst bool // WordPress had the slug: importSlug did not change it
+
+	lang string // the language code of the term
+	// group is the translation group of Polylang that the term is in, and leader the term of it whose key makes the translation
+	// group of the site: that of the lowest wp:term_id of those that are imported. Both are nil if it is in none.
+	group  *plTermGroup
+	leader *termItem
 }
 
-// Terms makes the terms (6.6.1) of the WXR in the default language of site, and returns them in the order of their IDs:
-// the categories and the tags, and the terms of the custom taxonomies that site defines. What it leaves out or changes
-// is recorded in the report.
+// Terms makes the terms (6.6.1) of the WXR, and returns them in the order of their IDs: the categories and the tags, and
+// the terms of the custom taxonomies that site defines. A term is in the language of Polylang that it has (6.10.5), and in the
+// default language of site if it has none. The terms of a translation group of Polylang have one translation group. What it
+// leaves out or changes is recorded in the report.
 //
 // site is the one that Site returned, and Terms is called after Site and before the entries are converted, which find
 // the terms with Ref (6.10.5). The error is for what should not happen, such as a default language that is not a language
@@ -70,12 +77,25 @@ func (imp *Import) Terms(site *content.Site) ([]content.Term, error) {
 	}
 	items = live
 
+	live = items[:0]
+	for _, it := range items {
+		code, slug, ok := imp.termLanguage(site, it.t)
+		if !ok {
+			imp.dropTerm(it, fmt.Sprintf("its language %s of Polylang is not imported", quotedText(slug)))
+			continue
+		}
+		it.lang = code
+		live = append(live, it)
+	}
+	items = live
+	imp.groupTerms(site, items)
+
 	// The slugs are decided for all the terms before any is made, so that a slug that WordPress had is not taken by one
 	// that the import made.
 	claims := make([]slugClaim, len(items))
 	for i, it := range items {
 		imp.termSlug(it)
-		claims[i] = slugClaim{scope: it.taxonomy + "\x00" + site.DefaultLanguage, slug: it.slug, first: it.slugFirst}
+		claims[i] = slugClaim{scope: it.taxonomy + "\x00" + it.lang, slug: it.slug, first: it.slugFirst}
 	}
 	for i, slug := range claimSlugs(claims) {
 		if it := items[i]; slug != it.slug {
@@ -97,6 +117,65 @@ func (imp *Import) Terms(site *content.Site) ([]content.Term, error) {
 		imp.setPath(it.id, content.PathRef{Slug: it.term.Slug, Parent: it.term.Parent})
 	}
 	return terms, nil
+}
+
+// groupLead returns the term whose key makes the translation group of the term it: the one of the lowest wp:term_id of
+// its translation group of Polylang that is imported, or the term itself.
+func (it *termItem) groupLead() *wxr.Term {
+	if it.leader != nil {
+		return it.leader.t
+	}
+	return it.t
+}
+
+// groupTerms finds the translation group of Polylang of each term of items, and records the terms of a translated taxonomy
+// that have no language, once for each taxonomy.
+func (imp *Import) groupTerms(site *content.Site, items []*termItem) {
+	m := imp.polylang()
+	if len(m.langs) == 0 {
+		return
+	}
+	lead := make(map[*plTermGroup]*termItem)
+	translated := map[string]bool{"category": true, "post_tag": true}
+	for _, it := range items {
+		if it.t.ID < 1 {
+			continue
+		}
+		if _, g, ok := m.TermLanguage(it.t.Taxonomy, it.t.ID); ok {
+			it.group = g
+			translated[it.t.Taxonomy] = true
+			if cur := lead[g]; cur == nil || it.t.ID < cur.t.ID {
+				lead[g] = it
+			}
+		}
+	}
+	var order []string
+	firsts := make(map[string]*termItem)
+	counts := make(map[string]int)
+	for _, it := range items {
+		if it.group != nil {
+			it.leader = lead[it.group]
+			continue
+		}
+		if tax := it.t.Taxonomy; translated[tax] {
+			if firsts[tax] == nil {
+				firsts[tax] = it
+				order = append(order, tax)
+			}
+			counts[tax]++
+		}
+	}
+	for _, tax := range order {
+		verb := "have"
+		if counts[tax] == 1 {
+			verb = "has"
+		}
+		imp.Report.Add(Entry{
+			Kind: Review, Source: TermSource(imp.File, firsts[tax].t),
+			Message: noAt(fmt.Sprintf("%s of the taxonomy %s %s no language of Polylang; in the default language %q here",
+				count(counts[tax], "term"), typeText(tax), verb, site.DefaultLanguage)),
+		})
+	}
 }
 
 // reportSkippedTaxonomies records, for each taxonomy of the WXR whose terms are not imported, that they are not, once
@@ -219,15 +298,15 @@ func (imp *Import) convertTerm(site *content.Site, it *termItem) {
 	it.term = content.Term{
 		ID:               it.id,
 		Taxonomy:         it.taxonomy,
-		Language:         site.DefaultLanguage,
-		TranslationGroup: imp.IDs.NewID(content.RefTranslationGroup, TermObject(t).key()),
+		Language:         it.lang,
+		TranslationGroup: imp.IDs.NewID(content.RefTranslationGroup, TermObject(it.groupLead()).key()),
 		Name:             name,
 		Slug:             slug,
 		Parent:           parent,
 		Description:      description,
 	}
 	it.term.Normalize()
-	imp.AddRef(content.RefTerm, it.id, content.Ref{Type: it.taxonomy, Language: site.DefaultLanguage})
+	imp.AddRef(content.RefTerm, it.id, content.Ref{Type: it.taxonomy, Language: it.lang})
 }
 
 // metaMessage is the sentence of the report about the termmeta, which is not imported: the keys are listed once each.
@@ -269,11 +348,17 @@ func (imp *Import) parentID(site *content.Site, it *termItem) string {
 		return ""
 	}
 	_, id, ok := imp.IDs.Lookup(TermObject(parent))
+	parentLang := ""
+	if ok {
+		parentLang, _, _ = imp.termLanguage(site, parent)
+	}
 	switch {
 	case !ok:
 		imp.termEntry(Changed, it, "/parent", "the parent %q is not imported; the term is at the top", t.Parent)
 	case parent == t:
 		imp.termEntry(Changed, it, "/parent", "the term is its own parent; it is at the top")
+	case parentLang != it.lang:
+		imp.termEntry(Changed, it, "/parent", "the parent %s is in the language %q, not %q; the term is at the top", quotedText(t.Parent), parentLang, it.lang)
 	default:
 		return id
 	}
