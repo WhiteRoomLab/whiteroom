@@ -860,7 +860,8 @@ func TestSettingsWriteJSON(t *testing.T) {
     "variants": {},
     "marks": {},
     "imageSizes": {}
-  }
+  },
+  "mailTags": {}
 }
 `
 	if b.String() != empty {
@@ -895,6 +896,7 @@ func TestSettingsWriteJSON(t *testing.T) {
 			Marks:      map[string]string{"marker": "marker", "note~1": "note"},
 			ImageSizes: map[string]string{"large": "wide", "medium_large": ""},
 		},
+		MailTags: map[string]string{"_site_admin_email": "admin@example.jp", "_post_author_email": ""},
 	}
 	b.Reset()
 	if err := full.WriteJSON(&b); err != nil {
@@ -987,6 +989,10 @@ func TestSettingsWriteJSON(t *testing.T) {
       "large": "wide",
       "medium_large": ""
     }
+  },
+  "mailTags": {
+    "_post_author_email": "",
+    "_site_admin_email": "admin@example.jp"
   }
 }
 `
@@ -1078,6 +1084,127 @@ func TestReadSettingsPageTemplates(t *testing.T) {
 		if (s.PageTemplates == nil) != wantNil || len(s.PageTemplates) != 0 {
 			t.Errorf("ReadSettings(%s) has the page templates %#v, want nil: %v", in, s.PageTemplates, wantNil)
 		}
+	}
+}
+
+func TestReadSettingsMailTags(t *testing.T) {
+	s, err := ReadSettings("settings.json", []byte(`{"mailTags": {"_site_admin_email": "admin@example.jp", "_post_author_email": ""}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"_site_admin_email": "admin@example.jp", "_post_author_email": ""}
+	if !reflect.DeepEqual(s.MailTags, want) {
+		t.Errorf("ReadSettings has the mail tags %#v, want %#v", s.MailTags, want)
+	}
+	// A file without the key has none, and one with no tags has an empty map, which is what the proposal writes.
+	for in, wantNil := range map[string]bool{`{}`: true, `{"site": {}}`: true, `{"mailTags": {}}`: false} {
+		s, err := ReadSettings("settings.json", []byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (s.MailTags == nil) != wantNil || len(s.MailTags) != 0 {
+			t.Errorf("ReadSettings(%s) has the mail tags %#v, want nil: %v", in, s.MailTags, wantNil)
+		}
+	}
+	for in, path := range map[string]string{
+		`{"mailTags": null}`:                  "/mailTags",
+		`{"mailTags": []}`:                    "/mailTags",
+		`{"mailTags": {"_a": 1}}`:             "/mailTags/_a",
+		`{"mailTags": {"_a": null}}`:          "/mailTags/_a",
+		`{"mailTags": {"_a": "", "_a": "x"}}`: "/mailTags/_a",
+	} {
+		_, err := ReadSettings("settings.json", []byte(in))
+		var errs content.Errors
+		if !errors.As(err, &errs) || len(errs) == 0 || errs[0].Path != path {
+			t.Errorf("ReadSettings(%s) = %v, want an error at %s", in, err, path)
+		}
+	}
+}
+
+func TestSiteMailTags(t *testing.T) {
+	imp, defs := siteImport(t)
+	s := sampleSettings()
+	s.MailTags = map[string]string{"_site_admin_email": "Admin@Example.JP", "_post_author_email": ""}
+	if _, err := imp.Site(s, defs); err != nil {
+		t.Fatalf("Site with addresses that are right = %v", err)
+	}
+
+	// The keys are in order, the pointer has the key escaped, and the message does not have the address.
+	s = sampleSettings()
+	s.MailTags = map[string]string{"_b": "not an address", "_a~c": "a@b", "_ok": "ok@example.jp", "plain": "x@example.jp", "[_x]": "", "_c/d": "é@example.jp"}
+	site, err := imp.Site(s, defs)
+	if site != nil {
+		t.Errorf("Site = %+v, want none", site)
+	}
+	got := errorLines(t, err)
+	if len(got) != 5 {
+		t.Fatalf("the errors are %q, want 5", got)
+	}
+	for _, want := range []string{"/mailTags/[_x]: ", "/mailTags/_a~0c: ", "/mailTags/_b: ", "/mailTags/_c~1d: ", "/mailTags/plain: "} {
+		if !slices.ContainsFunc(got, func(line string) bool { return strings.HasPrefix(line, want) }) {
+			t.Errorf("the errors %q have none at %s", got, want)
+		}
+	}
+	for _, line := range got {
+		for _, secret := range []string{"not an address", "a@b", "é@", "x@example.jp"} {
+			if strings.Contains(line, secret) {
+				t.Errorf("the error %q has %q, an address of the settings", line, secret)
+			}
+		}
+	}
+	if !slices.Contains(got, "/mailTags/plain: "+`"plain" is not the name of a special mail tag: write it without the brackets, such as _site_admin_email`) {
+		t.Errorf("the errors are %q", got)
+	}
+}
+
+func TestProposeMailTags(t *testing.T) {
+	form := func(id int, status, recipient string, extra ...[2]string) bodyXML {
+		x := bodyXML{id: id, typ: formType, status: status}
+		x.meta = append(x.meta, [2]string{"_mail", phpArray(phpString("recipient"), phpString(recipient), phpString("active"), "b:1;")})
+		x.meta = append(x.meta, extra...)
+		return x
+	}
+	entries := func(rep *Report) []string {
+		var out []string
+		for _, e := range rep.Entries() {
+			if strings.Contains(e.Message, "mail tags") {
+				out = append(out, fmt.Sprintf("%s: %s (%s)", e.Kind, e.Message, e.Source.Record))
+			}
+		}
+		return out
+	}
+	in := bodiesWXR(
+		form(1, "publish", "[_site_admin_email], me@example.jp, [your-email]"),
+		form(2, "draft", "Name <[_post_author_email]>"),
+		form(3, "trash", "[_trashed_tag]"),
+		form(4, "auto-draft", "[_auto_tag]"),
+		form(5, "publish", "[_skipped_tag]", [2]string{"_additional_settings", "skip_mail: on"}),
+		form(6, "publish", "[_site_admin_email]"),
+		bodyXML{id: 7, typ: formType, meta: [][2]string{{"_mail", "a:1:{s:9:\"recipient\";"}}},
+		bodyXML{id: 8, typ: formType},
+	)
+	s, imp := proposeFrom(t, in, nil, nil)
+	want := map[string]string{"_site_admin_email": "", "_post_author_email": ""}
+	if !reflect.DeepEqual(s.MailTags, want) {
+		t.Errorf("MailTags = %#v, want %#v", s.MailTags, want)
+	}
+	sameStrings(t, "the entries", entries(imp.Report), []string{
+		"review: the recipients of the forms of Contact Form 7 have the special mail tags [_post_author_email], [_site_admin_email], " +
+			"whose addresses the WXR does not have; mailTags gives them, and a tag with no address is left out of the addresses to notify (channel)",
+	})
+
+	s, imp = proposeFrom(t, bodiesWXR(form(1, "publish", "me@example.jp"), bodyXML{id: 2}), nil, nil)
+	if s.MailTags == nil || len(s.MailTags) != 0 || len(entries(imp.Report)) != 0 {
+		t.Errorf("a WXR without special mail tags has the mail tags %#v and the entries %q", s.MailTags, entries(imp.Report))
+	}
+
+	var many []bodyXML
+	for i := range 12 {
+		many = append(many, form(i+1, "publish", fmt.Sprintf("[_tag%02d]", i)))
+	}
+	_, imp = proposeFrom(t, bodiesWXR(many...), nil, nil)
+	if got := entries(imp.Report); len(got) != 1 || !strings.Contains(got[0], "[_tag09], and 2 more, whose addresses") {
+		t.Errorf("the entries are %q, want one that names 10 tags and 2 more", got)
 	}
 }
 
@@ -2730,6 +2857,10 @@ func FuzzReadSettings(f *testing.F) {
 	f.Add([]byte("{\"site\":{\"name\":null,\"name\":\"\xff\"},\"foo\":[1,2]}"))
 	f.Add([]byte(`{"site":{"allowHtml":true},"blocks":{"presets":{"color":{"red":"accent","pink":""},"gradient":{"a b":"c d"},"fontSize":{},"fontFamily":{"x":"y"},"spacing":{"50":"s"}},"variants":{"rounded":"round"},"marks":{"a/b":"m"},"imageSizes":{"large":"wide"}}}`))
 	f.Add([]byte(`{"blocks":{"presets":{"shadow":{}},"variants":{"a":1,"a":null},"marks":[],"imageSizes":null}}`))
+	f.Add([]byte(`{"mailTags":{"_site_admin_email":"admin@example.jp","_post_author_email":"","plain":"x","_a~b/c":"é@example.jp"}}`))
+	f.Add([]byte(`{"mailTags":{"_a":1,"_a":null,"_b":"x"}}`))
+	f.Add([]byte(`{"mailTags":[]}`))
+	f.Add([]byte(`{"mailTags":null}`))
 
 	// Each input gets an import of the sample site, in which the front page, the page of the posts, the logo and the icon
 	// are converted.

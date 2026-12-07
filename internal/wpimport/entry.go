@@ -97,7 +97,10 @@ func discardedStatus(wp string) string {
 // opts.Site are taken out of it, as Media does the logo and the icon, if they are not published entries. PathRef gives
 // the slug and the parent of the pages that are published or scheduled.
 //
-// Call it once, after PlanEntries, Site, Terms, Authors and Media: it adds to the report each time. The error is for an
+// If an entry is not imported after all, the consent of a form that Forms made does not link to it: Entries takes the link out of
+// that form, in the slice that Forms returned, and records it. So write the forms after Entries.
+//
+// Call it once, after PlanEntries, Site, Terms, Authors, Forms and Media: it adds to the report each time. The error is for an
 // argument that is wrong, an item that was not planned, a conversion that fails, ctx that is done, and an error of emit,
 // which stops it. The report and the table are not changed by what is wrong with an argument or the plan.
 func (imp *Import) Entries(ctx context.Context, opts EntryOptions, emit func(*EntryDoc) error) error {
@@ -256,6 +259,7 @@ func (c *entryConv) discard(it *wxr.Item, why string) {
 	if kind, id, ok := c.imp.IDs.Lookup(PostObject(it)); ok && kind == content.RefEntry {
 		c.imp.IDs.Drop(PostObject(it))
 		c.imp.DropRef(id)
+		c.imp.leaveOutPolicies(id)
 	}
 	c.imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(c.imp.File, it), Message: "the entry is not imported: " + why})
 }

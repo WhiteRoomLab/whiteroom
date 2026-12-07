@@ -17,8 +17,8 @@ import (
 
 // entriesOut holds the golden files of TestEntriesSample, which go test -update writes: settings.json and propose.txt, the
 // settings that the proposal gives for entries.xml and its report; and what the import makes of the corrected settings,
-// which is site/settings.json, site/schema.yaml, terms/<ID>.json, authors/<ID>.json, media/<ID>.json, entries/<ID>.json,
-// revisions/<ID>.json and import.txt, the report of the import.
+// which is site/settings.json, site/schema.yaml, terms/<ID>.json, authors/<ID>.json, forms/<ID>.json, media/<ID>.json,
+// entries/<ID>.json, revisions/<ID>.json and import.txt, the report of the import.
 const entriesOut = "testdata/out-entries"
 
 // What becomes of each item of entries.xml that is not an attachment, as the WXR and the rules say (the numbers are the
@@ -100,7 +100,8 @@ func entriesSampleProposal(t *testing.T, defs *content.Site) (settings *Settings
 // correctEntriesSettings makes the changes that the person who imports makes in the file that the proposal wrote, which
 // the proposal could not know: the time zone, and the page of the posts, which is page 11 of the WXR; the names of the page
 // templates in the theme of the site, of which the person leaves one out, for the import to name it as it does by default,
-// and gives none to another; and the field of the schema file that a custom field is the value of.
+// and gives none to another; the field of the schema file that a custom field is the value of; and the address of the special
+// mail tag of the recipient of the form, which the WXR does not have.
 func correctEntriesSettings(t *testing.T, s *Settings) {
 	t.Helper()
 	fields := s.Fields["works"]
@@ -112,6 +113,10 @@ func correctEntriesSettings(t *testing.T, s *Settings) {
 	if _, ok := fields["work_year"]; !ok || s.Site.TimeZone != "" || s.Site.PostsPage != 0 || s.Site.FrontPage != 10 || s.SEO.Plugin != "yoast" {
 		t.Fatalf("the proposal is not what the corrections are for: %+v, %+v, %v", s.Site, s.SEO, fields)
 	}
+	if addr, ok := s.MailTags["_site_admin_email"]; !ok || addr != "" || len(s.MailTags) != 1 {
+		t.Fatalf("the proposal has the mail tags %v, want only _site_admin_email with no address", s.MailTags)
+	}
+	s.MailTags["_site_admin_email"] = "admin@example.jp"
 	s.Site.TimeZone = "Asia/Tokyo"
 	s.Site.PostsPage = 11
 	s.PageTemplates["templates/wide.php"] = "full-width"
@@ -124,6 +129,7 @@ func correctEntriesSettings(t *testing.T, s *Settings) {
 type entriesRun struct {
 	imp    *Import
 	docs   []*EntryDoc
+	forms  []content.Form
 	golden map[string]string
 	loaded *content.Site // the site read back from its documents, as the build reads it
 }
@@ -161,6 +167,10 @@ func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *ent
 	if err != nil {
 		t.Fatal(err)
 	}
+	forms, err := imp.Forms(site, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	media, err := imp.Media(context.Background(), site, MediaOptions{Files: filesDir(t), Uploads: uploads(entriesSampleFiles()), By: mediaTestBy})
 	if err != nil {
 		t.Fatal(err)
@@ -179,6 +189,15 @@ func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *ent
 	for _, a := range authors {
 		r.document(t, "authors/"+a.ID+".json", a.MarshalJSON)
 	}
+	// The forms are written after the entries, which take out of them the links to entries that they do not import.
+	for _, f := range forms {
+		r.document(t, "forms/"+f.ID+".json", f.MarshalJSON)
+		var back content.Form
+		if err := back.UnmarshalJSON([]byte(r.golden["forms/"+f.ID+".json"])); err != nil || !reflect.DeepEqual(back, f) {
+			t.Errorf("form %s reads back as %+v, %v, want %+v", f.ID, back, err, f)
+		}
+	}
+	r.forms = forms
 	for _, m := range media {
 		r.document(t, "media/"+m.ID+".json", m.MarshalJSON)
 	}
@@ -226,7 +245,7 @@ func checkEntriesStatuses(t *testing.T, r *entriesRun) {
 		it := &r.imp.WXR.Items[i]
 		_, imported := want[it.ID]
 		gone := slices.Contains(entriesNotImported, it.ID)
-		if it.Type != "attachment" && imported == gone {
+		if it.Type != "attachment" && it.Type != formType && imported == gone {
 			t.Errorf("the item %d (%s) is in the lists of the imported items: %t, of the others: %t, want one of them", it.ID, it.Type, imported, gone)
 		}
 	}
@@ -283,6 +302,45 @@ func checkCategoryRules(t *testing.T, r *entriesRun) {
 	}
 }
 
+// checkSampleForms checks the forms of entries.xml: the form 401 is made, with the addresses of its recipient and the one that
+// the corrected settings give for its special mail tag, and a consent that links to the page 12, which the page 12 has the
+// form of in its body; the form 402 has no field that can be imported, so it is not made.
+func checkSampleForms(t *testing.T, r *entriesRun) {
+	t.Helper()
+	if len(r.forms) != 1 {
+		t.Fatalf("Forms gave %d forms, want 1", len(r.forms))
+	}
+	f := r.forms[0]
+	if kind, id, ok := r.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 401}); !ok || kind != content.RefForm || id != f.ID {
+		t.Errorf("the item 401 is %v %q, %t, want the form %q", kind, id, ok, f.ID)
+	}
+	if _, _, ok := r.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 402}); ok {
+		t.Error("the item 402, which has no field that can be imported, is in the table")
+	}
+	if want := []string{"info@example.jp", "admin@example.jp"}; !slices.Equal(f.Notify, want) {
+		t.Errorf("the form notifies %q, want %q", f.Notify, want)
+	}
+	page := docOf(r.docs, 12)
+	if page == nil {
+		t.Fatal("no entry for the item 12")
+	}
+	var policies int
+	for _, field := range f.Fields {
+		if field.Type == content.FormConsent {
+			policies++
+			if field.Policy[r.loaded.DefaultLanguage] != page.Entry.ID {
+				t.Errorf("the policy of the consent is %v, want the entry %s of the item 12", field.Policy, page.Entry.ID)
+			}
+		}
+	}
+	if policies != 1 {
+		t.Errorf("the form has %d consent fields, want 1", policies)
+	}
+	if !strings.Contains(r.golden["revisions/"+page.RevisionID+".json"], f.ID) {
+		t.Errorf("the revision of the item 12 does not refer to the form %s", f.ID)
+	}
+}
+
 // checkEntriesSecrets checks that none of the output has a password or an email address of the WXR, which the WXR has.
 func checkEntriesSecrets(t *testing.T, imp *Import, golden map[string]string) {
 	t.Helper()
@@ -303,8 +361,10 @@ func checkEntriesSecrets(t *testing.T, imp *Import, golden map[string]string) {
 	if len(passwords) != entriesPasswords || emails != 2 {
 		t.Fatalf("the WXR has %d passwords and %d email addresses, want %d and 2", len(passwords), emails, entriesPasswords)
 	}
+	// The forms have the addresses to notify, which are the recipients of the mails in the WXR and the corrected mailTags:
+	// those of the authors must not be in them either.
 	for name, text := range golden {
-		if strings.Contains(text, "@") {
+		if strings.Contains(text, "@") && !strings.HasPrefix(name, "forms/") {
 			t.Errorf("%s has an @: an email address of the WXR got into the output", name)
 		}
 		for _, secret := range secrets {
@@ -383,6 +443,7 @@ func TestEntriesSample(t *testing.T) {
 	checkEntriesStatuses(t, r)
 	checkCategoryRules(t, r)
 	checkEntriesSecrets(t, r.imp, golden)
+	checkSampleForms(t, r)
 	counts := checkSampleEntries(t, r.imp, r.loaded, r.docs, entriesExceptions)
 	if counts.paths != entriesPaths || counts.protected != entriesProtected {
 		t.Errorf("%d paths were compared and %d items are private or have a password, want %d and %d", counts.paths, counts.protected, entriesPaths, entriesProtected)

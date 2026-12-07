@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/phpserialize"
 	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
@@ -44,6 +45,10 @@ type Settings struct {
 	// _<number>_<name>, after it, and the table is not asked about that key.
 	Fields map[string]map[string]string `json:"fields"`
 	Blocks BlockSettings                `json:"blocks"`
+	// MailTags gives the addresses of the special mail tags that the recipients of the forms of Contact Form 7 have (6.10.1):
+	// the keys are the names of the tags without the brackets, such as _site_admin_email, and the values the addresses. A
+	// value of "" leaves the tag out of the addresses to notify.
+	MailTags map[string]string `json:"mailTags"`
 }
 
 // SEOSettings tells which SEO plugin the old site used.
@@ -313,6 +318,7 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 		PageTemplates: map[string]string{},
 		Fields:        map[string]map[string]string{},
 		Blocks:        emptyBlockSettings(),
+		MailTags:      map[string]string{},
 	}
 	st := &s.Site
 	st.Name, st.Tagline = ch.Title, ch.Description
@@ -336,6 +342,7 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 	imp.proposePageTemplates(s)
 	imp.proposeSEO(s, defs)
 	imp.proposeFields(s, defs)
+	imp.proposeMailTags(s)
 	imp.reportSkippedTaxonomies(defs)
 	return s, nil
 }
@@ -1001,6 +1008,7 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 	checkPageTemplates(s.PageTemplates, fail)
 	checkSEOPlugin(s.SEO.Plugin, fail)
 	checkFieldTable(site, s.Fields, fail)
+	checkMailTags(s.MailTags, fail)
 
 	site.NormalizeSettings()
 	if err := site.Validate(imp.Ref); err != nil {
@@ -1106,6 +1114,63 @@ func checkPageTemplates(names map[string]string, fail func(pointer, format strin
 			if err := content.CheckName(name); err != nil {
 				fail("/pageTemplates/"+pointerEscaper.Replace(key), "%s", err.Error())
 			}
+		}
+	}
+}
+
+// proposeMailTags puts the special mail tags that the recipients of the forms have in s.MailTags, each with no address, for
+// the person who imports to give them (6.10.1), and records them once for review. It reads the forms that Forms may
+// import: those that are not in the trash nor an automatic draft, and whose additional settings do not stop the mail.
+func (imp *Import) proposeMailTags(s *Settings) {
+	for _, it := range imp.contactForms() {
+		if discardedStatus(it.Status) != "" {
+			continue
+		}
+		extra, _ := it.Meta.Get("_additional_settings")
+		if _, values := additionalSettings(extra); mailSkipped(values) != "" {
+			continue
+		}
+		m := wxr.Meta{Key: "_mail"}
+		for _, meta := range it.Meta {
+			if meta.Key == "_mail" {
+				m = meta
+				break
+			}
+		}
+		if m.Value == "" {
+			continue
+		}
+		v, err := Unserialize(nil, ItemSource(imp.File, it), m)
+		if err != nil || v.Kind != phpserialize.Array {
+			continue
+		}
+		for _, r := range splitRecipients(phpField(v, "recipient")) {
+			if r.tag && strings.HasPrefix(r.text, "_") {
+				s.MailTags[r.text] = ""
+			}
+		}
+	}
+	if len(s.MailTags) == 0 {
+		return
+	}
+	names := slices.Sorted(maps.Keys(s.MailTags))
+	for i, name := range names {
+		names[i] = "[" + name + "]"
+	}
+	imp.channelEntry(Review, Target{}, "the recipients of the forms of Contact Form 7 have the special mail tags %s, whose addresses the WXR does not have; "+
+		"mailTags gives them, and a tag with no address is left out of the addresses to notify", shownList(names))
+}
+
+// checkMailTags fails for each name that is not that of a special mail tag, and each address that whiteroom does not accept.
+func checkMailTags(tags map[string]string, fail func(pointer, format string, args ...any)) {
+	for _, name := range slices.Sorted(maps.Keys(tags)) {
+		pointer := "/mailTags/" + pointerEscaper.Replace(name)
+		if !strings.HasPrefix(name, "_") || !fieldNameRE.MatchString(strings.TrimPrefix(name, "_")) {
+			fail(pointer, "%q is not the name of a special mail tag: write it without the brackets, such as _site_admin_email", name)
+			continue
+		}
+		if addr := tags[name]; addr != "" && content.CheckEmail(content.NormalizeEmail(addr)) != nil {
+			fail(pointer, "the address of the mail tag %s is not an email address that whiteroom accepts: use a plain address with a domain in ASCII", name)
 		}
 	}
 }

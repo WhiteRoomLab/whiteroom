@@ -3,7 +3,8 @@
 // and the URL rules, as Settings, which the person who imports checks and corrects; the plan decides what to import,
 // gives each object of WordPress its ID in a Table, and records the entries and the media with AddRef (PlanEntries and
 // PlanMedia are its parts for them); Site makes the site settings from the corrected Settings, finding the front page,
-// the logo and the like among those records; Terms and Authors make the terms and the author profiles in that site; Media
+// the logo and the like among those records; Terms, Authors and Forms make the terms, the author profiles and the forms of
+// Contact Form 7 in that site (Forms is called before the entries, whose bodies refer to the forms); Media
 // then makes the media from the attachments, reading each original from a copy of the uploads or from the old site and
 // writing it to files/ of the site directory, and drops from the Table the attachments that it cannot import; Entries
 // then decides which items are entries and what state each has, makes the revision of each, calling Body for its content
@@ -13,7 +14,7 @@
 // writing puts the entities into the site directory. MediaURLs, called after Media, gives the addresses that the files
 // of the media had in the old site, for the redirects. Only reading, the settings, the IDs, the report of what was not
 // imported, Import (the state of an import), the conversion of the terms, of the authors, of the site settings, of the
-// media (with the Downloader that reads from the old site) and of the entries, the conversion of the content of the block
+// media (with the Downloader that reads from the old site), of the forms and of the entries, the conversion of the content of the block
 // editor and of the classic editor into blocks (Body), and the guess of the permalinks are here so far.
 package wpimport
 

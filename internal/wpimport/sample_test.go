@@ -144,6 +144,10 @@ func TestImportSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	forms, err := imp.Forms(site, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, term := range terms {
 		b, err := term.MarshalJSON()
 		if err != nil {
@@ -189,6 +193,14 @@ func TestImportSample(t *testing.T) {
 		}
 		golden["entries/"+d.Entry.ID+".json"] = string(entryDoc) + "\n"
 		golden["revisions/"+d.RevisionID+".json"] = string(revisionDoc) + "\n"
+	}
+	// The forms are written after the entries, which can take a link to an entry that it does not import out of a form.
+	for _, f := range forms {
+		b, err := f.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden["forms/"+f.ID+".json"] = string(b) + "\n"
 	}
 	golden["import.txt"] = reportText(t, imp.Report)
 
@@ -236,8 +248,11 @@ func TestImportSample(t *testing.T) {
 	if counts.paths != 6 || counts.protected != 0 || len(docs) != 8 {
 		t.Errorf("the sample has %d entries, %d paths compared and %d protected items, want 8, 6 and 0", len(docs), counts.paths, counts.protected)
 	}
+	if len(forms) != 0 {
+		t.Errorf("Forms gave %d forms, want none: site.xml has no form", len(forms))
+	}
 	for name, text := range golden {
-		if strings.Contains(text, "@") {
+		if strings.Contains(text, "@") && !strings.HasPrefix(name, "forms/") {
 			t.Errorf("%s has an @: an email address of the WXR got into the output", name)
 		}
 	}
@@ -456,6 +471,7 @@ func TestImportWithoutREST(t *testing.T) {
 		PageTemplates: map[string]string{},
 		Fields:        map[string]map[string]string{},
 		Blocks:        emptyBlockSettings(),
+		MailTags:      map[string]string{},
 	}
 	if !reflect.DeepEqual(*proposed, want) {
 		t.Errorf("ProposeSettings = %+v, want %+v", *proposed, want)

@@ -1,1 +1,1 @@
-{"schemaVersion":1,"title":"会社案内","slug":"company","order":2,"template":"full-width","body":[{"type":"paragraph","id":"b_zog1izjv","content":[{"type":"text","text":"会社案内の本文です。"}]}]}
+{"schemaVersion":1,"title":"会社案内","slug":"company","order":2,"template":"full-width","body":[{"type":"paragraph","id":"b_zog1izjv","content":[{"type":"text","text":"会社案内の本文です。"}]},{"type":"form","id":"b_vdv83dy8","attrs":{"form":"frm_0000000000GEHB0ZYTH48SD9BG"}}]}

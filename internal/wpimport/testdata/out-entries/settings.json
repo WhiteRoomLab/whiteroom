@@ -80,5 +80,8 @@
     "variants": {},
     "marks": {},
     "imageSizes": {}
+  },
+  "mailTags": {
+    "_site_admin_email": ""
   }
 }
