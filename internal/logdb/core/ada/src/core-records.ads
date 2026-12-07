@@ -4,6 +4,7 @@ with Core.Le;
 with Core.Pieces;
 with Core.Ranges;
 with Core.Uvs;
+with Interfaces;
 
 --  A whole record body (parseBody): the type and the sequence number, then the ops of a commit, the part and the ops
 --  of a base, or the five counts that end a base. The ops are walked by a cursor, which the caller keeps in a record
@@ -297,4 +298,162 @@ package Core.Records with SPARK_Mode, Pure is
                    and then (if C.Left = 0 then C.Pos = B'Last + 1)
                    and then Walk (B, C.Pos, C.Left) = Walk (B, C'Old.Pos, C'Old.Left)
                  else O = Null_Op and then C = C'Old);
+
+   ----------------------------------------------------------------------------------------------------------------
+   --  The ops of a body, read once: what Parse_Body says, and, for each op, the descriptor that the caller reads from
+   --  its own memory (the fields and their order are those of wr_op in core.h). The position of an op is where its
+   --  bytes start in the body.
+
+   type Desc is record
+      Table     : Interfaces.Unsigned_64;
+      Key_Off   : Interfaces.Unsigned_64;
+      Key_Len   : Interfaces.Unsigned_64;
+      Value_Off : Interfaces.Unsigned_64;
+      Value_Len : Interfaces.Unsigned_64;
+      Hash_Off  : Interfaces.Unsigned_64;
+      Size      : Interfaces.Unsigned_64;
+      Number    : Interfaces.Unsigned_64;
+      Seq       : Interfaces.Unsigned_64;
+      Code      : Interfaces.Unsigned_32;
+      Reserved  : Interfaces.Unsigned_32;
+   end record
+   with Convention => C;
+
+   type Desc_Array is array (Offset range <>) of Desc;
+
+   --  The most descriptors that Parse_Ops is given room for.
+   Max_Descs : constant := 2**20;
+
+   --  The descriptor of an op that is read at Pos: the places of its key, its value and its hash, which are 0 where
+   --  the code has none.
+   function Desc_Of (O : Op; Pos : Offset) return Desc
+   is (Desc'
+         (Table     => Interfaces.Unsigned_64 (O.Table),
+          Key_Off   =>
+            (if O.Code = Code_Put or else O.Code = Code_Delete
+             then Interfaces.Unsigned_64 (Pos + Key_Rel (O))
+             else 0),
+          Key_Len   => Interfaces.Unsigned_64 (O.Key_Len),
+          Value_Off =>
+            (if O.Code = Code_Put or else O.Code = Code_Inline or else O.Code = Code_Event
+             then Interfaces.Unsigned_64 (Pos + Value_Rel (O))
+             else 0),
+          Value_Len => Interfaces.Unsigned_64 (O.Value_Len),
+          Hash_Off  =>
+            (if O.Code = Code_Inline or else O.Code = Code_File then Interfaces.Unsigned_64 (Pos + 1) else 0),
+          Size      => Interfaces.Unsigned_64 (O.Size),
+          Number    => Interfaces.Unsigned_64 (O.Number),
+          Seq       => Interfaces.Unsigned_64 (O.Seq),
+          Code      => Interfaces.Unsigned_32 (O.Code),
+          Reserved  => 0))
+   with Pre => Op_Valid (O) and then Pos <= Max_Len;
+
+   --  Where the op with the number K starts, if the K ops before it, which start at P, can be read, one after the
+   --  other; Offset'Last if not.
+   function Nth_Pos (B : Bytes; P : Offset; K : U64) return Offset
+   is (if K = 0
+       then P
+       elsif Nth_Pos (B, P, K - 1) >= B'First
+         and then Nth_Pos (B, P, K - 1) <= B'Last
+         and then Op_Ok (B, Nth_Pos (B, P, K - 1))
+       then Op_Next (B, Nth_Pos (B, P, K - 1))
+       else Offset'Last)
+   with Ghost, Pre => In_Buf (B, P), Subprogram_Variant => (Decreases => K);
+
+   --  The op with the number K can be read.
+   function Nth_Ok (B : Bytes; P : Offset; K : U64) return Boolean
+   is (Nth_Pos (B, P, K) >= B'First and then Nth_Pos (B, P, K) <= B'Last and then Op_Ok (B, Nth_Pos (B, P, K)))
+   with Ghost, Pre => In_Buf (B, P);
+
+   Null_Desc : constant Desc :=
+     (Table     => 0,
+      Key_Off   => 0,
+      Key_Len   => 0,
+      Value_Off => 0,
+      Value_Len => 0,
+      Hash_Off  => 0,
+      Size      => 0,
+      Number    => 0,
+      Seq       => 0,
+      Code      => 0,
+      Reserved  => 0);
+
+   --  The descriptor of the op with the number K, if it can be read.
+   function Nth_Desc (B : Bytes; P : Offset; K : U64) return Desc
+   is (if Nth_Ok (B, P, K) then Desc_Of (Op_Of (B, Nth_Pos (B, P, K)), Nth_Pos (B, P, K)) else Null_Desc)
+   with Ghost, Pre => In_Buf (B, P);
+
+   --  D holds the descriptors of the first N ops, in order.
+   function Written (B : Bytes; P : Offset; D : Desc_Array; N : U64) return Boolean
+   is (for all K in D'Range => (if U64 (K) < N then D (K) = Nth_Desc (B, P, U64 (K))))
+   with Ghost, Pre => In_Buf (B, P);
+
+   --  Parse_Ops counts the ops in a U64 and indexes D by an Offset: what the provers need of the conversions, which
+   --  they do not find by themselves in a long proof.
+   procedure Lemma_Index_Round (V : U64)
+   with Ghost, Pre => V < Max_Descs, Post => U64 (Offset (V)) = V;
+
+   procedure Lemma_Index_Order (V : U64; I : Offset)
+   with
+     Ghost,
+     Pre  => U64 (I) = V,
+     Post => (for all K in Offset => ((U64 (K) < V) = (K < I) and then (U64 (K) <= V) = (K <= I)));
+
+   procedure Lemma_Index_Big (V : U64)
+   with Ghost, Pre => V >= Max_Descs, Post => (for all K in Offset => (if K < Max_Descs then U64 (K) < V));
+
+   --  Written for one more op: the descriptor of the op with the number N is put at its place in D, or D has no room
+   --  for it.
+   procedure Lemma_Written_Put (B : Bytes; P : Offset; D : Desc_Array; N : U64; I : Offset; X : Desc)
+   with
+     Ghost,
+     Pre  =>
+       In_Buf (B, P)
+       and then Written (B, P, D, N)
+       and then N < U64'Last
+       and then U64 (I) = N
+       and then I >= D'First
+       and then I <= D'Last
+       and then X = Nth_Desc (B, P, N),
+     Post => Written (B, P, (D with delta I => X), N + 1);
+
+   procedure Lemma_Written_Skip_Idx (B : Bytes; P : Offset; D : Desc_Array; N : U64; I : Offset)
+   with
+     Ghost,
+     Pre  =>
+       In_Buf (B, P)
+       and then Written (B, P, D, N)
+       and then N < U64'Last
+       and then U64 (I) = N
+       and then I > D'Last,
+     Post => Written (B, P, D, N + 1);
+
+   procedure Lemma_Written_Skip_Big (B : Bytes; P : Offset; D : Desc_Array; N : U64)
+   with
+     Ghost,
+     Pre  =>
+       In_Buf (B, P)
+       and then D'Last < Max_Descs
+       and then Written (B, P, D, N)
+       and then N < U64'Last
+       and then N >= Max_Descs,
+     Post => Written (B, P, D, N + 1);
+
+   --  Parse_Body, and the descriptors of the first ops (as many as D has room for), in order. Count is the number of
+   --  ops of the body, which may be more than D has room for. A body that is not read leaves Count 0 and D in no state
+   --  that is said.
+   procedure Parse_Ops
+     (B : Bytes; Info : out Body_Info; F : out Failures.Failure; D : in out Desc_Array; Count : out U64)
+   with
+     Pre  => B'First = 0 and then B'Last < Max_Len and then D'First = 0 and then D'Last < Max_Descs,
+     Post =>
+       (F.Kind = Failures.Ok or else F.Kind = Failures.Corrupt)
+       and then (F.Kind = Failures.Ok) = Body_Ok (B)
+       and then (if F.Kind = Failures.Ok
+                 then
+                   Info = Info_Of (B)
+                   and then Count = Info.Op_Count
+                   and then In_Buf (B, Info.Ops_First)
+                   and then Written (B, Info.Ops_First, D, Count)
+                 else Info = Null_Info and then Count = 0);
 end Core.Records;
