@@ -29,17 +29,17 @@
 | 1. プロジェクトの目的 | [01-purpose.md](01-purpose.md) |
 | 2. 全体アーキテクチャ（概念） | [02-architecture.md](02-architecture.md) |
 | 3. ストレージ設計（3.1〜3.4） | [03-storage.md](03-storage.md) |
-| 3.5 保存の層のエンジン（案） | [03.05-log-engine.md](03.05-log-engine.md) |
-| 3.6 保存の層のデーモンと、エンジンの核（案） | [03.06-store-daemon.md](03.06-store-daemon.md) |
+| 3.5 ストレージエンジン（案） | [03.05-log-engine.md](03.05-log-engine.md) |
+| 3.6 DB デーモンとストレージエンジンのコア（案） | [03.06-store-daemon.md](03.06-store-daemon.md) |
 | 4. コンテンツ編集・ビルド・公開 | [04-publishing.md](04-publishing.md) |
 | 5. テーマと編集体験（5.1〜5.3） | [05-theme.md](05-theme.md) |
-| 5.4 テーマの形式（案） | [05.04-theme-format.md](05.04-theme-format.md) |
+| 5.4 テーマ仕様（案） | [05.04-theme-format.md](05.04-theme-format.md) |
 | 6. コンテンツモデル（6.1〜6.3） | [06-content-model.md](06-content-model.md) |
 | 6.4 エントリー | [06.04-entries.md](06.04-entries.md) |
 | 6.5 本文（ブロック） | [06.05-blocks.md](06.05-blocks.md) |
 | 6.6 本文以外のエンティティ | [06.06-entities.md](06.06-entities.md) |
-| 6.7 検証のルール（Validator） | [06.07-validation.md](06.07-validation.md) |
-| 6.8 描画の取り決め（Renderer） | [06.08-rendering.md](06.08-rendering.md) |
+| 6.7 バリデーションルール（Validator） | [06.07-validation.md](06.07-validation.md) |
+| 6.8 レンダリング仕様（Renderer） | [06.08-rendering.md](06.08-rendering.md) |
 | 6.9 バージョン管理 | [06.09-versioning.md](06.09-versioning.md) |
 | 6.10 WordPressとの対応 | [06.10-wordpress.md](06.10-wordpress.md) |
 | 6.11 例 | [06.11-examples.md](06.11-examples.md) |
@@ -49,8 +49,8 @@
 | 7.4 ログイン履歴とアクティビティログ（案） | [07.04-audit.md](07.04-audit.md) |
 | 8. お問い合わせ機能 | [08-contact.md](08-contact.md) |
 | 9. Linuxでの配布・実行（9.1〜9.5） | [09-distribution.md](09-distribution.md) |
-| 9.6 管理用のサーバー（案） | [09.06-admin-server.md](09.06-admin-server.md) |
-| 9.7 管理のAPI（案） | [09.07-admin-api.md](09.07-admin-api.md) |
+| 9.6 管理サーバー（案） | [09.06-admin-server.md](09.06-admin-server.md) |
+| 9.7 管理 API（案） | [09.07-admin-api.md](09.07-admin-api.md) |
 | 10. セキュリティ設計の基本原則 | [10-security.md](10-security.md) |
 | 11. 初期実装の範囲（提案） | [11-initial-scope.md](11-initial-scope.md) |
 | 12. 次回以降の主要論点（未決定事項） | [12-next-topics.md](12-next-topics.md) |
