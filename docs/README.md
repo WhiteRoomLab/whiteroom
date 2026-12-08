@@ -1,9 +1,6 @@
 # 自作CMS 構想書
 
-> **ステータス:** 議論中（作業ドラフト）  
-> **最終更新:** 2026-12-06  
-> **目的:** これまでの議論で決まったことと、提案・未決定事項を分離して記録する。  
-> **注記:** この文書の「決定済み」は製品仕様の凍結を意味しない。以後の議論で変更可能。
+WhiteRoom の設計仕様と未決定事項をまとめる。
 
 ## 0. 文書の読み方
 
@@ -27,7 +24,7 @@
 | 章・節 | ファイル |
 | --- | --- |
 | 1. プロジェクトの目的 | [01-purpose.md](01-purpose.md) |
-| 2. 全体アーキテクチャ（概念） | [02-architecture.md](02-architecture.md) |
+| 2. 全体アーキテクチャ | [02-architecture.md](02-architecture.md) |
 | 3. ストレージ設計（3.1〜3.4） | [03-storage.md](03-storage.md) |
 | 3.5 ストレージエンジン（案） | [03.05-log-engine.md](03.05-log-engine.md) |
 | 3.6 DB デーモンとストレージエンジンのコア（案） | [03.06-store-daemon.md](03.06-store-daemon.md) |
@@ -52,7 +49,5 @@
 | 9.6 管理サーバー（案） | [09.06-admin-server.md](09.06-admin-server.md) |
 | 9.7 管理 API（案） | [09.07-admin-api.md](09.07-admin-api.md) |
 | 10. セキュリティ設計の基本原則 | [10-security.md](10-security.md) |
-| 11. 初期実装の範囲（提案） | [11-initial-scope.md](11-initial-scope.md) |
-| 12. 次回以降の主要論点（未決定事項） | [12-next-topics.md](12-next-topics.md) |
-| 13. 決定履歴 | [13-decision-history.md](13-decision-history.md) |
-| 14. 将来の更新ルール（提案） | [14-update-rules.md](14-update-rules.md) |
+| 12. 主要な未決定事項 | [12-next-topics.md](12-next-topics.md) |
+| 14. 更新ルール | [14-update-rules.md](14-update-rules.md) |
