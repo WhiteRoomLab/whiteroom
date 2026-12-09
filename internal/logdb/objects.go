@@ -87,7 +87,7 @@ func (tx *Tx) Object(hash [32]byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("object %x: %w", hash[:], fs.ErrNotExist)
 	}
-	return tx.db.readObject(st.gen, hash, loc)
+	return tx.rd.readObject(st.gen, hash, loc)
 }
 
 // Objects calls fn with the hash and the size of each object of the store, in ascending order of the hashes, until fn

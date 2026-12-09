@@ -16,7 +16,7 @@ func (db *DB) View(ctx context.Context, f func(*Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := (&Tx{db: db}).run(f); err != nil {
+	if err := (&Tx{db: db, rd: &db.reader}).run(f); err != nil {
 		return err
 	}
 	return ctx.Err()
@@ -47,7 +47,7 @@ func (db *DB) Update(ctx context.Context, f func(*Tx) error) error {
 	case db.failed != nil:
 		return db.failed
 	}
-	tx := &Tx{db: db, st: db.cur.Load(), write: true, owner: new(owner)}
+	tx := &Tx{db: db, rd: &db.reader, st: db.cur.Load(), write: true, owner: new(owner)}
 	if err := tx.run(f); err != nil {
 		return err
 	}
