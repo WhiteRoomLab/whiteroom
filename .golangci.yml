@@ -353,7 +353,6 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
             - github.com/WhiteRoomLab/whiteroom/internal/store/storetest$
-            - github.com/WhiteRoomLab/whiteroom/internal/theme$
         store:
           list-mode: strict
           files:
@@ -419,7 +418,6 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
         dbclient:
           list-mode: strict
           files:
@@ -520,7 +518,6 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/build$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
-            - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
             - github.com/WhiteRoomLab/whiteroom/internal/publish$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
@@ -583,7 +580,6 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
-            - github.com/WhiteRoomLab/whiteroom/internal/yaml$
         cmd/whiteroom-test:
           list-mode: strict
           files:
@@ -591,7 +587,6 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/account$
-            - github.com/WhiteRoomLab/whiteroom/internal/admin$
             - github.com/WhiteRoomLab/whiteroom/internal/audit$
             - github.com/WhiteRoomLab/whiteroom/internal/build$
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
@@ -600,14 +595,9 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
-            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
-            - github.com/WhiteRoomLab/whiteroom/internal/publish$
-            - github.com/WhiteRoomLab/whiteroom/internal/serve$
-            - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
             - github.com/WhiteRoomLab/whiteroom/internal/store/storetest$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
-            - github.com/WhiteRoomLab/whiteroom/internal/yaml$
         cmd/whiteroom-db:
           list-mode: strict
           files:
