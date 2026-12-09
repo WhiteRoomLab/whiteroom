@@ -139,14 +139,16 @@ func benchMount(dir string) string {
 	if err != nil {
 		return ""
 	}
+	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 	point, found := "", ""
 	for line := range strings.Lines(string(data)) {
 		f := strings.Fields(line)
 		if len(f) < 3 {
 			continue
 		}
-		if inside := f[1] == "/" || dir == f[1] || strings.HasPrefix(dir, f[1]+"/"); inside && len(f[1]) >= len(point) {
-			point, found = f[1], f[2]+" on "+f[0]
+		p := unescape.Replace(f[1])
+		if inside := p == "/" || dir == p || strings.HasPrefix(dir, p+"/"); inside && len(p) >= len(point) {
+			point, found = p, f[2]+" on "+f[0]
 		}
 	}
 	return found
