@@ -35,6 +35,10 @@ var skippedTaxonomies = []string{
 	"language", "term_language", "post_translations", "term_translations",
 }
 
+// SkippedTaxonomies returns a copy of the taxonomies whose terms Fetch does not read, for the test that pins them to the
+// tables of internal/wpimport.
+func SkippedTaxonomies() []string { return slices.Clone(skippedTaxonomies) }
+
 // Fetch reads the REST API of the WordPress site whose home page is at home, such as https://example.com. It sends
 // only GET requests, one at a time, without cookies and credentials, and follows a redirect only if it stays on the
 // site. A route that the site refuses is in Snapshot.Unavailable, and Fetch goes on without it. It is an error if the
