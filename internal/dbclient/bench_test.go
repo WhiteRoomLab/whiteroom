@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
@@ -95,64 +96,17 @@ func benchNum(v float64) string {
 	return strconv.FormatFloat(v, 'f', max(0, 2-int(math.Floor(math.Log10(math.Abs(v))))), 64)
 }
 
-// benchFirst returns the first line of the file name if key is "", else the value of the line of key; "" if there is none.
-func benchFirst(name, key string) string {
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return ""
-	}
-	for line := range strings.Lines(string(data)) {
-		if key == "" {
-			return strings.TrimSpace(line)
-		}
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == key {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
 // benchStatus returns a line of /proc/self/status that is a size, in bytes (VmRSS, VmHWM); 0 if there is none.
 func benchStatus(key string) uint64 {
-	kb, err := strconv.ParseUint(strings.TrimSuffix(benchFirst("/proc/self/status", key), " kB"), 10, 64)
+	n, err := benchtest.Status(key)
 	if err != nil {
 		return 0
 	}
-	return kb << 10
+	return uint64(n)
 }
 
 // benchResetPeak makes VmHWM the resident set of now, and reports whether the system let it.
 func benchResetPeak() bool { return os.WriteFile("/proc/self/clear_refs", []byte("5"), 0) == nil }
-
-// benchLoad returns the load averages of the machine of the last 1, 5 and 15 minutes; "unknown" if there are none.
-func benchLoad() string {
-	f := strings.Fields(benchFirst("/proc/loadavg", ""))
-	if len(f) < 3 {
-		return "unknown"
-	}
-	return strings.Join(f[:3], " ")
-}
-
-// benchMount returns the type and the device of the file system that has dir, a path without symbolic links.
-func benchMount(dir string) string {
-	data, err := os.ReadFile("/proc/mounts")
-	if err != nil {
-		return ""
-	}
-	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	point, found := "", ""
-	for line := range strings.Lines(string(data)) {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
-		}
-		p := unescape.Replace(f[1])
-		if inside := p == "/" || dir == p || strings.HasPrefix(dir, p+"/"); inside && len(p) >= len(point) {
-			point, found = p, f[2]+" on "+f[0]
-		}
-	}
-	return found
-}
 
 // benchSize returns the bytes of the regular files in dir.
 func benchSize(t *testing.T, dir string) int64 {
@@ -372,7 +326,7 @@ const (
 )
 
 func measureClock() benchClock {
-	c := benchClock{source: benchFirst(benchClockSource, "")}
+	c := benchClock{source: benchtest.First(benchClockSource, "")}
 	var last time.Time
 	start := time.Now()
 	for range benchClockReads {
@@ -458,7 +412,7 @@ func TestBenchmarks(t *testing.T) {
 	must(t, err)
 
 	b := &bench{t: t, raw: raw, work: work, src: rand.NewChaCha8([32]byte{'d', 'a', 'e', 'm', 'o', 'n'}), clock: measureClock()}
-	started, load := time.Now(), [2]string{benchLoad(), ""}
+	started, load := time.Now(), [2]string{benchtest.Load(), ""}
 	b.main = newBenchDaemon(t, filepath.Join(work, "data"), nil)
 	b.main.start()
 	stopped := false
@@ -483,7 +437,7 @@ func TestBenchmarks(t *testing.T) {
 	b.restarts()
 	b.main.stop()
 	stopped = true
-	load[1] = benchLoad()
+	load[1] = benchtest.Load()
 
 	md := b.markdown(work, started, time.Since(started), load)
 	must(t, os.WriteFile(filepath.Join(out, "results.md"), []byte(md), 0o644))
@@ -512,10 +466,7 @@ func (b *bench) markdown(work string, started time.Time, elapsed time.Duration, 
 		"(its cost is in the list below). The daemon has the limits of dbtest (%+v), except in the "+
 		"measurement that says that it has the defaults. Started %s; %.0f s.\n\n",
 		dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}.WithDefaults(), started.Format(time.RFC3339), elapsed.Seconds())
-	memory, _ := strconv.ParseInt(strings.TrimSuffix(benchFirst("/proc/meminfo", "MemTotal"), " kB"), 10, 64)
-	fmt.Fprintf(&h, "- %s %s/%s\n- %s, %d CPUs, %d MiB of memory, Linux %s\n- Work directory %s (%s)\n",
-		runtime.Version(), runtime.GOOS, runtime.GOARCH, benchFirst("/proc/cpuinfo", "model name"), runtime.NumCPU(),
-		memory>>10, benchFirst("/proc/sys/kernel/osrelease", ""), work, benchMount(work))
+	h.WriteString(benchtest.ReadMachine(work).Markdown())
 	source, now := b.clock.source, "unknown (not measured)"
 	if source == "" {
 		source = "unknown (cannot be read)"
@@ -525,17 +476,8 @@ func (b *bench) markdown(work string, started time.Time, elapsed time.Duration, 
 	}
 	fmt.Fprintf(&h, "- Clock source of the kernel (%s): %s; time.Now takes %s (the mean of %d calls, measured at the start)\n",
 		benchClockSource, source, now, benchClockReads)
-	h.WriteString("- Settings of the runtime:")
-	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG"} {
-		v, ok := os.LookupEnv(name)
-		fmt.Fprintf(&h, " %s=%q", name, v)
-		if !ok {
-			h.WriteString(" (unset)")
-		}
-	}
-	fmt.Fprintf(&h, " GOMAXPROCS=%d\n", runtime.GOMAXPROCS(0))
-	fmt.Fprintf(&h, "- Load average of the machine (1, 5 and 15 minutes, /proc/loadavg), other processes included: "+
-		"%s at the start, %s at the end\n", load[0], load[1])
+	h.WriteString("- Settings of the runtime:" + benchtest.RuntimeSettings(runtime.GOMAXPROCS(0)) + "\n")
+	h.WriteString(benchtest.LoadLine(load[0], load[1]))
 	return h.String() + b.md.String()
 }
 

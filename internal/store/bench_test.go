@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
+	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
@@ -189,16 +190,14 @@ func (r *benchResult) end(t *testing.T) {
 	r.MaxRSS = benchMaxRSS(t)
 }
 
-// benchMaxRSS returns the largest resident set of the process since it has started the test binary, in bytes: VmHWM of
-// /proc/self/status. Not ru_maxrss of getrusage, which Linux keeps across execve: a process of os/exec has the memory
-// of its parent until then (vfork), and so starts with the largest resident set of the parent.
+// benchMaxRSS returns the largest resident set of the process since it has started the test binary, in bytes.
 func benchMaxRSS(t *testing.T) int64 {
 	t.Helper()
-	kb, err := strconv.ParseInt(strings.TrimSuffix(benchFirst("/proc/self/status", "VmHWM"), " kB"), 10, 64)
+	n, err := benchtest.MaxRSS()
 	if err != nil {
-		t.Fatalf("VmHWM of /proc/self/status: %v", err)
+		t.Fatal(err)
 	}
-	return kb << 10
+	return n
 }
 
 // benchWriteBytes returns the bytes that the process has caused to be written to the storage, by write_bytes of
@@ -825,21 +824,13 @@ type benchEnv struct {
 	Started, Finished string
 	Seconds           float64
 	Args              []string
-	Go, OS, Arch      string
-	Kernel, CPU       string
-	CPUs, GOMAXPROCS  int
-	MemoryBytes       int64
-	Vars              map[string]string // of the environment that the Go runtime reads
-	WorkDir           string
-	Mount             benchMount // the file system of WorkDir, from /proc/mounts
-	DiskModel         string
-	Modules           map[string]string
-	Settings          benchSettings
-	Sets              map[string]benchFacts
-}
-
-type benchMount struct {
-	Point, Device, Type, Options string
+	benchtest.Machine
+	GOMAXPROCS int
+	Vars       map[string]string // of the environment that the Go runtime reads
+	DiskModel  string
+	Modules    map[string]string
+	Settings   benchSettings
+	Sets       map[string]benchFacts
 }
 
 type benchSettings struct {
@@ -879,14 +870,8 @@ func benchEnvironment(t *testing.T, work string, runs int) *benchEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &benchEnv{Args: os.Args, Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Kernel: benchFirst("/proc/sys/kernel/osrelease", ""), CPU: benchFirst("/proc/cpuinfo", "model name"),
-		CPUs: runtime.NumCPU(), GOMAXPROCS: runtime.GOMAXPROCS(0), Vars: map[string]string{}, WorkDir: abs,
-		Mount: benchMountOf(abs), Modules: map[string]string{}, Sets: map[string]benchFacts{}}
-	memory := strings.TrimSuffix(benchFirst("/proc/meminfo", "MemTotal"), " kB")
-	if kb, err := strconv.ParseInt(memory, 10, 64); err == nil {
-		env.MemoryBytes = kb << 10
-	}
+	env := &benchEnv{Args: os.Args, Machine: benchtest.ReadMachine(abs), GOMAXPROCS: runtime.GOMAXPROCS(0),
+		Vars: map[string]string{}, Modules: map[string]string{}, Sets: map[string]benchFacts{}}
 	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOFLAGS", envBenchLayers} {
 		env.Vars[name] = os.Getenv(name)
 	}
@@ -917,46 +902,6 @@ func benchEnvironment(t *testing.T, work string, runs int) *benchEnv {
 	return env
 }
 
-// benchFirst returns the first line of the file name if key is "", or else the value of the first line of key,
-// trimmed; "" if there is none.
-func benchFirst(name, key string) string {
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return ""
-	}
-	for line := range strings.Lines(string(data)) {
-		if key == "" {
-			return strings.TrimSpace(line)
-		}
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == key {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-// benchMountOf returns the mount of /proc/mounts that has path, an absolute path without symbolic links.
-func benchMountOf(path string) benchMount {
-	data, err := os.ReadFile("/proc/mounts")
-	if err != nil {
-		return benchMount{}
-	}
-	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	var best benchMount
-	for line := range strings.Lines(string(data)) {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			continue
-		}
-		point := unescape.Replace(f[1])
-		inside := point == "/" || path == point || strings.HasPrefix(path, point+"/")
-		if inside && len(point) >= len(best.Point) {
-			best = benchMount{Point: point, Device: f[0], Type: f[2], Options: f[3]}
-		}
-	}
-	return best
-}
-
 // benchDiskModel returns the model of the disk of the block device dev, such as /dev/nvme0n1p2, from /sys; "" if it
 // cannot tell.
 func benchDiskModel(dev string) string {
@@ -967,7 +912,7 @@ func benchDiskModel(dev string) string {
 	if _, err := os.Stat(filepath.Join(sys, "partition")); err == nil {
 		sys = filepath.Dir(sys)
 	}
-	return benchFirst(filepath.Join(sys, "device", "model"), "")
+	return benchtest.First(filepath.Join(sys, "device", "model"), "")
 }
 
 // benchMetric is a row of the tables of the results: a number of the results of a scenario, in unit ("" for a count),
@@ -1183,8 +1128,12 @@ func benchMarkdown(env *benchEnv, runs int, tables []benchTable) string {
 	if runs > 1 {
 		b.WriteString(": the median, and in parentheses the smallest and the largest")
 	}
-	fmt.Fprintf(&b, ". %s, Linux %s, %s (%d CPUs), %s on %s (%s).\n", env.Go, env.Kernel, env.CPU, env.CPUs,
-		env.Mount.Type, env.Mount.Device, env.DiskModel)
+	b.WriteString(".\n\n" + env.Markdown())
+	disk := env.DiskModel
+	if disk == "" {
+		disk = "unknown"
+	}
+	b.WriteString("- Disk model: " + disk + "\n")
 	b.WriteString("\n" + benchDaemonNote + "\n")
 	if layers := env.Vars[envBenchLayers]; layers != "" {
 		fmt.Fprintf(&b, "\nBackends: %s.\n", layers)

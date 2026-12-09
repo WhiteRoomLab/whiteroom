@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 	"github.com/WhiteRoomLab/whiteroom/internal/store/storetest"
@@ -159,14 +160,14 @@ func TestBenchmarks(t *testing.T) {
 		}
 	}()
 
-	started, load := time.Now(), [2]string{benchLoad(), ""}
+	started, load := time.Now(), [2]string{benchtest.Load(), ""}
 	bl := &benchLog{raw: raw}
 	for _, n := range counts {
 		if !t.Run(strconv.Itoa(n)+" posts", func(t *testing.T) { benchSite(t, n, bl) }) {
 			return
 		}
 	}
-	load[1] = benchLoad()
+	load[1] = benchtest.Load()
 	work, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -599,39 +600,13 @@ func benchRepublished(t *testing.T, s *store.Store, id, title string) []byte {
 	return data
 }
 
-// benchFirst returns the first line of the file name if key is "", else the value of the line of key; "" if there is none.
-func benchFirst(name, key string) string {
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return ""
-	}
-	for line := range strings.Lines(string(data)) {
-		if key == "" {
-			return strings.TrimSpace(line)
-		}
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == key {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
 // benchMaxRSS returns the largest resident set of the process so far, in bytes (VmHWM); 0 if there is none.
 func benchMaxRSS() uint64 {
-	kb, err := strconv.ParseUint(strings.TrimSuffix(benchFirst("/proc/self/status", "VmHWM"), " kB"), 10, 64)
+	n, err := benchtest.MaxRSS()
 	if err != nil {
 		return 0
 	}
-	return kb << 10
-}
-
-// benchLoad returns the load averages of the machine of the last 1, 5 and 15 minutes; "unknown" if there are none.
-func benchLoad() string {
-	f := strings.Fields(benchFirst("/proc/loadavg", ""))
-	if len(f) < 3 {
-		return "unknown"
-	}
-	return strings.Join(f[:3], " ")
+	return uint64(n)
 }
 
 func benchSize(t *testing.T, dir string) int64 {
@@ -652,27 +627,6 @@ func benchSize(t *testing.T, dir string) int64 {
 		t.Fatal(err)
 	}
 	return n
-}
-
-// benchMount returns the type and the device of the file system that has dir, a path without symbolic links.
-func benchMount(dir string) string {
-	data, err := os.ReadFile("/proc/mounts")
-	if err != nil {
-		return ""
-	}
-	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	point, found := "", ""
-	for line := range strings.Lines(string(data)) {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
-		}
-		p := unescape.Replace(f[1])
-		if inside := p == "/" || dir == p || strings.HasPrefix(dir, p+"/"); inside && len(p) >= len(point) {
-			point, found = p, f[2]+" on "+f[0]
-		}
-	}
-	return found
 }
 
 func benchMedian(values []float64) float64 {
@@ -696,22 +650,10 @@ func benchMarkdown(results []benchResult, counts []int, work string, started tim
 		"of the runs, so it counts the sites before and the garbage that the runtime has not given back. "+
 		"Started %s; %.0f s.\n\n",
 		benchBatch, benchParagraphs, benchCharacters, benchRuns, started.Format(time.RFC3339), elapsed.Seconds())
-	memory, _ := strconv.ParseInt(strings.TrimSuffix(benchFirst("/proc/meminfo", "MemTotal"), " kB"), 10, 64)
-	fmt.Fprintf(&b, "- %s %s/%s\n- %s, %d CPUs, %d MiB of memory, Linux %s\n- Work directory %s (%s)\n",
-		runtime.Version(), runtime.GOOS, runtime.GOARCH, benchFirst("/proc/cpuinfo", "model name"), runtime.NumCPU(),
-		memory>>10, benchFirst("/proc/sys/kernel/osrelease", ""), work, benchMount(work))
+	b.WriteString(benchtest.ReadMachine(work).Markdown())
 	b.WriteString("- " + benchDaemonNote + "\n")
-	b.WriteString("- Settings of the runtime:")
-	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG"} {
-		v, ok := os.LookupEnv(name)
-		fmt.Fprintf(&b, " %s=%q", name, v)
-		if !ok {
-			b.WriteString(" (unset)")
-		}
-	}
-	fmt.Fprintf(&b, " GOMAXPROCS=%d\n", runtime.GOMAXPROCS(0))
-	fmt.Fprintf(&b, "- Load average of the machine (1, 5 and 15 minutes, /proc/loadavg), other processes included: "+
-		"%s at the start, %s at the end\n", load[0], load[1])
+	b.WriteString("- Settings of the runtime:" + benchtest.RuntimeSettings(runtime.GOMAXPROCS(0)) + "\n")
+	b.WriteString(benchtest.LoadLine(load[0], load[1]))
 	b.WriteString("- The sample site has one warning of the checks across the site (a redirect to a draft). An operation " +
 		"that ends with these checks finds it in the site after its change, and so makes the site before the change " +
 		"too, to see that the warning is old: it makes the model of the site from the index, and runs the checks, twice " +
