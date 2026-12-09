@@ -25,7 +25,7 @@
         in
         {
           inherit (gnat) gprbuild gnatprove;
-          # Goes last in PATH, so that cgo and build.sh keep stdenv's gcc (gnat shadows gcc and cc; env.CC is overwritten).
+          # Last in PATH: cgo and build.sh keep stdenv's gcc (gnat in packages shadows gcc and cc; env.CC is overwritten).
           gnatBin = "${gnat.gnat}/bin";
         };
       devPackages =
