@@ -281,12 +281,10 @@ var overlapNames = []string{
 func overlapAllowed() map[string][]string {
 	return map[string][]string{
 		// The Go impl, and the places that pick or build on it.
-		"impl.go:goImpl":           {"decide", "goCodec", "goDriver", "readCheckpoint", "scanGeneration"},
-		"impl.go:goCodec.*":        overlapNames[:19],
-		"impl_go.go:defaultImpl":   {"goImpl"},
-		"impl_core.go:coreImpl":    {"goDriver"},
-		"core_write.go:coreDriver": {"goDriver"},
-		"driver.go:DB.writer":      {"goDriver"},
+		"impl.go:goImpl":         {"decide", "goCodec", "goDriver", "readCheckpoint", "scanGeneration"},
+		"impl.go:goCodec.*":      overlapNames[:19],
+		"impl_go.go:defaultImpl": {"goImpl"},
+		"driver.go:DB.writer":    {"goDriver"},
 		// The Go implementations among themselves.
 		"checkpoint.go:readCheckpoint":       {"parseCheckpoint"},
 		"recover.go:decide":                  {"readCheckpoint"},
@@ -376,11 +374,8 @@ func TestOverlapOnlyThroughImpl(t *testing.T) {
 						return false
 					}
 				case *ast.SelectorExpr:
-					// A method or a field after the dot goes through its value, except the embedded Go driver.
+					// A method or a field after the dot goes through its value.
 					ast.Inspect(n.X, walk)
-					if n.Sel.Name == "goDriver" {
-						use(n.Sel)
-					}
 					return false
 				case *ast.Ident:
 					use(n)

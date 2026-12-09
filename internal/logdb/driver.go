@@ -21,8 +21,7 @@ type writeDriver interface {
 	replaceEmpty() error
 }
 
-// goDriver is the write driver of the engine: it calls the code that the engine has always run. goImpl makes it, and the
-// driver of the core builds on it.
+// goDriver is the write driver of the engine: it calls the code that the engine has always run. goImpl makes it.
 type goDriver struct {
 	db *DB
 }

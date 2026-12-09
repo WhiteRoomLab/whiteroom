@@ -20,7 +20,7 @@ import (
 // the core fills in between two calls, and the segment that the context has. A checkpoint has a context of its own, made
 // for each one, so that the checkpoint, which runs beside the commits, shares nothing with the writer.
 type coreDriver struct {
-	goDriver
+	db   *DB
 	w    *core.Writer
 	seg  *segment
 	seen func(runMode, core.Instr, core.Outcome)

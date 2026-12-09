@@ -15,7 +15,7 @@ var coreEngine = coreEngineSeeing(nil)
 func coreEngineSeeing(seen func(runMode, core.Instr, core.Outcome)) engine {
 	return engine{name: "core", apply: func(o *Options) {
 		im := *coreImpl
-		im.newDriver = func(db *DB) writeDriver { return &coreDriver{goDriver: goDriver{db}, seen: seen} }
+		im.newDriver = func(db *DB) writeDriver { return &coreDriver{db: db, seen: seen} }
 		o.impl = &im
 	}}
 }
