@@ -141,6 +141,7 @@ linters:
             - "!**/internal/dbserver/dbtest/*.go"
             - "!**/internal/edit/*.go"
             - "!**/internal/imaging/*.go"
+            - "!**/internal/lintrules/*.go"
             - "!**/internal/logdb/*.go"
             - "!**/internal/logdb/simfs/*.go"
             - "!**/internal/mediafile/*_test.go"
@@ -559,6 +560,13 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/wpformat$
             - github.com/WhiteRoomLab/whiteroom/internal/wprest$
             - github.com/WhiteRoomLab/whiteroom/internal/wxr$
+        lintrules:
+          list-mode: strict
+          files:
+            - "**/internal/lintrules/*.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/yaml$
         cmd/whiteroom:
           list-mode: strict
           files:
