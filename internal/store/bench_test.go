@@ -33,11 +33,11 @@ import (
 // TestBenchHelper, which writes what it measures to a file; TestBenchmarks gathers it in the directory of envBench.
 
 const (
-	envBench       = "WHITEROOM_BENCH"        // the directory of the results
-	envBenchDir    = "WHITEROOM_BENCH_DIR"    // where the data directories are made; os.TempDir() if it is empty
-	envBenchSmoke  = "WHITEROOM_BENCH_SMOKE"  // 1: the set smoke, once per backend
-	envBenchHelper = "WHITEROOM_BENCH_HELPER" // the job of TestBenchHelper, in JSON
-	envBenchLayers = "WHITEROOM_BENCH_LAYERS" // the backends to run, by name, separated by commas; all three if empty
+	envBench       = "WHITEROOM_STORE_BENCH"        // the directory of the results
+	envBenchWork   = "WHITEROOM_STORE_BENCH_WORK"   // where the data directories are made; os.TempDir() if it is empty
+	envBenchSmoke  = "WHITEROOM_STORE_BENCH_SMOKE"  // 1: the set smoke, once per backend
+	envBenchHelper = "WHITEROOM_STORE_BENCH_HELPER" // the job of TestBenchHelper, in JSON
+	envBenchLayers = "WHITEROOM_STORE_BENCH_LAYERS" // the backends to run, by name, separated by commas; all three if empty
 )
 
 const (
@@ -585,7 +585,7 @@ func benchDiskOf(t *testing.T, dir string) *benchDisk {
 }
 
 // TestBenchmarks runs the benchmarks of 3.5 if envBench names a directory for the results: for each data set, run and
-// backend, each scenario in a process of TestBenchHelper, on a data directory under envBenchDir that it removes after
+// backend, each scenario in a process of TestBenchHelper, on a data directory under envBenchWork that it removes after
 // the run. It writes to the directory raw.jsonl (every result), results.json and results.md (the median, the smallest
 // and the largest of the runs of each number) and env.json (the machine, the settings and the data sets).
 func TestBenchmarks(t *testing.T) {
@@ -612,7 +612,7 @@ func TestBenchmarks(t *testing.T) {
 	if os.Getenv(envBenchSmoke) == "1" {
 		sets, runs = []benchSet{benchSmoke}, 1
 	}
-	base := cmp.Or(os.Getenv(envBenchDir), os.TempDir())
+	base := cmp.Or(os.Getenv(envBenchWork), os.TempDir())
 	for _, dir := range []string{out, base} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)

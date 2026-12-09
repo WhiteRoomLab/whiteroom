@@ -37,7 +37,7 @@ var benchSets = []benchSet{
 	{name: "history-heavy", entries: 10_000, rounds: 10, events: 10, batch: 100},
 }
 
-// benchSmoke is the set of WHITEROOM_BENCH_SMOKE.
+// benchSmoke is the set of WHITEROOM_STORE_BENCH_SMOKE.
 var benchSmoke = benchSet{name: "smoke", entries: 70, terms: 20, media: 10, second: 14, events: 1, batch: 500}
 
 func (bs benchSet) documents() int {

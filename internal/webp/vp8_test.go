@@ -691,10 +691,10 @@ func TestCoefficientStorage(t *testing.T) {
 	}
 }
 
-// BenchmarkDecodeVP8 decodes the largest lossy vector, or the VP8 frame of the WebP file in $VP8_BENCH.
+// BenchmarkDecodeVP8 decodes the largest lossy vector, or the VP8 frame of the WebP file in $WHITEROOM_VP8_BENCH.
 func BenchmarkDecodeVP8(b *testing.B) {
 	var data []byte
-	if name := os.Getenv("VP8_BENCH"); name != "" {
+	if name := os.Getenv("WHITEROOM_VP8_BENCH"); name != "" {
 		file, err := os.ReadFile(name)
 		if err != nil {
 			b.Fatal(err)
