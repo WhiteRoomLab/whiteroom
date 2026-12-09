@@ -80,16 +80,14 @@ type RecoveryInfo struct {
 // DB is a store of the engine, opened by its writer. Its methods may be called
 // concurrently.
 type DB struct {
-	fsys       vfs.FS
+	reader
 	o          Options
 	cur        atomic.Pointer[state] // published: what Views see
 	sem        chan struct{}         // held by the Update that runs, and by Close
 	closed     atomic.Bool
 	info       RecoveryInfo
 	headErrors atomic.Int64
-	handles    *handles
 	using      *impl       // nil for a DB that open does not build
-	codec      codec       // of the impl that the DB runs
 	drv        writeDriver // nil: the Go driver, as for a DB that open does not build
 
 	// Checkpoints: one is written at a time, with ckptMu. ckptRuns is set while an automatic one runs, which ckptWG
@@ -221,8 +219,9 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 	}
 	h = newHandles(fsys)
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
-	db := &DB{fsys: fsys, o: o, sem: make(chan struct{}, 1), info: r.info, handles: h, ckp: r.ckp, seg: r.seg,
-		head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog, using: im, codec: im.codec}
+	db := &DB{reader: reader{fsys: fsys, codec: im.codec, handles: h}, o: o, sem: make(chan struct{}, 1), info: r.info,
+		ckp: r.ckp, seg: r.seg, head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog,
+		using: im}
 	db.drv = im.newDriver(db)
 	if o.Accept != nil {
 		if err := (&Tx{db: db, st: r.st}).run(o.Accept); err != nil {

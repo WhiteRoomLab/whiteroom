@@ -73,14 +73,19 @@ func (db *DB) verifyEach(ctx context.Context, found func(Problem, error) bool) e
 	if db.closed.Load() {
 		return errClosed
 	}
-	st := db.cur.Load()
+	return db.verify(ctx, db.cur.Load(), found)
+}
+
+// verify is verifyEach on the state st, which is the one in memory: it reads the log of st again, and then reads its
+// objects.
+func (r *reader) verify(ctx context.Context, st *state, found func(Problem, error) bool) error {
 	log := &state{gen: st.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
 	own := new(owner)
-	err := readLog(ctx, db.codec, db.handles, st, func(r logRecord) (bool, error) {
-		if reason := log.applyRecord(own, &r.rec, r.seg, r.off); reason != "" {
-			return false, &CorruptError{Path: r.p, Offset: int64(r.off), Reason: reason}
+	err := readLog(ctx, r.codec, r.handles, st, func(rr logRecord) (bool, error) {
+		if reason := log.applyRecord(own, &rr.rec, rr.seg, rr.off); reason != "" {
+			return false, &CorruptError{Path: rr.p, Offset: int64(rr.off), Reason: reason}
 		}
-		log.seq, log.seg, log.off, log.end, log.lastCRC = r.rec.seq, r.seg, r.off, r.off+segOff(r.n), r.crc
+		log.seq, log.seg, log.off, log.end, log.lastCRC = rr.rec.seq, rr.seg, rr.off, rr.off+segOff(rr.n), rr.crc
 		return true, nil
 	})
 	switch {
@@ -93,22 +98,55 @@ func (db *DB) verifyEach(ctx context.Context, found func(Problem, error) bool) e
 	default:
 		const differs = "the state in memory differs from the log: "
 		if !diffStates(log, st, func(reason string) bool {
-			return found(Problem{Path: db.fsys.Name(), Offset: -1, Reason: differs + reason},
-				fmt.Errorf("%s: %s%s", db.fsys.Name(), differs, reason))
+			return found(Problem{Path: r.fsys.Name(), Offset: -1, Reason: differs + reason},
+				fmt.Errorf("%s: %s%s", r.fsys.Name(), differs, reason))
 		}) {
 			return nil
 		}
 	}
-	return db.verifyObjects(ctx, st, found)
+	return r.eachObjectFault(ctx, st, func(f objectFault) (bool, error) {
+		switch f.kind {
+		case faultRead:
+			if errors.Is(f.err, errClosed) {
+				return false, f.err
+			}
+			return found(problemOf(f.err, f.path), f.err), nil
+		case faultHash:
+			return found(Problem{Path: f.path, Offset: f.off, Reason: f.reason}, errors.New(f.reason)), nil
+		case faultOlder:
+		}
+		return found(Problem{Path: f.path, Offset: -1, Reason: f.reason},
+			&CorruptError{Path: f.path, Offset: -1, Reason: f.reason}), nil
+	})
 }
 
-// verifyObjects reads every object of st, whose data must have its hash. A file of an object that is older than the
-// first segment of the generation is a problem too, with data that has its hash: the compaction that made the
-// generation has left it, and a repair writes it again. If that segment cannot be read, there is no such problem: the
-// log has reported its own.
-func (db *DB) verifyObjects(ctx context.Context, st *state, found func(Problem, error) bool) error {
+// objectFault is what is wrong with an object of a state: its data cannot be read (err), does not have its hash, or is
+// in a file that is older than the first segment of the generation. path and off are where objectPlace puts it.
+type objectFault struct {
+	kind   faultKind
+	hash   [32]byte
+	path   string
+	off    int64
+	err    error  // of faultRead
+	reason string // of faultHash and faultOlder
+}
+
+type faultKind int
+
+const (
+	faultRead faultKind = iota
+	faultHash
+	faultOlder
+)
+
+// eachObjectFault reads every object of st, whose data must have its hash, in the order of their hashes, and calls fault
+// with each one that has a fault. A file of an object that is older than the first segment of the generation is a fault
+// too, with data that has its hash: the compaction that made the generation has left it, and a repair writes it again.
+// If that segment cannot be read, there is no such fault: the log has reported its own. fault returns whether to go on,
+// and an error, which ends the pass and is returned, as is the end of ctx.
+func (r *reader) eachObjectFault(ctx context.Context, st *state, fault func(objectFault) (bool, error)) error {
 	var err error
-	base, berr := db.baseVersion(st.gen)
+	base, berr := r.baseVersion(st.gen)
 	st.objects.Ascend("", func(k string, loc objLoc) bool {
 		if err = ctx.Err(); err != nil {
 			return false
@@ -118,29 +156,29 @@ func (db *DB) verifyObjects(ctx context.Context, st *state, found func(Problem, 
 		var rerr error
 		var version uint32
 		if loc.placement != placeInline {
-			data, version, rerr = db.readObjectFileVersion(hash, loc.size)
+			data, version, rerr = r.readObjectFileVersion(hash, loc.size)
 		} else {
-			data, rerr = db.readObject(st.gen, hash, loc)
+			data, rerr = r.readObject(st.gen, hash, loc)
 		}
-		if errors.Is(rerr, errClosed) {
-			err = rerr
-			return false
+		f := objectFault{hash: hash}
+		var got [32]byte
+		if rerr == nil {
+			got = sha256.Sum256(data)
 		}
-		if rerr != nil {
-			p, _ := db.objectPlace(st.gen, hash, loc)
-			return found(problemOf(rerr, p), rerr)
+		switch {
+		case rerr != nil:
+			f.kind, f.err = faultRead, rerr
+		case got != hash:
+			f.kind, f.reason = faultHash, fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
+		case berr == nil && loc.placement != placeInline && version < base:
+			f.kind, f.reason = faultOlder, leftReason(version, base)
+		default:
+			return true
 		}
-		if got := sha256.Sum256(data); got != hash {
-			reason := fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
-			p, off := db.objectPlace(st.gen, hash, loc)
-			return found(Problem{Path: p, Offset: off, Reason: reason}, errors.New(reason))
-		}
-		if berr == nil && loc.placement != placeInline && version < base {
-			p, _ := db.objectPlace(st.gen, hash, loc)
-			reason := leftReason(version, base)
-			return found(Problem{Path: p, Offset: -1, Reason: reason}, &CorruptError{Path: p, Offset: -1, Reason: reason})
-		}
-		return true
+		f.path, f.off = r.objectPlace(st.gen, hash, loc)
+		var more bool
+		more, err = fault(f)
+		return more && err == nil
 	})
 	return err
 }
@@ -153,11 +191,11 @@ func leftReason(version, base uint32) string {
 
 // objectPlace returns the file that has the data of the object hash, which is at loc, and the offset of the data in it,
 // or -1.
-func (db *DB) objectPlace(gen genNum, hash [32]byte, loc objLoc) (string, int64) {
+func (r *reader) objectPlace(gen genNum, hash [32]byte, loc objLoc) (string, int64) {
 	if loc.placement != placeInline {
-		return path.Join(db.fsys.Name(), objName(hash)), -1
+		return path.Join(r.fsys.Name(), objName(hash)), -1
 	}
-	return path.Join(db.fsys.Name(), segName(gen, loc.seg)), int64(loc.off)
+	return path.Join(r.fsys.Name(), segName(gen, loc.seg)), int64(loc.off)
 }
 
 // problemOf returns the problem that err, an error of the engine about the file p or about a file that it does not

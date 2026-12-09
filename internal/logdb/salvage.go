@@ -3,7 +3,6 @@ package logdb
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -148,7 +147,7 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 		return err
 	}
 	im := o.pickImpl()
-	db := &DB{fsys: fsys, o: o, handles: newHandles(fsys), codec: im.codec}
+	db := &DB{reader: reader{fsys: fsys, codec: im.codec, handles: newHandles(fsys)}, o: o}
 	released := false
 	release := func() error {
 		released = true
@@ -654,40 +653,22 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Sa
 // the kept generation, as in Verify: Apply writes it again, and a repair that finds nothing else to do still has this to
 // do. If that segment cannot be read, there is no such problem.
 func (s *Salvager) verifyObjects(ctx context.Context) error {
-	var err error
-	st := s.st
-	base, berr := s.db.baseVersion(st.gen)
-	st.objects.Ascend("", func(k string, loc objLoc) bool {
-		if err = ctx.Err(); err != nil {
-			return false
-		}
-		hash := [32]byte([]byte(k))
-		var data []byte
-		var rerr error
-		var version uint32
-		if loc.placement != placeInline {
-			data, version, rerr = s.db.readObjectFileVersion(hash, loc.size)
-		} else {
-			data, rerr = s.db.readObject(st.gen, hash, loc)
-		}
+	return s.db.eachObjectFault(ctx, s.st, func(f objectFault) (bool, error) {
 		var ve *VersionError
-		if errors.As(rerr, &ve) || errors.Is(rerr, fs.ErrPermission) || errors.Is(rerr, context.Canceled) ||
-			errors.Is(rerr, context.DeadlineExceeded) {
-			err = rerr
-			return false
+		if errors.As(f.err, &ve) || errors.Is(f.err, fs.ErrPermission) || errors.Is(f.err, context.Canceled) ||
+			errors.Is(f.err, context.DeadlineExceeded) {
+			return false, f.err
 		}
-		p, off := s.db.objectPlace(st.gen, hash, loc)
-		if rerr != nil {
-			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: hash, Problem: problemOf(rerr, p)})
-		} else if got := sha256.Sum256(data); got != hash {
-			reason := fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
-			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: hash, Problem: Problem{Path: p, Offset: off, Reason: reason}})
-		} else if berr == nil && loc.placement != placeInline && version < base {
-			s.plan.Recovery = append(s.plan.Recovery, Problem{Path: p, Offset: -1, Reason: leftReason(version, base)})
+		switch f.kind {
+		case faultRead:
+			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: f.hash, Problem: problemOf(f.err, f.path)})
+		case faultHash:
+			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: f.hash, Problem: Problem{Path: f.path, Offset: f.off, Reason: f.reason}})
+		case faultOlder:
+			s.plan.Recovery = append(s.plan.Recovery, Problem{Path: f.path, Offset: -1, Reason: f.reason})
 		}
-		return true
+		return true, nil
 	})
-	return err
 }
 
 // removals lists what a repair removes besides the kept generation's own segments: the segments of the other
