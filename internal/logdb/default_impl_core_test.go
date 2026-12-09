@@ -15,9 +15,11 @@ const wantDefaultImpl = "core"
 func TestDefaultDecidesWithCore(t *testing.T) {
 	im := defaultImpl()
 	if reflect.ValueOf(im.decide).Pointer() != reflect.ValueOf(coreDecide).Pointer() ||
-		reflect.ValueOf(im.readCheckpoint).Pointer() != reflect.ValueOf(coreReadCheckpoint).Pointer() ||
-		reflect.ValueOf(im.scanGeneration).Pointer() != reflect.ValueOf(coreScanGeneration).Pointer() {
+		reflect.ValueOf(im.checkpointFit).Pointer() != reflect.ValueOf(coreCheckpointFit).Pointer() {
 		t.Fatal("the default impl does not decide and scan with the core")
+	}
+	if _, ok := im.newScanner(&logScan{}).(*coreScanner); !ok {
+		t.Fatalf("the default impl scans with %T, not the core", im.newScanner(&logScan{}))
 	}
 	if _, ok := im.codec.(coreCodec); !ok {
 		t.Fatalf("the default impl encodes and decodes with %T, not the core", im.codec)

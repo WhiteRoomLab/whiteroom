@@ -694,6 +694,10 @@ func (goCodec) parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error)
 	return parseCheckpoint(path, b)
 }
 
+func (goCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
+	return decodeCheckpoint(h, body, own)
+}
+
 func (goCodec) appendCkpHeader(dst []byte, h ckpHeader) []byte { return appendCkpHeader(dst, h) }
 
 func (goCodec) writeCheckpointBody(f vfs.File, st *state, stop func() error) (int64, uint32, error) {

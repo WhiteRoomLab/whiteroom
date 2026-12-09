@@ -5,7 +5,6 @@ package logdb
 import (
 	"context"
 	"fmt"
-	"maps"
 	"path"
 	"slices"
 
@@ -70,87 +69,6 @@ func coreCheckpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *check
 	return use, n, nil
 }
 
-// coreScanGeneration is scanGeneration with the decisions of the core, and the bookkeeping of Go: the generation loop,
-// the records and the spans are Go's, as the methods of logScan that it reuses.
-func coreScanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error) {
-	return coreScanProbed(ctx, fsys, g, ck, nil)
-}
-
-// coreScanProbed is coreScanGeneration that calls the functions of probe, if it is not nil.
-func coreScanProbed(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint, probe *scanProbe) (*genResult, error) {
-	named := ck != nil && ck.h.gen == g.gen
-	res := &genResult{}
-	var n int
-	if named {
-		var err error
-		if res.useCk, n, err = coreCheckpointFit(ctx, fsys, g, ck); err != nil {
-			return nil, err
-		}
-		res.paired = res.useCk && n > 0
-		if probe != nil && probe.fit != nil {
-			probe.fit(res.useCk, res.paired)
-		}
-	}
-	st := &state{gen: g.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
-	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), "log"), q: salvageSeq{gen: g.gen, base: g.gen > 1},
-		useCk: res.useCk, segs: map[segNum]segMeta{}}
-	if res.useCk {
-		*st = *ck.st
-		st.end = ck.h.off + segOff(n)
-		sc.ckSeq, sc.ckNext = ck.h.seq, ck.st.nextEvent
-	}
-	count := 0
-	sc.apply = func(rec *record, index segNum, off segOff, n int, crc uint32) string {
-		if count++; count%1024 == 0 {
-			if sc.stop = ctx.Err(); sc.stop != nil {
-				return ""
-			}
-		}
-		next := *st
-		next.tables = maps.Clone(st.tables) // a record that fails must leave st as it was
-		if reason := next.applyRecord(new(owner), rec, index, off); reason != "" {
-			return reason
-		}
-		next.seq, next.seg, next.off, next.end, next.lastCRC = rec.seq, index, off, off+segOff(n), crc
-		*st = next
-		return ""
-	}
-	res.sc, res.st = sc, st
-	maxIdx := segNum(0)
-	if len(g.segs) > 0 {
-		maxIdx = g.segs[len(g.segs)-1].index
-	}
-	if res.useCk {
-		maxIdx = max(maxIdx, ck.h.seg)
-	}
-	r := &coreScanner{sc: sc, cs: core.NewSalvage(uint64(g.gen), res.useCk, uint64(sc.ckSeq)), probe: probe, scratch: new(bodyScratch)}
-	missing := uint64(0)
-	next, i := segNum(1), 0
-	for next <= maxIdx {
-		if i < len(g.segs) && g.segs[i].index == next {
-			if err := r.readSegment(ctx, fsys, g.segs[i], next == maxIdx); err != nil {
-				return nil, err
-			}
-			i++
-			next++
-			continue
-		}
-		end := maxIdx
-		if i < len(g.segs) {
-			end = g.segs[i].index - 1
-		}
-		if missing += uint64(end-next) + 1; missing > maxMissingSegments {
-			return nil, corruptFile(sc.dir, "too many missing segments")
-		}
-		for ; next <= end; next++ {
-			sc.gap(path.Join(fsys.Name(), segName(g.gen, next)), -1, 0, "missing segment")
-		}
-	}
-	sc.finish()
-	res.complete = g.gen == 1 || named || sc.sawEnd
-	return res, nil
-}
-
 // coreScanner is the scan of the segments of one generation: the core says what is in them, and sc takes it.
 type coreScanner struct {
 	sc      *logScan
@@ -159,7 +77,12 @@ type coreScanner struct {
 	scratch *bodyScratch // the cursor of the core and its buffer, reused by every record
 }
 
-// readSegment is logScan.readSegment with the decision of the core about the header, and the scan of the core.
+// newCoreScanner makes the scan of the core for the generation that sc scans, which has its checkpoint set. probe may be nil.
+func newCoreScanner(sc *logScan, probe *scanProbe) *coreScanner {
+	return &coreScanner{sc: sc, cs: core.NewSalvage(uint64(sc.gen), sc.useCk, uint64(sc.ckSeq)), probe: probe, scratch: new(bodyScratch)}
+}
+
+// readSegment is goScanner.readSegment with the decision of the core about the header, and the scan of the core.
 func (r *coreScanner) readSegment(ctx context.Context, fsys vfs.FS, s segFile, last bool) error {
 	if err := ctx.Err(); err != nil {
 		return err

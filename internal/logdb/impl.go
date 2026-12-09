@@ -7,15 +7,16 @@ import (
 )
 
 // impl is what a DB runs where the code of the Go engine and the core overlap (3.6): the write paths, the decision of
-// what a store holds, what a repair reads of a damaged one, and the encoding and decoding of the files. goImpl is the
-// Go engine; a build with the tag whiteroom_core also has coreImpl and makes it the default.
+// what a store holds, what a repair decides of a damaged one (whether a checkpoint fits, and what each segment holds),
+// and the encoding and decoding of the files. goImpl is the Go engine; a build with the tag whiteroom_core also has
+// coreImpl and makes it the default.
 type impl struct {
 	codec
-	name           string
-	newDriver      func(*DB) writeDriver
-	decide         func(fsys vfs.FS, read readFunc) (*recovery, error)
-	readCheckpoint func(fsys vfs.FS) (*checkpoint, string, error)
-	scanGeneration func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error)
+	name          string
+	newDriver     func(*DB) writeDriver
+	decide        func(fsys vfs.FS, read readFunc) (*recovery, error)
+	checkpointFit func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error)
+	newScanner    func(sc *logScan) segmentScanner
 }
 
 // Engine returns the name of the engine that a DB opened in this build runs: "core" in a build with the tag whiteroom_core
@@ -39,6 +40,7 @@ type codec interface {
 	parseObjHeader(path string, b []byte) (uint32, error)
 	appendObjHeader(dst []byte, version uint32) []byte
 	parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error)
+	decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 	appendCkpHeader(dst []byte, h ckpHeader) []byte
 	writeCheckpointBody(f vfs.File, st *state, stop func() error) (int64, uint32, error)
 }
