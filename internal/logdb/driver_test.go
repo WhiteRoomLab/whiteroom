@@ -282,19 +282,19 @@ func overlapAllowed() map[string][]string {
 	return map[string][]string{
 		// The Go impl, and the places that pick or build on it.
 		"impl.go:goImpl":         {"decide", "goCodec", "goDriver", "readCheckpoint", "scanGeneration"},
-		"impl.go:goCodec.*":      overlapNames[:19],
+		"go_codec.go:goCodec.*":  overlapNames[:19],
 		"impl_go.go:defaultImpl": {"goImpl"},
 		"driver.go:DB.writer":    {"goDriver"},
 		// The Go implementations among themselves.
-		"checkpoint.go:readCheckpoint":       {"parseCheckpoint"},
-		"recover.go:decide":                  {"readCheckpoint"},
-		"recover.go:checkFirstSegment":       {"parseSegHeader"},
-		"recover.go:recovery.fromCheckpoint": {"goCodec"},
-		"recover.go:scan.segment":            {"parseBody", "parseFrame", "parseSegHeader"},
-		"recover.go:findRecord":              {"parseFrame"},
-		"salvage.go:scanGeneration":          {"checkpointFit"},
-		"salvage.go:decodeHeader":            {"parseSegHeader"},
-		"salvage.go:readFrame":               {"goCodec"},
+		"go_decide.go:readCheckpoint":          {"parseCheckpoint"},
+		"go_decide.go:decide":                  {"readCheckpoint"},
+		"go_decide.go:checkFirstSegment":       {"parseSegHeader"},
+		"go_decide.go:recovery.fromCheckpoint": {"goCodec"},
+		"go_decide.go:scan.segment":            {"parseBody", "parseFrame", "parseSegHeader"},
+		"go_decide.go:findRecord":              {"parseFrame"},
+		"go_salvage.go:scanGeneration":         {"checkpointFit"},
+		"go_salvage.go:decodeHeader":           {"parseSegHeader"},
+		"go_salvage.go:readFrame":              {"goCodec"},
 	}
 }
 
@@ -393,8 +393,8 @@ func TestOverlapOnlyThroughImpl(t *testing.T) {
 		used = slices.Compact(used)
 		found[where] = used
 		want, ok := allowed[where]
-		if !ok && strings.HasPrefix(where, "impl.go:goCodec.") {
-			want, ok = allowed["impl.go:goCodec.*"], true
+		if !ok && strings.HasPrefix(where, "go_codec.go:goCodec.") {
+			want, ok = allowed["go_codec.go:goCodec.*"], true
 		}
 		for _, u := range used {
 			if !ok || !slices.Contains(want, u) {
