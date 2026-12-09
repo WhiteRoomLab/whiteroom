@@ -328,28 +328,6 @@ func (r *recovery) openFiles(fsys vfs.FS) error {
 	return nil
 }
 
-// apply makes the changes that recovery has decided, and makes durable what Open goes on from: a record that a
-// killed writer left in the page cache, and the name of a segment that it made.
-func (r *recovery) apply(fsys vfs.FS) error {
-	if r.remove != "" {
-		if err := fsys.Remove(r.remove); err != nil {
-			return err
-		}
-	}
-	if r.cut >= 0 {
-		if err := r.seg.f.Truncate(int64(r.cut)); err != nil {
-			return err
-		}
-	}
-	if err := r.seg.f.Sync(); err != nil {
-		return fmt.Errorf("%w: %w", ErrFailed, err)
-	}
-	if err := fsys.SyncDir("log"); err != nil {
-		return fmt.Errorf("%w: %w", ErrFailed, err)
-	}
-	return nil
-}
-
 func readFile(fsys vfs.FS, name string) ([]byte, error) {
 	return readPrefix(fsys, name, -1)
 }

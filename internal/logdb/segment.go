@@ -102,49 +102,6 @@ func (db *DB) baseVersion(gen genNum) (uint32, error) {
 // log/ has only segments.
 const tempSegmentPrefix = ".tmp-segment-"
 
-// replaceSegment replaces the last segment, which is of an older version and has no record, by one of this program's
-// version under the same name, with the same generation, index and first sequence number and a new salt. The new one is
-// written, synced and renamed into place, never written in place: a torn header of segment 1 of generation 1 is damage
-// that Open refuses. The old file stays open for the Views that read it.
-func (db *DB) replaceSegment() error {
-	old := db.seg
-	var salt [8]byte
-	if _, err := rand.Read(salt[:]); err != nil {
-		return err
-	}
-	seg := &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
-		salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
-	f, tmp, err := createTempSegment(db.fsys)
-	if err != nil {
-		return err
-	}
-	seg.f = f
-	h := segHeader{version: seg.version, gen: seg.gen, index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt}
-	if err := writeAt(f, db.codec.appendSegHeader(nil, h), 0); err != nil {
-		_ = f.Close()
-		_ = db.fsys.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return db.fail(err)
-	}
-	if err := db.fsys.Rename(tmp, seg.name); err != nil {
-		_ = f.Close()
-		_ = db.fsys.Remove(tmp)
-		return err
-	}
-	db.handles.replace(seg.gen, seg.index, f)
-	db.seg = seg
-	if err := db.fsys.SyncDir("log"); err != nil {
-		return db.fail(err)
-	}
-	if err := db.fsys.SyncDir("."); err != nil {
-		return db.fail(err)
-	}
-	return nil
-}
-
 // createTempSegment makes the file in which replaceSegment writes a segment, which the writer reads and truncates too.
 func createTempSegment(fsys vfs.FS) (vfs.File, string, error) {
 	var err error
