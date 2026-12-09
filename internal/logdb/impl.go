@@ -7,14 +7,16 @@ import (
 )
 
 // impl is what a DB runs where the code of the Go engine and the core overlap (3.6): the write paths, the decision of
-// what a store holds, what a repair reads of a damaged one, and the encoding and decoding of the files. goImpl is the
-// Go engine; a build with the tag whiteroom_core also has coreImpl and makes it the default.
+// what a store holds, what a repair decides of a damaged one (whether a checkpoint fits, and what each segment holds),
+// and the encoding and decoding of the files. goImpl is the Go engine; a build with the tag whiteroom_core also has
+// coreImpl and makes it the default.
 type impl struct {
 	codec
-	name           string
-	newDriver      func(*DB) writeDriver
-	decide         func(fsys vfs.FS, read readFunc) (*recovery, error)
-	scanGeneration func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error)
+	name          string
+	newDriver     func(*DB) writeDriver
+	decide        func(fsys vfs.FS, read readFunc) (*recovery, error)
+	checkpointFit func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error)
+	newScanner    func(sc *logScan) segmentScanner
 }
 
 // Engine returns the name of the engine that a DB opened in this build runs: "core" in a build with the tag whiteroom_core

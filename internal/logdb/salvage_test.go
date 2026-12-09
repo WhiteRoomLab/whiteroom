@@ -134,19 +134,23 @@ func salvage(t *testing.T, fsys vfs.FS, o Options) *salvaged {
 // options, which a build with the core makes the core's by default.
 func TestSalvageThroughImpl(t *testing.T) {
 	s := newSStore(t, salvageOptions, 9, 6)
-	var checkpoints, scans int
+	var checkpoints, fits, scans int
 	base := defaultImpl()
 	counting := *base
 	counting.codec = checkpointCounter{codec: base.codec, n: &checkpoints}
-	counting.scanGeneration = func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error) {
+	counting.checkpointFit = func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error) {
+		fits++
+		return base.checkpointFit(ctx, fsys, g, ck)
+	}
+	counting.newScanner = func(sc *logScan) segmentScanner {
 		scans++
-		return base.scanGeneration(ctx, fsys, g, ck)
+		return base.newScanner(sc)
 	}
 	o := s.o
 	o.impl = &counting
 	got := salvage(t, s.copy(), o)
-	if checkpoints != 1 || scans < 1 {
-		t.Errorf("Salvage reads %d checkpoints and scans %d generations, want 1 and at least 1", checkpoints, scans)
+	if checkpoints != 1 || fits < 1 || scans < 1 {
+		t.Errorf("Salvage reads %d checkpoints, fits %d and scans %d generations, want 1, at least 1 and at least 1", checkpoints, fits, scans)
 	}
 	if !got.plan.Empty() || got.state != s.states[9] || got.eventLines() != s.events[9] {
 		t.Errorf("the plan of a store that is sound: %+v", got.plan)

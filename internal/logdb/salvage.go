@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -485,6 +486,88 @@ func (s *Salvager) makeHead() error {
 	return nil
 }
 
+// segmentScanner scans the segments of one generation (3.6): goScanner is the Go engine's, coreScanner decides with the
+// core. It takes what it reads into the logScan that it was made from.
+type segmentScanner interface {
+	// readSegment reads the segment s, the last one of its generation if last, and scans it.
+	readSegment(ctx context.Context, fsys vfs.FS, s segFile, last bool) error
+}
+
+// scanGeneration reads the segments of g, which has no segment if only the checkpoint ck names it, and the state that a
+// repair would keep of it. A refusal that depends on g being the one kept is in the scan, not returned. The impl im
+// decides whether the checkpoint fits and what each segment holds; the loop and the bookkeeping are the same in every
+// impl.
+func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint, im *impl) (*genResult, error) {
+	named := ck != nil && ck.h.gen == g.gen
+	res := &genResult{}
+	var n int
+	if named {
+		var err error
+		if res.useCk, n, err = im.checkpointFit(ctx, fsys, g, ck); err != nil {
+			return nil, err
+		}
+		res.paired = res.useCk && n > 0
+	}
+	st := &state{gen: g.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
+	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), "log"), q: salvageSeq{gen: g.gen, base: g.gen > 1},
+		useCk: res.useCk, segs: map[segNum]segMeta{}}
+	if res.useCk {
+		*st = *ck.st
+		st.end = ck.h.off + segOff(n)
+		sc.ckSeq, sc.ckNext = ck.h.seq, ck.st.nextEvent
+	}
+	count := 0
+	sc.apply = func(rec *record, index segNum, off segOff, n int, crc uint32) string {
+		if count++; count%1024 == 0 {
+			if sc.stop = ctx.Err(); sc.stop != nil {
+				return ""
+			}
+		}
+		next := *st
+		next.tables = maps.Clone(st.tables) // a record that fails must leave st as it was
+		if reason := next.applyRecord(new(owner), rec, index, off); reason != "" {
+			return reason
+		}
+		next.seq, next.seg, next.off, next.end, next.lastCRC = rec.seq, index, off, off+segOff(n), crc
+		*st = next
+		return ""
+	}
+	res.sc, res.st = sc, st
+	maxIdx := segNum(0)
+	if len(g.segs) > 0 {
+		maxIdx = g.segs[len(g.segs)-1].index
+	}
+	if res.useCk {
+		maxIdx = max(maxIdx, ck.h.seg)
+	}
+	scanner := im.newScanner(sc)
+	missing := uint64(0)
+	next, i := segNum(1), 0
+	for next <= maxIdx {
+		if i < len(g.segs) && g.segs[i].index == next {
+			if err := scanner.readSegment(ctx, fsys, g.segs[i], next == maxIdx); err != nil {
+				return nil, err
+			}
+			i++
+			next++
+			continue
+		}
+		end := maxIdx
+		if i < len(g.segs) {
+			end = g.segs[i].index - 1
+		}
+		if missing += uint64(end-next) + 1; missing > maxMissingSegments {
+			return nil, corruptFile(sc.dir, "too many missing segments")
+		}
+		for ; next <= end; next++ {
+			sc.gap(path.Join(fsys.Name(), segName(g.gen, next)), -1, 0, "missing segment")
+		}
+	}
+	sc.finish()
+	res.complete = g.gen == 1 || named || sc.sawEnd
+	return res, nil
+}
+
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
 func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Salvager, error) {
 	ck, why, err := readCheckpoint(im.codec, fsys)
@@ -504,7 +587,7 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Sa
 	var ignored []uint64
 	var res *genResult
 	for i := len(gens) - 1; i >= 0 && res == nil; i-- {
-		r, err := im.scanGeneration(ctx, fsys, gens[i], ck)
+		r, err := scanGeneration(ctx, fsys, gens[i], ck, im)
 		switch {
 		case err != nil:
 			return nil, err

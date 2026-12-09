@@ -38,6 +38,21 @@ func orderOf(q salvageSeq) core.Order {
 	return core.Order{Seq: uint64(q.seq), Base: q.base, Part: q.part}
 }
 
+// probedCoreImpl is coreImpl whose scan calls the functions of probe: probe.fit right after the checkpoint fit, and the
+// others from the scanner of the core.
+func probedCoreImpl(probe *scanProbe) *impl {
+	im := *coreImpl
+	im.checkpointFit = func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error) {
+		use, n, err := coreImpl.checkpointFit(ctx, fsys, g, ck)
+		if err == nil && probe.fit != nil {
+			probe.fit(use, use && n > 0)
+		}
+		return use, n, err
+	}
+	im.newScanner = func(sc *logScan) segmentScanner { return newCoreScanner(sc, probe) }
+	return &im
+}
+
 // compareProbe makes the functions that the scan of the core calls where Go decides the same thing with its own code: the
 // header of a segment, and what is at each position. A difference is a coreMismatch. It counts what it met in
 // coreSalvageSeen.
@@ -249,8 +264,8 @@ func errorSummary(err error) string {
 	return fmt.Sprintf("%T %v", err, err)
 }
 
-// compareScans runs scanGeneration and the scan of the core, with compareProbe, on every generation that analyze scans, and fails if they
-// differ.
+// compareScans runs scanGeneration with goImpl and with the core (probed with compareProbe, and plain), on every
+// generation that analyze scans, and fails if they differ.
 func compareScans(t *testing.T, what string, fsys vfs.FS) {
 	t.Helper()
 	ctx := context.Background()
@@ -286,14 +301,14 @@ func compareScans(t *testing.T, what string, fsys vfs.FS) {
 		slices.SortFunc(gens, func(a, b generation) int { return cmp.Compare(a.gen, b.gen) })
 	}
 	for i := len(gens) - 1; i >= 0; i-- {
-		want, wantErr := scanGeneration(ctx, fsys, gens[i], cks[0])
-		got, gotErr := coreScanProbed(ctx, fsys, gens[i], cks[1], compareProbe())
+		want, wantErr := scanGeneration(ctx, fsys, gens[i], cks[0], goImpl)
+		got, gotErr := scanGeneration(ctx, fsys, gens[i], cks[1], probedCoreImpl(compareProbe()))
 		var cm *coreMismatch
 		if errors.As(gotErr, &cm) {
 			t.Fatalf("%s, generation %d: %v\nGo: %v", what, gens[i].gen, gotErr, errorSummary(wantErr))
 		}
 		// What Salvage runs: the scan of the core without the functions of the test.
-		plain, plainErr := coreScanGeneration(ctx, fsys, gens[i], cks[2])
+		plain, plainErr := scanGeneration(ctx, fsys, gens[i], cks[2], coreImpl)
 		if errorSummary(gotErr) != errorSummary(plainErr) {
 			t.Fatalf("%s, generation %d: the probed scan of the core fails with %q, the plain one with %q", what, gens[i].gen,
 				errorSummary(gotErr), errorSummary(plainErr))
