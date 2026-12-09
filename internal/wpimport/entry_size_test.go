@@ -2,10 +2,13 @@ package wpimport
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -462,6 +465,46 @@ func TestBoundConstants(t *testing.T) {
 		}
 		if tt.bound < need {
 			t.Errorf("the bound for a %s is %d, and its keys take %d", tt.name, tt.bound, need)
+		}
+	}
+}
+
+// TestBoundsKnowMembers checks the members of the types whose JSON the bounds count member by member, by the names of
+// their keys: a member that they do not count makes the JSON longer than the bound, and nothing else would fail.
+func TestBoundsKnowMembers(t *testing.T) {
+	for _, tt := range []struct {
+		typ     reflect.Type
+		counter string
+		members []string // the name, the type and the tag of each
+	}{
+		{reflect.TypeFor[content.Inline](), "richTextBound and boundPiece", []string{
+			`Type content.InlineType json:"type"`, `Text string json:"text,omitempty"`,
+			`Marks []content.Mark json:"marks,omitempty"`,
+		}},
+		// Mark writes itself, as {"type":…,"attrs":…} with the attributes of the Highlight or the Link.
+		{reflect.TypeFor[content.Mark](), "richTextBound and boundMark", []string{
+			"Type content.MarkType", "Highlight *content.Highlight", "Link *content.Link",
+		}},
+		{reflect.TypeFor[content.Link](), "linkBound", []string{
+			`Href string json:"href,omitempty"`, `Entry string json:"entry,omitempty"`, `Media string json:"media,omitempty"`,
+			`Anchor string json:"anchor,omitempty"`, `NewTab bool json:"newTab,omitzero"`, `Rel []content.Rel json:"rel,omitempty"`,
+		}},
+		{reflect.TypeFor[content.Highlight](), "highlightBound", []string{
+			`Variant string json:"variant,omitempty"`, `Color content.Color json:"color,omitzero"`,
+			`BackgroundColor content.Color json:"backgroundColor,omitzero"`,
+		}},
+		{reflect.TypeFor[content.Color](), "colorBound", []string{
+			`Preset string json:"preset,omitempty"`, `Value string json:"value,omitempty"`,
+		}},
+	} {
+		var got []string
+		for i := range tt.typ.NumField() {
+			f := tt.typ.Field(i)
+			got = append(got, strings.TrimSpace(fmt.Sprintf("%s %s %s", f.Name, f.Type, f.Tag)))
+		}
+		if !slices.Equal(got, tt.members) {
+			t.Errorf("content.%s has the members %q, and %s of entry_size.go count %q: count the change there, and "+
+				"change the list here", tt.typ.Name(), got, tt.counter, tt.members)
 		}
 	}
 }
