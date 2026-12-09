@@ -274,6 +274,8 @@ var overlapExceptions = map[string][]string{
 	"impl_go.go:defaultImpl": {"goImpl"},
 	// The fallback for a DB that Open did not build; the impl of its options replaces it.
 	"driver.go:DB.writer": {"goDriver"},
+	// The repair writes with the Go compaction code (3.6).
+	"salvage.go:Salvager.Apply": {"newGoCompaction"},
 }
 
 // goDeclared returns the top-level names that the files go_*.go of the package, which are not tests, declare: functions

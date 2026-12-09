@@ -32,7 +32,6 @@ func (d *coreDriver) compact(ctx context.Context, old *state, r Rewrite, files b
 		}
 	}
 	c := db.newCompaction(old, r)
-	c.files = files
 	x := &compactRun{d: d, db: db, ctx: ctx, c: c, old: old, others: others}
 	c.sink = x.frame
 	w, ins := core.BeginCompact(core.CompactIn{OldGen: uint64(old.gen), FirstSeq: uint64(old.seq), Limit: db.o.SegmentBytes,

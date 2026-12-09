@@ -3,8 +3,6 @@ package logdb
 import (
 	"io"
 	"strings"
-
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
 // ckpMark names the state of a checkpoint: its generation and the sequence number of its record.
@@ -92,75 +90,6 @@ func (db *DB) checkpointLocked(st *state) error {
 		return nil
 	}
 	return db.writer().checkpoint(st)
-}
-
-// writeCheckpointFile writes the checkpoint of st in a temporary file, which it syncs and renames to checkpoint. Once
-// the engine has stopped writing, it does no file operation but the close of the temporary file, and leaves that file
-// for CollectGarbage.
-func (db *DB) writeCheckpointFile(st *state) error {
-	if err := db.stopErr(); err != nil {
-		return err
-	}
-	f, tmp, err := createTemp(db.fsys, ".tmp-checkpoint-")
-	if err != nil {
-		return err
-	}
-	err = writeCheckpoint(db.codec, f, st, db.stopErr)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = db.hook("checkpoint:synced")
-	}
-	if err == nil {
-		err = db.stopErr()
-	}
-	if err == nil {
-		err = db.fsys.Rename(tmp, "checkpoint")
-	}
-	if err != nil {
-		if db.stopErr() == nil {
-			_ = db.fsys.Remove(tmp)
-		}
-		return err
-	}
-	// The checkpoint is in place: the hooks from here on can only block.
-	_ = db.hook("checkpoint:renamed")
-	if err := db.stopErr(); err != nil {
-		return err
-	}
-	if err := db.fsys.SyncDir("."); err != nil {
-		return err
-	}
-	db.ckp = ckpMark{gen: st.gen, seq: st.seq}
-	_ = db.hook("checkpoint:done")
-	return nil
-}
-
-// writeCheckpoint writes the checkpoint of st to f, a new file, and syncs it: 64 zero bytes and the body, which it
-// streams, and then the header, which has the length and the CRC of the body. It calls stop before each write and
-// before the sync, and returns its error, if any, without another operation.
-func writeCheckpoint(c codec, f vfs.File, st *state, stop func() error) error {
-	n, crc, err := c.writeCheckpointBody(f, st, stop)
-	if err != nil {
-		return err
-	}
-	if err := stop(); err != nil {
-		return err
-	}
-	if err := writeAt(f, c.appendCkpHeader(nil, checkpointHeader(st, n, crc)), 0); err != nil {
-		return err
-	}
-	if err := stop(); err != nil {
-		return err
-	}
-	return f.Sync()
-}
-
-// checkpointHeader is the header of the checkpoint of st, whose body has n bytes and the CRC crc.
-func checkpointHeader(st *state, n int64, crc uint32) ckpHeader {
-	return ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
-		bodyLen: n, bodyCRC: crc}
 }
 
 // stopWriter writes to w unless stop returns an error, which it returns instead.
