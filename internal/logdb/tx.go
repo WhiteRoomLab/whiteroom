@@ -8,8 +8,9 @@ import (
 // Tx is a transaction of View or Update. It is valid only inside the function that they call with it, and not for
 // concurrent use: after that function returns, its writes fail and its reads find nothing.
 type Tx struct {
-	db     *DB
-	st     *state // the snapshot; in a View, nil until its first read
+	db     *DB     // nil in a Tx of a Salvager
+	rd     *reader // what the Tx reads objects through
+	st     *state  // the snapshot; in a View, nil until its first read
 	write  bool
 	owner  *owner   // of the nodes that the writes make
 	tables tableMap // with the writes, or nil before the first one

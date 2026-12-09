@@ -149,7 +149,7 @@ func TestCoreCommitSeesTheStop(t *testing.T) {
 	if !errors.Is(stopped, ErrFailed) {
 		t.Fatalf("fail returned %v", stopped)
 	}
-	tx := &Tx{db: db, st: db.cur.Load(), write: true, owner: new(owner)}
+	tx := &Tx{db: db, rd: &db.reader, st: db.cur.Load(), write: true, owner: new(owner)}
 	if err := tx.run(putF(1, "b", "2")); err != nil {
 		t.Fatal(err)
 	}

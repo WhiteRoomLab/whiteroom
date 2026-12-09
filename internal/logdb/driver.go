@@ -21,10 +21,7 @@ type writeDriver interface {
 	replaceEmpty() error
 }
 
-// writer returns the write driver of db: the Go one for a DB that open did not build.
+// writer returns the write driver of db, which every DB is made with.
 func (db *DB) writer() writeDriver {
-	if db.drv != nil {
-		return db.drv
-	}
-	return goDriver{db}
+	return db.drv
 }

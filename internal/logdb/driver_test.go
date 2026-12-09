@@ -105,9 +105,6 @@ func TestDriverSeam(t *testing.T) {
 	if want := []string{"commit"}; !slices.Equal(calls, want) {
 		t.Errorf("an Update of the Maintenance calls %v, want %v", calls, want)
 	}
-	if _, ok := new(DB).writer().(goDriver); !ok {
-		t.Errorf("a DB that Open does not build has the driver %T, want the Go driver", new(DB).writer())
-	}
 }
 
 // TestDefaultImpl checks that a DB whose options name no impl runs the default of the build.
@@ -122,6 +119,22 @@ func TestDefaultImpl(t *testing.T) {
 	_, db = newSim(t, goEngine.options(Options{}))
 	if got := db.using.name; got != "go" {
 		t.Errorf("the impl of goEngine is %q, want go", got)
+	}
+}
+
+// TestRepairDriver checks that the DB that Apply writes with has the Go write path, whatever the default impl of the
+// build is.
+func TestRepairDriver(t *testing.T) {
+	fsys, db := newSim(t, Options{})
+	closeDB(t, db)
+	err := Salvage(context.Background(), fsys, Options{}, func(s *Salvager) error {
+		if _, ok := s.repairDB(headWriter{}).writer().(goDriver); !ok {
+			t.Errorf("the DB of a repair has the driver %T, want the Go driver", s.repairDB(headWriter{}).writer())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -252,7 +265,7 @@ func TestDriverNamedOnce(t *testing.T) {
 	for name, want := range map[string][]string{
 		"impl":  {"db.go:pickImpl"},
 		"using": {"db.go:open"},
-		"drv":   {"db.go:open", "driver.go:writer", "driver.go:writer"},
+		"drv":   {"db.go:open", "driver.go:writer", "salvage.go:repairDB"},
 	} {
 		var got []string
 		for _, place := range found[name] {
@@ -272,8 +285,8 @@ func TestDriverNamedOnce(t *testing.T) {
 var overlapExceptions = map[string][]string{
 	// The default impl of a build without the core is the Go impl.
 	"impl_go.go:defaultImpl": {"goImpl"},
-	// The fallback for a DB that Open did not build; the impl of its options replaces it.
-	"driver.go:DB.writer": {"goDriver"},
+	// The DB that a repair writes with has the Go write path (3.6).
+	"salvage.go:Salvager.repairDB": {"goDriver"},
 	// The repair writes with the Go compaction code (3.6).
 	"salvage.go:Salvager.Apply": {"newGoCompaction"},
 }

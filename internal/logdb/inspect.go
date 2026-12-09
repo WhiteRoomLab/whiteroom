@@ -81,10 +81,12 @@ func (in *Inspection) Check(ctx context.Context, found func(Problem) bool) error
 	if hp, stop := in.checkHead(r.st); hp != nil && !found(*hp) || stop {
 		return nil
 	}
-	db := &DB{fsys: fsys, sem: make(chan struct{}, 1), handles: newHandles(fsys), codec: in.im.codec}
-	db.cur.Store(r.st)
-	defer func() { _ = db.handles.close() }()
-	return db.VerifyEach(ctx, found)
+	rd := &reader{fsys: fsys, codec: in.im.codec, handles: newHandles(fsys)}
+	defer func() { _ = rd.handles.close() }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return rd.verify(ctx, r.st, func(p Problem, _ error) bool { return found(p) })
 }
 
 // recoveryProblems returns the changes that Open would make to recover r, which decide has found in the store in the

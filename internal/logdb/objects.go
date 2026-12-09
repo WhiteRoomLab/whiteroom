@@ -87,7 +87,7 @@ func (tx *Tx) Object(hash [32]byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("object %x: %w", hash[:], fs.ErrNotExist)
 	}
-	return tx.db.readObject(st.gen, hash, loc)
+	return tx.rd.readObject(st.gen, hash, loc)
 }
 
 // Objects calls fn with the hash and the size of each object of the store, in ascending order of the hashes, until fn
@@ -123,24 +123,24 @@ func objName(hash [32]byte) string {
 }
 
 // readObject reads the data of the object hash of the generation gen, which is at loc.
-func (db *DB) readObject(gen genNum, hash [32]byte, loc objLoc) ([]byte, error) {
+func (r *reader) readObject(gen genNum, hash [32]byte, loc objLoc) ([]byte, error) {
 	if loc.placement != placeInline {
-		return db.readObjectFile(hash, loc.size)
+		return r.readObjectFile(hash, loc.size)
 	}
-	return db.handles.read(gen, loc.seg, loc.off, loc.size)
+	return r.handles.read(gen, loc.seg, loc.off, loc.size)
 }
 
 // readObjectFile reads the file of the object hash, which must have a valid header and size bytes after it.
-func (db *DB) readObjectFile(hash [32]byte, size int64) ([]byte, error) {
-	data, _, err := db.readObjectFileVersion(hash, size)
+func (r *reader) readObjectFile(hash [32]byte, size int64) ([]byte, error) {
+	data, _, err := r.readObjectFileVersion(hash, size)
 	return data, err
 }
 
 // readObjectFileVersion is readObjectFile that also returns the version in the header.
-func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, error) {
+func (r *reader) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, error) {
 	name := objName(hash)
-	p := path.Join(db.fsys.Name(), name)
-	info, err := lstatEntry(db.fsys, name, false)
+	p := path.Join(r.fsys.Name(), name)
+	info, err := lstatEntry(r.fsys, name, false)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -150,7 +150,7 @@ func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, 
 	if info.Size() > math.MaxInt {
 		return nil, 0, fmt.Errorf("%s: too large to read", p)
 	}
-	f, err := db.fsys.Open(name)
+	f, err := r.fsys.Open(name)
 	if err != nil {
 		return nil, 0, entryError(p, err, false)
 	}
@@ -159,7 +159,7 @@ func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, 
 	if err := readAt(f, b, 0, p); err != nil {
 		return nil, 0, err
 	}
-	v, err := db.codec.parseObjHeader(p, b)
+	v, err := r.codec.parseObjHeader(p, b)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -172,17 +172,17 @@ func (db *DB) readObjectFileVersion(hash [32]byte, size int64) ([]byte, uint32, 
 // numbers in it, so that the daemon sends it on: an error of the OS as it is, a missing file as the engine says it,
 // damage as a *CorruptError of the file, which a repair drops, and a version that is not read as a *VersionError. It
 // checks what Salvage checks of a file, so that a repair meets only files that it has read whole.
-func (db *DB) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, error) {
+func (r *reader) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, error) {
 	name := objName(hash)
-	p := path.Join(db.fsys.Name(), name)
-	info, err := db.fsys.Lstat(name)
+	p := path.Join(r.fsys.Name(), name)
+	info, err := r.fsys.Lstat(name)
 	if err != nil {
 		return nil, false, passError(p, err)
 	}
 	if reason := typeProblem(info.Mode(), false); reason != "" {
 		return nil, false, droppedFile(p, reason)
 	}
-	f, err := db.fsys.Open(name)
+	f, err := r.fsys.Open(name)
 	if err != nil {
 		return nil, false, passError(p, err)
 	}
@@ -192,7 +192,7 @@ func (db *DB) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, error
 	if n < len(head) && err != nil && !errors.Is(err, io.EOF) {
 		return nil, false, err
 	}
-	v, err := db.codec.parseObjHeader(p, head[:n])
+	v, err := r.codec.parseObjHeader(p, head[:n])
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):

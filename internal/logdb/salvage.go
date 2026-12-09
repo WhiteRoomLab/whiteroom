@@ -3,7 +3,6 @@ package logdb
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -115,9 +114,8 @@ type segMeta struct {
 
 // Salvager is the store while Salvage runs.
 type Salvager struct {
-	fsys    vfs.FS
+	reader
 	o       Options
-	db      *DB // the files of the objects, and what Apply writes with
 	plan    RepairPlan
 	st      *state
 	kept    []keptRec
@@ -148,18 +146,18 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 		return err
 	}
 	im := o.pickImpl()
-	db := &DB{fsys: fsys, o: o, handles: newHandles(fsys), codec: im.codec}
+	rd := reader{fsys: fsys, codec: im.codec, handles: newHandles(fsys)}
 	released := false
 	release := func() error {
 		released = true
-		return errors.Join(db.handles.close(), unlock())
+		return errors.Join(rd.handles.close(), unlock())
 	}
 	defer func() {
 		if !released {
 			_ = release() // f has panicked
 		}
 	}()
-	s, err := analyze(ctx, fsys, o, db, im)
+	s, err := analyze(ctx, rd, o, im)
 	if err == nil {
 		err = f(s)
 	}
@@ -257,7 +255,7 @@ func (s *Salvager) keptEvents(ctx context.Context, fn func(p *op) error) error {
 		if k.off >= segOff(len(b)) {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: "truncated record"}
 		}
-		rec, _, _, _, reason := readFrameBy(s.db.codec, b[k.off:], m.salt)
+		rec, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
 		if reason != "" {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: reason}
 		}
@@ -277,7 +275,7 @@ func (s *Salvager) View(ctx context.Context, f func(*Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return (&Tx{db: s.db, st: s.st}).run(f)
+	return (&Tx{rd: &s.reader, st: s.st}).run(f)
 }
 
 // ErrTruncation is wrapped by the error of Apply when the plan drops commits that can be read, and Truncate is not set.
@@ -343,10 +341,11 @@ func (s *Salvager) Apply(ctx context.Context, r RepairOptions) (RepairResult, er
 	if err != nil {
 		return res, err
 	}
-	db := s.db
-	if db.head, err = s.openHead(); err != nil {
+	head, err := s.openHead()
+	if err != nil {
 		return res, err
 	}
+	db := s.repairDB(head)
 	defer func() {
 		if db.head.f != nil {
 			_ = db.head.f.Close()
@@ -369,7 +368,7 @@ func (s *Salvager) Apply(ctx context.Context, r RepairOptions) (RepairResult, er
 		return res, err
 	}
 	res.Generation, res.Seq, res.Records, res.Events = uint64(c.st.gen), uint64(c.st.seq), c.part+1, c.st.events
-	if err := s.makeHead(); err != nil {
+	if err := s.makeHead(db); err != nil {
 		return res, err
 	}
 	err = c.finish()
@@ -396,7 +395,7 @@ func truncationError(t *Truncation) error {
 // puts in the order of their tables and keys, and the events with their numbers.
 func (s *Salvager) extras(r RepairOptions) (puts, added []op, err error) {
 	fits := func(what string, i int, p op) error {
-		if len(s.db.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody {
+		if len(s.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody {
 			return fmt.Errorf("%s %d is too large for a base record", what, i)
 		}
 		return nil
@@ -442,19 +441,27 @@ func (s *Salvager) extras(r RepairOptions) (puts, added []op, err error) {
 	return puts, added, nil
 }
 
+// repairDB makes the DB that Apply writes with: the files that the Salvager has read, o and head, with the Go write path
+// (3.6), which the repair uses in both builds.
+func (s *Salvager) repairDB(head headWriter) *DB {
+	db := &DB{reader: s.reader, o: s.o, head: head}
+	db.drv = goDriver{db}
+	return db
+}
+
 // openHead opens head for writing: a valid one gives its counter, a damaged one is written whole, and a missing one,
 // which has no file, is made once the new generation is complete.
 func (s *Salvager) openHead() (headWriter, error) {
 	p := path.Join(s.fsys.Name(), "head")
 	f, err := s.fsys.OpenFile("head", os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return headWriter{c: s.db.codec, both: true}, nil
+		return headWriter{c: s.codec, both: true}, nil
 	}
 	if err != nil {
 		return headWriter{}, entryError(p, err, false)
 	}
-	h := headWriter{c: s.db.codec, f: f}
-	slot, older, err := readHead(s.db.codec, f, p)
+	h := headWriter{c: s.codec, f: f}
+	slot, older, err := readHead(s.codec, f, p)
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
@@ -470,8 +477,7 @@ func (s *Salvager) openHead() (headWriter, error) {
 
 // makeHead makes the file head if it was missing. A store without it is not opened, so this comes after the base-end,
 // when the new generation is the store.
-func (s *Salvager) makeHead() error {
-	db := s.db
+func (s *Salvager) makeHead(db *DB) error {
 	if db.head.f != nil {
 		return nil
 	}
@@ -569,7 +575,8 @@ func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 }
 
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
-func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Salvager, error) {
+func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, error) {
+	fsys := rd.fsys
 	ck, why, err := readCheckpoint(im.codec, fsys)
 	if err != nil {
 		return nil, err
@@ -605,7 +612,7 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Sa
 	}
 	slices.Reverse(ignored)
 	sc := res.sc
-	s := &Salvager{fsys: fsys, o: o, db: db, st: res.st, kept: sc.kept, meta: sc.segs}
+	s := &Salvager{reader: rd, o: o, st: res.st, kept: sc.kept, meta: sc.segs}
 	s.plan = RepairPlan{Generation: uint64(res.st.gen), Seq: uint64(res.st.seq), NextEvent: res.st.nextEvent, Spans: sc.spans,
 		Truncation: sc.trunc}
 	switch {
@@ -654,40 +661,22 @@ func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Sa
 // the kept generation, as in Verify: Apply writes it again, and a repair that finds nothing else to do still has this to
 // do. If that segment cannot be read, there is no such problem.
 func (s *Salvager) verifyObjects(ctx context.Context) error {
-	var err error
-	st := s.st
-	base, berr := s.db.baseVersion(st.gen)
-	st.objects.Ascend("", func(k string, loc objLoc) bool {
-		if err = ctx.Err(); err != nil {
-			return false
-		}
-		hash := [32]byte([]byte(k))
-		var data []byte
-		var rerr error
-		var version uint32
-		if loc.placement != placeInline {
-			data, version, rerr = s.db.readObjectFileVersion(hash, loc.size)
-		} else {
-			data, rerr = s.db.readObject(st.gen, hash, loc)
-		}
+	return s.eachObjectFault(ctx, s.st, func(f objectFault) (bool, error) {
 		var ve *VersionError
-		if errors.As(rerr, &ve) || errors.Is(rerr, fs.ErrPermission) || errors.Is(rerr, context.Canceled) ||
-			errors.Is(rerr, context.DeadlineExceeded) {
-			err = rerr
-			return false
+		if errors.As(f.err, &ve) || errors.Is(f.err, fs.ErrPermission) || errors.Is(f.err, context.Canceled) ||
+			errors.Is(f.err, context.DeadlineExceeded) {
+			return false, f.err
 		}
-		p, off := s.db.objectPlace(st.gen, hash, loc)
-		if rerr != nil {
-			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: hash, Problem: problemOf(rerr, p)})
-		} else if got := sha256.Sum256(data); got != hash {
-			reason := fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
-			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: hash, Problem: Problem{Path: p, Offset: off, Reason: reason}})
-		} else if berr == nil && loc.placement != placeInline && version < base {
-			s.plan.Recovery = append(s.plan.Recovery, Problem{Path: p, Offset: -1, Reason: leftReason(version, base)})
+		switch f.kind {
+		case faultRead:
+			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: f.hash, Problem: problemOf(f.err, f.path)})
+		case faultHash:
+			s.plan.Objects = append(s.plan.Objects, LostObject{Hash: f.hash, Problem: Problem{Path: f.path, Offset: f.off, Reason: f.reason}})
+		case faultOlder:
+			s.plan.Recovery = append(s.plan.Recovery, Problem{Path: f.path, Offset: -1, Reason: f.reason})
 		}
-		return true
+		return true, nil
 	})
-	return err
 }
 
 // removals lists what a repair removes besides the kept generation's own segments: the segments of the other
