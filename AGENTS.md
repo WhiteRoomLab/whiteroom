@@ -98,7 +98,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 次のファイルは、`go generate` か、テストの `-update`（`go test ./internal/<パッケージ> -run <テスト> -update` のように、パッケージの後ろに書く）で作り、手で編集しない。作るものが変わる変更をしたら作り直し、差分を確かめる。
 
 - `go generate ./internal/nfc`・`go generate ./internal/yaml`・`go generate ./internal/html`：表とテストデータを、Unicode の UCD・yaml-test-suite・HTML Standard と html5lib-tests と web-platform-tests から取得して作る（ネットが要る）。HTML Standard の構文解析の変更に追従するときは、構想書の 6.12 の 101。
-- `go generate ./internal/logdb/core`：`gentables.go` が、CRC-32C の表のユニット `ada/src/core-crc-table_data.ads`・`core-crc-table_data.adb`（表の定数と、表の関係の補題を述べる、証明する SPARK のユニット）を作る。中身が変わらないときは、書き直さない（`TestFresh` が、時刻を比べるため）。
+- `go generate ./internal/logdb/core`：`gen/main.go` が、CRC-32C の表のユニット `ada/src/core-crc-table_data.ads`・`core-crc-table_data.adb`（表の定数と、表の関係の補題を述べる、証明する SPARK のユニット）を作る。中身が変わらないときは、書き直さない（`TestFresh` が、時刻を比べるため）。
 - `go generate ./internal/webp`：開発シェルの libwebp と libvpx のツールで、`testdata/vectors/*.webp` と `vectors.json` を作る。`flake.lock` の更新で、これらのツールの版が変わったら作り直す（新しい版のツールは、違うファイルと期待値を書くことがある）。
 - `go generate ./internal/build`：サンプルサイト（`internal/build/testdata/site/`。構想書の 6.11）の `files/`（メディアの原本）と `media/`（メディアの文書）を作る。原本は Go の標準ライブラリの書き出しで決まるので、Go の版を上げて変わったら、`internal/build/testdata/out/` も作り直す。ほかの文書は手で書き、6.11 の例のものは、`internal/content/testdata/` の同じ例のファイルの写しなので、例を変えたら両方を変える。
 - `internal/theme/testdata/example-out/`：`TestExamplePages` の正解。

@@ -1,6 +1,4 @@
-//go:build ignore
-
-// gentables writes ada/src/core-crc-table_data.ads and .adb: the eight tables of the slicing-by-8 CRC-32C and the
+// Command gen writes ada/src/core-crc-table_data.ads and .adb: the eight tables of the slicing-by-8 CRC-32C and the
 // lemma that table K is table 0 applied to table K-1.
 package main
 
