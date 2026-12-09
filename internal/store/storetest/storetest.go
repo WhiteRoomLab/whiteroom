@@ -21,6 +21,9 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
 
+// Engine returns the name of the engine of the daemons that this package starts, as logdb.Engine gives it.
+func Engine() string { return dbtest.Engine() }
+
 // Create makes the data directory dir, which must be missing or an empty directory, as whiteroom-db init does, and the
 // store in it, as store.Create does.
 func Create(dir string) (*store.Store, error) {

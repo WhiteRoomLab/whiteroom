@@ -97,24 +97,30 @@ type Machine struct {
 	CPUs                      int
 	MemoryBytes               int64
 	WorkDir                   string
-	Mount                     Mount // the file system of WorkDir
+	Mount                     Mount  // the file system of WorkDir
+	Engine                    string // the storage engine that ran (logdb.Engine); "" if the benchmark runs none
 }
 
-// ReadMachine returns the Machine that the process runs on, with work, a path without symbolic links, as its WorkDir.
-func ReadMachine(work string) Machine {
+// ReadMachine returns the Machine that the process runs on, with work, a path without symbolic links, as its WorkDir,
+// and engine as its Engine.
+func ReadMachine(work, engine string) Machine {
 	m := Machine{Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Kernel: First("/proc/sys/kernel/osrelease", ""), CPU: First("/proc/cpuinfo", "model name"),
-		CPUs: runtime.NumCPU(), WorkDir: work, Mount: MountOf(work)}
+		CPUs: runtime.NumCPU(), WorkDir: work, Mount: MountOf(work), Engine: engine}
 	if kb, err := strconv.ParseInt(strings.TrimSuffix(First("/proc/meminfo", "MemTotal"), " kB"), 10, 64); err == nil {
 		m.MemoryBytes = kb << 10
 	}
 	return m
 }
 
-// Markdown returns the three lines of a results.md that tell the machine.
+// Markdown returns the lines of a results.md that tell the machine: three, and a fourth for the engine if m has one.
 func (m Machine) Markdown() string {
-	return fmt.Sprintf("- %s %s/%s\n- %s, %d CPUs, %d MiB of memory, Linux %s\n- Work directory %s (%s)\n",
+	s := fmt.Sprintf("- %s %s/%s\n- %s, %d CPUs, %d MiB of memory, Linux %s\n- Work directory %s (%s)\n",
 		m.Go, m.OS, m.Arch, m.CPU, m.CPUs, m.MemoryBytes>>20, m.Kernel, m.WorkDir, m.Mount)
+	if m.Engine != "" {
+		s += "- Storage engine: " + m.Engine + " (logdb.Engine)\n"
+	}
+	return s
 }
 
 // RuntimeSettings returns the settings of the Go runtime that a results.md tells, after its label: GOGC, GOMEMLIMIT and

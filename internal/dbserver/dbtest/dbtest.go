@@ -21,6 +21,9 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/unixsock"
 )
 
+// Engine returns the name of the engine that the daemons of this package run (logdb.Engine).
+func Engine() string { return logdb.Engine() }
+
 // releaseWait is how long the last Release lets the requests in progress end.
 const releaseWait = time.Second
 

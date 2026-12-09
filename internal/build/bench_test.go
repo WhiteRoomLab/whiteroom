@@ -273,7 +273,7 @@ func benchMarkdown(results []benchResult, work string, started time.Time, elapse
 		"with an empty output directory and an empty cache directory. Started %s; %.0f s. "+
 		"%d runs of each size: the median, and in parentheses the smallest and the largest.\n\n",
 		started.Format(time.RFC3339), elapsed.Seconds(), benchRuns)
-	b.WriteString(benchtest.ReadMachine(work).Markdown())
+	b.WriteString(benchtest.ReadMachine(work, "").Markdown())
 	b.WriteString("- Settings of the runtime of a build:" + benchtest.RuntimeSettings(benchProcs) + "\n\n")
 
 	b.WriteString("| posts | pages | files | warnings | release | time (s) | CPU (s) | max RSS (MiB) |\n")

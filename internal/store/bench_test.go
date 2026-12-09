@@ -698,6 +698,13 @@ func TestBenchmarkNote(t *testing.T) {
 				runs, md)
 		}
 	}
+	env = benchEnvironment(t, t.TempDir(), 1)
+	if env.Engine != logdb.Engine() {
+		t.Errorf("Engine of the environment = %q, want %q", env.Engine, logdb.Engine())
+	}
+	if md := benchMarkdown(env, 1, nil); !strings.Contains(md, "- Storage engine: "+logdb.Engine()+" (logdb.Engine)\n") {
+		t.Errorf("results.md does not tell the engine:\n%s", md)
+	}
 }
 
 // benchCommand returns the command of a process of TestBenchHelper with job.
@@ -870,7 +877,7 @@ func benchEnvironment(t *testing.T, work string, runs int) *benchEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &benchEnv{Args: os.Args, Machine: benchtest.ReadMachine(abs), GOMAXPROCS: runtime.GOMAXPROCS(0),
+	env := &benchEnv{Args: os.Args, Machine: benchtest.ReadMachine(abs, logdb.Engine()), GOMAXPROCS: runtime.GOMAXPROCS(0),
 		Vars: map[string]string{}, Modules: map[string]string{}, Sets: map[string]benchFacts{}}
 	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOFLAGS", envBenchLayers} {
 		env.Vars[name] = os.Getenv(name)

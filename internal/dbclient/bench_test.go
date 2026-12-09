@@ -27,6 +27,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 )
 
@@ -448,7 +449,8 @@ func TestBenchmarkNote(t *testing.T) {
 	b := &bench{}
 	md := b.markdown("", time.Time{}, 0, [2]string{})
 	for _, want := range []string{"over Unix domain socket files", "in one process", "includes one such read of the clock",
-		"Clock source of the kernel (" + benchClockSource + ")", "time.Now takes"} {
+		"Clock source of the kernel (" + benchClockSource + ")", "time.Now takes",
+		"- Storage engine: " + logdb.Engine() + " (logdb.Engine)\n"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("results.md does not say %q:\n%s", want, md)
 		}
@@ -466,7 +468,7 @@ func (b *bench) markdown(work string, started time.Time, elapsed time.Duration, 
 		"(its cost is in the list below). The daemon has the limits of dbtest (%+v), except in the "+
 		"measurement that says that it has the defaults. Started %s; %.0f s.\n\n",
 		dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}.WithDefaults(), started.Format(time.RFC3339), elapsed.Seconds())
-	h.WriteString(benchtest.ReadMachine(work).Markdown())
+	h.WriteString(benchtest.ReadMachine(work, logdb.Engine()).Markdown())
 	source, now := b.clock.source, "unknown (not measured)"
 	if source == "" {
 		source = "unknown (cannot be read)"

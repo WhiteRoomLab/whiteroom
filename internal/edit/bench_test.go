@@ -650,7 +650,7 @@ func benchMarkdown(results []benchResult, counts []int, work string, started tim
 		"of the runs, so it counts the sites before and the garbage that the runtime has not given back. "+
 		"Started %s; %.0f s.\n\n",
 		benchBatch, benchParagraphs, benchCharacters, benchRuns, started.Format(time.RFC3339), elapsed.Seconds())
-	b.WriteString(benchtest.ReadMachine(work).Markdown())
+	b.WriteString(benchtest.ReadMachine(work, storetest.Engine()).Markdown())
 	b.WriteString("- " + benchDaemonNote + "\n")
 	b.WriteString("- Settings of the runtime:" + benchtest.RuntimeSettings(runtime.GOMAXPROCS(0)) + "\n")
 	b.WriteString(benchtest.LoadLine(load[0], load[1]))
@@ -735,5 +735,8 @@ func TestBenchmarkNote(t *testing.T) {
 	md := benchMarkdown(nil, nil, "", time.Time{}, 0, [2]string{})
 	if !strings.Contains(md, "The store talks to a daemon in the same process over Unix domain socket files") {
 		t.Errorf("results.md does not say that the store talks to a daemon over socket files:\n%s", md)
+	}
+	if want := "- Storage engine: " + storetest.Engine() + " (logdb.Engine)\n"; !strings.Contains(md, want) {
+		t.Errorf("results.md does not say %q:\n%s", want, md)
 	}
 }

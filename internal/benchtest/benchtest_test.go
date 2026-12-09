@@ -77,4 +77,8 @@ func TestMachineMarkdown(t *testing.T) {
 	if got := m.Markdown(); got != want {
 		t.Errorf("Markdown = %q, want %q", got, want)
 	}
+	m.Engine = "go"
+	if got, want := m.Markdown(), want+"- Storage engine: go (logdb.Engine)\n"; got != want {
+		t.Errorf("Markdown with an engine = %q, want %q", got, want)
+	}
 }
