@@ -109,9 +109,10 @@ jobs:
       - uses: cachix/install-nix-action@v31
 
       # A test binary that links the core but is left out of CORE_PACKAGES would run only on the Go engine.
+      # -race: the files of the tag race count, as in the test step.
       - name: packages
         run: |
-          nix develop .#core -c go list -test -tags whiteroom_core -f '{{.ImportPath}} {{join .Deps " "}}' ./... \
+          nix develop .#core -c go list -race -test -tags whiteroom_core -f '{{.ImportPath}} {{join .Deps " "}}' ./... \
             >"$RUNNER_TEMP/deps"
           nix develop .#core -c go list $CORE_PACKAGES >"$RUNNER_TEMP/listed"
           awk '$1 ~ /\.test$/ && / github\.com\/WhiteRoomLab\/whiteroom\/internal\/logdb\/core( |$)/ {
