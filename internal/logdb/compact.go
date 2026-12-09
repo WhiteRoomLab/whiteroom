@@ -72,8 +72,14 @@ func (db *DB) newCompaction(old *state, r Rewrite) *compaction {
 		st: &state{gen: old.gen + 1, seq: old.seq, tables: tableMap{}, nextEvent: 1}}
 }
 
+func newGoCompaction(db *DB, old *state, r Rewrite) *goCompaction {
+	c := &goCompaction{compaction: db.newCompaction(old, r)}
+	c.sink = c.write
+	return c
+}
+
 // commit writes the new generation up to its base-end, the commit point, and abandons its files if it fails.
-func (c *compaction) commit(ctx context.Context) error {
+func (c *goCompaction) commit(ctx context.Context) error {
 	if err := c.writeBase(ctx); err != nil {
 		c.abandon()
 		return err
@@ -109,7 +115,9 @@ func (db *DB) removeOthers(gen genNum) (int, error) {
 	return n, nil
 }
 
-// compaction writes the base of a new generation.
+// compaction is what the writers of the base of a new generation share: the Go writer, goCompaction, and the core's
+// driver, which directs the writes with the core: the old state, what it keeps, the new state as the frames make it, and
+// the bookkeeping of the frames.
 type compaction struct {
 	db   *DB
 	old  *state
@@ -121,19 +129,26 @@ type compaction struct {
 	ops  []op // of the next base record
 	size int
 
-	// files is whether to write again the files of the objects of the previous version: a compaction of a generation
-	// whose first segment is of this version has none, and a repair always looks.
-	files bool
-
-	// sink, if not nil, takes the frames of the base in the place of write: the core's driver sets it.
+	// sink takes the frames of the base: the Go writer's write, or the core's driver's frame.
 	sink func(body []byte, rec *record, end bool) error
 
 	// A repair's. events gives the events that the old state keeps, if they are not in its log; puts, in the order of
 	// their tables and keys, and added, with their numbers and sequence number, go in the base besides what the old
-	// state has. removed counts the segments of the old generation that finish has removed.
-	events  func(ctx context.Context, fn func(p *op) error) error
-	puts    []op
-	added   []op
+	// state has.
+	events func(ctx context.Context, fn func(p *op) error) error
+	puts   []op
+	added  []op
+}
+
+// goCompaction is the compaction that the Go code writes.
+type goCompaction struct {
+	*compaction
+
+	// files is whether to write again the files of the objects of the previous version: a compaction of a generation
+	// whose first segment is of this version has none, and a repair always looks.
+	files bool
+
+	// removed counts the segments of the old generation that finish has removed.
 	removed int
 }
 
@@ -142,7 +157,7 @@ func (c *compaction) last() *segment {
 }
 
 // abandon closes the files of the new generation, which is not complete. They stay, for the next compaction to remove.
-func (c *compaction) abandon() {
+func (c *goCompaction) abandon() {
 	for _, s := range c.segs {
 		_ = s.f.Close()
 	}
@@ -150,7 +165,7 @@ func (c *compaction) abandon() {
 
 // writeBase writes the base records of the new generation, and syncs them: the tables, the objects and the events of
 // the old one, as c.r changes them.
-func (c *compaction) writeBase(ctx context.Context) error {
+func (c *goCompaction) writeBase(ctx context.Context) error {
 	if err := c.upgradeFiles(ctx); err != nil {
 		return err
 	}
@@ -267,7 +282,7 @@ func (c *compaction) addObjects(ctx context.Context) error {
 // file older than V, which Verify and Salvage rely on. It then syncs the directory of every file that it has looked at,
 // once, whether it wrote the file or found it written: a file that an attempt that failed, or was killed, has written
 // again is renamed over its name, and no sync of that attempt may have reached its directory.
-func (c *compaction) upgradeFiles(ctx context.Context) error {
+func (c *goCompaction) upgradeFiles(ctx context.Context) error {
 	if !c.files {
 		return nil
 	}
@@ -313,7 +328,7 @@ func (c *compaction) eachFile(ctx context.Context, fn func(hash [32]byte, size i
 // upgradeObjectFile writes the file of the object hash again, as this program's version, if it is of the version
 // before, and returns its directory, also for a file of this program's version. Any other file fails the compaction
 // with the error of previousObjectFile.
-func (c *compaction) upgradeObjectFile(hash [32]byte, size int64) (string, error) {
+func (c *goCompaction) upgradeObjectFile(hash [32]byte, size int64) (string, error) {
 	db := c.db
 	name := objName(hash)
 	data, old, err := db.previousObjectFile(hash, size)
@@ -402,7 +417,7 @@ func (c *compaction) flush(ctx context.Context) error {
 }
 
 // writeEnd writes the base-end and syncs it: the commit point of the compaction.
-func (c *compaction) writeEnd() error {
+func (c *goCompaction) writeEnd() error {
 	body, rec := c.endRecord()
 	if err := c.write(body, &rec, true); err != nil {
 		return err
@@ -426,18 +441,15 @@ func (c *compaction) endRecord() ([]byte, record) {
 	return c.db.codec.appendBaseEnd(nil, c.st.seq, e), record{typ: recBaseEnd, seq: c.st.seq, end: e}
 }
 
-// put writes a frame of the base: c.write, or the sink that the core's driver sets.
+// put hands a frame of the base to the sink.
 func (c *compaction) put(body []byte, rec *record, end bool) error {
-	if c.sink != nil {
-		return c.sink(body, rec, end)
-	}
-	return c.write(body, rec, end)
+	return c.sink(body, rec, end)
 }
 
 // write appends the frame of body, which holds rec, to the new generation, in a new segment if it does not fit in the
 // last one, and applies rec to c.st as recovery does. If end, rec is the base-end, and an error of its WriteAt stops
 // the store.
-func (c *compaction) write(body []byte, rec *record, end bool) error {
+func (c *goCompaction) write(body []byte, rec *record, end bool) error {
 	if err := checkBase(body); err != nil {
 		return err
 	}
@@ -487,7 +499,7 @@ func (c *compaction) appended(seg *segment, frame []byte, n int64) {
 }
 
 // rollover goes on in a new segment of the new generation, once the last one is synced.
-func (c *compaction) rollover() error {
+func (c *goCompaction) rollover() error {
 	seg := c.last()
 	if err := seg.f.Sync(); err != nil {
 		return c.db.fail(err)
@@ -502,7 +514,7 @@ func (c *compaction) rollover() error {
 }
 
 // durable syncs seg, a new segment, and log/, which has its name.
-func (c *compaction) durable(seg *segment) error {
+func (c *goCompaction) durable(seg *segment) error {
 	if err := seg.f.Sync(); err != nil {
 		return c.db.fail(err)
 	}
@@ -514,7 +526,7 @@ func (c *compaction) durable(seg *segment) error {
 
 // finish goes on in the new generation, which is complete: it publishes its state, writes its checkpoint and head, and
 // removes the old generation, unless the checkpoint failed.
-func (c *compaction) finish() error {
+func (c *goCompaction) finish() error {
 	db, st := c.db, c.st
 	c.switchTo()
 	db.cur.Store(st)

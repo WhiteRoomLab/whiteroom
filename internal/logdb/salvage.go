@@ -357,7 +357,7 @@ func (s *Salvager) Apply(ctx context.Context, r RepairOptions) (RepairResult, er
 		lost[o.Hash] = true
 	}
 	res.Dropped = len(s.plan.Objects)
-	c := db.newCompaction(s.st, Rewrite{Event: r.Rewrite.Event, Object: func(h [32]byte) bool { return !lost[h] }})
+	c := newGoCompaction(db, s.st, Rewrite{Event: r.Rewrite.Event, Object: func(h [32]byte) bool { return !lost[h] }})
 	c.events, c.puts, c.added, c.files = s.keptEvents, puts, added, oldestVersion() < currentVersion()
 	n, err := db.removeOthers(s.st.gen)
 	res.Removed.Segments = n

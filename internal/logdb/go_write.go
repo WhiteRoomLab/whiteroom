@@ -38,7 +38,7 @@ func (g goDriver) compact(ctx context.Context, old *state, r Rewrite, files bool
 	if _, err := db.removeOthers(old.gen); err != nil {
 		return err
 	}
-	c := db.newCompaction(old, r)
+	c := newGoCompaction(db, old, r)
 	c.files = files
 	if err := c.commit(ctx); err != nil {
 		return err
