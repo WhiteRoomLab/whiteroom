@@ -1,4 +1,5 @@
-// Command whiteroom builds a site into static files and serves them.
+// Command whiteroom builds a site into static files and serves it, runs the admin server, and manages the store
+// and its accounts through the DB daemon whiteroom-db (9.4).
 package main
 
 import (

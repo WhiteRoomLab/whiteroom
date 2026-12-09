@@ -1,5 +1,5 @@
 // Command whiteroom-db is the DB daemon of whiteroom: it alone opens a data directory, and serves it to the admin server
-// and the other commands on two Unix domain sockets.
+// and the other commands on two Unix domain sockets (3.6, 9.4).
 package main
 
 import (

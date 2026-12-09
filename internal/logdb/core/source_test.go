@@ -73,7 +73,7 @@ var (
 )
 
 // A unit that justifies a check, assumes one, or leaves SPARK, and a unit that forgets SPARK_Mode, would pass the proof
-// job (gnatprove accepts them): the rules of AGENTS.md are checked here.
+// job (gnatprove accepts them): the rules of internal/logdb/AGENTS.md are checked here.
 func TestSource(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("ada", "src", "*.ad[sb]"))
 	if err != nil || len(files) < 40 {

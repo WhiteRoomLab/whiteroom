@@ -37,7 +37,7 @@ linters:
             - "!**/cmd/whiteroom/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/publish$
-              desc: admin と cmd/whiteroom のほかは publish を使わない（管理のAPIが、保存の操作とビルドを Publisher を通して呼ぶ。9.7）
+              desc: admin と cmd/whiteroom のほかは publish を使わない（管理 API が、保存の操作とビルドを Publisher を通して呼ぶ。9.7）
         to-edit:
           list-mode: lax
           files:
@@ -47,7 +47,7 @@ linters:
             - "!**/cmd/whiteroom/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/edit$
-              desc: publish・admin・cmd/whiteroom のほかは edit を使わない（edit のテストが build を使うので、build が使うと循環する。cmd/whiteroom は、init の取り込みに使う）
+              desc: publish・admin・cmd/whiteroom のほかは edit を使わない（edit のテストが build を使うので、build が使うと循環する。cmd/whiteroom は、init のインポートに使う）
         to-account:
           list-mode: lax
           files:
@@ -77,7 +77,7 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-              desc: simfs は、テストの模擬のファイルシステムで、テストだけが使う
+              desc: simfs は、テスト用の模擬ファイルシステムで、テストだけが使う
         to-core:
           list-mode: lax
           files:
@@ -86,7 +86,7 @@ linters:
             - "!**/internal/logdb/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-              desc: 核は、エンジンの本番のコード（internal/logdb の、タグ whiteroom_core のファイル）が、タグ whiteroom_core のビルドで使う（#112 で、エンジンを核に差し替えた）。import してよいのは、そのファイルと、internal/logdb のテストだけで、ほかは、エンジンを通す（3.6）
+              desc: コアは、エンジンの本番のコード（internal/logdb の、タグ whiteroom_core のファイル）が、タグ whiteroom_core のビルドで使う（#112 で、エンジンをコアに差し替えた）。import してよいのは、そのファイルと、internal/logdb のテストだけで、ほかは、エンジンを通す（3.6）
         to-dmlog:
           list-mode: lax
           files:
@@ -109,7 +109,7 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/store/storetest$
-              desc: storetest は、データのディレクトリから保存先を開く、テストの土台で、テストだけが使う
+              desc: storetest は、データディレクトリから保存先を開く、テストの土台で、テストだけが使う
         to-benchtest:
           list-mode: lax
           files:
@@ -126,9 +126,9 @@ linters:
             - "!**/cmd/whiteroom-db/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb$
-              desc: エンジンを開くのは、DB のデーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-              desc: エンジンを開くのは、DB のデーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
         stdlib-only:
           list-mode: strict
           # Every package with a rule of its own is excluded here; other files may import only the standard library.
@@ -647,16 +647,16 @@ linters:
           msg: テストだけが使う（本番のコードは account.New）
         - pattern: ^store\.DropIndexRow$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
-          msg: テストだけが使う（わざと索引の行を消す）
+          msg: テストだけが使う（わざとインデックスの行を消す）
         - pattern: ^logdb\.formatOverride$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが変える（形の版の移行のテストの版。本番の版は formatVersion）
+          msg: テストだけが変える（フォーマットバージョンの移行のテストの版。本番の版は formatVersion）
         - pattern: ^logdb\.Options\.impl$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが変える（エンジンの比べのテストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
+          msg: テストだけが変える（エンジンの比較テストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
         - pattern: ^logdb\.SetFormatVersion$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが使う（ほかのパッケージのテストが、テストだけの形の版にする）
+          msg: テストだけが使う（ほかのパッケージのテストが、テストだけのフォーマットバージョンにする）
         - pattern: ^dbserver\.EngineOf$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
           msg: テストだけが使う（エンジンを直接触る）
