@@ -1055,7 +1055,7 @@ func (sc *logScan) findNext(b []byte, off segOff, salt uint64) segOff {
 //
 // It does no I/O, and needs none of the state of the store: the records are applied by sc.apply, the caller's, and a
 // record that it refuses is the first damage; the records after it, which are already classified, are only counted. It
-// is the part of reading the log that the core takes over (3.6 「核の範囲」, 3.1).
+// is the part of reading the log that the core takes over (3.6 「コアの範囲」, 3.1).
 func (sc *logScan) scanBytes(index segNum, p string, b []byte, h segHeader, last bool) {
 	sc.endPath, sc.endOff = p, segOff(len(b))
 	off := segOff(segHeaderSize)
