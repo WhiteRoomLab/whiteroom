@@ -11,7 +11,7 @@
 Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンドは、`nix develop .#core` の中で、リポジトリの直下で実行する。CI の `core` ジョブは、ビルドと、`go vet -tags whiteroom_core ./...` と、バインディングのテスト（`-race ./internal/logdb/core`）を動かし、コアを通る、エンジンのテストは、`core-tests` ジョブ（下記）が、証明は、`prove` ジョブが動かす。`core` と `core-tests` は、aarch64（`ubuntu-24.04-arm`）でも、同じ手順で動く（`core-arm64`・`core-tests-arm64`）。証明は、x86_64 だけ。
 
 - `sh internal/logdb/core/build.sh`：gprbuild で `ada/lib/libwrcore.a` を作り、`ld -r --whole-archive` で、1つのオブジェクト `internal/logdb/core/wrcore_linux_<GOARCH>.syso` にする（何も変えていなければ約3秒。きれいな状態からは約10秒。どのディレクトリからでもよい。スイッチを変えると、作り直す〔`gprbuild -s`〕。`GOARCH` が、ホストのもの〔`GOHOSTARCH`〕と違えば、断る。クロスビルドはしないので、ほかのアーキテクチャーの `.syso` は、そのアーキテクチャーのマシンで作る。構想書の 9.4 の「リリースと配布」・6.12 の 302）。Ada を直したら、テストの前に毎回動かす（古い .syso は、`TestFresh` が断り、`build.sh` を名指す）。C のファイル `ada/c/crc_hw.c`（SSE4.2 の CRC。証明の外）も、gprbuild が `.a` に入れる。
-- `systemd-run --user --scope -p MemoryMax=12G gnatprove -j0 -P internal/logdb/core/ada/core.gpr`：証明。前の結果を `ada/obj/` に残し、変わったユニットと、それを使うユニットだけを証明し直す（1つのユニットを直している間は、`-u <ファイル>` で、そのユニットだけ）。すべてを、はじめから証明する（`-f`）のは、CI の `prove` ジョブだけで、手元では動かさない（`prove` ジョブは、ubuntu-latest で、`-j0` で、はじめから、ジョブ全体で約21分。2026-12-08。開発のマシンでは、`-j1` が36分を超えても終わらなかった）。手元の増分は、何も変えずに、証明の直後は約10秒、1つのユニットの本体を変えると約34〜43秒で、仕様を変えると、それを使うユニットも証明し直す（`Core.Crc` の仕様を変えると、それを使うほとんどのユニットを証明し直し、約845秒かかった。1つのユニットだけを `-u` で証明すると、`Core.Write_Order` は約33秒、新しいユニット `Core.Compact_Order` は約1分48秒）。設定は、project ファイルの `Proof_Switches`（`--level=2 --prover=cvc5,z3`。時間でなく、step の上限を使うので、マシンの負荷と `-j` で結果が変わらない。未証明の検査と警告は、エラー）。手元でも、設定は弱めない（CI と結果が分かれる）。未証明の検査を残さず、`pragma Annotate` や `pragma Assume` で正当化もしない（`gnat.adc` の `pragma SPARK_Mode (On)` で、SPARK の外と書いたユニットのほかは、すべて証明の対象になり、`TestSource` が、`pragma Annotate`・`pragma Assume` が無いことと、SPARK の外のファイルの一覧を確かめる）。証明が重くなったときの注意は、構想書の 3.6 の「証明」の「証明を書くときに分かったこと」。
+- `systemd-run --user --scope -p MemoryMax=12G gnatprove -j0 -P internal/logdb/core/ada/core.gpr`：証明。前の結果を `ada/obj/` に残し、変わったユニットと、それを使うユニットだけを証明し直す（1つのユニットを直している間は、`-u <ファイル>` で、そのユニットだけ）。すべてを、はじめから証明するのは、CI の `prove` ジョブ（前の結果を持たないので、`-f` なしで、はじめから証明する）だけで、手元では、`-f` で動かさない（`prove` ジョブは、ubuntu-latest で、`-j0` で、ジョブ全体で約21分。2026-12-08。開発のマシンでは、`-j1` が36分を超えても終わらなかった）。手元の増分は、何も変えずに、証明の直後は約10秒、1つのユニットの本体を変えると約34〜43秒で、仕様を変えると、それを使うユニットも証明し直す（`Core.Crc` の仕様を変えると、それを使うほとんどのユニットを証明し直し、約845秒かかった。1つのユニットだけを `-u` で証明すると、`Core.Write_Order` は約33秒、新しいユニット `Core.Compact_Order` は約1分48秒）。設定は、project ファイルの `Proof_Switches`（`--level=2 --prover=cvc5,z3`。時間でなく、step の上限を使うので、マシンの負荷と `-j` で結果が変わらない。未証明の検査と警告は、エラー）。手元でも、設定は弱めない（CI と結果が分かれる）。未証明の検査を残さず、`pragma Annotate` や `pragma Assume` で正当化もしない（`gnat.adc` の `pragma SPARK_Mode (On)` で、SPARK の外と書いたユニットのほかは、すべて証明の対象になり、`TestSource` が、`pragma Annotate`・`pragma Assume` が無いことと、SPARK の外のファイルの一覧を確かめる）。証明が重くなったときの注意は、構想書の 3.6 の「証明」の「証明を書くときに分かったこと」。
 - `go test -race -tags whiteroom_core ./internal/logdb/core`（約30秒。2026-12-06）・`go test -race -tags whiteroom_core -run Core ./internal/logdb`（コアと Go 版エンジンを比べるテスト。名前に `Core` を含める。コア版エンジンのテストマトリクスと、Go 版エンジンとの比較と、相互読み込みの互換性テストも入る。約120秒。2026-12-06）・`go vet -tags whiteroom_core ./...`：コアを使うテストは、タグ `whiteroom_core` が要る。タグなしの `go build ./...`・`go test ./...` は、コアに触れず（`go test ./internal/logdb/core` は `[no test files]`。エンジンは、Go 版エンジン）、`golangci-lint run` は、タグ有りのファイルも見る（`run.build-tags`）。
 - エンジンを使うパッケージを、コアで動かす（CI の `core-tests` ジョブ。`build.sh` の後。`systemd-run --user --scope -p MemoryMax=12G` の中で、`TMPDIR` を短いパス〔ソケットのパスは107バイトまで〕にする）：`go test -race -count=1 -timeout 20m -tags whiteroom_core <パッケージ>`（パッケージの一覧は、`.github/workflows/ci.yml` の `core-tests` ジョブの `CORE_PACKAGES`。コアをリンクするテストの実行ファイルが、一覧から漏れると、同じジョブの `packages` の段が落ちる）。実経過時間は約7分（`TMPDIR` は tmpfs。2026-12-06）。タグ付きのビルドの既定のエンジンはコアなので、保存先を使うテストは、すべてコアを通る。CI の同じジョブは、コアを組み込んでビルドしたデーモンの `help` に、`engine: core` の行があることも確かめる。CI での時間は、x86_64 が12〜17分、aarch64（`core-tests-arm64`）が10〜11分（2026-12-06。ランナーの揺れがある。構想書の 3.6 の「計測結果」）。
 - デーモンを、コアを組み込んでビルドして動かす（`nix develop .#core` の中。リポジトリの直下）：`sh internal/logdb/core/build.sh` の後、`go build -tags whiteroom_core -o <bin>/whiteroom-db ./cmd/whiteroom-db`。`<bin>/whiteroom-db help` の初めの行は `engine: core`（タグなしのビルドは `engine: go`）で、`serve` の起動メッセージは `(writer: user N; engine: core)` で終わる。デーモンの公式ビルドは、これ。
@@ -33,7 +33,7 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 - デーモンのために、エンジンに足したのは、読むだけの `Tx.ScanAfter`（途中のキーから続けて読む。3.5・3.6）と、デーモンの修復が使う `Salvage` と `Apply`（壊れた保存先を、何も変えずに読み、読めるものを、新しい世代に書く。3.5 の「メンテナンスモード」）。
 - エンジンの読み手は無く（`OpenReader` は外した。6.12 の 281・303）、デーモンの `Backup` は、書くプロセスのメソッド `(*DB).Backup`（最後のコミットから写す。3.5 の「ほかのプロセス」・3.6 の「メンテナンスコマンド」）。
 - コアのために、エンジンに足したのは、エンジンの実装インターフェース（`impl`。`impl.go`。Go の `goImpl` と、タグ `whiteroom_core` の `coreImpl`〔`impl_core.go`〕。既定は、ビルドで決まる：`impl_core.go`・`impl_go.go` の `defaultImpl`。`logdb.Engine()` が、動く実装の名前〔`core`・`go`〕を返す）と、それを DB ごとに決める、パッケージの中だけの口（`Options` の公開しない欄 `impl`。`(*Options).pickImpl()` だけが読む。`DB` の欄 `using` と `drv`、書き込みパスの `writeDriver`。`driver.go`。口を決めるのは、テストだけ）と、止まった後のチェックポイントのやめ方（`db.stopErr`。3.5 の「失敗の扱い」）。
-- エンジンの実装インターフェース（`Options` の公開しない欄 `impl`）も、テストだけが決める（forbidigo の規則 `^logdb\.Options\.impl$`。複合リテラルの欄の名前に書くと、forbidigo は見ないので、`TestDriverNamedOnce` が、本番のソースで、`Options` の欄 `impl` を名指すのが、読む `(*Options).pickImpl()` だけであること、`DB` の欄 `using` を名指すのが、`db.go` の `open` だけであること、`DB` の欄 `drv` を名指すのが、設定する所と使う所の、決めた関数だけであること、`Options` と `DB` の複合リテラルが、欄の名前を省かないことを確かめる）。
+- エンジンの実装インターフェース（`Options` の公開しない欄 `impl`）は、テストだけが決める（forbidigo の規則 `^logdb\.Options\.impl$`。複合リテラルの欄の名前に書くと、forbidigo は見ないので、`TestDriverNamedOnce` が、本番のソースで、`Options` の欄 `impl` を名指すのが、読む `(*Options).pickImpl()` だけであること、`DB` の欄 `using` を名指すのが、`db.go` の `open` だけであること、`DB` の欄 `drv` を名指すのが、設定する所と使う所の、決めた関数だけであること、`Options` と `DB` の複合リテラルが、欄の名前を省かないことを確かめる）。
 - `TestOverlapOnlyThroughImpl` は、Go の、コアと重なる関数を、本番のソースが、実装インターフェースを通さずに呼ばないことを確かめる。
 
 ## コア
@@ -46,7 +46,9 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 - `internal/logdb/core` に、C とアセンブリのファイルは置かない（cgo が、バインディングにコンパイルしてしまう。C が要るなら `ada/` の下）。
 - C は、`ada/c/crc_hw.c`（ハードウェアの CRC。証明の外。x86-64 は、SSE4.2 の `crc32` 命令で、PCLMULQDQ もあれば、512バイトずつの3本の流れを、PCLMULQDQ で結ぶ。aarch64 は、`crc32c` 命令の1本の流れ〔3本の流れは、CI の測りで、1本の1.3倍に届かず、採らなかった〕。状態も、起動のコードも持たず、CPU は、呼ぶたびに〔x86-64 は `cpuid`、aarch64 は `getauxval(AT_HWCAP)`〕確かめ、ビットを名前〔`bit_SSE4_2`・`bit_PCLMUL`・`HWCAP_CRC32`〕で問う。`Core.Crc.Update` が、4KiB〔`Hw_Min`〕以上で呼ぶ。テストが呼ぶ入り口 `wr_crc32c_hw_with` は、CPU の機能の語〔`cpuid` の ECX か、`AT_HWCAP`〕を引数に受け、道〔0 なし・1 1本の流れ・2 3本の流れ〕を返す）だけで、`TestCSources` が確かめる。
 
-- コアの規則：メモリを確保しない。
+コアの規則：
+
+- メモリを確保しない。
 - 呼び出しが返った後に、Go のメモリへのポインターを持たない。
 - 入り口（`core-c_api.adb`・`core-c_api-decide.adb`・`core-c_salvage.adb`・`core-c_write.adb`・`core-c_compact.adb`。SPARK の外）で、引数を、コードで確かめ直す（証明は、呼ぶ側が事前条件を守ることを前提にするので、契約には頼らない）。
 - `adainit` を呼ばず（GNAT のシグナルハンドラーが、Go のものを置き換える）、libgnat をリンクしない（失敗した検査は、`core-checks` の `__gnat_rcheck_*` が、検査と場所を標準エラーに書いて、`abort` する）。
@@ -61,7 +63,9 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 - 指示を `vfs` で実行する Go の部分（実行側。`coreDriver`）は、`internal/logdb` の、タグ付きの本番のコード `core_write.go`（コンパクションは `core_compact.go`）にある。
 - 指示・役割・書く中身・フックの種類・結果は、末尾に足すだけ（`core.h` の `WR_I_*`・`WR_R_*`・`WR_W_*`・`WR_P_*`・`WR_O_*` と、バインディングの定数は、同じ値（位置が値）で、`TestWriteCodes` が、`write.go` の `writeCodes` と照らし、`core.h` の定義の数も数えるので、新しい符号は、`writeCodes` にも足す。`wr_abi` の 26〜29 が数えるのは、指示の種類・役割・書く中身・フックの種類だけで、結果〔`WR_O_*`〕は数えない。コンパクションの構造体は、`wr_abi` の 31〜33〔`wr_compact`・`wr_compact_in`・`wr_offer`〕で数える。コンパクションが項目を求める符号〔`WR_WANT_*`〕と、Go が渡す項目の種類〔`WR_OFFER_*`〕も、末尾に足すだけで、`compact.go` の `compactCodes` に足し、`TestCompactCodes` が照らす。新しい段階は、書き手は `Phase_Kind` の、チェックポイントは `Ckpt_Phase` の、コンパクションは `Compact_Phase` の、末尾に足す）。
 
-- コンテキストの規則：コンテキスト（書き手は 64 語、チェックポイントは 8 語、コンパクションは 24 語）は、Go が持ち、コアが、呼ぶたびに確かめ直す（検証用ワード。偽のコンテキストは断る）。
+コンテキストの規則：
+
+- コンテキスト（書き手は 64 語、チェックポイントは 8 語、コンパクションは 24 語）は、Go が持ち、コアが、呼ぶたびに確かめ直す（検証用ワード。偽のコンテキストは断る）。
 - Go は、コアが最後に返したコンテキストを、そのまま渡し（古いコンテキストは、コアに見分けられない）、コミットの途中の呼び出しには、始めの呼び出しと同じ入力とディレクトリの表を渡し、コミットの外は、NULL と 0 を渡す。
 - 開くときの入力は、レコードの有無を、終わりがヘッダー（64バイト）の先にあることと同じにし、開くときの切る所は、あれば、終わりと同じにして渡す（合わなければ、コアが断り、バインディングは panic にする）。
 - 書き手が、コンパクションが作ったセグメントを受け取る `Adopt_Compacted` には、Go が、コアが最後に返したコンパクションのコンテキストと、セグメントの値（世代・番号・最初の番号・終わり・版・レコードの有無）を渡し、コアが、コンテキストが、終わっていて、書き手を替えた後で、ヘッダーとファイル名が残ること・書き手が、まだ進んでいないこと・値の合いを確かめる（合わなければ、コアが断り、バインディングは panic にする）。
@@ -72,4 +76,4 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 ## 規約
 
 - Ada のコメントも英語で、最小限にする。スタイルの検査（`-gnatyy`・120桁）と、警告のエラー（`-gnatwa -gnatwe`）を通し、未証明の検査を残さない。
-- コアのバインディングのうち、`import "C"` のファイル（`core.go`・`records.go`・`checkpoints.go`・`decide.go`・`salvage.go`・`write.go`・`compact.go`）は、見るが、gosec と unused の報告は、golangci-lint が落とす（整数の型の変換と、使われない関数は、規則が確かめないので、コアの契約が範囲を決める値だけを変換し、レビューで見る）。
+- golangci-lint は、コアのバインディングのうち、`import "C"` のファイル（`core.go`・`records.go`・`checkpoints.go`・`decide.go`・`salvage.go`・`write.go`・`compact.go`）も見るが、gosec と unused の報告は落とす（整数の型の変換と、使われない関数は、規則が確かめないので、コアの契約が範囲を決める値だけを変換し、レビューで見る）。

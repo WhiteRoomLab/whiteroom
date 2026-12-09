@@ -1,5 +1,5 @@
 // Package theme reads themes, the directories in which developers write how a site looks: the settings
-// (theme.yaml), the page templates, the block templates, the components, the translations and the assets.
+// (theme.yaml), the page templates, the block templates, the components, the translations and the assets (5.4).
 package theme
 
 import (

@@ -1,5 +1,5 @@
 // Package render renders rich text and blocks into HTML, with the block templates of a theme or the default templates
-// of the core.
+// of the core (6.5, 6.8).
 package render
 
 import (

@@ -77,7 +77,7 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-              desc: simfs は、テストの模擬のファイルシステムで、テストだけが使う
+              desc: simfs は、テスト用の模擬ファイルシステムで、テストだけが使う
         to-core:
           list-mode: lax
           files:
@@ -653,7 +653,7 @@ linters:
           msg: テストだけが変える（フォーマットバージョンの移行のテストの版。本番の版は formatVersion）
         - pattern: ^logdb\.Options\.impl$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが変える（エンジンの比べのテストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
+          msg: テストだけが変える（エンジンの比較テストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
         - pattern: ^logdb\.SetFormatVersion$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが使う（ほかのパッケージのテストが、テストだけのフォーマットバージョンにする）

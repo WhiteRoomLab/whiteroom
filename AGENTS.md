@@ -30,6 +30,8 @@ WordPress の代替となる CMS を Go で作る。設計は `docs/` の構想�
 
 `flake.nix` や `flake.lock` を変えたら、`nix fmt` と `nix flake check --all-systems` も実行する。
 
+CI は、ほかに、コアのジョブ（`core`・`core-tests`・`prove` と、aarch64 の `core-arm64`・`core-tests-arm64`）も動かす。`core-tests` は、エンジンを使うパッケージ（`cmd/whiteroom`・`internal/admin`・`internal/edit`・`internal/store` など。一覧は、`.github/workflows/ci.yml` の `CORE_PACKAGES`）を、コアで動かす（手元で同じことをするときは、`internal/logdb/AGENTS.md` の「コマンド」）。
+
 ストレージ層（構想書の 3.5・3.6）の長いテストとベンチマークは、CI では動かさない。
 
 - `WHITEROOM_LONG_TESTS=1`：`internal/logdb`・`internal/store`・`internal/dbclient` の、クラッシュ・強制終了・障害注入のテストマトリクスと、差分テスト（`TestDifferential`）を長くする。`internal/store` のテストは、プロセスの中のデーモンを通すので、遅い。開発のマシン（16の CPU）で、`-race` なしで、3つを一緒に動かして約8.2分かかる（2026-12-01）。`go test` の既定の上限（10分）に近いので、`-timeout 120m` を付けて動かす。
@@ -68,7 +70,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 
 ## パッケージの置き場所
 
-- パッケージは `internal/` の下に置く。`whiteroom` は、エンジン（`internal/logdb`）なしでビルドできる（`go list -deps ./cmd/whiteroom` に、`internal/logdb` も `internal/dbserver` も出ない。`internal/logdb/vfs` は出てよい）。役割は、それぞれのパッケージの doc コメントにある。
+- パッケージは `internal/` の下に置く。`whiteroom` は、エンジン（`internal/logdb`）なしでビルドできる（`go list -deps ./cmd/whiteroom` に、`internal/logdb` も `internal/dbserver` も出ない。`internal/logdb/vfs` は出てよい）。役割は、それぞれのパッケージの doc コメントにある。コマンドは、`cmd/whiteroom`（`whiteroom`）と、DB デーモンの `cmd/whiteroom-db`（`whiteroom-db`）の2つで、サブコマンドは、構想書の 9.4 の「名前とサブコマンド」。
 - テーマ（5.4）の設定ファイルと翻訳ファイルの型・読み込み・検証は、コンテンツの検証が使うので、`internal/content` に置く（テーマのディレクトリを読み、テンプレートを実行するのは `internal/theme`）。
 - エンジンを開くのは、DB デーモン（`cmd/whiteroom-db` と `internal/dbserver`）だけで、ほかのパッケージの本番のコードは、`internal/logdb` も `internal/dbserver` も import しない（depguard の規則 `to-engine`）。
 - 保存先に繋ぐテストは、プロセスの中のデーモンを通す（`internal/store`・`internal/dbclient` のテストは `dbtest` を、`cmd/whiteroom` のテストは `dbtest` と `storetest` を、ほかのパッケージのテストは `storetest` を使う）。`cmd/whiteroom` の `TestProcesses` だけは、2つの実行ファイルを、実プロセスで動かす（実行ファイルは、テストの実行ファイルと同じタグでビルドする：タグ `whiteroom_core` のテストは、コアを入れたデーモンを動かし、起動メッセージの `engine: core` を確かめる。タグなしは `engine: go`）。本番のコードは、データディレクトリを開かない（開くのはデーモンだけ）。
