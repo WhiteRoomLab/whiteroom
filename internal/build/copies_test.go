@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// contentTestdata holds the examples of 6.11 of the concept that internal/content checks.
+// contentTestdata holds the examples that internal/content checks, among them those of the sample site.
 const contentTestdata = "../content/testdata"
 
 // sampleCopies are the documents of the sample site that are copies of the examples in contentTestdata, by the names
@@ -38,8 +38,8 @@ var sampleCopies = map[string]string{
 	"works-revision.json":         "revisions/rev_01JC0000000000000000000002.json",
 }
 
-// sampleMediaCopies are the media documents of the sample site that gen/main.go writes from the examples in
-// contentTestdata: the same but for the members that the originals decide.
+// sampleMediaCopies are the media documents of the sample site that gen/main.go writes as copies of the examples in
+// contentTestdata: the same but for the hash, the size and the dimensions, which are those of its originals.
 var sampleMediaCopies = map[string]string{
 	"office-image.json":      "media/med_01JB8Z3K5QH2V6T9C4R7Y1E8B5.json",
 	"company-guide-pdf.json": "media/med_01JB8Z3K5TM8A1C5F9V3J6K2N7.json",
@@ -59,8 +59,8 @@ func TestSampleCopies(t *testing.T) {
 		want := mediaWithoutOriginal(t, filepath.Join(contentTestdata, name))
 		got := mediaWithoutOriginal(t, filepath.Join(sampleSite, site))
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s/%s differs from %s/%s besides the hash, the size and the dimensions: change media() in "+
-				"gen/main.go, and run go generate ./internal/build", sampleSite, site, contentTestdata, name)
+			t.Errorf("%s/%s differs from %s/%s besides the hash, the size and the dimensions: change gen/main.go, "+
+				"and run go generate ./internal/build", sampleSite, site, contentTestdata, name)
 		}
 	}
 }
