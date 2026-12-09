@@ -22,11 +22,6 @@ type impl struct {
 // for linux with cgo, "go" otherwise.
 func Engine() string { return defaultImpl().name }
 
-var goImpl = &impl{
-	codec: goCodec{}, name: "go", newDriver: func(db *DB) writeDriver { return goDriver{db} }, decide: decide,
-	readCheckpoint: readCheckpoint, scanGeneration: scanGeneration,
-}
-
 // codec encodes and decodes the shapes of the files (3.6): the headers, the frames, the bodies of the records and of the
 // checkpoints, and the slots of head. goCodec is the Go engine's; coreCodec reads and writes the same bytes, with the
 // same errors, through the core. Paths are for the errors.

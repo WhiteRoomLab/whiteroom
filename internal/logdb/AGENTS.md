@@ -32,9 +32,9 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 
 - デーモンのために、エンジンに足したのは、読むだけの `Tx.ScanAfter`（途中のキーから続けて読む。3.5・3.6）と、デーモンの修復が使う `Salvage` と `Apply`（壊れた保存先を、何も変えずに読み、読めるものを、新しい世代に書く。3.5 の「メンテナンスモード」）。
 - エンジンの読み手は無く（`OpenReader` は外した。6.12 の 281・303）、デーモンの `Backup` は、書くプロセスのメソッド `(*DB).Backup`（最後のコミットから写す。3.5 の「ほかのプロセス」・3.6 の「メンテナンスコマンド」）。
-- コアのために、エンジンに足したのは、エンジンの実装インターフェース（`impl`。`impl.go`。Go の `goImpl` と、タグ `whiteroom_core` の `coreImpl`〔`impl_core.go`〕。既定は、ビルドで決まる：`impl_core.go`・`impl_go.go` の `defaultImpl`。`logdb.Engine()` が、動く実装の名前〔`core`・`go`〕を返す）と、それを DB ごとに決める、パッケージの中だけの口（`Options` の公開しない欄 `impl`。`(*Options).pickImpl()` だけが読む。`DB` の欄 `using` と `drv`、書き込みパスの `writeDriver`。`driver.go`。口を決めるのは、テストだけ）と、止まった後のチェックポイントのやめ方（`db.stopErr`。3.5 の「失敗の扱い」）。
+- コアのために、エンジンに足したのは、エンジンの実装インターフェース（`impl`。`impl.go`。Go の `goImpl`〔`go_impl.go`〕と、タグ `whiteroom_core` の `coreImpl`〔`impl_core.go`〕。既定は、ビルドで決まる：`impl_core.go`・`impl_go.go` の `defaultImpl`。`logdb.Engine()` が、動く実装の名前〔`core`・`go`〕を返す）と、それを DB ごとに決める、パッケージの中だけの口（`Options` の公開しない欄 `impl`。`(*Options).pickImpl()` だけが読む。`DB` の欄 `using` と `drv`、書き込みパスの `writeDriver`。`driver.go`。口を決めるのは、テストだけ）と、止まった後のチェックポイントのやめ方（`db.stopErr`。3.5 の「失敗の扱い」）。
 - エンジンの実装インターフェース（`Options` の公開しない欄 `impl`）は、テストだけが決める（forbidigo の規則 `^logdb\.Options\.impl$`。複合リテラルの欄の名前に書くと、forbidigo は見ないので、`TestDriverNamedOnce` が、本番のソースで、`Options` の欄 `impl` を名指すのが、読む `(*Options).pickImpl()` だけであること、`DB` の欄 `using` を名指すのが、`db.go` の `open` だけであること、`DB` の欄 `drv` を名指すのが、設定する所と使う所の、決めた関数だけであること、`Options` と `DB` の複合リテラルが、欄の名前を省かないことを確かめる）。
-- `TestOverlapOnlyThroughImpl` は、Go の、コアと重なる関数を、本番のソースが、実装インターフェースを通さずに呼ばないことを確かめる。
+- `TestOverlapOnlyThroughImpl` は、`go_*.go`（Go の、コアと重なる部分）が宣言する最上位の名前を、本番のソースが、`go_*.go` と短い例外の表のほかで、実装インターフェースを通さずに使わないことを確かめる。
 
 ## コア
 
@@ -42,7 +42,7 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 - `internal/logdb` の、タグ付きのファイル（`core_write.go`・`core_compact.go`・`core_decide.go`・`core_salvage.go`・`core_codec.go`・`impl_core.go`）が、本番のコードとして使い（depguard の規則 `to-core` は、`internal/logdb` のファイルだけに import を許す。テストも）、デーモンの公式ビルド（タグ `whiteroom_core`）は、コア版エンジン（#112）。
 - タグなしのビルドは、コアに触れず、Go 版エンジン。
 - `go list -deps ./cmd/whiteroom` に、コアは出ず、`cmd/whiteroom-db` の依存にも、タグなしでは出ない（タグ付きでは、エンジンを通して出る）。
-- Go の、コアと重なる部分（エンコードとデコード・`decide`・チェックポイントの読み・修復の走査・Go の書き込みパス）は、消さずに残し、本番のコードは、エンジンの実装インターフェースだけから呼ぶ（`TestOverlapOnlyThroughImpl` が、ファイルと関数の許す一覧と照らす。新しい使用と、使われない項目は、落ちる）。
+- Go の、コアと重なる部分（エンコードとデコード・`decide`・チェックポイントの読み・修復の走査・Go の書き込みパス）は、消さずに残し、本番のコードは、エンジンの実装インターフェースだけから呼ぶ（Go の側は `go_*.go` に置く。`TestOverlapOnlyThroughImpl` が、`go_*.go` が宣言する最上位の名前を、`go_*.go` と短い例外の表のほかで使わないことを確かめる。表に無い使用と、使われない項目は、落ちる）。
 - `internal/logdb/core` に、C とアセンブリのファイルは置かない（cgo が、バインディングにコンパイルしてしまう。C が要るなら `ada/` の下）。
 - C は、`ada/c/crc_hw.c`（ハードウェアの CRC。証明の外。x86-64 は、SSE4.2 の `crc32` 命令で、PCLMULQDQ もあれば、512バイトずつの3本の流れを、PCLMULQDQ で結ぶ。aarch64 は、`crc32c` 命令の1本の流れ〔3本の流れは、CI の測りで、1本の1.3倍に届かず、採らなかった〕。状態も、起動のコードも持たず、CPU は、呼ぶたびに〔x86-64 は `cpuid`、aarch64 は `getauxval(AT_HWCAP)`〕確かめ、ビットを名前〔`bit_SSE4_2`・`bit_PCLMUL`・`HWCAP_CRC32`〕で問う。`Core.Crc.Update` が、4KiB〔`Hw_Min`〕以上で呼ぶ。テストが呼ぶ入り口 `wr_crc32c_hw_with` は、CPU の機能の語〔`cpuid` の ECX か、`AT_HWCAP`〕を引数に受け、道〔0 なし・1 1本の流れ・2 3本の流れ〕を返す）だけで、`TestCSources` が確かめる。
 

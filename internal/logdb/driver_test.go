@@ -268,40 +268,67 @@ func TestDriverNamedOnce(t *testing.T) {
 	}
 }
 
-// overlapNames are the functions and types of the Go engine that overlap the core, which the impl routes.
-var overlapNames = []string{
-	"decide", "readCheckpoint", "scanGeneration", "checkpointFit", "parseSegHeader", "appendSegHeader", "parseFrame",
-	"appendFrame", "parseBody", "appendCommit", "appendBase", "appendBaseEnd", "parseHead", "appendHeadSlot",
-	"parseObjHeader", "appendObjHeader", "parseCheckpoint", "appendCkpHeader", "writeCheckpointBody",
-	"goDriver", "goCodec", "goImpl",
+// overlapExceptions lists, by file and function, the places outside go_*.go that may name a name that go_*.go declares.
+var overlapExceptions = map[string][]string{
+	// The default impl of a build without the core is the Go impl.
+	"impl_go.go:defaultImpl": {"goImpl"},
+	// The fallback for a DB that Open did not build; the impl of its options replaces it.
+	"driver.go:DB.writer": {"goDriver"},
 }
 
-// overlapAllowed lists, by file and function, the places of the production files of both builds that may name the Go
-// functions and types of overlapNames. The methods of goCodec only forward to them.
-func overlapAllowed() map[string][]string {
-	return map[string][]string{
-		// The Go impl, and the places that pick or build on it.
-		"impl.go:goImpl":         {"decide", "goCodec", "goDriver", "readCheckpoint", "scanGeneration"},
-		"go_codec.go:goCodec.*":  overlapNames[:19],
-		"impl_go.go:defaultImpl": {"goImpl"},
-		"driver.go:DB.writer":    {"goDriver"},
-		// The Go implementations among themselves.
-		"go_decide.go:readCheckpoint":          {"parseCheckpoint"},
-		"go_decide.go:decide":                  {"readCheckpoint"},
-		"go_decide.go:checkFirstSegment":       {"parseSegHeader"},
-		"go_decide.go:recovery.fromCheckpoint": {"goCodec"},
-		"go_decide.go:scan.segment":            {"parseBody", "parseFrame", "parseSegHeader"},
-		"go_decide.go:findRecord":              {"parseFrame"},
-		"go_salvage.go:scanGeneration":         {"checkpointFit"},
-		"go_salvage.go:decodeHeader":           {"parseSegHeader"},
-		"go_salvage.go:readFrame":              {"goCodec"},
+// goDeclared returns the top-level names that the files go_*.go of the package, which are not tests, declare: functions
+// without a receiver, types, variables and constants. Methods of types declared elsewhere are not tracked.
+func goDeclared(t *testing.T) map[string]bool {
+	t.Helper()
+	files, err := filepath.Glob("go_*.go")
+	if err != nil {
+		t.Fatal(err)
 	}
+	fset := token.NewFileSet()
+	declared := map[string]bool{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					declared[d.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.ValueSpec:
+						for _, id := range s.Names {
+							declared[id.Name] = true
+						}
+					case *ast.TypeSpec:
+						declared[s.Name.Name] = true
+					}
+				}
+			}
+		}
+	}
+	delete(declared, "_")
+	return declared
 }
 
-// TestOverlapOnlyThroughImpl parses the files of the package that are not tests, of both builds: the Go functions that
-// overlap the core are named only where the Go impl is made and in the Go implementations among themselves. Everything
-// else goes through the impl, so that a build with the core cannot run the Go code by mistake.
+// TestOverlapOnlyThroughImpl parses the files of the package that are not tests, of both builds: the top-level names
+// that go_*.go declare (3.6) are named only in go_*.go and in overlapExceptions. Everything else goes through the impl,
+// so that a build with the core cannot run the Go code by mistake. Methods that go_*.go declares on types of other files
+// are not tracked.
 func TestOverlapOnlyThroughImpl(t *testing.T) {
+	declared := goDeclared(t)
+	for _, must := range []string{"decide", "goCodec", "goImpl", "goDriver"} {
+		if !declared[must] {
+			t.Fatalf("go_*.go does not declare %s: %d names found", must, len(declared))
+		}
+	}
 	names, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +336,7 @@ func TestOverlapOnlyThroughImpl(t *testing.T) {
 	fset := token.NewFileSet()
 	found := map[string][]string{} // file:function to the names that it uses
 	for _, name := range names {
-		if strings.HasSuffix(name, "_test.go") {
+		if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "go_") {
 			continue
 		}
 		src, err := os.ReadFile(name)
@@ -356,7 +383,7 @@ func TestOverlapOnlyThroughImpl(t *testing.T) {
 				}
 			}
 			use := func(id *ast.Ident) {
-				if slices.Contains(overlapNames, id.Name) {
+				if declared[id.Name] {
 					found[where] = append(found[where], id.Name)
 				}
 			}
@@ -387,25 +414,17 @@ func TestOverlapOnlyThroughImpl(t *testing.T) {
 			}
 		}
 	}
-	allowed := overlapAllowed()
 	for where, used := range found {
 		slices.Sort(used)
 		used = slices.Compact(used)
 		found[where] = used
-		want, ok := allowed[where]
-		if !ok && strings.HasPrefix(where, "go_codec.go:goCodec.") {
-			want, ok = allowed["go_codec.go:goCodec.*"], true
-		}
 		for _, u := range used {
-			if !ok || !slices.Contains(want, u) {
+			if !slices.Contains(overlapExceptions[where], u) {
 				t.Errorf("%s names %s, which only the Go impl may: go through the impl", where, u)
 			}
 		}
 	}
-	for where, want := range allowed {
-		if strings.HasSuffix(where, ".*") {
-			continue
-		}
+	for where, want := range overlapExceptions {
 		for _, w := range want {
 			if !slices.Contains(found[where], w) {
 				t.Errorf("%s does not name %s: take it off the list", where, w)
