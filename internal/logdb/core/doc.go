@@ -3,4 +3,4 @@
 // (wrcore_linux_<GOARCH>.syso). The engine in internal/logdb runs on it in a build with the tag whiteroom_core (and the Go engine otherwise).
 package core
 
-//go:generate go run gentables.go
+//go:generate go run ./gen

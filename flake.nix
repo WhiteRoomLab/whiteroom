@@ -16,6 +16,18 @@
           "aarch64-darwin"
         ] (system: f nixpkgs.legacyPackages.${system});
       goOf = pkgs: pkgs.go_1_27;
+      # The tools of the Ada/SPARK core (docs 3.6), one GNAT for the dev shell, the release and dmlog.
+      # gnat15Packages: the default GNAT 16 has no gnatprove.
+      coreToolsOf =
+        pkgs:
+        let
+          gnat = pkgs.gnat15Packages;
+        in
+        {
+          inherit (gnat) gprbuild gnatprove;
+          # Last in PATH: cgo and build.sh keep stdenv's gcc (gnat in packages shadows gcc and cc; env.CC is overwritten).
+          gnatBin = "${gnat.gnat}/bin";
+        };
       devPackages =
         pkgs:
         [
@@ -39,29 +51,34 @@
         ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.e2fsprogs ];
     in
     {
-      devShells = forAllSystems (pkgs: {
-        # Not mkShellNoCC: nixpkgs' Go enables cgo, and -race needs it.
-        default = pkgs.mkShell {
-          packages = devPackages pkgs;
-          env.GOTOOLCHAIN = "local";
-        };
+      devShells = forAllSystems (
+        pkgs:
+        let
+          coreTools = coreToolsOf pkgs;
+        in
+        {
+          # Not mkShellNoCC: nixpkgs' Go enables cgo, and -race needs it.
+          default = pkgs.mkShell {
+            packages = devPackages pkgs;
+            env.GOTOOLCHAIN = "local";
+          };
 
-        # The Ada/SPARK core of the engine (docs 3.6). gnat15Packages: the default GNAT 16 has no gnatprove.
-        core = pkgs.mkShell {
-          packages = devPackages pkgs ++ [
-            pkgs.gnat15Packages.gprbuild
-            pkgs.gnat15Packages.gnatprove
-            # The provers; gnatprove bundles none. Not alt-ergo: it is unfree.
-            pkgs.z3
-            pkgs.cvc5
-          ];
-          # GNAT goes last so that cgo keeps stdenv's gcc (gnat in packages shadows gcc and cc; env.CC is overwritten).
-          shellHook = ''
-            export PATH="$PATH:${pkgs.gnat15Packages.gnat}/bin"
-          '';
-          env.GOTOOLCHAIN = "local";
-        };
-      });
+          # The Ada/SPARK core of the engine (docs 3.6).
+          core = pkgs.mkShell {
+            packages = devPackages pkgs ++ [
+              coreTools.gprbuild
+              coreTools.gnatprove
+              # The provers; gnatprove bundles none. Not alt-ergo: it is unfree.
+              pkgs.z3
+              pkgs.cvc5
+            ];
+            shellHook = ''
+              export PATH="$PATH:${coreTools.gnatBin}"
+            '';
+            env.GOTOOLCHAIN = "local";
+          };
+        }
+      );
 
       packages =
         let
@@ -71,6 +88,7 @@
             import ./release/release.nix {
               inherit pkgs;
               go = goOf pkgs;
+              coreTools = coreToolsOf pkgs;
               src = lib.fileset.toSource {
                 root = ./.;
                 fileset = lib.fileset.unions [
@@ -99,6 +117,7 @@
               import ./internal/logdb/dmlog/vm.nix {
                 inherit pkgs;
                 go = goOf pkgs;
+                coreTools = coreToolsOf pkgs;
                 src = lib.fileset.toSource {
                   root = ./.;
                   fileset = lib.fileset.unions [

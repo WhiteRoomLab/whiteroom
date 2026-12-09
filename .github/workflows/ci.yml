@@ -60,8 +60,18 @@ jobs:
         run: nix develop -c env CGO_ENABLED=0 go test ./...
 
   # A separate job, so that the GNAT tools (592 MiB to fetch) stay out of the main job and the proof runs beside it.
+  # It runs on aarch64 too, as core-arm64 (docs 9.4).
   core:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: core
+            runner: ubuntu-latest
+          - name: core-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 
@@ -76,61 +86,50 @@ jobs:
       - name: test the binding
         run: nix develop .#core -c go test -race -count=1 -tags whiteroom_core ./internal/logdb/core
 
-  # Every package that links the engine, with the core as the engine of the daemon.
+  # Every package that links the engine, with the core as the engine of the daemon. It runs on aarch64 too, as
+  # core-tests-arm64 (docs 9.4).
   core-tests:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: core-tests
+            runner: ubuntu-latest
+          - name: core-tests-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      CORE_PACKAGES: >-
+        ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
+        ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
     steps:
       - uses: actions/checkout@v7
 
       - uses: cachix/install-nix-action@v31
+
+      # A test binary that links the core but is left out of CORE_PACKAGES would run only on the Go engine.
+      # -race: the files of the tag race count, as in the test step.
+      - name: packages
+        run: |
+          nix develop .#core -c go list -race -test -tags whiteroom_core -f '{{.ImportPath}} {{join .Deps " "}}' ./... \
+            >"$RUNNER_TEMP/deps"
+          nix develop .#core -c go list $CORE_PACKAGES >"$RUNNER_TEMP/listed"
+          awk '$1 ~ /\.test$/ && / github\.com\/WhiteRoomLab\/whiteroom\/internal\/logdb\/core( |$)/ {
+            sub(/\.test$/, "", $1); print $1 }' "$RUNNER_TEMP/deps" | sort >"$RUNNER_TEMP/linked"
+          test -s "$RUNNER_TEMP/linked"
+          sort "$RUNNER_TEMP/listed" | comm -23 "$RUNNER_TEMP/linked" - >"$RUNNER_TEMP/missing"
+          if [ -s "$RUNNER_TEMP/missing" ]; then
+            echo "the tests of these packages link the core and are not in CORE_PACKAGES:" >&2
+            cat "$RUNNER_TEMP/missing" >&2
+            exit 1
+          fi
 
       - name: build
         run: nix develop .#core -c sh internal/logdb/core/build.sh
 
       - name: test
-        run: >-
-          nix develop .#core -c go test -race -count=1 -timeout 20m -tags whiteroom_core
-          ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
-          ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
-
-      - name: daemon engine
-        run: >-
-          nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
-          && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
-
-  # The same steps as core, run on aarch64 (docs 9.4).
-  core-arm64:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: cachix/install-nix-action@v31
-
-      - name: build
-        run: nix develop .#core -c sh internal/logdb/core/build.sh
-
-      - name: vet
-        run: nix develop .#core -c go vet -tags whiteroom_core ./...
-
-      - name: test the binding
-        run: nix develop .#core -c go test -race -count=1 -tags whiteroom_core ./internal/logdb/core
-
-  # The same steps as core-tests, run on aarch64 (docs 9.4).
-  core-tests-arm64:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: cachix/install-nix-action@v31
-
-      - name: build
-        run: nix develop .#core -c sh internal/logdb/core/build.sh
-
-      - name: test
-        run: >-
-          nix develop .#core -c go test -race -count=1 -timeout 20m -tags whiteroom_core
-          ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
-          ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
+        run: nix develop .#core -c go test -race -count=1 -timeout 20m -tags whiteroom_core $CORE_PACKAGES
 
       - name: daemon engine
         run: >-
