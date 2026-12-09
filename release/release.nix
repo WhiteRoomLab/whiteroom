@@ -9,6 +9,8 @@
 {
   pkgs,
   go,
+  # The tools of the core: coreToolsOf in flake.nix.
+  coreTools,
   # go.mod, cmd and internal.
   src,
   # The line of release/VERSION.
@@ -40,7 +42,7 @@ let
     inherit version src;
     nativeBuildInputs = [
       go
-      pkgs.gnat15Packages.gprbuild
+      coreTools.gprbuild
     ];
     env = {
       CGO_ENABLED = "1";
@@ -54,7 +56,7 @@ let
     buildPhase = ''
       runHook preBuild
       export HOME=$TMPDIR
-      export PATH="$PATH:${pkgs.gnat15Packages.gnat}/bin"
+      export PATH="$PATH:${coreTools.gnatBin}"
       sh internal/logdb/core/build.sh
       CC=${muslCC} go build -trimpath -tags 'whiteroom_core osusergo netgo' \
         -ldflags '-linkmode external -extldflags "-static -Wl,-z,stack-size=8388608" ${versionFlags}' \

@@ -10,6 +10,8 @@
 {
   pkgs,
   go,
+  # The tools of the core: coreToolsOf in flake.nix.
+  coreTools,
   # go.mod and the packages of the module.
   src,
 }:
@@ -24,7 +26,7 @@ let
     inherit src;
     nativeBuildInputs = [
       go
-      pkgs.gnat15Packages.gprbuild
+      coreTools.gprbuild
     ];
     env = {
       CGO_ENABLED = "1";
@@ -33,7 +35,7 @@ let
     };
     buildPhase = ''
       export HOME=$TMPDIR
-      export PATH="$PATH:${pkgs.gnat15Packages.gnat}/bin"
+      export PATH="$PATH:${coreTools.gnatBin}"
       sh internal/logdb/core/build.sh
       mkdir -p $out/bin
       go test -c -tags whiteroom_core -o $out/bin/store.test ./internal/store
