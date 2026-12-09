@@ -163,6 +163,10 @@ func (coreCodec) parseCheckpoint(p string, b []byte) (ckpHeader, []byte, error) 
 	return ckpOfCore(h), b[ckpHeaderSize:], nil
 }
 
+func (coreCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
+	return coreDecodeCheckpoint(h, body, own)
+}
+
 func (coreCodec) appendCkpHeader(dst []byte, h ckpHeader) []byte {
 	return append(dst, core.PutCkpHeader(paramsOf(h.version), *coreCkpHeader(h))...)
 }

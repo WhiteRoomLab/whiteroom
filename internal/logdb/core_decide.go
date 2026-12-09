@@ -223,39 +223,6 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 	return st, ""
 }
 
-// coreReadCheckpoint is readCheckpoint with the decoders of the core.
-func coreReadCheckpoint(fsys vfs.FS) (*checkpoint, string, error) {
-	p := path.Join(fsys.Name(), "checkpoint")
-	info, err := fsys.Lstat("checkpoint")
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, "none", nil
-	case err != nil:
-		return nil, "", entryError(p, err, false)
-	}
-	if err := checkType(p, info.Mode(), false); err != nil {
-		return nil, "", err
-	}
-	b, err := readFile(fsys, "checkpoint")
-	if err != nil {
-		return nil, "", err
-	}
-	ch, f := core.CheckCheckpoint(coreParams(), b)
-	switch {
-	case f != nil && f.Kind == core.KindVersion:
-		return nil, "", &VersionError{Path: p, Version: f.Version(), Known: currentVersion()}
-	case f != nil:
-		return nil, "damaged: " + coreWhy(f, b), nil
-	}
-	h := ckpOfCore(ch)
-	own := new(owner)
-	st, reason := coreDecodeCheckpoint(h, b[ckpHeaderSize:], own)
-	if reason != "" {
-		return nil, "damaged: " + reason, nil
-	}
-	return &checkpoint{path: p, h: h, st: st, own: own}, "", nil
-}
-
 // coreFailure makes the error that the engine returns for the failure of an event of the core.
 func coreFailure(fsys vfs.FS, ev core.Event) error {
 	var p string
@@ -294,7 +261,7 @@ var (
 // coreDecide is decide with the decisions of the core: it lists log/, reads the files and applies the records, and the
 // core decides which generation, where the log ends and what is damage.
 func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
-	ck, why, err := coreReadCheckpoint(fsys)
+	ck, why, err := readCheckpoint(coreCodec{}, fsys)
 	if err != nil {
 		return nil, err
 	}

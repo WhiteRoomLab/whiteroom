@@ -17,7 +17,7 @@ import (
 // the state is: that of the newest complete generation, the first or one whose base-end is valid. Newer ones are left
 // for a compaction to remove; older ones are not read.
 func decide(fsys vfs.FS, read readFunc) (*recovery, error) {
-	ck, why, err := readCheckpoint(fsys)
+	ck, why, err := readCheckpoint(goCodec{}, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -298,39 +298,4 @@ func (ck *checkpoint) incomplete() error {
 func (ck *checkpoint) notInLog(fsys vfs.FS) error {
 	seg := path.Join(fsys.Name(), segName(ck.h.gen, ck.h.seg))
 	return corruptFile(ck.path, fmt.Sprintf("the log does not have sequence %d at %s offset %d", ck.h.seq, seg, ck.h.off))
-}
-
-// readCheckpoint reads the file checkpoint of the store in fsys. If it is missing or damaged, it returns nil and why:
-// "none" or "damaged: " and the reason. A crash cannot damage it, as it is renamed into place after its Sync, and the
-// log has everything that it has, so a damaged checkpoint is not used. A version that is not read fails.
-func readCheckpoint(fsys vfs.FS) (*checkpoint, string, error) {
-	p := path.Join(fsys.Name(), "checkpoint")
-	info, err := fsys.Lstat("checkpoint")
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, "none", nil
-	case err != nil:
-		return nil, "", entryError(p, err, false)
-	}
-	if err := checkType(p, info.Mode(), false); err != nil {
-		return nil, "", err
-	}
-	b, err := readFile(fsys, "checkpoint")
-	if err != nil {
-		return nil, "", err
-	}
-	h, body, err := parseCheckpoint(p, b)
-	var ce *CorruptError
-	switch {
-	case errors.As(err, &ce):
-		return nil, "damaged: " + ce.Reason, nil
-	case err != nil:
-		return nil, "", err
-	}
-	own := new(owner)
-	st, reason := decodeCheckpoint(h, body, own)
-	if reason != "" {
-		return nil, "damaged: " + reason, nil
-	}
-	return &checkpoint{path: p, h: h, st: st, own: own}, "", nil
 }

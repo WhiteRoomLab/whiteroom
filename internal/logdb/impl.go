@@ -14,7 +14,6 @@ type impl struct {
 	name           string
 	newDriver      func(*DB) writeDriver
 	decide         func(fsys vfs.FS, read readFunc) (*recovery, error)
-	readCheckpoint func(fsys vfs.FS) (*checkpoint, string, error)
 	scanGeneration func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error)
 }
 
@@ -39,6 +38,7 @@ type codec interface {
 	parseObjHeader(path string, b []byte) (uint32, error)
 	appendObjHeader(dst []byte, version uint32) []byte
 	parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error)
+	decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 	appendCkpHeader(dst []byte, h ckpHeader) []byte
 	writeCheckpointBody(f vfs.File, st *state, stop func() error) (int64, uint32, error)
 }

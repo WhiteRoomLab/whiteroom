@@ -487,7 +487,7 @@ func (s *Salvager) makeHead() error {
 
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
 func analyze(ctx context.Context, fsys vfs.FS, o Options, db *DB, im *impl) (*Salvager, error) {
-	ck, why, err := im.readCheckpoint(fsys)
+	ck, why, err := readCheckpoint(im.codec, fsys)
 	if err != nil {
 		return nil, err
 	}

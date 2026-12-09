@@ -254,8 +254,12 @@ func errorSummary(err error) string {
 func compareScans(t *testing.T, what string, fsys vfs.FS) {
 	t.Helper()
 	ctx := context.Background()
-	// Go reads the checkpoint with its own function for the scan of Go, and the core with its own for the scans of the core.
-	readers := []func(vfs.FS) (*checkpoint, string, error){goImpl.readCheckpoint, coreImpl.readCheckpoint, coreImpl.readCheckpoint}
+	// Go reads the checkpoint through its codec for the scan of Go, and the core through its codec for the scans of the core.
+	readers := []func(vfs.FS) (*checkpoint, string, error){
+		func(fsys vfs.FS) (*checkpoint, string, error) { return readCheckpoint(goCodec{}, fsys) },
+		func(fsys vfs.FS) (*checkpoint, string, error) { return readCheckpoint(coreCodec{}, fsys) },
+		func(fsys vfs.FS) (*checkpoint, string, error) { return readCheckpoint(coreCodec{}, fsys) },
+	}
 	cks := make([]*checkpoint, len(readers))
 	var why string
 	var errs string

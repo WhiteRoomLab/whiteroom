@@ -137,10 +137,7 @@ func TestSalvageThroughImpl(t *testing.T) {
 	var checkpoints, scans int
 	base := defaultImpl()
 	counting := *base
-	counting.readCheckpoint = func(fsys vfs.FS) (*checkpoint, string, error) {
-		checkpoints++
-		return base.readCheckpoint(fsys)
-	}
+	counting.codec = checkpointCounter{codec: base.codec, n: &checkpoints}
 	counting.scanGeneration = func(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (*genResult, error) {
 		scans++
 		return base.scanGeneration(ctx, fsys, g, ck)
@@ -154,6 +151,17 @@ func TestSalvageThroughImpl(t *testing.T) {
 	if !got.plan.Empty() || got.state != s.states[9] || got.eventLines() != s.events[9] {
 		t.Errorf("the plan of a store that is sound: %+v", got.plan)
 	}
+}
+
+// checkpointCounter counts the checkpoints that are parsed through it.
+type checkpointCounter struct {
+	codec
+	n *int
+}
+
+func (c checkpointCounter) parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error) {
+	*c.n++
+	return c.codec.parseCheckpoint(path, b)
 }
 
 // sStore is a closed store of n commits of change, with the dumps of the state and of the events after each.

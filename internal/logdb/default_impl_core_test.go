@@ -15,7 +15,6 @@ const wantDefaultImpl = "core"
 func TestDefaultDecidesWithCore(t *testing.T) {
 	im := defaultImpl()
 	if reflect.ValueOf(im.decide).Pointer() != reflect.ValueOf(coreDecide).Pointer() ||
-		reflect.ValueOf(im.readCheckpoint).Pointer() != reflect.ValueOf(coreReadCheckpoint).Pointer() ||
 		reflect.ValueOf(im.scanGeneration).Pointer() != reflect.ValueOf(coreScanGeneration).Pointer() {
 		t.Fatal("the default impl does not decide and scan with the core")
 	}
