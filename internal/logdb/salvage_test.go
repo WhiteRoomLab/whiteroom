@@ -2034,7 +2034,7 @@ func isSubsequence(got, want []string) bool {
 func TestSalvageDamageMatrix(t *testing.T) {
 	images := matrixImages(t)
 	iterations := 200
-	if os.Getenv("WHITEROOM_LONG_TESTS") != "" {
+	if longTests() {
 		iterations = 20000
 	}
 	rng := rand.New(rand.NewPCG(7, 11))

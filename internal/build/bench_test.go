@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 )
 
 const (
@@ -114,34 +116,14 @@ func benchWriteProfile(t *testing.T, name string) {
 	}
 }
 
-// benchMaxRSS returns the largest resident set of the process since it has started the test binary, in bytes: VmHWM of
-// /proc/self/status. Not ru_maxrss of getrusage, which Linux keeps across execve: a process of os/exec has the memory
-// of its parent until then (vfork), and so starts with the largest resident set of the parent.
+// benchMaxRSS returns the largest resident set of the process since it has started the test binary, in bytes.
 func benchMaxRSS(t *testing.T) int64 {
 	t.Helper()
-	kb, err := strconv.ParseInt(strings.TrimSuffix(benchFirst("/proc/self/status", "VmHWM"), " kB"), 10, 64)
+	n, err := benchtest.MaxRSS()
 	if err != nil {
-		t.Fatalf("VmHWM of /proc/self/status: %v", err)
+		t.Fatal(err)
 	}
-	return kb << 10
-}
-
-// benchFirst returns the first line of the file name if key is "", or else the value of the first line of key,
-// trimmed; "" if there is none.
-func benchFirst(name, key string) string {
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return ""
-	}
-	for line := range strings.Lines(string(data)) {
-		if key == "" {
-			return strings.TrimSpace(line)
-		}
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == key {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
+	return n
 }
 
 // TestBenchmarks runs the benchmarks of the build if envBench names a directory for the results. For each of
@@ -282,25 +264,6 @@ func benchCell(values []float64, format string) string {
 	return fmt.Sprintf(format+" ("+format+"-"+format+")", median, s[0], s[len(s)-1])
 }
 
-// benchMount returns the type and the device of the file system that has dir, a path without symbolic links.
-func benchMount(dir string) string {
-	data, err := os.ReadFile("/proc/mounts")
-	if err != nil {
-		return ""
-	}
-	point, found := "", ""
-	for line := range strings.Lines(string(data)) {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
-		}
-		if inside := f[1] == "/" || dir == f[1] || strings.HasPrefix(dir, f[1]+"/"); inside && len(f[1]) >= len(point) {
-			point, found = f[1], f[2]+" on "+f[0]
-		}
-	}
-	return found
-}
-
 // benchMarkdown returns results.md: the machine and the settings, a table of the runs that measure, and a table of the
 // live heap at the end of each stage, by the number of posts.
 func benchMarkdown(results []benchResult, work string, started time.Time, elapsed time.Duration) string {
@@ -310,19 +273,8 @@ func benchMarkdown(results []benchResult, work string, started time.Time, elapse
 		"with an empty output directory and an empty cache directory. Started %s; %.0f s. "+
 		"%d runs of each size: the median, and in parentheses the smallest and the largest.\n\n",
 		started.Format(time.RFC3339), elapsed.Seconds(), benchRuns)
-	memory, _ := strconv.ParseInt(strings.TrimSuffix(benchFirst("/proc/meminfo", "MemTotal"), " kB"), 10, 64)
-	fmt.Fprintf(&b, "- %s %s/%s\n- %s, %d CPUs, %d MiB of memory, Linux %s\n- Work directory %s (%s)\n",
-		runtime.Version(), runtime.GOOS, runtime.GOARCH, benchFirst("/proc/cpuinfo", "model name"), runtime.NumCPU(),
-		memory>>10, benchFirst("/proc/sys/kernel/osrelease", ""), work, benchMount(work))
-	b.WriteString("- Settings of the runtime of a build:")
-	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG"} {
-		v, ok := os.LookupEnv(name)
-		fmt.Fprintf(&b, " %s=%q", name, v)
-		if !ok {
-			b.WriteString(" (unset)")
-		}
-	}
-	fmt.Fprintf(&b, " GOMAXPROCS=%d\n\n", benchProcs)
+	b.WriteString(benchtest.ReadMachine(work, "").Markdown())
+	b.WriteString("- Settings of the runtime of a build:" + benchtest.RuntimeSettings(benchProcs) + "\n\n")
 
 	b.WriteString("| posts | pages | files | warnings | release | time (s) | CPU (s) | max RSS (MiB) |\n")
 	b.WriteString("| ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |\n")

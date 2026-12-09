@@ -110,6 +110,13 @@ linters:
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/store/storetest$
               desc: storetest は、データのディレクトリから保存先を開く、テストの土台で、テストだけが使う
+        to-benchtest:
+          list-mode: lax
+          files:
+            - "!$test"
+          deny:
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/benchtest$
+              desc: benchtest は、ベンチマークの結果に、マシンとランタイムを残す、テストの土台で、テストだけが使う
         to-engine:
           list-mode: lax
           files:
@@ -253,6 +260,7 @@ linters:
             - "**/internal/build/*_test.go"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
@@ -320,6 +328,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/audit$
+            - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/build$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
@@ -385,6 +394,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/audit$
+            - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
@@ -434,6 +444,7 @@ linters:
             - "**/internal/dbclient/*_test.go"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
