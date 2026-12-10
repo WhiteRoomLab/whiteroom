@@ -29,7 +29,7 @@ const lockWait = 2 * time.Second
 // mark: one that f returns, before the engine lets go of its locks, so that no daemon opens the directory between the
 // failure and the mark.
 func Maintain(ctx context.Context, dir string, o Options, f func(*logdb.Maintenance) error) error {
-	root, opened, err := dataRoot(dir)
+	root, opened, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
 	}

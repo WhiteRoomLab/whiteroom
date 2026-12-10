@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
@@ -115,7 +114,7 @@ func newDataDir(dir string, fsys vfs.FS) error {
 		return err
 	}
 	if len(entries) > 0 {
-		return fmt.Errorf("%s: not empty; a new data directory needs a missing or empty directory", dir)
+		return vfs.NotEmptyError(dir)
 	}
 	return nil
 }
@@ -125,14 +124,7 @@ func dataRoot(dir string, fsys vfs.FS) (root vfs.FS, done func(), err error) {
 	if fsys != nil {
 		return fsys, func() {}, nil
 	}
-	// The root joins the names of its files to its own as text, which drops a ".." after a symbolic link: such a root is
-	// opened by its resolved path.
-	if fspath.Clean(dir) != filepath.Clean(dir) {
-		if dir, err = fspath.Resolve(dir); err != nil {
-			return nil, nil, err
-		}
-	}
-	if root, err = vfs.OpenRoot(dir); err != nil {
+	if root, _, err = vfs.OpenDir(dir); err != nil {
 		return nil, nil, err
 	}
 	return root, func() { _ = root.Close() }, nil

@@ -157,7 +157,7 @@ func Create(root vfs.FS, name string, o Options) error {
 		return err
 	}
 	if len(entries) > 0 {
-		return fmt.Errorf("%s: not empty; a new data directory needs a missing or empty directory", name)
+		return vfs.NotEmptyError(name)
 	}
 	for _, dir := range []string{"files", "logdb"} {
 		if err := root.Mkdir(dir, 0o700); err != nil {

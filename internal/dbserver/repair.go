@@ -137,7 +137,7 @@ func Repair(ctx context.Context, dir string, o Options, r RepairOptions) (Repair
 	case !r.Apply && r.Keep != "":
 		return RepairReport{}, errors.New("the directory of the copy is for a repair that is applied")
 	}
-	root, opened, err := dataRoot(dir)
+	root, opened, err := vfs.OpenDir(dir)
 	if err != nil {
 		return RepairReport{}, err
 	}
@@ -467,7 +467,7 @@ func openKeep(dataInfo fs.FileInfo, keep string, c keepCheck) (*keepDir, error) 
 	if parent != nil {
 		root, err = parent.Sub(filepath.Base(keep))
 	} else {
-		root, _, err = dataRoot(keep)
+		root, _, err = vfs.OpenDir(keep)
 	}
 	if err != nil {
 		closeAll()
@@ -486,7 +486,7 @@ func openKeep(dataInfo fs.FileInfo, keep string, c keepCheck) (*keepDir, error) 
 // made where the check looked, whatever the names lead to now, and it is made durable there. It returns the open parent, what
 // removes the directory again, and the directory that it made.
 func makeKeep(keep string, checked, data fs.FileInfo) (parent vfs.FS, remove func(), made fs.FileInfo, err error) {
-	parent, _, err = dataRoot(filepath.Dir(keep))
+	parent, _, err = vfs.OpenDir(filepath.Dir(keep))
 	if err != nil {
 		return nil, nil, nil, err
 	}

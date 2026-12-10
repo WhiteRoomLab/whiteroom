@@ -53,7 +53,7 @@ func (p Problem) String() string {
 // it does not need to write in the directory, and does not call o.Log.Accept. It returns an error for the end of ctx, and
 // for what stops it from looking.
 func Inspect(ctx context.Context, dir string, o Options, found func(Problem) bool) error {
-	root, _, err := dataRoot(dir)
+	root, _, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
 	}

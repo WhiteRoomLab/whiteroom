@@ -163,6 +163,7 @@ linters:
             - "!**/internal/store/*.go"
             - "!**/internal/store/storetest/*.go"
             - "!**/internal/theme/*.go"
+            - "!**/internal/vfs/*.go"
             - "!**/internal/vfs/simfs/*.go"
             - "!**/internal/wpimport/*.go"
           allow:
@@ -499,6 +500,13 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
+        vfs:
+          list-mode: strict
+          files:
+            - "**/internal/vfs/*.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
         vfs/simfs:
           list-mode: strict
           files:
