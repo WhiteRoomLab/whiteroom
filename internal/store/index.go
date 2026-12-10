@@ -97,22 +97,22 @@ var indexKinds = []content.RefKind{
 	content.RefRedirect, SettingsKind,
 }
 
-var indexTableNames = [numIndexTables]string{
-	indexSummaries: "summaries", indexReferences: "references", indexOperations: "operations", indexAccounts: "accounts",
-	indexSessions: "sessions", indexLost: "lost",
+var rowTableNames = [numRowTables]string{
+	rowSummaries: "summaries", rowReferences: "references", rowOperations: "operations", rowAccounts: "accounts",
+	rowSessions: "sessions", rowLost: "lost",
 }
 
 // readRow decodes value, that of key in summaries, the row of a document of kind.
 func readRow(kind content.RefKind, key, value []byte) (summaryRow, error) {
 	var r summaryRow
 	if err := json.Unmarshal(value, &r, json.RejectUnknownMembers(true)); err != nil || !r.fits(kind) {
-		return summaryRow{}, fmt.Errorf("%s %q: invalid value", indexTableNames[indexSummaries], key)
+		return summaryRow{}, fmt.Errorf("%s %q: invalid value", rowTableNames[rowSummaries], key)
 	}
 	return r, nil
 }
 
-func invalidKey(table indexTable, key []byte) error {
-	return fmt.Errorf("%s %q: invalid key", indexTableNames[table], key)
+func invalidKey(table rowTable, key []byte) error {
+	return fmt.Errorf("%s %q: invalid key", rowTableNames[table], key)
 }
 
 // fits reports whether r can be the row of a document of kind: it has the pointer of kind and no other pointer, and
@@ -383,7 +383,7 @@ func (t *Tx) latest(row *summaryRow, entry string, read ...revisionData) error {
 // loadRow returns the row of the document of kind with id in summaries, and its value.
 func (t *Tx) loadRow(kind content.RefKind, id string) (row summaryRow, value []byte, ok bool, err error) {
 	key := docKey(kind, id)
-	value, ok, err = t.b.indexGet(indexSummaries, key)
+	value, ok, err = t.b.rowGet(rowSummaries, key)
 	if err != nil || !ok {
 		return summaryRow{}, nil, false, err
 	}
@@ -406,7 +406,7 @@ func (t *Tx) saveRow(kind content.RefKind, id string, row, old summaryRow, oldVa
 	if err := t.updateRefs(kind, id, old.Refs, row.Refs); err != nil {
 		return err
 	}
-	return t.b.indexPut(indexSummaries, docKey(kind, id), value)
+	return t.b.rowPut(rowSummaries, docKey(kind, id), value)
 }
 
 // updateRefs makes the rows of references of the document of kind with id those of now, from those of old: it deletes
@@ -425,10 +425,10 @@ func (t *Tx) updateRefs(kind content.RefKind, id string, old, now map[Role][]str
 			var err error
 			switch {
 			case j == len(b) || i < len(a) && a[i] < b[j]:
-				err = t.b.indexDelete(indexReferences, refKey(a[i], kind, id, role))
+				err = t.b.rowDelete(rowReferences, refKey(a[i], kind, id, role))
 				i++
 			case i == len(a) || b[j] < a[i]:
-				err = t.b.indexPut(indexReferences, refKey(b[j], kind, id, role), nil)
+				err = t.b.rowPut(rowReferences, refKey(b[j], kind, id, role), nil)
 				j++
 			default:
 				i++
@@ -456,7 +456,7 @@ func (t *Tx) indexDocument(kind content.RefKind, id string, doc any, data []byte
 		if err := t.updateRefs(kind, id, old.Refs, nil); err != nil {
 			return err
 		}
-		return t.b.indexDelete(indexSummaries, docKey(kind, id))
+		return t.b.rowDelete(rowSummaries, docKey(kind, id))
 	}
 	row := docRow(id, doc, data)
 	if e, ok := doc.(*content.Entry); ok {
@@ -512,10 +512,10 @@ func (t *Tx) indexRevision(entry, id string, rev *content.Revision, data []byte)
 	entries := []string{entry}
 	prefix := append([]byte(id), 0)
 	var rerr error
-	if err := t.b.indexScan(indexReferences, prefix, func(key, _ []byte) bool {
+	if err := t.b.rowScan(rowReferences, prefix, func(key, _ []byte) bool {
 		r, ok := splitRefKey(key)
 		if !ok {
-			rerr = invalidKey(indexReferences, key)
+			rerr = invalidKey(rowReferences, key)
 			return false
 		}
 		// Under the ID of a revision, a key is that of the entry that publishes or schedules it.
@@ -643,10 +643,10 @@ func (t *Tx) Summaries(kind content.RefKind) ([]Summary, error) {
 	prefix := docKey(kind, "")
 	var sums []Summary
 	var rerr error
-	if err := t.b.indexScan(indexSummaries, prefix, func(key, value []byte) bool {
+	if err := t.b.rowScan(rowSummaries, prefix, func(key, value []byte) bool {
 		id := string(key[len(prefix):])
 		if checkKey(kind, id) != nil {
-			rerr = invalidKey(indexSummaries, key)
+			rerr = invalidKey(rowSummaries, key)
 			return false
 		}
 		var row summaryRow
@@ -684,10 +684,10 @@ func (t *Tx) Referrers(kind content.RefKind, id string) ([]Referrer, error) {
 	prefix := append([]byte(id), 0)
 	var refs []Referrer
 	var rerr error
-	if err := t.b.indexScan(indexReferences, prefix, func(key, _ []byte) bool {
+	if err := t.b.rowScan(rowReferences, prefix, func(key, _ []byte) bool {
 		r, ok := splitRefKey(key)
 		if !ok {
-			rerr = invalidKey(indexReferences, key)
+			rerr = invalidKey(rowReferences, key)
 			return false
 		}
 		refs = append(refs, r)
@@ -716,7 +716,7 @@ func (t *Tx) LastNumber() (int, error) {
 
 // computeIndex calls emit with every row that the index must have, in the order of the documents, from the current
 // documents and the revisions alone, and returns the largest number of the entries.
-func (t *Tx) computeIndex(emit func(table indexTable, key, value []byte) error) (int64, error) {
+func (t *Tx) computeIndex(emit func(table rowTable, key, value []byte) error) (int64, error) {
 	return t.computeIndexRows(func(rows []indexRow) error {
 		for _, r := range rows {
 			if err := emit(r.table, r.key, r.value); err != nil {
@@ -804,9 +804,9 @@ func (t *Tx) chunkRows(kind content.RefKind, docs []Document, largest *int64) ([
 		if err != nil {
 			return rows, err
 		}
-		rows = append(rows, indexRow{indexSummaries, docKey(kind, d.ID), value})
+		rows = append(rows, indexRow{rowSummaries, docKey(kind, d.ID), value})
 		for _, key := range row.refKeys(kind, d.ID) {
-			rows = append(rows, indexRow{indexReferences, key, nil})
+			rows = append(rows, indexRow{rowReferences, key, nil})
 		}
 	}
 	return rows, verr
@@ -822,13 +822,13 @@ func (t *Tx) RebuildIndex() error {
 	if err := t.check(true); err != nil {
 		return err
 	}
-	tables := []indexTable{indexSummaries, indexReferences}
+	tables := []rowTable{rowSummaries, rowReferences}
 	// Of each table that has rows, the keys of the rows that the index must have, to find those that it has too much.
 	// A table without rows needs neither: its rows are all to put.
-	want := map[indexTable]map[string]struct{}{}
+	want := map[rowTable]map[string]struct{}{}
 	for _, table := range tables {
 		empty := true
-		if err := t.b.indexScan(table, nil, func(_, _ []byte) bool {
+		if err := t.b.rowScan(table, nil, func(_, _ []byte) bool {
 			empty = false
 			return false
 		}); err != nil {
@@ -851,7 +851,7 @@ func (t *Tx) RebuildIndex() error {
 		for _, r := range rows {
 			if keys, ok := want[r.table]; ok {
 				keys[string(r.key)] = struct{}{}
-				old, found, err := t.b.indexGet(r.table, r.key)
+				old, found, err := t.b.rowGet(r.table, r.key)
 				if err != nil {
 					return err
 				}
@@ -859,7 +859,7 @@ func (t *Tx) RebuildIndex() error {
 					continue
 				}
 			}
-			if err := t.b.indexPut(r.table, r.key, r.value); err != nil {
+			if err := t.b.rowPut(r.table, r.key, r.value); err != nil {
 				return err
 			}
 		}
@@ -874,9 +874,9 @@ func (t *Tx) RebuildIndex() error {
 			continue
 		}
 		var derr error
-		if err := t.b.indexScan(table, nil, func(key, _ []byte) bool {
+		if err := t.b.rowScan(table, nil, func(key, _ []byte) bool {
 			if _, ok := keys[string(key)]; !ok {
-				derr = t.b.indexDelete(table, key)
+				derr = t.b.rowDelete(table, key)
 			}
 			return derr == nil
 		}); err != nil {
@@ -911,7 +911,7 @@ func (t *Tx) Operation(id string) ([]byte, bool, error) {
 	if err := checkOperationID(id); err != nil {
 		return nil, false, err
 	}
-	data, ok, err := t.b.indexGet(indexOperations, []byte(id))
+	data, ok, err := t.b.rowGet(rowOperations, []byte(id))
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -926,7 +926,7 @@ func (t *Tx) PutOperation(id string, data []byte) error {
 	if err := checkOperationID(id); err != nil {
 		return err
 	}
-	return t.b.indexPut(indexOperations, []byte(id), data)
+	return t.b.rowPut(rowOperations, []byte(id), data)
 }
 
 // Operations calls fn with the ID and the data of each operation that PutOperation has saved, in the order of the IDs,
@@ -938,10 +938,10 @@ func (t *Tx) Operations(fn func(id string, data []byte) bool) error {
 		return err
 	}
 	var rerr error
-	if err := t.b.indexScan(indexOperations, nil, func(key, value []byte) bool {
+	if err := t.b.rowScan(rowOperations, nil, func(key, value []byte) bool {
 		id := string(key)
 		if checkOperationID(id) != nil {
-			rerr = invalidKey(indexOperations, key)
+			rerr = invalidKey(rowOperations, key)
 			return false
 		}
 		return fn(id, append([]byte{}, value...))
@@ -959,8 +959,8 @@ func (t *Tx) DeleteOperation(id string) error {
 	if err := checkOperationID(id); err != nil {
 		return err
 	}
-	if _, ok, err := t.b.indexGet(indexOperations, []byte(id)); err != nil || !ok {
+	if _, ok, err := t.b.rowGet(rowOperations, []byte(id)); err != nil || !ok {
 		return err
 	}
-	return t.b.indexDelete(indexOperations, []byte(id))
+	return t.b.rowDelete(rowOperations, []byte(id))
 }

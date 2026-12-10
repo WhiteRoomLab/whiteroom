@@ -52,13 +52,13 @@ func (t *Tx) lostMarks() (lostMarks, error) {
 	}
 	m := lostMarks{objects: map[[sha256.Size]byte]struct{}{}, originals: map[[sha256.Size]byte]struct{}{}}
 	var rerr error
-	if err := t.b.indexScan(indexLost, nil, func(key, value []byte) bool {
+	if err := t.b.rowScan(rowLost, nil, func(key, value []byte) bool {
 		if len(key) != lostKeyLen || key[0] != lostKeyObject && key[0] != lostKeyOriginal {
-			rerr = invalidKey(indexLost, key)
+			rerr = invalidKey(rowLost, key)
 			return false
 		}
 		if _, err := parseSavedAt(string(value)); err != nil {
-			rerr = fmt.Errorf("%s %q: invalid value", indexTableNames[indexLost], key)
+			rerr = fmt.Errorf("%s %q: invalid value", rowTableNames[rowLost], key)
 			return false
 		}
 		set := m.objects
@@ -81,7 +81,7 @@ func (t *Tx) markLost(original bool, sum [sha256.Size]byte) error {
 	if err := t.check(true); err != nil {
 		return err
 	}
-	if err := t.b.indexPut(indexLost, lostKey(original, sum), []byte(t.savedAt)); err != nil {
+	if err := t.b.rowPut(rowLost, lostKey(original, sum), []byte(t.savedAt)); err != nil {
 		return err
 	}
 	if t.lost != nil {
@@ -95,7 +95,7 @@ func (t *Tx) markLost(original bool, sum [sha256.Size]byte) error {
 func (s *Store) rememberLost(ctx context.Context) error {
 	found := false
 	err := s.View(ctx, func(t *Tx) error {
-		return t.b.indexScan(indexLost, nil, func(_, _ []byte) bool {
+		return t.b.rowScan(rowLost, nil, func(_, _ []byte) bool {
 			found = true
 			return false
 		})
@@ -126,8 +126,8 @@ func (t *Tx) unmarkLost(original bool, sum [sha256.Size]byte) error {
 		return err
 	}
 	key := lostKey(original, sum)
-	if _, ok, err := t.b.indexGet(indexLost, key); err != nil || !ok {
+	if _, ok, err := t.b.rowGet(rowLost, key); err != nil || !ok {
 		return err
 	}
-	return t.b.indexDelete(indexLost, key)
+	return t.b.rowDelete(rowLost, key)
 }

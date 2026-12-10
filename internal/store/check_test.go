@@ -135,7 +135,7 @@ func rebuild(t *testing.T, s *Store) (changed bool) {
 
 // dropSummary deletes the row of summaries of the document of kind with id.
 func dropSummary(kind content.RefKind, id string) func(b backendTx) error {
-	return func(b backendTx) error { return b.indexDelete(indexSummaries, docKey(kind, id)) }
+	return func(b backendTx) error { return b.rowDelete(rowSummaries, docKey(kind, id)) }
 }
 
 func TestProblemString(t *testing.T) {
@@ -217,22 +217,22 @@ func indexDamages() []struct {
 		{"a missing summary of the settings", dropSummary(SettingsKind, ""),
 			Problem{Area: AreaIndex, Target: "summaries settings", Detail: missing}},
 		{"a changed summary", func(b backendTx) error {
-			return b.indexPut(indexSummaries, docKey(content.RefTerm, termID), []byte("{}"))
+			return b.rowPut(rowSummaries, docKey(content.RefTerm, termID), []byte("{}"))
 		}, Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: differs}},
 		{"an extra summary", func(b backendTx) error {
-			return b.indexPut(indexSummaries, docKey(content.RefMedia, medium2), []byte("{}"))
+			return b.rowPut(rowSummaries, docKey(content.RefMedia, medium2), []byte("{}"))
 		}, Problem{Area: AreaIndex, Target: "summaries media " + medium2, Detail: extra}},
 		{"a missing reference", func(b backendTx) error {
-			return b.indexDelete(indexReferences, refKey(mediaID, content.RefAuthor, authorID, RoleDocument))
+			return b.rowDelete(rowReferences, refKey(mediaID, content.RefAuthor, authorID, RoleDocument))
 		}, Problem{Area: AreaIndex, Target: "references author " + authorID + " -> " + mediaID + " (document)", Detail: missing}},
 		{"an extra reference", func(b backendTx) error {
-			return b.indexPut(indexReferences, refKey(formID, content.RefAuthor, authorID, RoleDocument), nil)
+			return b.rowPut(rowReferences, refKey(formID, content.RefAuthor, authorID, RoleDocument), nil)
 		}, Problem{Area: AreaIndex, Target: "references author " + authorID + " -> " + formID + " (document)", Detail: extra}},
 		{"an extra reference of the settings", func(b backendTx) error {
-			return b.indexPut(indexReferences, refKey(formID, SettingsKind, "", RoleDocument), nil)
+			return b.rowPut(rowReferences, refKey(formID, SettingsKind, "", RoleDocument), nil)
 		}, Problem{Area: AreaIndex, Target: "references settings -> " + formID + " (document)", Detail: extra}},
 		{"a key that the index cannot have", func(b backendTx) error {
-			return b.indexPut(indexReferences, []byte("garbage"), nil)
+			return b.rowPut(rowReferences, []byte("garbage"), nil)
 		}, Problem{Area: AreaIndex, Target: `references "garbage"`, Detail: extra}},
 		{"a last number below the largest", func(b backendTx) error { return b.setLastNumber(1) },
 			Problem{Area: AreaIndex, Target: "last number", Detail: "it is 1, but the largest number of the entries is 8"}},
@@ -309,7 +309,7 @@ func TestCheckIndex(t *testing.T) {
 			wantProblems(t, "an entry of a later schema", findProblems(t, s))
 			// A row that such a document has is one that nothing gives.
 			damage(t, s, func(b backendTx) error {
-				return b.indexPut(indexSummaries, docKey(content.RefEntry, otherEntry), []byte("{}"))
+				return b.rowPut(rowSummaries, docKey(content.RefEntry, otherEntry), []byte("{}"))
 			})
 			wantProblems(t, "a row of an entry of a later schema", findProblems(t, s),
 				Problem{Area: AreaIndex, Target: "summaries entry " + otherEntry, Detail: "the row is not given by any document"})
@@ -881,7 +881,7 @@ func TestDropIndexRow(t *testing.T) {
 		}
 		wantProblems(t, "a store without the summary of a term", findProblems(t, s),
 			Problem{Area: AreaIndex, Target: "summaries term " + termID, Detail: "the row is missing"})
-		delete(before.rows[indexSummaries], string(docKey(content.RefTerm, termID)))
+		delete(before.rows[rowSummaries], string(docKey(content.RefTerm, termID)))
 		after := readIndexState(t, s)
 		if problem := diffIndex(after.rows, before.rows); problem != "" || after.number != before.number {
 			t.Errorf("DropIndexRow() has changed more than the row: %s; the last number %d, was %d", problem, after.number,

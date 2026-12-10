@@ -38,7 +38,7 @@ func (t *Tx) Session(key string) ([]byte, bool, error) {
 	if err := checkSessionKey(key); err != nil {
 		return nil, false, err
 	}
-	data, ok, err := t.b.indexGet(indexSessions, []byte(key))
+	data, ok, err := t.b.rowGet(rowSessions, []byte(key))
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -52,10 +52,10 @@ func (t *Tx) Sessions() ([]SessionRow, error) {
 	}
 	var rows []SessionRow
 	var rerr error
-	if err := t.b.indexScan(indexSessions, nil, func(key, value []byte) bool {
+	if err := t.b.rowScan(rowSessions, nil, func(key, value []byte) bool {
 		k := string(key)
 		if checkSessionKey(k) != nil {
-			rerr = invalidKey(indexSessions, key)
+			rerr = invalidKey(rowSessions, key)
 			return false
 		}
 		rows = append(rows, SessionRow{Key: k, Data: append([]byte{}, value...)})
@@ -83,7 +83,7 @@ func (t *Tx) PutSession(key string, data []byte) error {
 	case len(data) > maxSessionBytes:
 		return fmt.Errorf("sessions %q: too large: %d bytes (max %d)", key, len(data), maxSessionBytes)
 	}
-	return t.b.indexPut(indexSessions, []byte(key), data)
+	return t.b.rowPut(rowSessions, []byte(key), data)
 }
 
 // DeleteSession deletes the row of the session key. If there is none, the error wraps fs.ErrNotExist.
@@ -94,12 +94,12 @@ func (t *Tx) DeleteSession(key string) error {
 	if err := checkSessionKey(key); err != nil {
 		return err
 	}
-	_, ok, err := t.b.indexGet(indexSessions, []byte(key))
+	_, ok, err := t.b.rowGet(rowSessions, []byte(key))
 	switch {
 	case err != nil:
 		return err
 	case !ok:
 		return notFoundError(fmt.Sprintf("sessions %q", key))
 	}
-	return t.b.indexDelete(indexSessions, []byte(key))
+	return t.b.rowDelete(rowSessions, []byte(key))
 }

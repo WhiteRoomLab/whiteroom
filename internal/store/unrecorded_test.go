@@ -89,7 +89,7 @@ func TestUnrecordedWrite(t *testing.T) {
 			if err := putEntry(tx); err != nil {
 				return err
 			}
-			return tx.b.indexDelete(indexSummaries, docKey(content.RefEntry, entryID))
+			return tx.b.rowDelete(rowSummaries, docKey(content.RefEntry, entryID))
 		},
 		"DeleteOperation": func(tx *Tx) error { return tx.PutOperation("op_A", []byte("operation")) },
 		"DeleteAccount":   func(tx *Tx) error { return tx.PutAccount(userID, []byte("row")) },

@@ -19,19 +19,19 @@ type backend interface {
 	close() error
 }
 
-// indexTable is a table that the store keeps beside those of the documents (index.go): the summaries of the current
+// rowTable is a table that the store keeps beside those of the documents (index.go): the summaries of the current
 // documents and the references between them, which are derived from the documents, and the operations, the accounts, the
 // sessions and the marks of the lost objects and originals, which are records.
-type indexTable int
+type rowTable int
 
 const (
-	indexSummaries indexTable = iota
-	indexReferences
-	indexOperations
-	indexAccounts
-	indexSessions
-	indexLost
-	numIndexTables
+	rowSummaries rowTable = iota
+	rowReferences
+	rowOperations
+	rowAccounts
+	rowSessions
+	rowLost
+	numRowTables
 )
 
 // backendTx is a transaction of a backend. Its methods return false for what is missing, and do not check data against
@@ -86,21 +86,21 @@ type backendTx interface {
 	chainRows(prefix []byte, fn func(key, value []byte) bool) error
 	changed() bool // whether the transaction has written anything but audit events and heads
 
-	// The rows of the index tables, by key. indexScan calls fn with the keys that start with prefix, and their values,
+	// The rows of the index tables, by key. rowScan calls fn with the keys that start with prefix, and their values,
 	// in ascending order of the keys, until fn returns false; it scans the table as it is when it begins, also if fn
-	// writes. A value that indexGet or indexScan returns must not be changed.
-	indexGet(table indexTable, key []byte) ([]byte, bool, error)
-	indexPut(table indexTable, key, value []byte) error
-	indexDelete(table indexTable, key []byte) error
-	indexScan(table indexTable, prefix []byte, fn func(key, value []byte) bool) error
+	// writes. A value that rowGet or rowScan returns must not be changed.
+	rowGet(table rowTable, key []byte) ([]byte, bool, error)
+	rowPut(table rowTable, key, value []byte) error
+	rowDelete(table rowTable, key []byte) error
+	rowScan(table rowTable, prefix []byte, fn func(key, value []byte) bool) error
 	indexReady() (bool, error)  // false only for a store of the table schema 1, which has no index
 	lastNumber() (int64, error) // the largest number that an entry has had; 0 if none
 	setLastNumber(n int64) error
 
 	// The reads ahead, which change no result and no error, and which a backend may leave empty: what they could not read,
 	// the read that needs it reads and reports. preloadEntries reads what revision and revisions will be asked of the
-	// entries, preloadIndex what indexGet will be asked of the rows, preloadObjects what object will be asked of the
-	// hashes, and readAhead what current, document, revision and the summaries of indexGet will be asked of the documents
+	// entries, preloadIndex what rowGet will be asked of the rows, preloadObjects what object will be asked of the
+	// hashes, and readAhead what current, document, revision and the summaries of rowGet will be asked of the documents
 	// sums, docs and the revisions revs; forget drops what they keep.
 	preloadEntries(entries []entryRevisions) error
 	preloadIndex(rows []indexRow) error
@@ -117,7 +117,7 @@ type entryRevisions struct {
 
 // indexRow is a row that the index must have.
 type indexRow struct {
-	table      indexTable
+	table      rowTable
 	key, value []byte
 }
 

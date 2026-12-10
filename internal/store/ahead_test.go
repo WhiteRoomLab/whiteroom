@@ -675,7 +675,7 @@ func TestDocumentsFirstProblem(t *testing.T) {
 }
 
 // problemOf is the problem of the row key of table, a row that is missing or differs.
-func problemOf(table indexTable, key []byte, detail string) Problem {
+func problemOf(table rowTable, key []byte, detail string) Problem {
 	return Problem{Area: AreaIndex, Target: rowName(table, key), Detail: detail}
 }
 
@@ -694,14 +694,14 @@ func TestCheckChunks(t *testing.T) {
 	published := refKey(aheadTerm(0), content.RefEntry, aheadEntry(100), RolePublished)
 	damage(t, s, func(b backendTx) error {
 		for _, i := range []int{3, 255, 256, 299} {
-			if err := b.indexDelete(indexSummaries, summary(i)); err != nil {
+			if err := b.rowDelete(rowSummaries, summary(i)); err != nil {
 				return err
 			}
 		}
 		for _, f := range []func() error{
-			func() error { return b.indexPut(indexSummaries, summary(260), []byte("junk")) },
-			func() error { return b.indexDelete(indexReferences, published) },
-			func() error { return b.indexPut(indexSummaries, extra, []byte("{}")) },
+			func() error { return b.rowPut(rowSummaries, summary(260), []byte("junk")) },
+			func() error { return b.rowDelete(rowReferences, published) },
+			func() error { return b.rowPut(rowSummaries, extra, []byte("{}")) },
 		} {
 			if err := f(); err != nil {
 				return err
@@ -710,13 +710,13 @@ func TestCheckChunks(t *testing.T) {
 		return nil
 	})
 	want := []Problem{
-		problemOf(indexSummaries, summary(3), missing),
-		problemOf(indexReferences, published, missing),
-		problemOf(indexSummaries, summary(255), missing),
-		problemOf(indexSummaries, summary(256), missing),
-		problemOf(indexSummaries, summary(260), differs),
-		problemOf(indexSummaries, summary(299), missing),
-		{Area: AreaIndex, Target: rowName(indexSummaries, extra), Detail: "the row is not given by any document"},
+		problemOf(rowSummaries, summary(3), missing),
+		problemOf(rowReferences, published, missing),
+		problemOf(rowSummaries, summary(255), missing),
+		problemOf(rowSummaries, summary(256), missing),
+		problemOf(rowSummaries, summary(260), differs),
+		problemOf(rowSummaries, summary(299), missing),
+		{Area: AreaIndex, Target: rowName(rowSummaries, extra), Detail: "the row is not given by any document"},
 	}
 	wantProblems(t, "the damaged rows", findProblems(t, s), want...)
 	for n := 1; n <= len(want); n++ {
@@ -751,9 +751,9 @@ func TestCheckChunks(t *testing.T) {
 	cannot := fmt.Sprintf("the rows that the documents give cannot be computed: entryRevisions %q: the revision %s is missing",
 		entryKey(aheadEntry(270), 999), broken)
 	wantProblems(t, "an entry whose rows cannot be computed", findProblems(t, s),
-		problemOf(indexSummaries, summary(3), missing), problemOf(indexReferences, published, missing),
-		problemOf(indexSummaries, summary(255), missing), problemOf(indexSummaries, summary(256), missing),
-		problemOf(indexSummaries, summary(260), differs), Problem{Area: AreaIndex, Detail: cannot},
+		problemOf(rowSummaries, summary(3), missing), problemOf(rowReferences, published, missing),
+		problemOf(rowSummaries, summary(255), missing), problemOf(rowSummaries, summary(256), missing),
+		problemOf(rowSummaries, summary(260), differs), Problem{Area: AreaIndex, Detail: cannot},
 		Problem{Area: AreaHistory, Target: "entryRevisions " + aheadEntry(270) + " revision 999", Detail: "the revision " + broken + " is missing"})
 }
 
@@ -776,7 +776,7 @@ func TestCheckChangedObjectInAChunk(t *testing.T) {
 	corrupt := corruptObjects(t, s)
 	put(0, 10)
 	missing := docKey(content.RefTerm, aheadTerm(3))
-	damage(t, s, func(b backendTx) error { return b.indexDelete(indexSummaries, missing) })
+	damage(t, s, func(b backendTx) error { return b.rowDelete(rowSummaries, missing) })
 	changed := docJSON(content.RefTerm, aheadTerm(10))
 	var got []Problem
 	for _, p := range findProblems(t, s) {
@@ -785,7 +785,7 @@ func TestCheckChangedObjectInAChunk(t *testing.T) {
 		}
 	}
 	wantProblems(t, "a changed object after a row that is missing, in one chunk", got,
-		problemOf(indexSummaries, missing, "the row is missing"),
+		problemOf(rowSummaries, missing, "the row is missing"),
 		Problem{Area: AreaIndex, Detail: "the rows that the documents give cannot be computed: object " + sum(changed) +
 			": the data has the hash " + sum(corrupt(changed))})
 }
@@ -810,15 +810,15 @@ func TestRebuildIndexChunks(t *testing.T) {
 	extraRef := refKey(aheadTerm(1), content.RefEntry, aheadEntry(257), RoleDocument)
 	damage(t, s, func(b backendTx) error {
 		for _, i := range []int{3, 255, 256, 299} {
-			if err := b.indexDelete(indexSummaries, summary(i)); err != nil {
+			if err := b.rowDelete(rowSummaries, summary(i)); err != nil {
 				return err
 			}
 		}
 		for _, f := range []func() error{
-			func() error { return b.indexPut(indexSummaries, summary(260), []byte("junk")) },
-			func() error { return b.indexDelete(indexReferences, published) },
-			func() error { return b.indexPut(indexSummaries, extra, []byte("{}")) },
-			func() error { return b.indexPut(indexReferences, extraRef, nil) },
+			func() error { return b.rowPut(rowSummaries, summary(260), []byte("junk")) },
+			func() error { return b.rowDelete(rowReferences, published) },
+			func() error { return b.rowPut(rowSummaries, extra, []byte("{}")) },
+			func() error { return b.rowPut(rowReferences, extraRef, nil) },
 		} {
 			if err := f(); err != nil {
 				return err
@@ -827,11 +827,11 @@ func TestRebuildIndexChunks(t *testing.T) {
 		return nil
 	})
 	want := []string{
-		indexWrite("delete", indexReferences, extraRef), indexWrite("delete", indexSummaries, extra),
-		indexWrite("put", indexReferences, published),
+		indexWrite("delete", rowReferences, extraRef), indexWrite("delete", rowSummaries, extra),
+		indexWrite("put", rowReferences, published),
 	}
 	for _, i := range []int{3, 255, 256, 260, 299} {
-		want = append(want, indexWrite("put", indexSummaries, summary(i)))
+		want = append(want, indexWrite("put", rowSummaries, summary(i)))
 	}
 	slices.Sort(want)
 	if got := rebuildWrites(t, s); !slices.Equal(got, want) {
@@ -949,7 +949,7 @@ func TestChunkDropsWhatItKept(t *testing.T) {
 	view(t, s, func(tx *Tx) error {
 		called := false
 		_, err := tx.computeIndexRows(func(rows []indexRow) error {
-			if called || len(rows) == 0 || rows[0].table != indexSummaries {
+			if called || len(rows) == 0 || rows[0].table != rowSummaries {
 				return nil
 			}
 			called = true

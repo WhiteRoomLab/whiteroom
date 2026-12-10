@@ -187,8 +187,8 @@ func (c *checker) compareIndex(t *Tx) error {
 		c.report(Problem{Area: AreaIndex, Detail: err.Error()})
 		return nil
 	}
-	tables := []indexTable{indexSummaries, indexReferences}
-	want := map[indexTable]map[string]struct{}{indexSummaries: {}, indexReferences: {}}
+	tables := []rowTable{rowSummaries, rowReferences}
+	want := map[rowTable]map[string]struct{}{rowSummaries: {}, rowReferences: {}}
 	largest, err := t.computeIndexRows(func(rows []indexRow) error {
 		if err := c.ctx.Err(); err != nil {
 			return err
@@ -201,7 +201,7 @@ func (c *checker) compareIndex(t *Tx) error {
 				return err
 			}
 			want[r.table][string(r.key)] = struct{}{}
-			got, ok, err := t.b.indexGet(r.table, r.key)
+			got, ok, err := t.b.rowGet(r.table, r.key)
 			switch {
 			case err != nil:
 				return err
@@ -224,7 +224,7 @@ func (c *checker) compareIndex(t *Tx) error {
 	}
 	for _, table := range tables {
 		var serr error
-		if err := t.b.indexScan(table, nil, func(key, _ []byte) bool {
+		if err := t.b.rowScan(table, nil, func(key, _ []byte) bool {
 			if _, ok := want[table][string(key)]; !ok {
 				c.indexProblem(table, key, "the row is not given by any document")
 			}
@@ -261,14 +261,14 @@ func (c *checker) stopError() error {
 }
 
 // indexProblem reports the problem of the row key of table.
-func (c *checker) indexProblem(table indexTable, key []byte, detail string) {
+func (c *checker) indexProblem(table rowTable, key []byte, detail string) {
 	c.report(Problem{Area: AreaIndex, Target: rowName(table, key), Detail: detail})
 }
 
 // rowName returns the name of the row key of table, summaries or references, for a person.
-func rowName(table indexTable, key []byte) string {
-	name := indexTableNames[table]
-	if table == indexSummaries {
+func rowName(table rowTable, key []byte) string {
+	name := rowTableNames[table]
+	if table == rowSummaries {
 		if kind, id, ok := bytes.Cut(key, []byte{0}); ok && len(kind) > 0 {
 			return name + " " + docLabel(content.RefKind(kind), string(id))
 		}

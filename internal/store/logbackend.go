@@ -110,10 +110,10 @@ var tableNames = map[uint32]string{
 	tableChains: "chains", tableLost: "lost",
 }
 
-// indexTableIDs are the tables of the engine that keep the index tables.
-var indexTableIDs = [numIndexTables]uint32{
-	indexSummaries: tableSummaries, indexReferences: tableReferences, indexOperations: tableOperations,
-	indexAccounts: tableAccounts, indexSessions: tableSessions, indexLost: tableLost,
+// rowTableIDs are the tables of the engine that keep the index tables.
+var rowTableIDs = [numRowTables]uint32{
+	rowSummaries: tableSummaries, rowReferences: tableReferences, rowOperations: tableOperations,
+	rowAccounts: tableAccounts, rowSessions: tableSessions, rowLost: tableLost,
 }
 
 // The keys of meta.
@@ -448,12 +448,12 @@ func (t *logTx) preloadEntries(entries []entryRevisions) error {
 }
 
 func (t *logTx) preloadIndex(rows []indexRow) error {
-	var keys [numIndexTables][][]byte
+	var keys [numRowTables][][]byte
 	for _, r := range rows {
 		keys[r.table] = append(keys[r.table], r.key)
 	}
 	for table, k := range keys {
-		if err := t.getMany(indexTableIDs[table], k); err != nil {
+		if err := t.getMany(rowTableIDs[table], k); err != nil {
 			return err
 		}
 	}
@@ -773,22 +773,22 @@ func (t *logTx) changed() bool {
 	return t.wrote
 }
 
-func (t *logTx) indexGet(table indexTable, key []byte) ([]byte, bool, error) {
-	return t.tx.Get(indexTableIDs[table], key)
+func (t *logTx) rowGet(table rowTable, key []byte) ([]byte, bool, error) {
+	return t.tx.Get(rowTableIDs[table], key)
 }
 
-func (t *logTx) indexPut(table indexTable, key, value []byte) error {
+func (t *logTx) rowPut(table rowTable, key, value []byte) error {
 	t.wrote = true
-	return t.tx.Put(indexTableIDs[table], key, value)
+	return t.tx.Put(rowTableIDs[table], key, value)
 }
 
-func (t *logTx) indexDelete(table indexTable, key []byte) error {
+func (t *logTx) rowDelete(table rowTable, key []byte) error {
 	t.wrote = true
-	return t.tx.Delete(indexTableIDs[table], key)
+	return t.tx.Delete(rowTableIDs[table], key)
 }
 
-func (t *logTx) indexScan(table indexTable, prefix []byte, fn func(key, value []byte) bool) error {
-	return t.tx.Scan(indexTableIDs[table], prefix, fn)
+func (t *logTx) rowScan(table rowTable, prefix []byte, fn func(key, value []byte) bool) error {
+	return t.tx.Scan(rowTableIDs[table], prefix, fn)
 }
 
 func (t *logTx) indexReady() (bool, error) {

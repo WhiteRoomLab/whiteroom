@@ -52,11 +52,11 @@ type modelState struct {
 	revisions []modelRevision
 	revByID   map[string]int64 // the seq of each revision
 	events    [][]byte
-	heads     map[audit.Log]audit.Head          // of the audit logs that have records
-	lines     map[audit.Log]string              // the lines of the heads for the export
-	chains    map[string][]byte                 // the rows of the table chains, which nothing of the model writes
-	index     [numIndexTables]map[string][]byte // the rows of the index tables
-	number    int64                             // the last number
+	heads     map[audit.Log]audit.Head        // of the audit logs that have records
+	lines     map[audit.Log]string            // the lines of the heads for the export
+	chains    map[string][]byte               // the rows of the table chains, which nothing of the model writes
+	index     [numRowTables]map[string][]byte // the rows of the index tables
+	number    int64                           // the last number
 }
 
 // clone returns a copy of s that shares the byte slices, which nothing changes.
@@ -447,24 +447,24 @@ func (t *modelTx) changed() bool {
 	return t.wrote
 }
 
-func (t *modelTx) indexGet(table indexTable, key []byte) ([]byte, bool, error) {
+func (t *modelTx) rowGet(table rowTable, key []byte) ([]byte, bool, error) {
 	v, ok := t.st.index[table][string(key)]
 	return v, ok, nil
 }
 
-func (t *modelTx) indexPut(table indexTable, key, value []byte) error {
+func (t *modelTx) rowPut(table rowTable, key, value []byte) error {
 	t.wrote = true
 	t.st.index[table][string(key)] = bytes.Clone(value)
 	return nil
 }
 
-func (t *modelTx) indexDelete(table indexTable, key []byte) error {
+func (t *modelTx) rowDelete(table rowTable, key []byte) error {
 	t.wrote = true
 	delete(t.st.index[table], string(key))
 	return nil
 }
 
-func (t *modelTx) indexScan(table indexTable, prefix []byte, fn func(key, value []byte) bool) error {
+func (t *modelTx) rowScan(table rowTable, prefix []byte, fn func(key, value []byte) bool) error {
 	type row struct {
 		key   string
 		value []byte
