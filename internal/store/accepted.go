@@ -15,8 +15,8 @@ const (
 // lostKeyLen is the length of a key of lost: the kind and a SHA-256.
 const lostKeyLen = 1 + sha256.Size
 
-// acceptedMarks are the objects and the originals that whiteroom accept-loss has marked lost, by their SHA-256. The zero
-// value has none.
+// acceptedMarks are the objects and the originals that whiteroom accept-loss has marked lost, by their SHA-256. The
+// zero value has none.
 type acceptedMarks struct {
 	objects, originals map[[sha256.Size]byte]struct{}
 }
@@ -44,8 +44,8 @@ func lostKey(original bool, sum [sha256.Size]byte) []byte {
 	return append([]byte{kind}, sum[:]...)
 }
 
-// acceptedMarks reads every row of lost. A store of a table schema before 11 has none. A row whose key is not a kind and a
-// SHA-256, or whose value is not a time, fails it.
+// acceptedMarks reads every row of lost. A store of a table schema before 11 has none. A row whose key is not a kind
+// and a SHA-256, or whose value is not a time, fails it.
 func (t *Tx) acceptedMarks() (acceptedMarks, error) {
 	if err := t.check(false); err != nil {
 		return acceptedMarks{}, err
@@ -120,7 +120,8 @@ func (t *Tx) unmarkIfAccepted(original bool, hash string) error {
 	return t.unmarkAccepted(original, sum)
 }
 
-// unmarkAccepted removes the mark of the object, or the original, with the SHA-256 sum. If there is none, it does nothing.
+// unmarkAccepted removes the mark of the object, or the original, with the SHA-256 sum. If there is none, it does
+// nothing.
 func (t *Tx) unmarkAccepted(original bool, sum [sha256.Size]byte) error {
 	if err := t.check(true); err != nil {
 		return err

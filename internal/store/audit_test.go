@@ -426,8 +426,9 @@ func TestRecordAtomic(t *testing.T) {
 	}
 }
 
-// TestChanged checks which writes make Changed true, in the model and in the daemon backend: those that write something,
-// and not a Put of the data that the document has, nor a RebuildIndex of an index that is right, nor a record.
+// TestChanged checks which writes make Changed true, in the model and in the daemon backend: those that write
+// something, and not a Put of the data that the document has, nor a RebuildIndex of an index that is right, nor a
+// record.
 func TestChanged(t *testing.T) {
 	data := docJSON(content.RefEntry, entryID)
 	eachStore(t, func(t *testing.T, s *Store) {

@@ -12,9 +12,9 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
-// The daemon backend keeps a store in the engine of internal/logdb (3.5), which the DB daemon opens in logdb/ of its data
-// directory, beside files/, and which the backend reaches through the client of internal/dbclient. The tables of its
-// table schema, dbschema.TableVersion:
+// The daemon backend keeps a store in the engine of internal/logdb (3.5), which the DB daemon opens in logdb/ of its
+// data directory, beside files/, and which the backend reaches through the client of internal/dbclient. The tables of
+// its table schema, dbschema.TableVersion:
 //
 //	meta (1)            "schema", "versions", "revisions", "numbers" -> uvarint: the schema; the last seq of a
 //	                    version, of a revision; the largest number that an entry has had (none: 0)
@@ -44,7 +44,7 @@ import (
 //	                    Only the maintenance of the daemon writes them, and a store of a schema before 8 has none (of a
 //	                    schema before 9, no hole, and of a schema before 10, no gap)
 //	lost (13)           0x00 (an object) or 0x01 (an original), then a SHA-256 (32 bytes) -> the time of saving of the
-//	                    transaction that marked it lost, as whiteroom accept-loss accepts it (lost.go); a store of a
+//	                    transaction that marked it lost, as whiteroom accept-loss accepts it (accepted.go); a store of a
 //	                    schema before 11 has none
 //
 // A version is its seq in a uvarint, then the SHA-256 of its JSON (no bytes for a deletion), saved_at and the ID of the
@@ -52,19 +52,20 @@ import (
 // SHA-256 of its JSON (32 bytes), and saved_at and the ID of the user after their lengths.
 //
 // The schema 1, which the tables 1 to 5 make, has no index: Open builds it, and sets the schema dbschema.TableVersion
-// (upgradeSchema). The schema 2 has the index without the role scheduled in references and without the scheduled items in
-// the entries of summaries, which the schema 3 adds; no program of the schema 2 could save an entry with them, so its
-// index is that of the schema 3. The schema 4 adds the table accounts and the schema 5 the table sessions, which a
-// store of an older schema has no rows of. The schema 6 adds the audit log: the heads in meta, and the audit events that
-// hold its records. The schema 7 adds the table heads, and lets the daemon add its marks to the events, which the reads
-// of the audit log skip (audit.go). The schema 8 adds the table chains, and the events of the daemon for the deletion
-// of records and the acceptance of a break (dbschema.EventDeleted, dbschema.EventAccepted), which the reads skip too. The
-// schema 9 adds the holes of the table chains and the event of the daemon for a hole (dbschema.EventHole), which the reads
-// skip as well. The schema 10 adds the accepted gaps of the table chains and the event of the daemon for one
-// (dbschema.EventGap), which the reads skip too; no data moves. The schema 11 adds the table lost; no data moves. Open sets
-// the schema 11 in a store of the schema 1 to 10 together with the record store.upgrade (the first of the activity log,
-// with its head, for one of the schema 1 to 5) and the rows of heads of the logs that have a head; one of the schema 2 to
-// 10 gets nothing else and has no document read, and the index of one of the schema 1 is built as before.
+// (upgradeSchema). The schema 2 has the index without the role scheduled in references and without the scheduled items
+// in the entries of summaries, which the schema 3 adds; no program of the schema 2 could save an entry with them, so
+// its index is that of the schema 3. The schema 4 adds the table accounts and the schema 5 the table sessions, which a
+// store of an older schema has no rows of. The schema 6 adds the audit log: the heads in meta, and the audit events
+// that hold its records. The schema 7 adds the table heads, and lets the daemon add its marks to the events, which the
+// reads of the audit log skip (audit.go). The schema 8 adds the table chains, and the events of the daemon for the
+// deletion of records and the acceptance of a break (dbschema.EventDeleted, dbschema.EventAccepted), which the reads
+// skip too. The schema 9 adds the holes of the table chains and the event of the daemon for a hole
+// (dbschema.EventHole), which the reads skip as well. The schema 10 adds the accepted gaps of the table chains and the
+// event of the daemon for one (dbschema.EventGap), which the reads skip too; no data moves. The schema 11 adds the
+// table lost; no data moves. Open sets the schema 11 in a store of the schema 1 to 10 together with the record
+// store.upgrade (the first of the activity log, with its head, for one of the schema 1 to 5) and the rows of heads of
+// the logs that have a head; one of the schema 2 to 10 gets nothing else and has no document read, and the index of one
+// of the schema 1 is built as before.
 
 // indexSchema is the first schema that has the index tables, auditSchema the first that has the audit log, and
 // exportSchema the first that has the table heads.
@@ -170,11 +171,11 @@ func checkSchema(ctx context.Context, c *dbclient.Client, name string) error {
 	})
 }
 
-// upgradeSchema brings the store of c, which its writer has just opened, to the schema dbschema.TableVersion in one Update, so
-// that a failure leaves the store as it was. A store of the schema 1 gets its index, the schema 11 and the record
-// store.upgrade. One of the schema 2 to 10 has the index of the schema 11 already: it gets only the schema 11, the record
-// and the rows of heads, and no document, revision or object is read, so a damaged one does not stop Open, and only the
-// reads that use it fail. name is that of the daemon in errors, and the record has the time of now.
+// upgradeSchema brings the store of c, which its writer has just opened, to the schema dbschema.TableVersion in one
+// Update, so that a failure leaves the store as it was. A store of the schema 1 gets its index, the schema 11 and the
+// record store.upgrade. One of the schema 2 to 10 has the index of the schema 11 already: it gets only the schema 11,
+// the record and the rows of heads, and no document, revision or object is read, so a damaged one does not stop Open,
+// and only the reads that use it fail. name is that of the daemon in errors, and the record has the time of now.
 func upgradeSchema(ctx context.Context, c *dbclient.Client, name string, now func() time.Time) error {
 	var version uint64
 	upgrade := false

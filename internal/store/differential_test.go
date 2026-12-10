@@ -243,8 +243,8 @@ func (d *diffStore) close(t *testing.T) {
 	}
 }
 
-// closeReader closes the reader of d, a store of the daemon backend, which keeps the daemon of the data directory open as
-// long as it is open: its engine writes the checkpoint when the last store of it is closed.
+// closeReader closes the reader of d, a store of the daemon backend, which keeps the daemon of the data directory open
+// as long as it is open: its engine writes the checkpoint when the last store of it is closed.
 func (d *diffStore) closeReader(t *testing.T) {
 	t.Helper()
 	if d.reader == nil {
@@ -392,8 +392,8 @@ type diffCounts struct {
 	aheads                                     int // the calls of ReadAhead, in the Updates and at the start of the reads
 }
 
-// diffRun runs the same steps on the model and on the daemon backend in each placement, and checks that each log store has
-// the lines of the model.
+// diffRun runs the same steps on the model and on the daemon backend in each placement, and checks that each log store
+// has the lines of the model.
 type diffRun struct {
 	t      *testing.T
 	about  string // the run in the messages
@@ -734,8 +734,8 @@ func TestDifferential(t *testing.T) {
 }
 
 // TestDifferentialSampleSite puts the documents and the revisions of the sample site of internal/build on the model and
-// on the daemon backend in each placement, on the OS, and checks that the results and the reads of everything are those of
-// the model, also after the stores are opened again and in readers.
+// on the daemon backend in each placement, on the OS, and checks that the results and the reads of everything are those
+// of the model, also after the stores are opened again and in readers.
 func TestDifferentialSampleSite(t *testing.T) {
 	updates, reads := sampleSiteSteps(t)
 	r := newDiffRun(t, func(*logdb.Options) {}, false)

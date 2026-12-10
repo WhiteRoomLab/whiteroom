@@ -27,19 +27,19 @@ const (
 // killLimit is how long the steps of a case may take, which a daemon that hangs would let them take for ever.
 const killLimit = time.Minute
 
-// TestStoreKillMatrix runs the steps of the scenario of the matrices on the daemon backend in each placement in a process
-// that is killed after each of their counted operations (simfs.FS.KillAt), which leaves the page cache as it is. Then
-// a new daemon opens the store, and a writer client, or a reader client, reads it: it has what the model has after the
-// steps that returned nil and the step that was running, whole or not at all, with its audit events and the originals
-// that checkState wants, and everything that it shows is durable: for each crash that simfs can make then (crashModels
-// with 16 subsets; with -race only the one that loses everything that is not durable; 256 in the long mode), the store
-// opens to that state. The probe of the writer is durable too: a PutOriginal in a directory that the killed process may
-// have made without syncing its name, and the Update after it. A reader client that has connected after the first step
-// goes on with the new daemon when the old one has been killed (it dials the same sockets), and shows that state. A
-// reader client of the daemon that hangs (simfs.FS.HangAt), while the requests of the writer do not return, shows the
-// last commit that is durable or the one after it, and the last commit that a step has returned for; then every crash
-// that simfs can make of the world that the hang leaves opens to a state that is not before the one that the reader
-// has seen. A case is TestStoreKillMatrix/<backend>/k=<kill point>/<opener>/<model>.
+// TestStoreKillMatrix runs the steps of the scenario of the matrices on the daemon backend in each placement in a
+// process that is killed after each of their counted operations (simfs.FS.KillAt), which leaves the page cache as it
+// is. Then a new daemon opens the store, and a writer client, or a reader client, reads it: it has what the model has
+// after the steps that returned nil and the step that was running, whole or not at all, with its audit events and the
+// originals that checkState wants, and everything that it shows is durable: for each crash that simfs can make then
+// (crashModels with 16 subsets; with -race only the one that loses everything that is not durable; 256 in the long
+// mode), the store opens to that state. The probe of the writer is durable too: a PutOriginal in a directory that the
+// killed process may have made without syncing its name, and the Update after it. A reader client that has connected
+// after the first step goes on with the new daemon when the old one has been killed (it dials the same sockets), and
+// shows that state. A reader client of the daemon that hangs (simfs.FS.HangAt), while the requests of the writer do not
+// return, shows the last commit that is durable or the one after it, and the last commit that a step has returned for;
+// then every crash that simfs can make of the world that the hang leaves opens to a state that is not before the one
+// that the reader has seen. A case is TestStoreKillMatrix/<backend>/k=<kill point>/<opener>/<model>.
 func TestStoreKillMatrix(t *testing.T) {
 	t.Parallel() // with the other matrices, after the tests that do not run in parallel
 	refs, err := theRefs()

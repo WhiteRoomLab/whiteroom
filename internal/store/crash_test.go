@@ -532,8 +532,8 @@ func readsText(tx *Tx, r diffReads) string {
 	return string(b)
 }
 
-// hasObject reports whether tx has the object hash: on the daemon backend, whether its engine has it, without reading the
-// data, which Verify of checkStore reads and checks against its hash; in the model, by reading it.
+// hasObject reports whether tx has the object hash: on the daemon backend, whether its engine has it, without reading
+// the data, which Verify of checkStore reads and checks against its hash; in the model, by reading it.
 func hasObject(tx *Tx, hash string) (bool, error) {
 	if lt, ok := tx.b.(*daemonTx); ok {
 		d, err := digest(hash)

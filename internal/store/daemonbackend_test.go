@@ -37,8 +37,8 @@ func logOpts(o logdb.Options) options {
 	return options{log: &o, now: func() time.Time { return testTime }}
 }
 
-// newLogStore creates a store of the daemon backend with o in a new directory, and returns it with the directory. The end
-// of the test closes it.
+// newLogStore creates a store of the daemon backend with o in a new directory, and returns it with the directory. The
+// end of the test closes it.
 func newLogStore(t *testing.T, o logdb.Options) (*Store, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
@@ -100,8 +100,8 @@ func count(t *testing.T, s *Store, table string) int {
 	return n
 }
 
-// checkConsistent checks that the current version of every document is its latest one (in a store of the daemon backend),
-// and that the index is the one that the documents and the revisions give.
+// checkConsistent checks that the current version of every document is its latest one (in a store of the daemon
+// backend), and that the index is the one that the documents and the revisions give.
 func checkConsistent(t *testing.T, s *Store) {
 	t.Helper()
 	if _, ok := s.b.(*daemonBackend); ok {
@@ -161,8 +161,8 @@ func checkIntegrity(t *testing.T, s *Store) {
 	}
 }
 
-// integrityLog returns the error of Verify of the engine of s, a store of the daemon backend, which checks that its state
-// is that of its log and that the data of every object has its hash, and the hashes of the objects whose data has
+// integrityLog returns the error of Verify of the engine of s, a store of the daemon backend, which checks that its
+// state is that of its log and that the data of every object has its hash, and the hashes of the objects whose data has
 // another hash.
 func integrityLog(t *testing.T, s *Store) (verr error, changed []string, err error) {
 	t.Helper()
@@ -748,8 +748,8 @@ func TestLogTablesScheduled(t *testing.T) {
 	checkConsistent(t, s)
 }
 
-// TestLogDamage checks the errors of the reads of values that the daemon backend cannot read, or that name what the store
-// does not have: none of them is an error of something that does not exist.
+// TestLogDamage checks the errors of the reads of values that the daemon backend cannot read, or that name what the
+// store does not have: none of them is an error of something that does not exist.
 func TestLogDamage(t *testing.T) {
 	data, rev := docJSON(content.RefEntry, entryID), revJSON("About")
 	sumData, sumRev, other := sha256.Sum256(data), sha256.Sum256(rev), sha256.Sum256([]byte("other"))
@@ -1040,11 +1040,11 @@ func TestHeadsAreThoseOfDbschema(t *testing.T) {
 	}
 }
 
-// TestLogSchemaVersion checks that open and openLogReader refuse a store without the schema of the daemon backend, or of
-// another one, and change nothing: the daemon refuses to open the engine of such a store, and a store that connects to a
-// daemon that is running, whose schema row changes behind its back, refuses it too, with the name of the daemon. The
-// schema is 11, whose rows of meta and heads TestLogTables checks, and whose upgrade of the older ones TestIndexUpgrade
-// checks.
+// TestLogSchemaVersion checks that open and openLogReader refuse a store without the schema of the daemon backend, or
+// of another one, and change nothing: the daemon refuses to open the engine of such a store, and a store that connects
+// to a daemon that is running, whose schema row changes behind its back, refuses it too, with the name of the daemon.
+// The schema is 11, whose rows of meta and heads TestLogTables checks, and whose upgrade of the older ones
+// TestIndexUpgrade checks.
 func TestLogSchemaVersion(t *testing.T) {
 	if dbschema.TableVersion != 11 {
 		t.Fatalf("dbschema.TableVersion = %d, want 11: change the tests of the schema with it", dbschema.TableVersion)
@@ -1368,8 +1368,8 @@ func TestLogEvents(t *testing.T) {
 	}
 }
 
-// TestLogHooks checks the points of the engine at which the hook of a store of the daemon backend is called, and that an
-// Update that fails at one of them before its commit point leaves nothing.
+// TestLogHooks checks the points of the engine at which the hook of a store of the daemon backend is called, and that
+// an Update that fails at one of them before its commit point leaves nothing.
 func TestLogHooks(t *testing.T) {
 	data := docJSON(content.RefEntry, entryID)
 	all := []string{"commit", "logdb:update:objects", "logdb:update:written", "logdb:update:synced",

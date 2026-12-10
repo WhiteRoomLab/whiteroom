@@ -50,9 +50,9 @@ const (
 	benchLimit     = 2 * time.Hour // a process of a scenario that runs longer is killed, and the run fails
 )
 
-// benchBackends are the daemon backend in each placement with the defaults of the engine, not the options of allBackends:
-// Hybrid puts objects of 64 KiB or more in files, segments and automatic checkpoints come every 64 MiB of the log, and
-// the checkpoints are written in the background.
+// benchBackends are the daemon backend in each placement with the defaults of the engine, not the options of
+// allBackends: Hybrid puts objects of 64 KiB or more in files, segments and automatic checkpoints come every 64 MiB of
+// the log, and the checkpoints are written in the background.
 var benchBackends = []testBackend{
 	{name: "log-inline", log: &logdb.Options{Placement: logdb.Inline}},
 	{name: "log-files", log: &logdb.Options{Placement: logdb.Files}},

@@ -110,7 +110,7 @@ func TestLostMarks(t *testing.T) {
 
 	view(t, s, func(tx *Tx) error {
 		if m, err := tx.acceptedMarks(); err != nil || len(m.objects) != 0 || len(m.originals) != 0 {
-			t.Errorf("lostMarks() of a store without marks = %+v, %v, want none", m, err)
+			t.Errorf("acceptedMarks() of a store without marks = %+v, %v, want none", m, err)
 		}
 		return nil
 	})
@@ -130,7 +130,7 @@ func TestLostMarks(t *testing.T) {
 			return err
 		}
 		if !m.has(false, a) || !m.has(true, a) || !m.has(false, b) || m.has(true, b) || m.has(false, c) || len(m.objects) != 2 || len(m.originals) != 1 {
-			t.Errorf("lostMarks() in the Update = %+v, want the objects a and b and the original a", m)
+			t.Errorf("acceptedMarks() in the Update = %+v, want the objects a and b and the original a", m)
 		}
 		if !m.hasHash(true, hashText(a[:])) || m.hasHash(true, "sha256:zz") || m.hasHash(false, "") {
 			t.Errorf("hasHash() does not follow has()")
@@ -163,10 +163,10 @@ func TestLostMarks(t *testing.T) {
 	// A View cannot write them.
 	view(t, s, func(tx *Tx) error {
 		if err := tx.markAccepted(false, c); err == nil {
-			t.Error("markLost() in a View = nil, want an error")
+			t.Error("markAccepted() in a View = nil, want an error")
 		}
 		if err := tx.unmarkAccepted(false, a); err == nil {
-			t.Error("unmarkLost() in a View = nil, want an error")
+			t.Error("unmarkAccepted() in a View = nil, want an error")
 		}
 		return nil
 	})
