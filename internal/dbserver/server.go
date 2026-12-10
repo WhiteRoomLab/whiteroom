@@ -218,7 +218,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	}
 	frozen := new(atomic.Bool)
 	writeTo := new(atomic.Pointer[atomic.Uint64])
-	logFS := vfs.FS(&writeFS{FS: sub, to: writeTo, frozen: frozen})
+	logFS := vfs.FS(&freezeFS{FS: &writeFS{FS: sub, to: writeTo}, frozen: frozen})
 	files, err := root.Sub("files")
 	if err != nil {
 		_ = logFS.Close()

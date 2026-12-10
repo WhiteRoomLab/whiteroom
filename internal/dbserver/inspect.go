@@ -87,8 +87,8 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 	defer func() { _ = filesSub.Close() }()
 	frozen := new(atomic.Bool)
 	frozen.Store(true)
-	logFS := &writeFS{FS: logSub, to: new(atomic.Pointer[atomic.Uint64]), frozen: frozen}
-	files := &writeFS{FS: filesSub, to: new(atomic.Pointer[atomic.Uint64]), frozen: frozen}
+	logFS := &freezeFS{FS: logSub, frozen: frozen}
+	files := &freezeFS{FS: filesSub, frozen: frozen}
 
 	stopped := false
 	report := func(p Problem) bool {

@@ -88,7 +88,7 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 	}
 	frozen := new(atomic.Bool)
 	frozen.Store(readOnly)
-	engineFS := vfs.FS(&writeFS{FS: logFS, to: new(atomic.Pointer[atomic.Uint64]), frozen: frozen})
+	engineFS := vfs.FS(&freezeFS{FS: logFS, frozen: frozen})
 	// leave writes the mark for the failure err, which a failed write of it is added to.
 	leave := func(err error) error {
 		if werr := writeStopMark(root, boot, now(), err); werr != nil {

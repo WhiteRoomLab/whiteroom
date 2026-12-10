@@ -1315,8 +1315,12 @@ func TestWritesOfServer(t *testing.T) {
 			var n atomic.Uint64
 			f.srv.writeTo.Store(&n)
 			defer f.srv.writeTo.Store(nil)
-			if fsys, ok := f.srv.logFS.(*writeFS); !ok || fsys.to != f.srv.writeTo {
-				t.Fatalf("the file system of the engine is %T: it does not count into writeTo", f.srv.logFS)
+			frozenFS, ok := f.srv.logFS.(*freezeFS)
+			if !ok {
+				t.Fatalf("the file system of the engine is %T: it does not freeze", f.srv.logFS)
+			}
+			if fsys, ok := frozenFS.FS.(*writeFS); !ok || fsys.to != f.srv.writeTo {
+				t.Fatalf("the file system under the freeze is %T: it does not count into writeTo", frozenFS.FS)
 			}
 			moves := func(call func()) uint64 {
 				t.Helper()
