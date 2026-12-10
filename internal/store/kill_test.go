@@ -27,7 +27,7 @@ const (
 // killLimit is how long the steps of a case may take, which a daemon that hangs would let them take for ever.
 const killLimit = time.Minute
 
-// TestStoreKillMatrix runs the steps of the scenario of the matrices on the log backend in each placement in a process
+// TestStoreKillMatrix runs the steps of the scenario of the matrices on the daemon backend in each placement in a process
 // that is killed after each of their counted operations (simfs.FS.KillAt), which leaves the page cache as it is. Then
 // a new daemon opens the store, and a writer client, or a reader client, reads it: it has what the model has after the
 // steps that returned nil and the step that was running, whole or not at all, with its audit events and the originals

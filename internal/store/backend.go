@@ -9,7 +9,7 @@ import (
 )
 
 // backend keeps the documents, their versions, the objects and the revisions of a store. The shared code makes every
-// check, and the errors of the checks; a backend only reads and writes. The store has one backend, the log backend
+// check, and the errors of the checks; a backend only reads and writes. The store has one backend, the daemon backend
 // (logbackend.go), and the tests compare it with a model (model_test.go).
 type backend interface {
 	// view and update run f in a transaction as View and Update do; update commits it if f returns nil.
@@ -76,7 +76,7 @@ type backendTx interface {
 	headLine(log audit.Log) (line string, ok bool, err error)
 	auditReady() (bool, error)
 	exportReady() (bool, error)
-	// currentSchema returns false for a store of a table schema before the current one (logSchemaVersion), which a writer upgrades.
+	// currentSchema returns false for a store of a table schema before the current one (dbschema.TableVersion), which a writer upgrades.
 	currentSchema() (bool, error)
 	// chainRow returns the value of key in the table chains, and chainRows calls fn with the rows whose keys start with
 	// prefix, in order, until fn returns false (dbschema.TableChains): the chain starts, the accepted breaks, the holes and

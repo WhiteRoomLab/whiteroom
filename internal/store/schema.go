@@ -12,9 +12,9 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
-// The log backend keeps a store in the engine of internal/logdb (3.5), which the DB daemon opens in logdb/ of its data
+// The daemon backend keeps a store in the engine of internal/logdb (3.5), which the DB daemon opens in logdb/ of its data
 // directory, beside files/, and which the backend reaches through the client of internal/dbclient. The tables of its
-// schema, logSchemaVersion:
+// schema, dbschema.TableVersion:
 //
 //	meta (1)            "schema", "versions", "revisions", "numbers" -> uvarint: the schema; the last seq of a
 //	                    version, of a revision; the largest number that an entry has had (none: 0)
@@ -51,8 +51,8 @@ import (
 // user, each after its length in a uvarint. A revision is its seq in a uvarint, then the entry ID after its length, the
 // SHA-256 of its JSON (32 bytes), and saved_at and the ID of the user after their lengths.
 //
-// The schema 1, which the tables 1 to 5 make, has no index: Open builds it, and sets the schema logSchemaVersion
-// (upgradeLog). The schema 2 has the index without the role scheduled in references and without the scheduled items in
+// The schema 1, which the tables 1 to 5 make, has no index: Open builds it, and sets the schema dbschema.TableVersion
+// (upgradeSchema). The schema 2 has the index without the role scheduled in references and without the scheduled items in
 // the entries of summaries, which the schema 3 adds; no program of the schema 2 could save an entry with them, so its
 // index is that of the schema 3. The schema 4 adds the table accounts and the schema 5 the table sessions, which a
 // store of an older schema has no rows of. The schema 6 adds the audit log: the heads in meta, and the audit events that
@@ -65,7 +65,6 @@ import (
 // the schema 11 in a store of the schema 1 to 10 together with the record store.upgrade (the first of the activity log,
 // with its head, for one of the schema 1 to 5) and the rows of heads of the logs that have a head; one of the schema 2 to
 // 10 gets nothing else and has no document read, and the index of one of the schema 1 is built as before.
-const logSchemaVersion = dbschema.TableVersion
 
 // indexSchema is the first schema that has the index tables, auditSchema the first that has the audit log, and
 // exportSchema the first that has the table heads.
@@ -123,9 +122,9 @@ const (
 
 var schemaKey = []byte(metaSchema)
 
-// createLog puts the schema in meta, with the first record of the activity log, store.create, at the time of now, in
+// createSchema puts the schema in meta, with the first record of the activity log, store.create, at the time of now, in
 // one commit of the store that c is connected to, which must have no commit. name is that of the daemon in errors.
-func createLog(ctx context.Context, c *dbclient.Client, name string, now func() time.Time) error {
+func createSchema(ctx context.Context, c *dbclient.Client, name string, now func() time.Time) error {
 	return c.Update(ctx, func(tx *dbclient.Tx) error {
 		_, ok, err := tx.Get(tableMeta, schemaKey)
 		if err != nil {
@@ -135,7 +134,7 @@ func createLog(ctx context.Context, c *dbclient.Client, name string, now func() 
 			return fmt.Errorf("%s: the store is not new; a new store needs a data directory that whiteroom-db init has just made",
 				name)
 		}
-		if err := tx.Put(tableMeta, schemaKey, binary.AppendUvarint(nil, logSchemaVersion)); err != nil {
+		if err := tx.Put(tableMeta, schemaKey, binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		return recordIn(tx, now, audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreCreate})
@@ -145,7 +144,7 @@ func createLog(ctx context.Context, c *dbclient.Client, name string, now func() 
 // recordIn adds r to the audit log in tx, a transaction of the client, as Tx.Record does in an Update that begins at
 // the time of now.
 func recordIn(tx *dbclient.Tx, now func() time.Time, r audit.Record) error {
-	t := &Tx{b: &logTx{tx: tx}, savedAt: now().UTC().Format(savedAtLayout)}
+	t := &Tx{b: &daemonTx{tx: tx}, savedAt: now().UTC().Format(savedAtLayout)}
 	return t.run(func(t *Tx) error { return t.Record(r) })
 }
 
@@ -163,20 +162,20 @@ func checkSchema(ctx context.Context, c *dbclient.Client, name string) error {
 		switch version, ok := decodeUint(v); {
 		case !ok || version == 0:
 			return fmt.Errorf("%s: %w", name, invalidValue(tableMeta, schemaKey))
-		case version > logSchemaVersion:
+		case version > dbschema.TableVersion:
 			return fmt.Errorf("%s: the store schema is of version %d, newer than this program knows (%d)", name,
-				version, logSchemaVersion)
+				version, dbschema.TableVersion)
 		}
 		return nil
 	})
 }
 
-// upgradeLog brings the store of c, which its writer has just opened, to the schema logSchemaVersion in one Update, so
+// upgradeSchema brings the store of c, which its writer has just opened, to the schema dbschema.TableVersion in one Update, so
 // that a failure leaves the store as it was. A store of the schema 1 gets its index, the schema 11 and the record
 // store.upgrade. One of the schema 2 to 10 has the index of the schema 11 already: it gets only the schema 11, the record
 // and the rows of heads, and no document, revision or object is read, so a damaged one does not stop Open, and only the
 // reads that use it fail. name is that of the daemon in errors, and the record has the time of now.
-func upgradeLog(ctx context.Context, c *dbclient.Client, name string, now func() time.Time) error {
+func upgradeSchema(ctx context.Context, c *dbclient.Client, name string, now func() time.Time) error {
 	var version uint64
 	upgrade := false
 	if err := c.View(ctx, func(tx *dbclient.Tx) error {
@@ -186,29 +185,29 @@ func upgradeLog(ctx context.Context, c *dbclient.Client, name string, now func()
 		}
 		var ok bool
 		version, ok = decodeUint(v)
-		upgrade = ok && version < logSchemaVersion
+		upgrade = ok && version < dbschema.TableVersion
 		return nil
 	}); err != nil || !upgrade {
 		return err
 	}
 	if err := c.Update(ctx, func(tx *dbclient.Tx) error {
 		// The schema first, so that the index methods find the schema that they need.
-		if err := tx.Put(tableMeta, schemaKey, binary.AppendUvarint(nil, logSchemaVersion)); err != nil {
+		if err := tx.Put(tableMeta, schemaKey, binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		// The index of the schema 2 to 10 is that of the schema 11, and making it again would read every document.
 		if version < indexSchema {
-			if err := (&Tx{b: &logTx{tx: tx}}).run(func(t *Tx) error { return t.RebuildIndex() }); err != nil {
+			if err := (&Tx{b: &daemonTx{tx: tx}}).run(func(t *Tx) error { return t.RebuildIndex() }); err != nil {
 				return err
 			}
 		}
 		upgrade := audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreUpgrade,
-			Detail: map[string]string{"from": strconv.FormatUint(version, 10), "to": strconv.Itoa(logSchemaVersion)}}
+			Detail: map[string]string{"from": strconv.FormatUint(version, 10), "to": strconv.Itoa(dbschema.TableVersion)}}
 		if err := recordIn(tx, now, upgrade); err != nil {
 			return err
 		}
 		// The heads of a store of the schema 6 have no rows yet; the record has put that of its log.
-		t := &logTx{tx: tx}
+		t := &daemonTx{tx: tx}
 		for _, log := range auditLogs {
 			h, ok, err := t.auditHead(log)
 			if err != nil {
@@ -222,7 +221,7 @@ func upgradeLog(ctx context.Context, c *dbclient.Client, name string, now func()
 		}
 		return nil
 	}); err != nil {
-		return fmt.Errorf("%s: cannot upgrade the table schema to %d: %w", name, logSchemaVersion, err)
+		return fmt.Errorf("%s: cannot upgrade the table schema to %d: %w", name, dbschema.TableVersion, err)
 	}
 	return nil
 }

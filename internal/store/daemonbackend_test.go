@@ -37,7 +37,7 @@ func logOpts(o logdb.Options) options {
 	return options{log: &o, now: func() time.Time { return testTime }}
 }
 
-// newLogStore creates a store of the log backend with o in a new directory, and returns it with the directory. The end
+// newLogStore creates a store of the daemon backend with o in a new directory, and returns it with the directory. The end
 // of the test closes it.
 func newLogStore(t *testing.T, o logdb.Options) (*Store, string) {
 	t.Helper()
@@ -51,7 +51,7 @@ func newLogStore(t *testing.T, o logdb.Options) (*Store, string) {
 	return s, dir
 }
 
-// reopenLog opens the store of the log backend in dir with o. The end of the test closes it.
+// reopenLog opens the store of the daemon backend in dir with o. The end of the test closes it.
 func reopenLog(t *testing.T, dir string, o logdb.Options) *Store {
 	t.Helper()
 	s, err := open(dir, logOpts(o))
@@ -71,7 +71,7 @@ func rawUpdate(t *testing.T, s *Store, f func(tx *logdb.Tx) error) {
 	}
 }
 
-// logTables are the tables of the log backend by the names that the tests count them by; versions is the table
+// logTables are the tables of the daemon backend by the names that the tests count them by; versions is the table
 // history (3.4).
 var logTables = map[string]uint32{
 	"versions": tableHistory, "documents": tableDocuments, "revisions": tableRevisions, "summaries": tableSummaries,
@@ -100,11 +100,11 @@ func count(t *testing.T, s *Store, table string) int {
 	return n
 }
 
-// checkConsistent checks that the current version of every document is its latest one (in a store of the log backend),
+// checkConsistent checks that the current version of every document is its latest one (in a store of the daemon backend),
 // and that the index is the one that the documents and the revisions give.
 func checkConsistent(t *testing.T, s *Store) {
 	t.Helper()
-	if _, ok := s.b.(*logBackend); ok {
+	if _, ok := s.b.(*daemonBackend); ok {
 		if n, err := inconsistentLog(t, s); err != nil || n != 0 {
 			t.Errorf("documents that are not at their latest versions = %d, %v; want 0", n, err)
 		}
@@ -114,7 +114,7 @@ func checkConsistent(t *testing.T, s *Store) {
 	}
 }
 
-// inconsistentLog returns the number of documents of s, a store of the log backend, whose value in documents is not
+// inconsistentLog returns the number of documents of s, a store of the daemon backend, whose value in documents is not
 // that of their latest version in history, or that have one although that is a deletion, or that have none although it
 // is not, or that have one without versions.
 func inconsistentLog(t *testing.T, s *Store) (int, error) {
@@ -161,7 +161,7 @@ func checkIntegrity(t *testing.T, s *Store) {
 	}
 }
 
-// integrityLog returns the error of Verify of the engine of s, a store of the log backend, which checks that its state
+// integrityLog returns the error of Verify of the engine of s, a store of the daemon backend, which checks that its state
 // is that of its log and that the data of every object has its hash, and the hashes of the objects whose data has
 // another hash.
 func integrityLog(t *testing.T, s *Store) (verr error, changed []string, err error) {
@@ -551,7 +551,7 @@ func afterReopen(t *testing.T, s *Store) []string {
 	return out
 }
 
-// compareLines checks that got, the lines of the log backend, are want, those of the model.
+// compareLines checks that got, the lines of the daemon backend, are want, those of the model.
 func compareLines(t *testing.T, what string, got, want []string) {
 	t.Helper()
 	for i := range max(len(got), len(want)) {
@@ -569,7 +569,7 @@ func compareLines(t *testing.T, what string, got, want []string) {
 	}
 }
 
-// TestLogRoundTrip runs the same Updates on the model (model_test.go) and on the log backend, in each placement, and
+// TestLogRoundTrip runs the same Updates on the model (model_test.go) and on the daemon backend, in each placement, and
 // checks that both return and read the same, also after the log store is closed and opened again.
 func TestLogRoundTrip(t *testing.T) {
 	ref := newModelStore()
@@ -605,7 +605,7 @@ func rawTable(t *testing.T, s *Store, table uint32) [][2]string {
 	return kv
 }
 
-// TestLogTables checks the keys and values of the tables of the log backend against its schema.
+// TestLogTables checks the keys and values of the tables of the daemon backend against its schema.
 func TestLogTables(t *testing.T) {
 	s, _ := newLogStore(t, logdb.Options{})
 	// An entry that publishes its revision, which refers to a medium, a term that has a parent, an operation, an
@@ -748,7 +748,7 @@ func TestLogTablesScheduled(t *testing.T) {
 	checkConsistent(t, s)
 }
 
-// TestLogDamage checks the errors of the reads of values that the log backend cannot read, or that name what the store
+// TestLogDamage checks the errors of the reads of values that the daemon backend cannot read, or that name what the store
 // does not have: none of them is an error of something that does not exist.
 func TestLogDamage(t *testing.T) {
 	data, rev := docJSON(content.RefEntry, entryID), revJSON("About")
@@ -1040,14 +1040,14 @@ func TestHeadsAreThoseOfDbschema(t *testing.T) {
 	}
 }
 
-// TestLogSchemaVersion checks that open and openLogReader refuse a store without the schema of the log backend, or of
+// TestLogSchemaVersion checks that open and openLogReader refuse a store without the schema of the daemon backend, or of
 // another one, and change nothing: the daemon refuses to open the engine of such a store, and a store that connects to a
 // daemon that is running, whose schema row changes behind its back, refuses it too, with the name of the daemon. The
 // schema is 11, whose rows of meta and heads TestLogTables checks, and whose upgrade of the older ones TestIndexUpgrade
 // checks.
 func TestLogSchemaVersion(t *testing.T) {
-	if logSchemaVersion != 11 {
-		t.Fatalf("logSchemaVersion = %d, want 11: change the tests of the schema with it", logSchemaVersion)
+	if dbschema.TableVersion != 11 {
+		t.Fatalf("logSchemaVersion = %d, want 11: change the tests of the schema with it", dbschema.TableVersion)
 	}
 	for _, tt := range []struct {
 		name  string
@@ -1129,7 +1129,7 @@ func TestLogSchemaVersion(t *testing.T) {
 				t.Fatalf("Open() of the engine = %v", err)
 			}
 			err = d.Update(t.Context(), func(tx *logdb.Tx) error {
-				return tx.Put(tableMeta, []byte(metaSchema), []byte{logSchemaVersion})
+				return tx.Put(tableMeta, []byte(metaSchema), []byte{dbschema.TableVersion})
 			})
 			if err := errors.Join(err, d.Close()); err != nil {
 				t.Fatalf("the schema again = %v", err)
@@ -1368,7 +1368,7 @@ func TestLogEvents(t *testing.T) {
 	}
 }
 
-// TestLogHooks checks the points of the engine at which the hook of a store of the log backend is called, and that an
+// TestLogHooks checks the points of the engine at which the hook of a store of the daemon backend is called, and that an
 // Update that fails at one of them before its commit point leaves nothing.
 func TestLogHooks(t *testing.T) {
 	data := docJSON(content.RefEntry, entryID)
@@ -1704,7 +1704,7 @@ func TestBackup(t *testing.T) {
 	})
 }
 
-// TestLogChecks checks that the checks of the tests that look past the API of a store of the log backend,
+// TestLogChecks checks that the checks of the tests that look past the API of a store of the daemon backend,
 // checkConsistent and checkIntegrity, find what they look for.
 func TestLogChecks(t *testing.T) {
 	data := docJSON(content.RefEntry, entryID)

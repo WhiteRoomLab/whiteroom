@@ -15,7 +15,7 @@ import (
 // lastCommit returns the number of the last commit of the engine of s, and false for the model, which has none.
 func lastCommit(t *testing.T, s *Store) (uint64, bool) {
 	t.Helper()
-	if _, ok := s.b.(*logBackend); !ok {
+	if _, ok := s.b.(*daemonBackend); !ok {
 		return 0, false
 	}
 	var seq uint64

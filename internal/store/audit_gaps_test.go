@@ -25,7 +25,7 @@ import (
 func replaceHead(t *testing.T, s *Store, log audit.Log, n uint64, sum [sha256.Size]byte, events ...[]byte) {
 	t.Helper()
 	h := audit.Head{Log: log, N: n, Hash: sum}
-	if err := s.b.(*logBackend).c.Update(t.Context(), func(tx *dbclient.Tx) error {
+	if err := s.b.(*daemonBackend).c.Update(t.Context(), func(tx *dbclient.Tx) error {
 		for _, e := range events {
 			if err := tx.AppendEvent(e); err != nil {
 				return err

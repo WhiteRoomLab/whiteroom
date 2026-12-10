@@ -142,7 +142,7 @@ func invalidIDs(k diffKind, other string) []string {
 		prefix + "8" + ulid[1:]}
 }
 
-// longText makes the data of the long variants larger than the small segments of the log backend in some runs.
+// longText makes the data of the long variants larger than the small segments of the daemon backend in some runs.
 var longText = strings.Repeat("x", 3000)
 
 // diffLarge returns a buffer of content.MaxDocumentBytes+1 zero bytes, which every run shares: the data of the variant
@@ -541,7 +541,7 @@ func (g *diffGen) update() diffUpdate {
 }
 
 // bulk returns an Update of 64 to 256 Puts of valid data on an entry and another document, most of which save a
-// version, so that the seqs go past 255 and the record is larger than the small segments of the log backend, with a
+// version, so that the seqs go past 255 and the record is larger than the small segments of the daemon backend, with a
 // revision of the entry after every eighth.
 func (g *diffGen) bulk() diffUpdate {
 	docs := []diffDoc{{diffKinds[0], pick(g, diffKinds[0].ids)}, pick(g, diffValidDocs)}

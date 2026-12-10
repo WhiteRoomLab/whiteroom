@@ -79,7 +79,7 @@ func (c *countedConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-// countedStore makes a store of the log backend, whose connections are counted by the writeCounter that it returns.
+// countedStore makes a store of the daemon backend, whose connections are counted by the writeCounter that it returns.
 func countedStore(t *testing.T) (*Store, *writeCounter) {
 	t.Helper()
 	return countedStoreOf(t, oneBackend[0].options())
@@ -607,7 +607,7 @@ func damageDocument(t *testing.T, s *Store, id string, broken bool) {
 	t.Helper()
 	damage(t, s, func(b backendTx) error {
 		if broken {
-			return b.(*logTx).tx.Put(tableDocuments, docKey(content.RefTerm, id), []byte{0xff})
+			return b.(*daemonTx).tx.Put(tableDocuments, docKey(content.RefTerm, id), []byte{0xff})
 		}
 		seq, err := b.addVersion(content.RefTerm, id, sum([]byte("no such object "+id)), testTime.UTC().Format(savedAtLayout), userID)
 		if err != nil {
@@ -746,7 +746,7 @@ func TestCheckChunks(t *testing.T) {
 	// An entry in the second chunk whose rows cannot be computed: the rows before it come first, the others are not seen.
 	broken := aheadRevision(0, 5000)
 	damage(t, s, func(b backendTx) error {
-		return b.(*logTx).tx.Put(tableEntryRevisions, entryKey(aheadEntry(270), 999), []byte(broken))
+		return b.(*daemonTx).tx.Put(tableEntryRevisions, entryKey(aheadEntry(270), 999), []byte(broken))
 	})
 	cannot := fmt.Sprintf("the rows that the documents give cannot be computed: entryRevisions %q: the revision %s is missing",
 		entryKey(aheadEntry(270), 999), broken)
@@ -862,7 +862,7 @@ func TestDocumentsConnectionEndsInAWindow(t *testing.T) {
 	warm(t, s)
 	scanned := bytes(func() {
 		view(t, s, func(tx *Tx) error {
-			return tx.b.(*logTx).tx.Scan(tableDocuments, docKey(content.RefTerm, ""), func(_, _ []byte) bool { return true })
+			return tx.b.(*daemonTx).tx.Scan(tableDocuments, docKey(content.RefTerm, ""), func(_, _ []byte) bool { return true })
 		})
 	})
 	total := bytes(func() {

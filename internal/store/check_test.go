@@ -649,7 +649,7 @@ func TestCheckStop(t *testing.T) {
 					if err := b.addObject(hashOf(data), data); err != nil {
 						return err
 					}
-					return b.(*logTx).tx.Put(tableRevisions, []byte(revisionX+"z"),
+					return b.(*daemonTx).tx.Put(tableRevisions, []byte(revisionX+"z"),
 						appendRevision(99, missingEntry, d, testTime.UTC().Format(savedAtLayout), userID))
 				},
 				unread))

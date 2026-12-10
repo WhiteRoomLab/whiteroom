@@ -25,7 +25,7 @@ import (
 )
 
 // The matrices of the store (this file, kill_test.go and faultlog_test.go) run a scenario of originals and Updates on
-// the log backend in each placement on simfs, and crash it, kill it or make one of its operations fail after each of
+// the daemon backend in each placement on simfs, and crash it, kill it or make one of its operations fail after each of
 // its counted operations. What a store must then have is what the model (model_test.go) has after the same steps
 // (matrixRefs), with the audit records of the Updates that it has, and every original that a PutOriginal that has
 // returned nil, or a media document, names.
@@ -532,10 +532,10 @@ func readsText(tx *Tx, r diffReads) string {
 	return string(b)
 }
 
-// hasObject reports whether tx has the object hash: on the log backend, whether its engine has it, without reading the
+// hasObject reports whether tx has the object hash: on the daemon backend, whether its engine has it, without reading the
 // data, which Verify of checkStore reads and checks against its hash; in the model, by reading it.
 func hasObject(tx *Tx, hash string) (bool, error) {
-	if lt, ok := tx.b.(*logTx); ok {
+	if lt, ok := tx.b.(*daemonTx); ok {
 		d, err := digest(hash)
 		if err != nil {
 			return false, err
@@ -633,7 +633,7 @@ func (r *mrun) run(steps []mstep, before func(i int)) result {
 	return result{done: len(steps)}
 }
 
-// matrixOptions returns the options of the matrices for the log backend tb: segments of 2048 bytes, and checkpoints
+// matrixOptions returns the options of the matrices for the daemon backend tb: segments of 2048 bytes, and checkpoints
 // that the Updates write before they return, once the log has grown by 2048 bytes.
 func matrixOptions(tb testBackend) logdb.Options {
 	o := *tb.log
@@ -654,7 +654,7 @@ func newMatrixBase(t *testing.T, o logdb.Options) *simfs.FS {
 	return copyWorld(fsys)
 }
 
-// writer returns a run of steps of the log backend with o in the data directory fsys. A store that cannot reach its
+// writer returns a run of steps of the daemon backend with o in the data directory fsys. A store that cannot reach its
 // daemon gives up after a short wait, which the daemons of the matrices end in.
 func writer(fsys vfs.FS, o logdb.Options) *mrun {
 	return writerIn(fsys, o, nil)
@@ -838,7 +838,7 @@ func describeWanted(st matrixState, want []wanted) string {
 	return b.String()
 }
 
-// checkStore checks what the tests look past the API at in s, a store of the log backend: its checkpoint was not
+// checkStore checks what the tests look past the API at in s, a store of the daemon backend: its checkpoint was not
 // damaged, Verify of the engine passes (the state is that of the log, and every object has the data of its hash), the
 // audit log is whole (VerifyAudit), the current version of every document is its latest one, and the index is the one
 // that the documents give.
@@ -1020,7 +1020,7 @@ func checkProbe(t *testing.T, s *Store, fsys *simfs.FS, o logdb.Options, refs *m
 	return nil
 }
 
-// TestStoreCrashMatrix runs the steps of the scenario of the matrices on the log backend in each placement, and
+// TestStoreCrashMatrix runs the steps of the scenario of the matrices on the daemon backend in each placement, and
 // crashes it after each of their counted operations; then, for each crash that simfs can make of what was not durable
 // then (crashModels with 16 subsets, 4 with -race, 256 in the long mode: the writes of logdb/head in one group), the
 // store opens with its checkpoint and has what the model has after the steps that returned nil and the step that was

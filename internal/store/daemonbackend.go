@@ -11,35 +11,36 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
-// logBackend is the backend of the daemon's engine, which the client of internal/dbclient reaches.
-type logBackend struct {
+// daemonBackend is the backend of the daemon's engine, which the client of internal/dbclient reaches.
+type daemonBackend struct {
 	c *dbclient.Client
 }
 
-func (b *logBackend) view(ctx context.Context, f func(backendTx) error) error {
-	return b.c.View(ctx, func(tx *dbclient.Tx) error { return f(&logTx{tx: tx}) })
+func (b *daemonBackend) view(ctx context.Context, f func(backendTx) error) error {
+	return b.c.View(ctx, func(tx *dbclient.Tx) error { return f(&daemonTx{tx: tx}) })
 }
 
-func (b *logBackend) update(ctx context.Context, f func(backendTx) error) error {
-	return b.c.Update(ctx, func(tx *dbclient.Tx) error { return f(&logTx{tx: tx}) })
+func (b *daemonBackend) update(ctx context.Context, f func(backendTx) error) error {
+	return b.c.Update(ctx, func(tx *dbclient.Tx) error { return f(&daemonTx{tx: tx}) })
 }
 
-func (b *logBackend) close() error {
+func (b *daemonBackend) close() error {
 	return b.c.Close()
 }
 
-func (b *logBackend) verify(ctx context.Context) error {
+func (b *daemonBackend) verify(ctx context.Context) error {
 	return b.c.Verify(ctx)
 }
 
-type logTx struct {
+type daemonTx struct {
 	tx    *dbclient.Tx
 	wrote bool // a write other than those of the audit log has been made
 }
 
-func (t *logTx) current(kind content.RefKind, id string) (Version, bool, error) {
+func (t *daemonTx) current(kind content.RefKind, id string) (Version, bool, error) {
 	key := docKey(kind, id)
 	v, ok, err := t.tx.Get(tableDocuments, key)
 	if err != nil || !ok {
@@ -52,7 +53,7 @@ func (t *logTx) current(kind content.RefKind, id string) (Version, bool, error) 
 	return ver, true, nil
 }
 
-func (t *logTx) addObject(hash string, data []byte) error {
+func (t *daemonTx) addObject(hash string, data []byte) error {
 	want, err := digest(hash)
 	if err != nil {
 		return err
@@ -64,7 +65,7 @@ func (t *logTx) addObject(hash string, data []byte) error {
 	return t.tx.PutObject(want, data)
 }
 
-func (t *logTx) addVersion(kind content.RefKind, id, hash, savedAt, by string) (int64, error) {
+func (t *daemonTx) addVersion(kind content.RefKind, id, hash, savedAt, by string) (int64, error) {
 	var sum []byte // none for a deletion
 	if hash != "" {
 		d, err := digest(hash)
@@ -84,7 +85,7 @@ func (t *logTx) addVersion(kind content.RefKind, id, hash, savedAt, by string) (
 	return seq, nil
 }
 
-func (t *logTx) setCurrent(kind content.RefKind, id string, seq int64) error {
+func (t *daemonTx) setCurrent(kind content.RefKind, id string, seq int64) error {
 	t.wrote = true
 	key := historyKey(kind, id, seq)
 	v, ok, err := t.tx.Get(tableHistory, key)
@@ -97,12 +98,12 @@ func (t *logTx) setCurrent(kind content.RefKind, id string, seq int64) error {
 	return t.tx.Put(tableDocuments, docKey(kind, id), v)
 }
 
-func (t *logTx) deleteCurrent(kind content.RefKind, id string) error {
+func (t *daemonTx) deleteCurrent(kind content.RefKind, id string) error {
 	t.wrote = true
 	return t.tx.Delete(tableDocuments, docKey(kind, id))
 }
 
-func (t *logTx) document(kind content.RefKind, id string) (Document, bool, error) {
+func (t *daemonTx) document(kind content.RefKind, id string) (Document, bool, error) {
 	v, ok, err := t.current(kind, id)
 	if err != nil || !ok {
 		return Document{}, false, err
@@ -114,7 +115,7 @@ func (t *logTx) document(kind content.RefKind, id string) (Document, bool, error
 	return Document{Version: v, Data: data}, true, nil
 }
 
-func (t *logTx) documents(kind content.RefKind) ([]Document, error) {
+func (t *daemonTx) documents(kind content.RefKind) ([]Document, error) {
 	prefix := docKey(kind, "")
 	type current struct {
 		key []byte
@@ -160,7 +161,7 @@ func (t *logTx) documents(kind content.RefKind) ([]Document, error) {
 
 // getMany reads the rows of keys in table into the transaction, chunkSize keys at a time, so that a call holds the
 // requests of one window at most.
-func (t *logTx) getMany(table uint32, keys [][]byte) error {
+func (t *daemonTx) getMany(table uint32, keys [][]byte) error {
 	for len(keys) > 0 {
 		n := min(chunkSize, len(keys))
 		if err := t.tx.GetMany(table, keys[:n]); err != nil {
@@ -172,7 +173,7 @@ func (t *logTx) getMany(table uint32, keys [][]byte) error {
 }
 
 // prefetchObjects reads the objects with the hashes into the transaction, chunkSize at a time, as getMany does.
-func (t *logTx) prefetchObjects(hashes [][sha256.Size]byte) error {
+func (t *daemonTx) prefetchObjects(hashes [][sha256.Size]byte) error {
 	for len(hashes) > 0 {
 		n := min(chunkSize, len(hashes))
 		if err := t.tx.PrefetchObjects(hashes[:n]); err != nil {
@@ -183,7 +184,7 @@ func (t *logTx) prefetchObjects(hashes [][sha256.Size]byte) error {
 	return nil
 }
 
-func (t *logTx) preloadEntries(entries []entryRevisions) error {
+func (t *daemonTx) preloadEntries(entries []entryRevisions) error {
 	var keys, prefixes [][]byte
 	for _, e := range entries {
 		for _, id := range e.named {
@@ -227,7 +228,7 @@ func (t *logTx) preloadEntries(entries []entryRevisions) error {
 	return t.prefetchObjects(hashes)
 }
 
-func (t *logTx) preloadIndex(rows []indexRow) error {
+func (t *daemonTx) preloadIndex(rows []indexRow) error {
 	var keys [numRowTables][][]byte
 	for _, r := range rows {
 		keys[r.table] = append(keys[r.table], r.key)
@@ -240,7 +241,7 @@ func (t *logTx) preloadIndex(rows []indexRow) error {
 	return nil
 }
 
-func (t *logTx) preloadObjects(hashes []string) error {
+func (t *daemonTx) preloadObjects(hashes []string) error {
 	sums := make([][sha256.Size]byte, 0, len(hashes))
 	for _, h := range hashes {
 		if d, err := digest(h); err == nil {
@@ -250,11 +251,11 @@ func (t *logTx) preloadObjects(hashes []string) error {
 	return t.prefetchObjects(sums)
 }
 
-func (t *logTx) forget() {
+func (t *daemonTx) forget() {
 	t.tx.DropPrefetched()
 }
 
-func (t *logTx) readAhead(sums, docs []DocumentID, revs []string) error {
+func (t *daemonTx) readAhead(sums, docs []DocumentID, revs []string) error {
 	t.tx.DropPrefetched()
 	keysOf := func(ids []DocumentID) [][]byte {
 		keys := make([][]byte, len(ids))
@@ -304,7 +305,7 @@ func (t *logTx) readAhead(sums, docs []DocumentID, revs []string) error {
 	return t.prefetchObjects(hashes)
 }
 
-func (t *logTx) history(kind content.RefKind, id string) ([]Version, error) {
+func (t *daemonTx) history(kind content.RefKind, id string) ([]Version, error) {
 	var versions []Version
 	var err error
 	if serr := t.tx.Scan(tableHistory, append(docKey(kind, id), 0), func(key, value []byte) bool {
@@ -324,7 +325,7 @@ func (t *logTx) history(kind content.RefKind, id string) ([]Version, error) {
 }
 
 // object returns false only if the store does not have the object: an object whose data cannot be read is an error.
-func (t *logTx) object(hash string) ([]byte, bool, error) {
+func (t *daemonTx) object(hash string) ([]byte, bool, error) {
 	d, err := digest(hash)
 	if err != nil {
 		return nil, false, err
@@ -333,7 +334,7 @@ func (t *logTx) object(hash string) ([]byte, bool, error) {
 }
 
 // data returns the data of the object hash, which the value of key in table names, and which the store must have.
-func (t *logTx) data(table uint32, key []byte, hash string) ([]byte, error) {
+func (t *daemonTx) data(table uint32, key []byte, hash string) ([]byte, error) {
 	data, ok, err := t.object(hash)
 	switch {
 	case err != nil:
@@ -344,12 +345,12 @@ func (t *logTx) data(table uint32, key []byte, hash string) ([]byte, error) {
 	return data, nil
 }
 
-func (t *logTx) revisionExists(id string) (bool, error) {
+func (t *daemonTx) revisionExists(id string) (bool, error) {
 	_, ok, err := t.tx.Get(tableRevisions, []byte(id))
 	return ok, err
 }
 
-func (t *logTx) addRevision(id, entry, hash, savedAt, by string) (int64, error) {
+func (t *daemonTx) addRevision(id, entry, hash, savedAt, by string) (int64, error) {
 	sum, err := digest(hash)
 	if err != nil {
 		return 0, err
@@ -368,7 +369,7 @@ func (t *logTx) addRevision(id, entry, hash, savedAt, by string) (int64, error) 
 	return seq, nil
 }
 
-func (t *logTx) revision(id string) (Revision, bool, error) {
+func (t *daemonTx) revision(id string) (Revision, bool, error) {
 	r, ok, err := t.revisionInfo(id)
 	if err != nil || !ok {
 		return Revision{}, false, err
@@ -380,7 +381,7 @@ func (t *logTx) revision(id string) (Revision, bool, error) {
 }
 
 // revisionInfo returns the revision with id without Data.
-func (t *logTx) revisionInfo(id string) (Revision, bool, error) {
+func (t *daemonTx) revisionInfo(id string) (Revision, bool, error) {
 	v, ok, err := t.tx.Get(tableRevisions, []byte(id))
 	if err != nil || !ok {
 		return Revision{}, false, err
@@ -392,7 +393,7 @@ func (t *logTx) revisionInfo(id string) (Revision, bool, error) {
 	return r, true, nil
 }
 
-func (t *logTx) revisions(entry string) ([]Revision, error) {
+func (t *daemonTx) revisions(entry string) ([]Revision, error) {
 	type named struct{ key, id []byte }
 	var rows []named
 	serr := t.tx.Scan(tableEntryRevisions, append([]byte(entry), 0), func(key, id []byte) bool {
@@ -422,7 +423,7 @@ func (t *logTx) revisions(entry string) ([]Revision, error) {
 	return revs, nil
 }
 
-func (t *logTx) allVersions(fn func(Version, error) bool) error {
+func (t *daemonTx) allVersions(fn func(Version, error) bool) error {
 	return t.tx.Scan(tableHistory, nil, func(key, value []byte) bool {
 		kind, id, seq, ok := splitHistoryKey(key)
 		if !ok {
@@ -437,7 +438,7 @@ func (t *logTx) allVersions(fn func(Version, error) bool) error {
 	})
 }
 
-func (t *logTx) allCurrent(fn func(Version, error) bool) error {
+func (t *daemonTx) allCurrent(fn func(Version, error) bool) error {
 	return t.tx.Scan(tableDocuments, nil, func(key, value []byte) bool {
 		name, idName, ok := bytes.Cut(key, []byte{0})
 		if !ok || len(name) == 0 {
@@ -452,7 +453,7 @@ func (t *logTx) allCurrent(fn func(Version, error) bool) error {
 	})
 }
 
-func (t *logTx) allRevisions(fn func(Revision, error) bool) error {
+func (t *daemonTx) allRevisions(fn func(Revision, error) bool) error {
 	return t.tx.Scan(tableRevisions, nil, func(key, value []byte) bool {
 		id := string(key)
 		r, err := decodeRevision(id, value)
@@ -463,7 +464,7 @@ func (t *logTx) allRevisions(fn func(Revision, error) bool) error {
 	})
 }
 
-func (t *logTx) allEntryRevisions(fn func(entry string, seq int64, id string, err error) bool) error {
+func (t *daemonTx) allEntryRevisions(fn func(entry string, seq int64, id string, err error) bool) error {
 	return t.tx.Scan(tableEntryRevisions, nil, func(key, value []byte) bool {
 		if len(key) < 9 || key[len(key)-9] != 0 || binary.BigEndian.Uint64(key[len(key)-8:]) > math.MaxInt64 {
 			return fn("", 0, "", invalidRowKey(tableEntryRevisions, key))
@@ -472,19 +473,19 @@ func (t *logTx) allEntryRevisions(fn func(entry string, seq int64, id string, er
 	})
 }
 
-func (t *logTx) addEvent(data []byte) error {
+func (t *daemonTx) addEvent(data []byte) error {
 	return t.tx.AppendEvent(data)
 }
 
 // events reads the events of the commits up to that of the snapshot of t, and not those that a later commit has added, so
 // that the heads that t reads are those of the events. The marks of the daemon are among them.
-func (t *logTx) events(ctx context.Context, fn func(number uint64, data []byte) bool) error {
+func (t *daemonTx) events(ctx context.Context, fn func(number uint64, data []byte) bool) error {
 	return t.tx.Events(ctx, fn)
 }
 
 var metaHeads = map[audit.Log]string{audit.LoginLog: metaLoginLog, audit.ActivityLog: metaActivityLog}
 
-func (t *logTx) auditHead(log audit.Log) (audit.Head, bool, error) {
+func (t *daemonTx) auditHead(log audit.Log) (audit.Head, bool, error) {
 	key := metaHeads[log]
 	v, ok, err := t.tx.Get(tableMeta, []byte(key))
 	if err != nil || !ok {
@@ -499,7 +500,7 @@ func (t *logTx) auditHead(log audit.Log) (audit.Head, bool, error) {
 	return h, true, nil
 }
 
-func (t *logTx) setAuditHead(h audit.Head) error {
+func (t *daemonTx) setAuditHead(h audit.Head) error {
 	value := append(binary.AppendUvarint(nil, h.N), h.Hash[:]...)
 	if err := t.tx.Put(tableMeta, []byte(metaHeads[h.Log]), value); err != nil {
 		return err
@@ -508,16 +509,16 @@ func (t *logTx) setAuditHead(h audit.Head) error {
 }
 
 // putHeadLine puts the line of h in heads, where the daemon finds it to write it out.
-func (t *logTx) putHeadLine(h audit.Head) error {
+func (t *daemonTx) putHeadLine(h audit.Head) error {
 	return t.tx.Put(tableHeads, []byte(h.Log), []byte(h.String()))
 }
 
-func (t *logTx) headLine(log audit.Log) (string, bool, error) {
+func (t *daemonTx) headLine(log audit.Log) (string, bool, error) {
 	v, ok, err := t.tx.Get(tableHeads, []byte(log))
 	return string(v), ok, err
 }
 
-func (t *logTx) schemaAtLeast(version uint64) (bool, error) {
+func (t *daemonTx) schemaAtLeast(version uint64) (bool, error) {
 	v, ok, err := t.tx.Get(tableMeta, schemaKey)
 	if err != nil {
 		return false, err
@@ -529,53 +530,53 @@ func (t *logTx) schemaAtLeast(version uint64) (bool, error) {
 	return stored >= version, nil
 }
 
-func (t *logTx) auditReady() (bool, error) {
+func (t *daemonTx) auditReady() (bool, error) {
 	return t.schemaAtLeast(auditSchema)
 }
 
-func (t *logTx) exportReady() (bool, error) {
+func (t *daemonTx) exportReady() (bool, error) {
 	return t.schemaAtLeast(exportSchema)
 }
 
-func (t *logTx) currentSchema() (bool, error) {
-	return t.schemaAtLeast(logSchemaVersion)
+func (t *daemonTx) currentSchema() (bool, error) {
+	return t.schemaAtLeast(dbschema.TableVersion)
 }
 
-func (t *logTx) chainRow(key []byte) ([]byte, bool, error) {
+func (t *daemonTx) chainRow(key []byte) ([]byte, bool, error) {
 	return t.tx.Get(tableChains, key)
 }
 
-func (t *logTx) chainRows(prefix []byte, fn func(key, value []byte) bool) error {
+func (t *daemonTx) chainRows(prefix []byte, fn func(key, value []byte) bool) error {
 	return t.tx.Scan(tableChains, prefix, fn)
 }
 
-func (t *logTx) changed() bool {
+func (t *daemonTx) changed() bool {
 	return t.wrote
 }
 
-func (t *logTx) rowGet(table rowTable, key []byte) ([]byte, bool, error) {
+func (t *daemonTx) rowGet(table rowTable, key []byte) ([]byte, bool, error) {
 	return t.tx.Get(rowTableIDs[table], key)
 }
 
-func (t *logTx) rowPut(table rowTable, key, value []byte) error {
+func (t *daemonTx) rowPut(table rowTable, key, value []byte) error {
 	t.wrote = true
 	return t.tx.Put(rowTableIDs[table], key, value)
 }
 
-func (t *logTx) rowDelete(table rowTable, key []byte) error {
+func (t *daemonTx) rowDelete(table rowTable, key []byte) error {
 	t.wrote = true
 	return t.tx.Delete(rowTableIDs[table], key)
 }
 
-func (t *logTx) rowScan(table rowTable, prefix []byte, fn func(key, value []byte) bool) error {
+func (t *daemonTx) rowScan(table rowTable, prefix []byte, fn func(key, value []byte) bool) error {
 	return t.tx.Scan(rowTableIDs[table], prefix, fn)
 }
 
-func (t *logTx) indexReady() (bool, error) {
+func (t *daemonTx) indexReady() (bool, error) {
 	return t.schemaAtLeast(indexSchema)
 }
 
-func (t *logTx) lastNumber() (int64, error) {
+func (t *daemonTx) lastNumber() (int64, error) {
 	v, ok, err := t.tx.Get(tableMeta, []byte(metaNumbers))
 	if err != nil || !ok {
 		return 0, err
@@ -587,14 +588,14 @@ func (t *logTx) lastNumber() (int64, error) {
 	return int64(n), nil
 }
 
-func (t *logTx) setLastNumber(n int64) error {
+func (t *daemonTx) setLastNumber(n int64) error {
 	t.wrote = true
 	return t.tx.Put(tableMeta, []byte(metaNumbers), binary.AppendUvarint(nil, uint64(n)))
 }
 
 // next returns the seq of the next version or revision, one more than the last one, whose seq meta has at key, and
 // puts it there.
-func (t *logTx) next(key string) (int64, error) {
+func (t *daemonTx) next(key string) (int64, error) {
 	var last uint64
 	v, ok, err := t.tx.Get(tableMeta, []byte(key))
 	if err != nil {

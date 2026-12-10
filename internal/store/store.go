@@ -61,7 +61,7 @@ func createOn(ctx context.Context, d dbclient.Dialer, now func() time.Time, o db
 	if err != nil {
 		return nil, err
 	}
-	if err := createLog(ctx, s.c, dialerName(d), s.now); err != nil {
+	if err := createSchema(ctx, s.c, dialerName(d), s.now); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func openOn(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func()
 		return nil, err
 	}
 	if role == dbwire.RoleWriter {
-		if err := upgradeLog(ctx, s.c, name, s.now); err != nil {
+		if err := upgradeSchema(ctx, s.c, name, s.now); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
@@ -122,7 +122,7 @@ func connect(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func(
 	if err != nil {
 		return nil, err
 	}
-	return &Store{b: &logBackend{c: c}, c: c, now: now, readOnly: role == dbwire.RoleReader}, nil
+	return &Store{b: &daemonBackend{c: c}, c: c, now: now, readOnly: role == dbwire.RoleReader}, nil
 }
 
 // dialerName is the name of d in errors.

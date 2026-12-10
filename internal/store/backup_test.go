@@ -24,7 +24,7 @@ func backupMedia(n int) string {
 	return fmt.Sprintf("med_01JE%022d", n)
 }
 
-// TestBackupWhileWriting takes three copies of a store of the log backend with Backup while a writer puts the pair
+// TestBackupWhileWriting takes three copies of a store of the daemon backend with Backup while a writer puts the pair
 // n = 1, 2, ..., with every fifth an original, put before the Update, and a media document that names it in the
 // Update, in segments of 4096 bytes with checkpoints every 8192 bytes. Each copy opens with open: it has the pair of
 // one n that the writer had committed while Backup ran, n versions of each term, the media documents of the

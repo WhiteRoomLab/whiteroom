@@ -87,7 +87,7 @@ func TestAuditCompactLoginIdle(t *testing.T) {
 			t.Fatal(err)
 		}
 		object := []byte("an object that no row names")
-		if err := w.b.(*logBackend).c.Update(t.Context(), func(tx *dbclient.Tx) error {
+		if err := w.b.(*daemonBackend).c.Update(t.Context(), func(tx *dbclient.Tx) error {
 			return tx.PutObject(sha256.Sum256(object), object)
 		}); err != nil {
 			t.Fatalf("the commit of the writer = %v", err)
@@ -144,7 +144,7 @@ func TestAuditCompactLoginLeftoverEvidence(t *testing.T) {
 		s = reopenLog(t, dir, logdb.Options{})
 		checkVerify(t, s, dir, nil, nil, "", startNote(4))
 		// The writer commits the bytes of the deleted record 1, which the daemon marks with the time of the commit.
-		if err := s.b.(*logBackend).c.Update(t.Context(), func(tx *dbclient.Tx) error { return tx.AppendEvent(replayed) }); err != nil {
+		if err := s.b.(*daemonBackend).c.Update(t.Context(), func(tx *dbclient.Tx) error { return tx.AppendEvent(replayed) }); err != nil {
 			t.Fatalf("the commit of the writer = %v", err)
 		}
 		verr := s.VerifyAudit(t.Context(), nil)

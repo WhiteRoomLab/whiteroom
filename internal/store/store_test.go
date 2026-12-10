@@ -443,7 +443,7 @@ func seqOf(t *testing.T, s *Store) uint64 {
 	t.Helper()
 	var seq uint64
 	view(t, s, func(tx *Tx) error {
-		seq = tx.b.(*logTx).tx.Seq()
+		seq = tx.b.(*daemonTx).tx.Seq()
 		return nil
 	})
 	return seq

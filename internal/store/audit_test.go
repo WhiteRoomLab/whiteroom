@@ -426,7 +426,7 @@ func TestRecordAtomic(t *testing.T) {
 	}
 }
 
-// TestChanged checks which writes make Changed true, in the model and in the log backend: those that write something,
+// TestChanged checks which writes make Changed true, in the model and in the daemon backend: those that write something,
 // and not a Put of the data that the document has, nor a RebuildIndex of an index that is right, nor a record.
 func TestChanged(t *testing.T) {
 	data := docJSON(content.RefEntry, entryID)
@@ -769,7 +769,7 @@ func TestReadAudit(t *testing.T) {
 	})
 }
 
-// TestRecordEachStore checks the records in the model and in the log backend.
+// TestRecordEachStore checks the records in the model and in the daemon backend.
 func TestRecordEachStore(t *testing.T) {
 	eachStore(t, func(t *testing.T, s *Store) {
 		before := allRecords(t, s)
