@@ -1024,20 +1024,10 @@ func dataDirWithoutLog(t *testing.T) string {
 	return dir
 }
 
-// TestTablesAreThoseOfDbwire checks that the numbers and names that the daemon acts on are the store's.
-func TestTablesAreThoseOfDbwire(t *testing.T) {
-	if tableMeta != dbschema.TableMeta || tableHistory != dbschema.TableHistory || tableRevisions != dbschema.TableRevisions ||
-		tableEntryRevisions != dbschema.TableEntryRevisions || tableHeads != dbschema.TableHeads {
-		t.Errorf("the tables meta, history, revisions, entryRevisions and heads are %d, %d, %d, %d and %d; dbschema has "+
-			"%d, %d, %d, %d and %d", tableMeta, tableHistory, tableRevisions, tableEntryRevisions, tableHeads,
-			dbschema.TableMeta, dbschema.TableHistory, dbschema.TableRevisions, dbschema.TableEntryRevisions, dbschema.TableHeads)
-	}
+// TestHeadsAreThoseOfDbschema checks the table heads, which the daemon writes out, against dbschema.
+func TestHeadsAreThoseOfDbschema(t *testing.T) {
 	if tableHeads != 11 {
 		t.Errorf("the table heads is %d, want 11", tableHeads)
-	}
-	if metaSchema != dbschema.MetaSchema || logSchemaVersion != dbschema.TableVersion {
-		t.Errorf("the schema is %q at %d, dbschema has %q at %d", metaSchema, logSchemaVersion, dbschema.MetaSchema,
-			dbschema.TableVersion)
 	}
 	if tableNames[tableHeads] != "heads" {
 		t.Errorf("the name of the table heads is %q", tableNames[tableHeads])

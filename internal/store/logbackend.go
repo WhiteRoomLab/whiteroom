@@ -81,17 +81,18 @@ const (
 	exportSchema = 7
 )
 
+// The numbers are stored and never renumbered.
 const (
-	tableMeta uint32 = iota + 1
-	tableDocuments
-	tableHistory
-	tableRevisions
-	tableEntryRevisions
-	tableSummaries
-	tableReferences
-	tableOperations
-	tableAccounts
-	tableSessions
+	tableMeta                  = dbschema.TableMeta
+	tableDocuments      uint32 = 2
+	tableHistory               = dbschema.TableHistory
+	tableRevisions             = dbschema.TableRevisions
+	tableEntryRevisions        = dbschema.TableEntryRevisions
+	tableSummaries      uint32 = 6
+	tableReferences     uint32 = 7
+	tableOperations     uint32 = 8
+	tableAccounts       uint32 = 9
+	tableSessions       uint32 = 10
 )
 
 const (
@@ -117,7 +118,7 @@ var indexTableIDs = [numIndexTables]uint32{
 
 // The keys of meta.
 const (
-	metaSchema    = "schema"
+	metaSchema    = dbschema.MetaSchema
 	metaVersions  = "versions"
 	metaRevisions = "revisions"
 	metaNumbers   = "numbers"
@@ -736,40 +737,28 @@ func (t *logTx) headLine(log audit.Log) (string, bool, error) {
 	return string(v), ok, err
 }
 
-func (t *logTx) auditReady() (bool, error) {
+func (t *logTx) schemaAtLeast(version uint64) (bool, error) {
 	v, ok, err := t.tx.Get(tableMeta, schemaKey)
 	if err != nil {
 		return false, err
 	}
-	version, valid := decodeUint(v)
+	stored, valid := decodeUint(v)
 	if !ok || !valid {
 		return false, invalidValue(tableMeta, schemaKey)
 	}
-	return version >= auditSchema, nil
+	return stored >= version, nil
+}
+
+func (t *logTx) auditReady() (bool, error) {
+	return t.schemaAtLeast(auditSchema)
 }
 
 func (t *logTx) exportReady() (bool, error) {
-	v, ok, err := t.tx.Get(tableMeta, schemaKey)
-	if err != nil {
-		return false, err
-	}
-	version, valid := decodeUint(v)
-	if !ok || !valid {
-		return false, invalidValue(tableMeta, schemaKey)
-	}
-	return version >= exportSchema, nil
+	return t.schemaAtLeast(exportSchema)
 }
 
 func (t *logTx) currentSchema() (bool, error) {
-	v, ok, err := t.tx.Get(tableMeta, schemaKey)
-	if err != nil {
-		return false, err
-	}
-	version, valid := decodeUint(v)
-	if !ok || !valid {
-		return false, invalidValue(tableMeta, schemaKey)
-	}
-	return version >= logSchemaVersion, nil
+	return t.schemaAtLeast(logSchemaVersion)
 }
 
 func (t *logTx) chainRow(key []byte) ([]byte, bool, error) {
@@ -803,15 +792,7 @@ func (t *logTx) indexScan(table indexTable, prefix []byte, fn func(key, value []
 }
 
 func (t *logTx) indexReady() (bool, error) {
-	v, ok, err := t.tx.Get(tableMeta, schemaKey)
-	if err != nil {
-		return false, err
-	}
-	version, valid := decodeUint(v)
-	if !ok || !valid {
-		return false, invalidValue(tableMeta, schemaKey)
-	}
-	return version >= indexSchema, nil
+	return t.schemaAtLeast(indexSchema)
 }
 
 func (t *logTx) lastNumber() (int64, error) {
