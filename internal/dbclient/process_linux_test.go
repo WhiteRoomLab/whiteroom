@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
@@ -528,7 +529,7 @@ func wholeCommit(t *testing.T, before, after state) string {
 		return fail("%d events after %d", len(after.Events), n)
 	}
 	ev, mark := after.Events[n], after.Events[n+1]
-	if _, ok := dbwire.ParseMark(mark.Data); ev.Number != uint64(n+1) || ev.Seq != after.Seq || string(ev.Data) != killEvent ||
+	if _, ok := dbschema.ParseMark(mark.Data); ev.Number != uint64(n+1) || ev.Seq != after.Seq || string(ev.Data) != killEvent ||
 		mark.Number != uint64(n+2) || mark.Seq != after.Seq || !ok {
 		return fail("the events of the commit are %+v and %+v", ev, mark)
 	}

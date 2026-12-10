@@ -10,14 +10,14 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 // The tests here are the rows and the records around the first record that remains after a deletion, K, when the records before
 // it that the deletion left are still in the store: VerifyAudit, whiteroom-db compact and whiteroom-db accept-break step across K
-// by one rule (dbwire.ChainPass, dbwire.ChainEndPass and dbwire.ChainCross), and the note that the next compact removes those
+// by one rule (dbschema.ChainPass, dbschema.ChainEndPass and dbschema.ChainCross), and the note that the next compact removes those
 // records is told only where it does.
 
 // leaveDeletion closes s, runs a deletion of the old login records that stops before its compaction, so that the records that it
@@ -555,7 +555,7 @@ func dropDeletedEvent(t *testing.T, s *Store, dir string) *Store {
 	t.Helper()
 	var numbers []uint64
 	for _, e := range allEvents(t, s) {
-		if _, ok := dbwire.ParseDeleted(e.Data); ok {
+		if _, ok := dbschema.ParseDeleted(e.Data); ok {
 			numbers = append(numbers, e.Number)
 		}
 	}

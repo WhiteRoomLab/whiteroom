@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
@@ -35,8 +36,8 @@ func populate(t *testing.T, f *fixture, w *dbclient.Client) (originals [][32]byt
 	must(t, w.Update(bg, func(tx *dbclient.Tx) error {
 		put(t, tx, 2, "a", "1")
 		put(t, tx, 2, "b", "2")
-		put(t, tx, dbwire.TableHeads, "activity", headLine(2))
-		put(t, tx, dbwire.TableHeads, "other", "audit head other 1 sha256:11")
+		put(t, tx, dbschema.TableHeads, "activity", headLine(2))
+		put(t, tx, dbschema.TableHeads, "other", "audit head other 1 sha256:11")
 		must(t, tx.PutObject(sha256.Sum256([]byte(big)), []byte(big)))
 		must(t, tx.PutObject(sha256.Sum256([]byte("small")), []byte("small")))
 		return tx.AppendEvent([]byte(`{"populate":1}`))
@@ -46,7 +47,7 @@ func populate(t *testing.T, f *fixture, w *dbclient.Client) (originals [][32]byt
 	}
 	commit(t, w, func(tx *dbclient.Tx) {
 		put(t, tx, 2, "c", "3")
-		put(t, tx, dbwire.TableHeads, "activity", headLine(3))
+		put(t, tx, dbschema.TableHeads, "activity", headLine(3))
 	})
 	return originals
 }

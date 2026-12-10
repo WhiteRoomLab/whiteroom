@@ -25,9 +25,9 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -1026,25 +1026,25 @@ func dataDirWithoutLog(t *testing.T) string {
 
 // TestTablesAreThoseOfDbwire checks that the numbers and names that the daemon acts on are the store's.
 func TestTablesAreThoseOfDbwire(t *testing.T) {
-	if tableMeta != dbwire.TableMeta || tableHistory != dbwire.TableHistory || tableRevisions != dbwire.TableRevisions ||
-		tableEntryRevisions != dbwire.TableEntryRevisions || tableHeads != dbwire.TableHeads {
+	if tableMeta != dbschema.TableMeta || tableHistory != dbschema.TableHistory || tableRevisions != dbschema.TableRevisions ||
+		tableEntryRevisions != dbschema.TableEntryRevisions || tableHeads != dbschema.TableHeads {
 		t.Errorf("the tables meta, history, revisions, entryRevisions and heads are %d, %d, %d, %d and %d; dbwire has "+
 			"%d, %d, %d, %d and %d", tableMeta, tableHistory, tableRevisions, tableEntryRevisions, tableHeads,
-			dbwire.TableMeta, dbwire.TableHistory, dbwire.TableRevisions, dbwire.TableEntryRevisions, dbwire.TableHeads)
+			dbschema.TableMeta, dbschema.TableHistory, dbschema.TableRevisions, dbschema.TableEntryRevisions, dbschema.TableHeads)
 	}
 	if tableHeads != 11 {
 		t.Errorf("the table heads is %d, want 11", tableHeads)
 	}
-	if metaSchema != dbwire.MetaSchema || logSchemaVersion != dbwire.TableVersion {
-		t.Errorf("the schema is %q at %d, dbwire has %q at %d", metaSchema, logSchemaVersion, dbwire.MetaSchema,
-			dbwire.TableVersion)
+	if metaSchema != dbschema.MetaSchema || logSchemaVersion != dbschema.TableVersion {
+		t.Errorf("the schema is %q at %d, dbwire has %q at %d", metaSchema, logSchemaVersion, dbschema.MetaSchema,
+			dbschema.TableVersion)
 	}
 	if tableNames[tableHeads] != "heads" {
 		t.Errorf("the name of the table heads is %q", tableNames[tableHeads])
 	}
 	for _, log := range auditLogs {
 		line := audit.Head{Log: log, N: 1<<64 - 1}.String()
-		if !dbwire.ValidHeadRow([]byte(log), []byte(line)) {
+		if !dbschema.ValidHeadRow([]byte(log), []byte(line)) {
 			t.Errorf("the row of the head of the log %q is not one that the daemon accepts", log)
 		}
 	}

@@ -1,4 +1,4 @@
-package dbwire
+package dbschema
 
 import (
 	"strings"

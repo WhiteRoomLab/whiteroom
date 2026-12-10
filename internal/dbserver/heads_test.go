@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -81,7 +81,7 @@ func (f *fixture) putHeads(rows map[string]string) {
 	f.t.Helper()
 	f.update(func(tx *logdb.Tx) {
 		for k, v := range rows {
-			_ = tx.Put(dbwire.TableHeads, []byte(k), []byte(v))
+			_ = tx.Put(dbschema.TableHeads, []byte(k), []byte(v))
 		}
 	})
 }

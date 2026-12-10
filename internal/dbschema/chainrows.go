@@ -1,9 +1,11 @@
-package dbwire
+package dbschema
 
 import (
 	"encoding/binary"
 	"encoding/hex"
 	"time"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
 // ChainStart is the row of a log in TableChains, with the log name as its key: the deletion of the oldest records of
@@ -174,12 +176,12 @@ func (c ChainHole) Follows(n uint64, prev string) bool {
 
 // appendTime appends the seconds of t as an int64 and its nanoseconds as a uint32, big-endian.
 func appendTime(dst []byte, t time.Time) []byte {
-	sec, nsec := TimeFields(t)
+	sec, nsec := dbwire.TimeFields(t)
 	dst = binary.BigEndian.AppendUint64(dst, uint64(sec))
 	return binary.BigEndian.AppendUint32(dst, nsec)
 }
 
 // parseTime reads the 12 bytes that appendTime writes, as a time in UTC.
 func parseTime(b []byte) (time.Time, bool) {
-	return TimeOf(int64(binary.BigEndian.Uint64(b)), binary.BigEndian.Uint32(b[8:]))
+	return dbwire.TimeOf(int64(binary.BigEndian.Uint64(b)), binary.BigEndian.Uint32(b[8:]))
 }

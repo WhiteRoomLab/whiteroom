@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -499,7 +499,7 @@ func TestAuditBreakRule(t *testing.T) {
 				"accepted gap cannot be read)",
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				s = rewriteRecord(t, s, dir, audit.LoginLog, 3, loginChange)
-				injectChains(t, s, []chainRow{{dbwire.ChainGapKey("login", 2), []byte("abc")}})
+				injectChains(t, s, []chainRow{{dbschema.ChainGapKey("login", 2), []byte("abc")}})
 				return s
 			},
 			verify: "a row of the table chains for an accepted gap cannot be read",
@@ -567,7 +567,7 @@ func TestAuditBreakRule(t *testing.T) {
 				"cannot be read)",
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				s = rewriteRecord(t, s, dir, audit.LoginLog, 3, loginChange)
-				injectChains(t, s, []chainRow{{dbwire.ChainHoleKey("login", 2), []byte("abc")}})
+				injectChains(t, s, []chainRow{{dbschema.ChainHoleKey("login", 2), []byte("abc")}})
 				return s
 			},
 			verify: "a row of the table chains for a hole cannot be read", stop: "the table chains: a row of a hole cannot be read"},

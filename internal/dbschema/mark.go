@@ -1,8 +1,10 @@
-package dbwire
+package dbschema
 
 import (
 	"encoding/binary"
 	"time"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
 // The events that the daemon adds to the log start with DaemonEvent. An audit record is JSON and starts with '{', and
@@ -34,7 +36,7 @@ const (
 // AppendMark appends the mark of the commit at t to dst: DaemonEvent, MarkKind, the seconds since 1970-01-01T00:00:00Z
 // as an int64 and the nanoseconds as a uint32, both big-endian.
 func AppendMark(dst []byte, t time.Time) []byte {
-	sec, nsec := TimeFields(t)
+	sec, nsec := dbwire.TimeFields(t)
 	dst = append(dst, DaemonEvent, MarkKind)
 	dst = binary.BigEndian.AppendUint64(dst, uint64(sec))
 	return binary.BigEndian.AppendUint32(dst, nsec)
@@ -45,7 +47,7 @@ func ParseMark(b []byte) (time.Time, bool) {
 	if len(b) != MarkSize || b[0] != DaemonEvent || b[1] != MarkKind {
 		return time.Time{}, false
 	}
-	return TimeOf(int64(binary.BigEndian.Uint64(b[2:])), binary.BigEndian.Uint32(b[10:]))
+	return dbwire.TimeOf(int64(binary.BigEndian.Uint64(b[2:])), binary.BigEndian.Uint32(b[10:]))
 }
 
 // Deleted is the event of the deletion of the records of the log named Log before First, the first that remains: Prev is

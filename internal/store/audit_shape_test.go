@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
-// dbwire.ReadRecordID reads exactly what audit.Decode reads, so that whiteroom-db compact and accept-break take for a record
+// dbschema.ReadRecordID reads exactly what audit.Decode reads, so that whiteroom-db compact and accept-break take for a record
 // what VerifyAudit does. dbwire cannot import audit, and has its own type of the shape of audit.Record: these tests pin them
 // together.
 
@@ -44,7 +44,7 @@ func jsonShape(t reflect.Type) string {
 // TestAuditRecordShape checks that the type that dbwire reads a record into has the members of audit.Record and the same
 // kinds of values, in the structs inside it too.
 func TestAuditRecordShape(t *testing.T) {
-	want, got := jsonShape(reflect.TypeFor[audit.Record]()), jsonShape(reflect.TypeOf(dbwire.RecordShape()))
+	want, got := jsonShape(reflect.TypeFor[audit.Record]()), jsonShape(reflect.TypeOf(dbschema.RecordShape()))
 	if want != got {
 		t.Errorf("dbwire reads a record as\n%s\nand audit.Decode as\n%s", got, want)
 	}
@@ -157,7 +157,7 @@ func mutations(t testing.TB, data []byte) [][]byte {
 // checkSameRecord checks that ReadRecordID reads data if and only if audit.Decode does, and reads the same.
 func checkSameRecord(t testing.TB, data []byte) {
 	t.Helper()
-	log, n, prev, ok := dbwire.ReadRecordID(data)
+	log, n, prev, ok := dbschema.ReadRecordID(data)
 	r, err := audit.Decode(data)
 	switch {
 	case ok != (err == nil):
@@ -168,7 +168,7 @@ func checkSameRecord(t testing.TB, data []byte) {
 }
 
 // TestAuditReadRecordIDDifferential checks, over the records that the store writes and the many records that they become
-// when a member is taken away, changed, added or doubled, that dbwire.ReadRecordID reads what audit.Decode reads and nothing
+// when a member is taken away, changed, added or doubled, that dbschema.ReadRecordID reads what audit.Decode reads and nothing
 // else.
 func TestAuditReadRecordIDDifferential(t *testing.T) {
 	s, _, _ := auditFixture(t)
@@ -189,7 +189,7 @@ func TestAuditReadRecordIDDifferential(t *testing.T) {
 		checkSameRecord(t, data)
 		for _, m := range mutations(t, data) {
 			checkSameRecord(t, m)
-			if _, _, _, ok := dbwire.ReadRecordID(m); ok {
+			if _, _, _, ok := dbschema.ReadRecordID(m); ok {
 				readable++
 			}
 			total++
@@ -213,11 +213,11 @@ func FuzzReadRecordIDAgrees(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) { checkSameRecord(t, data) })
 }
 
-// checkSameHeadLine checks that dbwire.ParseHeadLine reads a line as audit.ParseHead does, or does not read it: a line that
+// checkSameHeadLine checks that dbschema.ParseHeadLine reads a line as audit.ParseHead does, or does not read it: a line that
 // ParseHeadLine reads is exactly the line that audit.Head.String writes, and audit.ParseHead reads the same head from it.
 func checkSameHeadLine(t testing.TB, line string) {
 	t.Helper()
-	log, n, hash, ok := dbwire.ParseHeadLine([]byte(line))
+	log, n, hash, ok := dbschema.ParseHeadLine([]byte(line))
 	head, err := audit.ParseHead(line)
 	if !ok {
 		return
@@ -229,7 +229,7 @@ func checkSameHeadLine(t testing.TB, line string) {
 	}
 }
 
-// TestParseHeadLineAgrees checks that dbwire.ParseHeadLine, which the daemon reads the rows of the table heads with, reads
+// TestParseHeadLineAgrees checks that dbschema.ParseHeadLine, which the daemon reads the rows of the table heads with, reads
 // the lines that audit.Head.String writes, and no other: a line that audit.ParseHead refuses, or reads from a part of it
 // (what a logger put before it, more space, upper case digits), is refused too.
 func TestParseHeadLineAgrees(t *testing.T) {
@@ -240,7 +240,7 @@ func TestParseHeadLineAgrees(t *testing.T) {
 	for _, log := range []audit.Log{audit.LoginLog, audit.ActivityLog} {
 		for _, n := range []uint64{1, 2, 9, 10, 255, 1 << 32, 1<<64 - 1} {
 			line := audit.Head{Log: log, N: n, Hash: hash}.String()
-			got, number, sum, ok := dbwire.ParseHeadLine([]byte(line))
+			got, number, sum, ok := dbschema.ParseHeadLine([]byte(line))
 			if !ok || got != string(log) || number != n || sum != hash {
 				t.Errorf("ParseHeadLine(%q) = %q, %d, %x, %v", line, got, number, sum, ok)
 			}
@@ -260,7 +260,7 @@ func TestParseHeadLineAgrees(t *testing.T) {
 		"audit head login sha256:" + digits, strings.Replace(valid, "audit head", "audit  head", 1),
 		strings.Replace(valid, digits[:1], "g", 1),
 	} {
-		if _, _, _, ok := dbwire.ParseHeadLine([]byte(line)); ok {
+		if _, _, _, ok := dbschema.ParseHeadLine([]byte(line)); ok {
 			t.Errorf("ParseHeadLine(%q) reads the line", line)
 		}
 		checkSameHeadLine(t, line)

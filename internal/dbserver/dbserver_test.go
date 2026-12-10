@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -277,7 +278,7 @@ func TestAccept(t *testing.T) {
 		}
 		if err := db.Update(context.Background(), func(tx *logdb.Tx) error {
 			if row != nil {
-				return tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), row)
+				return tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), row)
 			}
 			if commit {
 				return tx.Put(2, []byte("k"), []byte("v"))

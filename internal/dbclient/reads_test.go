@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
@@ -624,7 +625,7 @@ func TestEvents(t *testing.T) {
 			if e.n != uint64(i+1) {
 				t.Errorf("event %d has the number %d", i+1, e.n)
 			}
-			if _, ok := dbwire.ParseMark([]byte(e.data)); ok {
+			if _, ok := dbschema.ParseMark([]byte(e.data)); ok {
 				marks++
 			}
 		}

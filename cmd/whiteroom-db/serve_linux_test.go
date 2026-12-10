@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -160,10 +161,10 @@ type row struct {
 // which the daemon requires.
 func commitRows(ctx context.Context, c *dbclient.Client, rows ...row) error {
 	return c.Update(ctx, func(tx *dbclient.Tx) error {
-		if _, found, err := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema)); err != nil {
+		if _, found, err := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); err != nil {
 			return err
 		} else if !found {
-			if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+			if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 				return err
 			}
 		}
@@ -223,7 +224,7 @@ func TestServe(t *testing.T) {
 	// The writer commits, and a reader reads it, and cannot write.
 	w := openClient(t, d.socks, dbwire.RoleWriter, dbclient.Options{})
 	r := openClient(t, d.socks, dbwire.RoleReader, dbclient.Options{})
-	mustCommit(t, w, row{2, "a", "1"}, row{dbwire.TableHeads, "activity", headLine(1)})
+	mustCommit(t, w, row{2, "a", "1"}, row{dbschema.TableHeads, "activity", headLine(1)})
 	if v, found := value(t, r, "a"); !found || v != "1" {
 		t.Errorf("the reader reads %q, %v, want 1", v, found)
 	}
@@ -238,12 +239,12 @@ func TestServe(t *testing.T) {
 	s.tick()
 	eventually(t, "the head at the first tick", func() bool { return slices.Equal(lines(s.stderr), []string{headLine(1)}) })
 	s.tick()
-	mustCommit(t, w, row{2, "b", "2"}, row{dbwire.TableHeads, "activity", headLine(2)})
+	mustCommit(t, w, row{2, "b", "2"}, row{dbschema.TableHeads, "activity", headLine(2)})
 	s.tick()
 	eventually(t, "the head at the second tick", func() bool { return slices.Equal(lines(s.stderr), []string{headLine(1), headLine(2)}) })
 
 	// A head that no tick has seen is written at the stop, and the stop is a success that removes the sockets.
-	mustCommit(t, w, row{dbwire.TableHeads, "activity", headLine(3)})
+	mustCommit(t, w, row{dbschema.TableHeads, "activity", headLine(3)})
 	if code := s.stop(); code != 0 {
 		t.Fatalf("whiteroom-db serve = %d after the end of its context, with stderr:\n%s", code, s.stderr)
 	}

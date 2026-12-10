@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
 // The tests of the holes write the rows of the table chains and the events of the daemon for a hole into the engine as the
@@ -16,18 +16,18 @@ import (
 // with the records that it cannot keep.
 
 func holeRow(log string, first, last uint64, hash [sha256.Size]byte) chainRow {
-	return chainRow{dbwire.ChainHoleKey(log, first),
-		dbwire.AppendChainHole(nil, dbwire.ChainHole{First: first, Last: last, Hash: hash, At: chainTime})}
+	return chainRow{dbschema.ChainHoleKey(log, first),
+		dbschema.AppendChainHole(nil, dbschema.ChainHole{First: first, Last: last, Hash: hash, At: chainTime})}
 }
 
 // holeEvents returns the events that the repair adds to the log for the hole.
 func holeEvents(log string, first, last uint64, hash [sha256.Size]byte) [][]byte {
-	return [][]byte{dbwire.AppendHole(nil, dbwire.Hole{Log: log, First: first, Last: last, Hash: hash}), dbwire.AppendMark(nil, chainTime)}
+	return [][]byte{dbschema.AppendHole(nil, dbschema.Hole{Log: log, First: first, Last: last, Hash: hash}), dbschema.AppendMark(nil, chainTime)}
 }
 
 // gapEvents are the events that whiteroom-db accept-break adds for a gap: the event of the acceptance and a mark.
 func gapEvents(log string, first, last uint64, hash [sha256.Size]byte) [][]byte {
-	return [][]byte{dbwire.AppendGap(nil, dbwire.Hole{Log: log, First: first, Last: last, Hash: hash}), dbwire.AppendMark(nil, chainTime)}
+	return [][]byte{dbschema.AppendGap(nil, dbschema.Hole{Log: log, First: first, Last: last, Hash: hash}), dbschema.AppendMark(nil, chainTime)}
 }
 
 // lostNote is the note of a hole of the records first to last of log, which says after it what follows.
@@ -308,39 +308,39 @@ func TestVerifyAuditHoles(t *testing.T) {
 
 		// A row that cannot be read.
 		{"a row with a value that is no hole", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainHoleKey(L, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainHoleKey(L, 2), []byte("abc")}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row with the value of a break", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainHoleKey(L, 2),
-				dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: f.login(2), At: chainTime})}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainHoleKey(L, 2),
+				dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: f.login(2), At: chainTime})}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row of the record 0", func(t *testing.T, f chainFixture) holeChange {
 			row := holeRow(L, 1, 2, f.login(2))
-			row.key = dbwire.ChainHoleKey(L, 0)
+			row.key = dbschema.ChainHoleKey(L, 0)
 			return holeChange{rows: []chainRow{row}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row that ends before it starts", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainHoleKey(L, 5),
-				dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 4, Hash: f.login(2), At: chainTime})}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainHoleKey(L, 5),
+				dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 4, Hash: f.login(2), At: chainTime})}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row with a key that is too short", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainHoleKey(L, 2)[:12], holeRow(L, 2, 2, f.login(2)).value}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainHoleKey(L, 2)[:12], holeRow(L, 2, 2, f.login(2)).value}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row with a key that is too long", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{append(dbwire.ChainHoleKey(L, 2), 0), holeRow(L, 2, 2, f.login(2)).value}}}
+			return holeChange{rows: []chainRow{{append(dbschema.ChainHoleKey(L, 2), 0), holeRow(L, 2, 2, f.login(2)).value}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row of a log with a longer name", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{append([]byte("login\x01\x01"), dbwire.ChainHoleKey(L, 2)[6:]...),
+			return holeChange{rows: []chainRow{{append([]byte("login\x01\x01"), dbschema.ChainHoleKey(L, 2)[6:]...),
 				holeRow(L, 2, 2, f.login(2)).value}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row of a break and a row of a hole that cannot be read", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainBreakKey(L, 2), []byte("abc")}, {dbwire.ChainHoleKey(L, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainBreakKey(L, 2), []byte("abc")}, {dbschema.ChainHoleKey(L, 2), []byte("abc")}}}
 		}, `audit log "login": a row of the table chains for an accepted break cannot be read`, func() []string { return nil }},
 		{"a row of the activity log that cannot be read", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainHoleKey(A, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainHoleKey(A, 2), []byte("abc")}}}
 		}, `audit log "activity": a row of the table chains for a hole cannot be read`, func() []string { return nil }},
 		{"a row that cannot be read, after one that passes", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{holeRow(L, 2, 2, f.login(2)), {dbwire.ChainHoleKey(L, 3), []byte("abc")}},
+			return holeChange{rows: []chainRow{holeRow(L, 2, 2, f.login(2)), {dbschema.ChainHoleKey(L, 3), []byte("abc")}},
 				events: holeEvents(L, 2, 2, f.login(2)), drop: []uint64{6}}
 		}, unreadableHole, func() []string { return nil }},
 	} {
@@ -481,7 +481,7 @@ func TestVerifyAuditHoleThenWriter(t *testing.T) {
 // TestHoleEventsAreSkipped checks that ReadAudit and VerifyAudit skip the event of the daemon for a hole when it is valid,
 // and find the ones that are not: as for the other events of the daemon, one that starts as it does and is not one is broken.
 func TestHoleEventsAreSkipped(t *testing.T) {
-	good := holeEvents(dbwire.LogLogin, 2, 2, wrong)
+	good := holeEvents(dbschema.LogLogin, 2, 2, wrong)
 	f := newChainFixture(t)
 	want := recordLines(allRecords(t, f.s))
 	appendRawEvents(t, f.s, good...)
@@ -523,7 +523,7 @@ func TestHoleEventsAreSkipped(t *testing.T) {
 // TestGapEventsAreSkipped checks that ReadAudit and VerifyAudit skip the event of the daemon for an accepted gap when it is
 // valid, as they skip that of a hole, and find the ones that are not.
 func TestGapEventsAreSkipped(t *testing.T) {
-	for _, log := range []string{dbwire.LogLogin, dbwire.LogActivity} {
+	for _, log := range []string{dbschema.LogLogin, dbschema.LogActivity} {
 		good := gapEvents(log, 2, 2, wrong)
 		f := newChainFixture(t)
 		want := recordLines(allRecords(t, f.s))
@@ -536,7 +536,7 @@ func TestGapEventsAreSkipped(t *testing.T) {
 		checkVerify(t, f.s, f.dir, f.events, nil, "")
 	}
 
-	gap := gapEvents(dbwire.LogLogin, 2, 2, wrong)[0]
+	gap := gapEvents(dbschema.LogLogin, 2, 2, wrong)[0]
 	for _, tt := range []struct {
 		name string
 		data []byte
@@ -547,7 +547,7 @@ func TestGapEventsAreSkipped(t *testing.T) {
 		{"a gap of a log that does not exist", append([]byte{0, 5, 9}, gap[3:]...)},
 		{"a gap that has no first record", append(append([]byte{0, 5, 1}, make([]byte, 8)...), gap[11:]...)},
 		{"a gap that ends before it starts", append(append(slices.Clone(gap[:11]), make([]byte, 8)...), gap[19:]...)},
-		{"the kind 5 of the size of a mark", append([]byte{0, 5}, make([]byte, dbwire.MarkSize-2)...)},
+		{"the kind 5 of the size of a mark", append([]byte{0, 5}, make([]byte, dbschema.MarkSize-2)...)},
 		{"the kind 6 of the size of a gap", append([]byte{0, 6}, gap[2:]...)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

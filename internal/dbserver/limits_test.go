@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -178,7 +179,7 @@ func TestNoValuesLeak(t *testing.T) {
 	big := secret + strings.Repeat("-", 600) // in a file, as an object
 	f.update(func(tx *logdb.Tx) {
 		_ = tx.Put(2, []byte("k"+secret), []byte("v"+secret))
-		_ = tx.Put(dbwire.TableHistory, []byte("h"+secret), []byte("old"+secret))
+		_ = tx.Put(dbschema.TableHistory, []byte("h"+secret), []byte("old"+secret))
 		_ = tx.AppendEvent([]byte("event " + secret))
 	})
 	w := f.connect(dbwire.RoleWriter)

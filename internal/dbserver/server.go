@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -183,7 +184,7 @@ func Create(root vfs.FS, name string, o Options) error {
 // sync that failed in the boot of the machine that runs now (ErrNotRestarted), and one on the OS that this process cannot
 // write in (OpenDir), before the engine changes a file, and removes the mark of an earlier boot once the engine has
 // opened. It refuses a store that has commits and no schema row, an invalid row, and a schema newer than
-// dbwire.TableVersion, before the engine changes a file. It removes the temporary files that a daemon that was killed left
+// dbschema.TableVersion, before the engine changes a file. It removes the temporary files that a daemon that was killed left
 // in files/; if it cannot, it fails, and the store is as it was. name is the directory in errors. root stays the
 // caller's: Close does not close it.
 func Open(root vfs.FS, name string, o Options) (*Server, error) {
@@ -358,7 +359,7 @@ func checkDir(root vfs.FS, name, dir string) error {
 // a valid schema row of a version that this program knows.
 func acceptSchema(name string) func(*logdb.Tx) error {
 	return func(tx *logdb.Tx) error {
-		v, ok := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema))
+		v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 		if !ok {
 			if tx.Seq() == 0 {
 				return nil
@@ -367,10 +368,10 @@ func acceptSchema(name string) func(*logdb.Tx) error {
 		}
 		switch version, valid := schemaVersion(v); {
 		case !valid:
-			return fmt.Errorf("%s: meta %q: invalid value", name, dbwire.MetaSchema)
-		case version > dbwire.TableVersion:
+			return fmt.Errorf("%s: meta %q: invalid value", name, dbschema.MetaSchema)
+		case version > dbschema.TableVersion:
 			return fmt.Errorf("%s: the store schema is of version %d, newer than this program knows (%d)", name,
-				version, dbwire.TableVersion)
+				version, dbschema.TableVersion)
 		}
 		return nil
 	}

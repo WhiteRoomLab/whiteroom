@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -23,25 +23,25 @@ var chainTime = time.Date(2026, 11, 20, 10, 20, 30, 0, time.UTC)
 type chainRow struct{ key, value []byte }
 
 func startRow(first uint64, prev [sha256.Size]byte) chainRow {
-	return chainRow{dbwire.ChainStartKey(dbwire.LogLogin),
-		dbwire.AppendChainStart(nil, dbwire.ChainStart{First: first, Prev: prev, At: chainTime})}
+	return chainRow{dbschema.ChainStartKey(dbschema.LogLogin),
+		dbschema.AppendChainStart(nil, dbschema.ChainStart{First: first, Prev: prev, At: chainTime})}
 }
 
 func breakRow(log string, n uint64, hash [sha256.Size]byte) chainRow {
-	return chainRow{dbwire.ChainBreakKey(log, n), dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: hash, At: chainTime})}
+	return chainRow{dbschema.ChainBreakKey(log, n), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: hash, At: chainTime})}
 }
 
 // deletedEvents returns the events that the deletion of the login records before first adds to the log.
 func deletedEvents(first uint64, prev [sha256.Size]byte) [][]byte {
 	return [][]byte{
-		dbwire.AppendDeleted(nil, dbwire.Deleted{Log: dbwire.LogLogin, First: first, Prev: prev, Cutoff: chainTime.AddDate(-1, 0, 0)}),
-		dbwire.AppendMark(nil, chainTime),
+		dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: first, Prev: prev, Cutoff: chainTime.AddDate(-1, 0, 0)}),
+		dbschema.AppendMark(nil, chainTime),
 	}
 }
 
 // acceptedEvents returns the events that the acceptance of the break at record n of log adds to the log.
 func acceptedEvents(log string, n uint64, hash [sha256.Size]byte) [][]byte {
-	return [][]byte{dbwire.AppendAccepted(nil, dbwire.Accepted{Log: log, N: n, Hash: hash}), dbwire.AppendMark(nil, chainTime)}
+	return [][]byte{dbschema.AppendAccepted(nil, dbschema.Accepted{Log: log, N: n, Hash: hash}), dbschema.AppendMark(nil, chainTime)}
 }
 
 // injectChains puts the rows and appends the events in one commit of the engine of s.
@@ -65,7 +65,7 @@ func injectChains(t *testing.T, s *Store, rows []chainRow, events ...[]byte) {
 // dropLogin is the Rewrite of the compaction of a deletion: it drops the records of the login history before first.
 func dropLogin(first uint64) logdb.Rewrite {
 	return logdb.Rewrite{Event: func(e logdb.Event) ([]byte, bool) {
-		if log, n, _, ok := dbwire.ReadRecordID(e.Data); ok && log == dbwire.LogLogin && n < first {
+		if log, n, _, ok := dbschema.ReadRecordID(e.Data); ok && log == dbschema.LogLogin && n < first {
 			return nil, false
 		}
 		return e.Data, true
@@ -77,7 +77,7 @@ func recordSums(t *testing.T, events []logdb.Event) map[anchorKey][sha256.Size]b
 	t.Helper()
 	sums := map[anchorKey][sha256.Size]byte{}
 	for _, e := range events {
-		log, n, _, ok := dbwire.ReadRecordID(e.Data)
+		log, n, _, ok := dbschema.ReadRecordID(e.Data)
 		if !ok {
 			t.Fatalf("the event %d is no record", e.Number)
 		}
@@ -275,20 +275,20 @@ func TestVerifyAuditChainStart(t *testing.T) {
 				rw(rewriteRecords(nil, []uint64{6}, nil)), 1}
 		}, `audit log "login": record 3 (event 9): the number does not follow that of record 1`, only(4)},
 		{"a start for the activity log", func(t *testing.T, f chainFixture) change {
-			row := chainRow{dbwire.ChainStartKey(dbwire.LogActivity),
-				dbwire.AppendChainStart(nil, dbwire.ChainStart{First: 2, Prev: f.activity(1), At: chainTime})}
+			row := chainRow{dbschema.ChainStartKey(dbschema.LogActivity),
+				dbschema.AppendChainStart(nil, dbschema.ChainStart{First: 2, Prev: f.activity(1), At: chainTime})}
 			return change{[]chainRow{row}, nil, nil, 0}
 		}, `audit log "activity": the table chains has a chain start for it, but only the oldest records of the login history ` +
 			`are ever deleted`, func(chainFixture) []string { return nil }},
 		{"a start that cannot be read", func(t *testing.T, f chainFixture) change {
-			return change{[]chainRow{{dbwire.ChainStartKey(dbwire.LogLogin), []byte("abc")}}, nil, nil, 0}
+			return change{[]chainRow{{dbschema.ChainStartKey(dbschema.LogLogin), []byte("abc")}}, nil, nil, 0}
 		}, `audit log "login": the chain start in the table chains cannot be read`, func(chainFixture) []string { return nil }},
 		{"a start of the record 1", func(t *testing.T, f chainFixture) change {
 			return change{[]chainRow{startRow(1, f.login(1))}, nil, nil, 0}
 		}, `audit log "login": the chain start in the table chains cannot be read`, func(chainFixture) []string { return nil }},
 		{"a start that has the value of a break", func(t *testing.T, f chainFixture) change {
-			value := dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: f.login(1), At: chainTime})
-			return change{[]chainRow{{dbwire.ChainStartKey(dbwire.LogLogin), value}}, nil, nil, 0}
+			value := dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: f.login(1), At: chainTime})
+			return change{[]chainRow{{dbschema.ChainStartKey(dbschema.LogLogin), value}}, nil, nil, 0}
 		}, `audit log "login": the chain start in the table chains cannot be read`, func(chainFixture) []string { return nil }},
 		{"the first record left has a prev that it cannot have", func(t *testing.T, f chainFixture) change {
 			data := changedRecord(t, f.events[2].Data, func(r *audit.Record) { r.Prev = hashText(wrong[:]) })
@@ -477,84 +477,84 @@ func TestVerifyAuditBreaks(t *testing.T) {
 			return change{replace: login2(t, f)}
 		}, login3, nil},
 		{"a break that is accepted", func(t *testing.T, f chainFixture) change {
-			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))},
-				events: acceptedEvents(dbwire.LogLogin, 3, f.login(3))}
+			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))},
+				events: acceptedEvents(dbschema.LogLogin, 3, f.login(3))}
 		}, "", []string{breakNote("login", 3)}},
 		{"a break of the activity log that is accepted", func(t *testing.T, f chainFixture) change {
-			return change{replace: activity3(t, f), rows: []chainRow{breakRow(dbwire.LogActivity, 4, f.activity(4))},
-				events: acceptedEvents(dbwire.LogActivity, 4, f.activity(4))}
+			return change{replace: activity3(t, f), rows: []chainRow{breakRow(dbschema.LogActivity, 4, f.activity(4))},
+				events: acceptedEvents(dbschema.LogActivity, 4, f.activity(4))}
 		}, "", []string{breakNote("activity", 4)}},
 		{"a break of the activity log that is not accepted", func(t *testing.T, f chainFixture) change {
-			return change{replace: activity3(t, f), rows: []chainRow{breakRow(dbwire.LogLogin, 4, f.activity(4))}}
+			return change{replace: activity3(t, f), rows: []chainRow{breakRow(dbschema.LogLogin, 4, f.activity(4))}}
 		}, activity4, nil},
 		{"a break with the hash of another record", func(t *testing.T, f chainFixture) change {
-			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(2))}}
+			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(2))}}
 		}, login3, nil},
 		{"a break with a hash that no record has", func(t *testing.T, f chainFixture) change {
-			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbwire.LogLogin, 3, wrong)}}
+			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbschema.LogLogin, 3, wrong)}}
 		}, login3, nil},
 		{"a break of the other log", func(t *testing.T, f chainFixture) change {
-			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbwire.LogActivity, 3, f.login(3))}}
+			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbschema.LogActivity, 3, f.login(3))}}
 		}, login3, nil},
 		{"a break of the record before", func(t *testing.T, f chainFixture) change {
-			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbwire.LogLogin, 2, sha256.Sum256(login2(t, f)[6]))}}
+			return change{replace: login2(t, f), rows: []chainRow{breakRow(dbschema.LogLogin, 2, sha256.Sum256(login2(t, f)[6]))}}
 		}, login3, []string{breakNote("login", 2)}},
 		{"the accepted record is rewritten", func(t *testing.T, f chainFixture) change {
 			replace := login2(t, f)
 			replace[9] = changedRecord(t, f.events[8].Data, func(r *audit.Record) { r.Login = "forged too" })
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))}}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))}}
 		}, login3, nil},
 		{"another record is rewritten after the acceptance", func(t *testing.T, f chainFixture) change {
 			replace := login2(t, f)
 			replace[5] = changedRecord(t, f.events[4].Data, func(r *audit.Record) { r.Detail = map[string]string{"event": "X"} })
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))}}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))}}
 		}, `audit log "activity": record 5 (event 7): prev is not the hash of record 4`, nil},
 		{"another break is not accepted", func(t *testing.T, f chainFixture) change {
 			replace := login2(t, f)
 			replace[7] = changedRecord(t, f.events[6].Data, func(r *audit.Record) { r.Detail = map[string]string{"event": "X"} })
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))}}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))}}
 		}, `audit log "activity": record 6 (event 8): prev is not the hash of record 5`, nil},
 		{"a break of a record that is not there", func(t *testing.T, f chainFixture) change {
-			return change{rows: []chainRow{breakRow(dbwire.LogLogin, 99, wrong)}}
+			return change{rows: []chainRow{breakRow(dbschema.LogLogin, 99, wrong)}}
 		}, "", nil},
 		{"a break that the chain does not need", func(t *testing.T, f chainFixture) change {
-			return change{rows: []chainRow{breakRow(dbwire.LogLogin, 2, f.login(2))}}
+			return change{rows: []chainRow{breakRow(dbschema.LogLogin, 2, f.login(2))}}
 		}, "", []string{breakNote("login", 2)}},
 		{"a break at record 1", func(t *testing.T, f chainFixture) change {
 			replace := login1(t, f)
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogLogin, 1, sha256.Sum256(replace[3])),
-				breakRow(dbwire.LogLogin, 2, f.login(2))}, events: append(acceptedEvents(dbwire.LogLogin, 1, sha256.Sum256(replace[3])),
-				acceptedEvents(dbwire.LogLogin, 2, f.login(2))...)}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogLogin, 1, sha256.Sum256(replace[3])),
+				breakRow(dbschema.LogLogin, 2, f.login(2))}, events: append(acceptedEvents(dbschema.LogLogin, 1, sha256.Sum256(replace[3])),
+				acceptedEvents(dbschema.LogLogin, 2, f.login(2))...)}
 		}, "", []string{breakNote("login", 1), breakNote("login", 2)}},
 		{"a break at record 1 of the activity log", func(t *testing.T, f chainFixture) change {
 			replace := activity1(t, f)
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogActivity, 1, sha256.Sum256(replace[1])),
-				breakRow(dbwire.LogActivity, 2, f.activity(2))}}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogActivity, 1, sha256.Sum256(replace[1])),
+				breakRow(dbschema.LogActivity, 2, f.activity(2))}}
 		}, "", []string{breakNote("activity", 1), breakNote("activity", 2)}},
 		{"a break at record 1 that is not accepted", func(t *testing.T, f chainFixture) change {
 			return change{replace: login1(t, f)}
 		}, login1Prev, nil},
 		{"a break at record 1, and none at record 2", func(t *testing.T, f chainFixture) change {
 			replace := login1(t, f)
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogLogin, 1, sha256.Sum256(replace[3]))}}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogLogin, 1, sha256.Sum256(replace[3]))}}
 		}, `audit log "login": record 2 (event 6): prev is not the hash of record 1`, []string{breakNote("login", 1)}},
 		{"a break at record 1 with the hash of another record", func(t *testing.T, f chainFixture) change {
-			return change{replace: login1(t, f), rows: []chainRow{breakRow(dbwire.LogLogin, 1, f.login(1))}}
+			return change{replace: login1(t, f), rows: []chainRow{breakRow(dbschema.LogLogin, 1, f.login(1))}}
 		}, login1Prev, nil},
 		{"a break at record 1 of the other log", func(t *testing.T, f chainFixture) change {
 			replace := login1(t, f)
-			return change{replace: replace, rows: []chainRow{breakRow(dbwire.LogActivity, 1, sha256.Sum256(replace[3]))}}
+			return change{replace: replace, rows: []chainRow{breakRow(dbschema.LogActivity, 1, sha256.Sum256(replace[3]))}}
 		}, login1Prev, nil},
 		{"a break at record 2, with record 1 missing", func(t *testing.T, f chainFixture) change {
-			return change{drop: []uint64{3}, rows: []chainRow{breakRow(dbwire.LogLogin, 2, f.login(2))}}
+			return change{drop: []uint64{3}, rows: []chainRow{breakRow(dbschema.LogLogin, 2, f.login(2))}}
 		}, `audit log "login": record 2 (event 6): the first record of a log is number 1`, nil},
 		{"a break at record 3, with records 1 and 2 missing", func(t *testing.T, f chainFixture) change {
-			return change{drop: []uint64{3, 6}, rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))}}
+			return change{drop: []uint64{3, 6}, rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))}}
 		}, `audit log "login": record 3 (event 9): the first record of a log is number 1`, nil},
 		{"a break at the first record that remains", func(t *testing.T, f chainFixture) change {
 			rows, events := chainStart3(f)
-			return change{drop: []uint64{3, 6}, rows: append(rows, breakRow(dbwire.LogLogin, 3, f.login(3))),
-				events: append(events, acceptedEvents(dbwire.LogLogin, 3, f.login(3))...)}
+			return change{drop: []uint64{3, 6}, rows: append(rows, breakRow(dbschema.LogLogin, 3, f.login(3))),
+				events: append(events, acceptedEvents(dbschema.LogLogin, 3, f.login(3))...)}
 		}, "", []string{startNote(3), breakNote("login", 3)}},
 		{"a break at the first record that remains, which is not accepted", func(t *testing.T, f chainFixture) change {
 			rows, events := chainStart3(f)
@@ -562,30 +562,30 @@ func TestVerifyAuditBreaks(t *testing.T) {
 		}, `audit log "login": record 3 (event 9): prev is not the hash that the chain start has of record 2`, []string{startNote(3)}},
 		{"a break at the first record that remains with the hash of another record", func(t *testing.T, f chainFixture) change {
 			rows, events := chainStart3(f)
-			return change{drop: []uint64{3, 6}, rows: append(rows, breakRow(dbwire.LogLogin, 3, f.login(2))), events: events}
+			return change{drop: []uint64{3, 6}, rows: append(rows, breakRow(dbschema.LogLogin, 3, f.login(2))), events: events}
 		}, `audit log "login": record 3 (event 9): prev is not the hash that the chain start has of record 2`, []string{startNote(3)}},
 		{"a break at the first record that remains, with the records before it still there", func(t *testing.T, f chainFixture) change {
 			rows, events := chainStart3(f)
-			return change{rows: append(rows, breakRow(dbwire.LogLogin, 3, f.login(3))), events: events}
+			return change{rows: append(rows, breakRow(dbschema.LogLogin, 3, f.login(3))), events: events}
 		}, `audit log "login": record 3 (event 9): prev is not the hash that the chain start has of record 2`, []string{startNote(3)}},
 		{"a record that is missing, and an acceptance", func(t *testing.T, f chainFixture) change {
-			return change{drop: []uint64{6}, rows: []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))}}
+			return change{drop: []uint64{6}, rows: []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))}}
 		}, `audit log "login": record 3 (event 9): the number does not follow that of record 1`, nil},
 		{"a record that is missing, and no acceptance", func(t *testing.T, f chainFixture) change {
 			return change{drop: []uint64{6}}
 		}, `audit log "login": record 3 (event 9): the number does not follow that of record 1`, nil},
 		{"a break row that cannot be read", func(t *testing.T, f chainFixture) change {
-			return change{rows: []chainRow{{dbwire.ChainBreakKey(dbwire.LogLogin, 3), []byte("abc")}}}
+			return change{rows: []chainRow{{dbschema.ChainBreakKey(dbschema.LogLogin, 3), []byte("abc")}}}
 		}, `audit log "login": a row of the table chains for an accepted break cannot be read`, nil},
 		{"a break row with a key that is not one", func(t *testing.T, f chainFixture) change {
-			return change{rows: []chainRow{{[]byte("login\x00abc"), dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: wrong})}}}
+			return change{rows: []chainRow{{[]byte("login\x00abc"), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: wrong})}}}
 		}, `audit log "login": a row of the table chains for an accepted break cannot be read`, nil},
 		{"a break row with the key of a longer name", func(t *testing.T, f chainFixture) change {
-			key := dbwire.ChainBreakKey("login\x00abc", 3)
-			return change{rows: []chainRow{{key, dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: wrong})}}}
+			key := dbschema.ChainBreakKey("login\x00abc", 3)
+			return change{rows: []chainRow{{key, dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: wrong})}}}
 		}, `audit log "login": a row of the table chains for an accepted break cannot be read`, nil},
 		{"a break of the record 0", func(t *testing.T, f chainFixture) change {
-			return change{rows: []chainRow{breakRow(dbwire.LogLogin, 0, wrong)}}
+			return change{rows: []chainRow{breakRow(dbschema.LogLogin, 0, wrong)}}
 		}, `audit log "login": a row of the table chains for an accepted break cannot be read`, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -610,7 +610,7 @@ func TestVerifyAuditBreakBelowStart(t *testing.T) {
 	data := changedRecord(t, f.events[5].Data, func(r *audit.Record) { r.Login = "forged" })
 	s := closeAndRewrite(t, f.s, f.dir, rewriteRecords(map[uint64][]byte{6: data}, nil, nil))
 	checkVerify(t, s, f.dir, f.events, nil, `audit log "login": record 3 (event 9): prev is not the hash of record 2`)
-	injectChains(t, s, []chainRow{breakRow(dbwire.LogLogin, 3, f.login(3))}, acceptedEvents(dbwire.LogLogin, 3, f.login(3))...)
+	injectChains(t, s, []chainRow{breakRow(dbschema.LogLogin, 3, f.login(3))}, acceptedEvents(dbschema.LogLogin, 3, f.login(3))...)
 	checkVerify(t, s, f.dir, f.events, nil, "", breakNote("login", 3))
 
 	// The records before the record 4 are to go: the break is of a record that is there, and is not told.
@@ -638,7 +638,7 @@ func TestCheckEndsAnchors(t *testing.T) {
 	met := map[anchorKey]bool{{audit.LoginLog, 2}: true}
 	for _, tt := range []struct {
 		name    string
-		start   *dbwire.ChainStart
+		start   *dbschema.ChainStart
 		matched map[anchorKey]bool
 		want    string
 		counted int
@@ -646,8 +646,8 @@ func TestCheckEndsAnchors(t *testing.T) {
 		{"a record that the read has met", nil, met, "", 0},
 		{"a record that the read has not met", nil, nil,
 			`audit log "login": the head kept outside the store is record 2, which the log does not have`, 0},
-		{"a record before the chain start", &dbwire.ChainStart{First: 4, Prev: last}, nil, "", 1},
-		{"a record before the chain start, which the read has met", &dbwire.ChainStart{First: 4, Prev: last}, met, "", 0},
+		{"a record before the chain start", &dbschema.ChainStart{First: 4, Prev: last}, nil, "", 1},
+		{"a record before the chain start, which the read has met", &dbschema.ChainStart{First: 4, Prev: last}, met, "", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			chains := map[audit.Log]chainInfo{audit.LoginLog: {start: tt.start}}
@@ -681,7 +681,7 @@ func TestVerifyAuditNotesNil(t *testing.T) {
 // deletion and an acceptance when they are valid, and find the ones that are not: an event of the daemon that is not one
 // of the kinds, or whose fields cannot be read, is broken.
 func TestAuditEventsOfTheDaemonAreSkipped(t *testing.T) {
-	good := append(deletedEvents(2, wrong), acceptedEvents(dbwire.LogLogin, 2, wrong)...)
+	good := append(deletedEvents(2, wrong), acceptedEvents(dbschema.LogLogin, 2, wrong)...)
 	f := newChainFixture(t)
 	want := recordLines(allRecords(t, f.s))
 	appendRawEvents(t, f.s, good...)
@@ -728,7 +728,7 @@ func TestAuditEventsOfTheDaemonAreSkipped(t *testing.T) {
 	}
 }
 
-// TestAuditReadRecordIDAgrees checks that dbwire.ReadRecordID reads the log, the number and the prev that audit.Decode reads, of
+// TestAuditReadRecordIDAgrees checks that dbschema.ReadRecordID reads the log, the number and the prev that audit.Decode reads, of
 // each record that the store has written, and that it cannot read what the marks and the other events of the daemon are.
 func TestAuditReadRecordIDAgrees(t *testing.T) {
 	f := newChainFixture(t)
@@ -737,8 +737,8 @@ func TestAuditReadRecordIDAgrees(t *testing.T) {
 	})
 	n := 0
 	for _, e := range allEvents(t, f.s) {
-		log, number, prev, ok := dbwire.ReadRecordID(e.Data)
-		if dbwire.IsDaemonEvent(e.Data) {
+		log, number, prev, ok := dbschema.ReadRecordID(e.Data)
+		if dbschema.IsDaemonEvent(e.Data) {
 			if ok {
 				t.Errorf("ReadRecordID reads the event %d of the daemon as %q %d", e.Number, log, number)
 			}

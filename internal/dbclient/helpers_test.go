@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
@@ -156,7 +157,7 @@ func (f *fixture) writer(o dbclient.Options) (*dbclient.Client, *recorder) {
 func seed(t testing.TB, c *dbclient.Client) {
 	t.Helper()
 	must(t, c.Update(bg, func(tx *dbclient.Tx) error {
-		if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+		if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		return tx.AppendEvent([]byte(`{"seed":true}`))

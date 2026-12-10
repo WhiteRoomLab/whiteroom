@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -206,7 +206,7 @@ func runCompact(ctx context.Context, args []string, e env) int {
 	printf(e.stdout, "compacted %s\n", data)
 	if deleted.Schema != 0 {
 		printf(e.stdout, "kept the login records older than one year: the store has the table schema %d, and the first writer that "+
-			"connects through whiteroom-db serve (whiteroom serve admin, for one) upgrades it to %d\n", deleted.Schema, dbwire.TableVersion)
+			"connects through whiteroom-db serve (whiteroom serve admin, for one) upgrades it to %d\n", deleted.Schema, dbschema.TableVersion)
 	}
 	switch {
 	case deleted.First != 0 && !deleted.LeftBy.IsZero() && deleted.LeftLast == deleted.Last:

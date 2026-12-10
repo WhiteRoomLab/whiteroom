@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -150,7 +151,7 @@ func FuzzSession(f *testing.F) {
 		})
 		fx.update(func(tx *logdb.Tx) {
 			_ = tx.Put(2, []byte("k"), []byte("v"))
-			_ = tx.Put(dbwire.TableHistory, []byte("h"), []byte("old"))
+			_ = tx.Put(dbschema.TableHistory, []byte("h"), []byte("old"))
 			_, _ = tx.PutObject([]byte("object"))
 		})
 		r := dbwire.RoleReader

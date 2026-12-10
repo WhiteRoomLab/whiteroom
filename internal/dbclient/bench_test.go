@@ -25,6 +25,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -183,7 +184,7 @@ func (d *benchDaemon) start() benchStart {
 	d.r, err = dbclient.Open(bg, dbclient.SocketDir(d.sockets), dbwire.RoleReader, dbclient.Options{})
 	must(t, err)
 	must(t, d.r.View(bg, func(tx *dbclient.Tx) error {
-		_, _, err := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema))
+		_, _, err := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 		return err
 	}))
 	s.firstRead = time.Since(at)
@@ -205,7 +206,7 @@ func (d *benchDaemon) stop() time.Duration {
 func (d *benchDaemon) seed() {
 	d.t.Helper()
 	must(d.t, d.w.Update(bg, func(tx *dbclient.Tx) error {
-		if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+		if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		return tx.AppendEvent([]byte(`{"seed":true}`))
@@ -746,7 +747,7 @@ func (b *bench) defaultLimits() {
 	d.start()
 	refused := ""
 	err := d.w.Update(bg, func(tx *dbclient.Tx) error {
-		if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+		if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		return tx.AppendEvent([]byte(`{"seed":true}`))

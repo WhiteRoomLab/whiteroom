@@ -12,8 +12,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -73,7 +73,7 @@ func TestAuditUndecodableRecordIsEvidence(t *testing.T) {
 	if _, err := audit.Decode(forged); err == nil {
 		t.Fatal("audit.Decode reads the forged record")
 	}
-	if _, _, _, ok := dbwire.ReadRecordID(forged); ok {
+	if _, _, _, ok := dbschema.ReadRecordID(forged); ok {
 		t.Error("dbwire.ReadRecordID reads what audit.Decode refuses")
 	}
 	replaceHead(t, s, audit.LoginLog, 2, sha256.Sum256(forged), forged)
@@ -136,11 +136,11 @@ func TestAuditGapIsAccepted(t *testing.T) {
 	if len(after) != len(before)+2 || !eventsSame(before, after[:len(before)]) {
 		t.Fatalf("the store has %d events, want the %d that it had, the event of the gap and a mark", len(after), len(before))
 	}
-	if got, ok := dbwire.ParseGap(after[len(after)-2].Data); !ok || got.Log != "login" || got.First != 2 || got.Last != 2 ||
+	if got, ok := dbschema.ParseGap(after[len(after)-2].Data); !ok || got.Log != "login" || got.First != 2 || got.Last != 2 ||
 		hashText(got.Hash[:]) != r3.Prev {
 		t.Errorf("the event of the acceptance is %+v (%v), want the gap of the record 2 with the hash that the record 3 names", got, ok)
 	}
-	if at, ok := dbwire.ParseMark(after[len(after)-1].Data); !ok || at.IsZero() {
+	if at, ok := dbschema.ParseMark(after[len(after)-1].Data); !ok || at.IsZero() {
 		t.Errorf("the last event is %q, want a mark", after[len(after)-1].Data)
 	}
 	if got := rawTable(t, s, tableChains); len(got) != len(rows)+1 {
@@ -173,7 +173,7 @@ func TestAuditAcceptedBreakIsNotReplayed(t *testing.T) {
 		t.Fatalf("VerifyAudit() after the acceptance = %v", err)
 	}
 	rec2 := events[5].Data
-	if l, n, _, _ := dbwire.ReadRecordID(rec2); l != "login" || n != 2 {
+	if l, n, _, _ := dbschema.ReadRecordID(rec2); l != "login" || n != 2 {
 		t.Fatalf("position 6 is %s %d", l, n)
 	}
 	replaceHead(t, s, audit.LoginLog, 2, sha256.Sum256(rec2), rec2)

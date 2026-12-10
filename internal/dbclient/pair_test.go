@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -43,7 +44,7 @@ func compareStates(daemon, direct state) error {
 		if len(got) != len(want)+1 {
 			return fmt.Errorf("the commit %d has %d events in the daemon and %d in the engine, which should be one fewer", seq, len(got), len(want))
 		}
-		mark, ok := dbwire.ParseMark(got[len(got)-1].Data)
+		mark, ok := dbschema.ParseMark(got[len(got)-1].Data)
 		if !ok {
 			return fmt.Errorf("the last event of the commit %d is not a mark", seq)
 		}
@@ -86,7 +87,7 @@ func newPair(t *testing.T, mod func(*dbtest.Options), seed func(tx txn) error) *
 	t.Cleanup(func() { _ = db.Close() })
 	p := &pair{f: f, c: c, rec: rec, db: db, engine: fsys}
 	first := func(tx txn) error {
-		if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+		if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		if err := tx.AppendEvent([]byte(`{"seed":true}`)); err != nil {

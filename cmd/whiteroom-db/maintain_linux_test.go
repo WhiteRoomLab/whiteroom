@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -234,7 +235,7 @@ func writeCommits(t *testing.T, data string, commits ...commitAt) {
 	for i, c := range commits {
 		if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
 			if i == 0 {
-				if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+				if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 					return err
 				}
 			}
@@ -243,7 +244,7 @@ func writeCommits(t *testing.T, data string, commits ...commitAt) {
 					return err
 				}
 			}
-			return tx.AppendEvent(dbwire.AppendMark(nil, c.at))
+			return tx.AppendEvent(dbschema.AppendMark(nil, c.at))
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +262,7 @@ func setSchema(t *testing.T, data string, version uint64) {
 		t.Fatal(err)
 	}
 	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
-		return tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, version))
+		return tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, version))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -294,11 +295,11 @@ func TestCompactDeletesLogin(t *testing.T) {
 		// event of the deletion; the check of the directory finds nothing wrong.
 		s := d.startServe(t, d.args()...)
 		r := openClient(t, d.socks, dbwire.RoleReader, dbclient.Options{})
-		var start dbwire.ChainStart
+		var start dbschema.ChainStart
 		var logins []int
 		var activities, deletions, marks int
 		if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
-			v, found, err := tx.Get(dbwire.TableChains, dbwire.ChainStartKey(dbwire.LogLogin))
+			v, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin))
 			if err != nil {
 				return err
 			}
@@ -306,15 +307,15 @@ func TestCompactDeletesLogin(t *testing.T) {
 				return errors.New("the table chains has no chain start")
 			}
 			var ok bool
-			if start, ok = dbwire.ParseChainStart(v); !ok {
+			if start, ok = dbschema.ParseChainStart(v); !ok {
 				return errors.New("the chain start cannot be read")
 			}
 			return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
-				log, n, _, isRecord := dbwire.ReadRecordID(data)
-				_, isMark := dbwire.ParseMark(data)
-				_, isDeletion := dbwire.ParseDeleted(data)
+				log, n, _, isRecord := dbschema.ReadRecordID(data)
+				_, isMark := dbschema.ParseMark(data)
+				_, isDeletion := dbschema.ParseDeleted(data)
 				switch {
-				case isRecord && log == dbwire.LogLogin:
+				case isRecord && log == dbschema.LogLogin:
 					logins = append(logins, int(n))
 				case isRecord:
 					activities++
@@ -357,10 +358,10 @@ func TestCompactDeletesLogin(t *testing.T) {
 		recs := loginChain(3)
 		writeCommits(t, d.data, commitAt{months(40), [][]byte{activity, recs[0]}}, commitAt{months(30), [][]byte{recs[1]}},
 			commitAt{now, [][]byte{recs[2]}})
-		setSchema(t, d.data, dbwire.TableVersion-1)
+		setSchema(t, d.data, dbschema.TableVersion-1)
 		want := "compacted " + d.data + "\n" + fmt.Sprintf("kept the login records older than one year: the store has the table schema %d, "+
 			"and the first writer that connects through whiteroom-db serve (whiteroom serve admin, for one) upgrades it to %d\n",
-			dbwire.TableVersion-1, dbwire.TableVersion)
+			dbschema.TableVersion-1, dbschema.TableVersion)
 		for range 2 { // the second call finds the same store
 			code, stdout, stderr := runCmd(t, "compact", "-data", d.data)
 			if code != 0 || stdout != want || stderr != "" {
@@ -371,7 +372,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 		r := openClient(t, d.socks, dbwire.RoleReader, dbclient.Options{})
 		var logins []int
 		if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
-			_, found, err := tx.Get(dbwire.TableChains, dbwire.ChainStartKey(dbwire.LogLogin))
+			_, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin))
 			if err == nil && found {
 				err = errors.New("the table chains of the store of the older schema has a chain start")
 			}
@@ -379,7 +380,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 				return err
 			}
 			return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
-				if log, n, _, ok := dbwire.ReadRecordID(data); ok && log == dbwire.LogLogin {
+				if log, n, _, ok := dbschema.ReadRecordID(data); ok && log == dbschema.LogLogin {
 					logins = append(logins, int(n))
 				}
 				return true
@@ -405,7 +406,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 		s := d.startServe(t, d.args()...)
 		r := openClient(t, d.socks, dbwire.RoleReader, dbclient.Options{})
 		if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
-			_, found, err := tx.Get(dbwire.TableChains, dbwire.ChainStartKey(dbwire.LogLogin))
+			_, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin))
 			if err == nil && found {
 				err = errors.New("the table chains has a chain start")
 			}
@@ -441,7 +442,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 // event of the deletion that made it, which has cutoff, and a mark of at, as a deletion that has not compacted leaves them.
 func writeDeletion(t *testing.T, data string, first uint64, prev [sha256.Size]byte, cutoff, at time.Time) {
 	t.Helper()
-	writeStart(t, data, first, prev, at, dbwire.AppendDeleted(nil, dbwire.Deleted{Log: dbwire.LogLogin, First: first, Prev: prev, Cutoff: cutoff}))
+	writeStart(t, data, first, prev, at, dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: first, Prev: prev, Cutoff: cutoff}))
 }
 
 // writeStart is writeDeletion with the events that the commit has: none, for a deletion whose event is lost.
@@ -452,8 +453,8 @@ func writeStart(t *testing.T, data string, first uint64, prev [sha256.Size]byte,
 		t.Fatal(err)
 	}
 	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
-		start := dbwire.ChainStart{First: first, Prev: prev, At: at}
-		if err := tx.Put(dbwire.TableChains, dbwire.ChainStartKey(dbwire.LogLogin), dbwire.AppendChainStart(nil, start)); err != nil {
+		start := dbschema.ChainStart{First: first, Prev: prev, At: at}
+		if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin), dbschema.AppendChainStart(nil, start)); err != nil {
 			return err
 		}
 		for _, e := range events {
@@ -461,7 +462,7 @@ func writeStart(t *testing.T, data string, first uint64, prev [sha256.Size]byte,
 				return err
 			}
 		}
-		return tx.AppendEvent(dbwire.AppendMark(nil, at))
+		return tx.AppendEvent(dbschema.AppendMark(nil, at))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +588,7 @@ func TestMaintainRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
-		return tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion+1))
+		return tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion+1))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +597,7 @@ func TestMaintainRefused(t *testing.T) {
 	}
 	before := files(t, d.data)
 	reason := fmt.Sprintf("%s: the store schema is of version %d, newer than this program knows (%d)\n",
-		filepath.Join(d.data, "logdb"), dbwire.TableVersion+1, dbwire.TableVersion)
+		filepath.Join(d.data, "logdb"), dbschema.TableVersion+1, dbschema.TableVersion)
 	keep := filepath.Join(d.root, "keep")
 	for _, args := range [][]string{{"compact", "-data", d.data}, {"gc", "-data", d.data}, maintenanceArgs("accept-break", d.data),
 		{"repair", "-data", d.data}, {"repair", "-data", d.data, "-apply", "-keep", keep}, append([]string{"serve"}, d.args()...)} {

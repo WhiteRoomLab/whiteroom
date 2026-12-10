@@ -1,10 +1,12 @@
-package dbwire
+package dbschema
 
 import (
 	"encoding/hex"
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
 func TestTables(t *testing.T) {
@@ -24,7 +26,7 @@ func TestTables(t *testing.T) {
 		t.Error("the table 2^32-1 is append only")
 	}
 	if TableVersion != 11 || TableMeta != 1 || MetaSchema != "schema" || TableHistory != 3 || TableRevisions != 4 ||
-		TableEntryRevisions != 5 || TableHeads != 11 || TableChains != 12 || MaxHeadKey != 64 || MaxHeadLine != 255 {
+		TableEntryRevisions != 5 || TableHeads != 11 || TableChains != 12 || MaxHeadKey != 64 || dbwire.MaxHeadLine != 255 {
 		t.Error("a fact about the tables is not the one of the plan")
 	}
 
@@ -84,7 +86,7 @@ func TestParseHeadLine(t *testing.T) {
 		if !ok || log != c.log || n != c.n || hex.EncodeToString(h[:]) != hex64 {
 			t.Errorf("ParseHeadLine(%q) = %q, %d, %x, %v", c.line, log, n, h, ok)
 		}
-		if !ValidHeadLine([]byte(c.line)) {
+		if !dbwire.ValidHeadLine([]byte(c.line)) {
 			t.Errorf("%q is no valid row of the heads", c.line)
 		}
 	}

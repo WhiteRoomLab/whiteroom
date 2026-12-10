@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -229,7 +230,7 @@ func (f *fixture) db() *logdb.DB { return EngineOf(f.srv) }
 func (f *fixture) update(fn func(tx *logdb.Tx)) {
 	f.t.Helper()
 	if err := f.db().Update(context.Background(), func(tx *logdb.Tx) error {
-		if _, ok := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema)); !ok {
+		if _, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); !ok {
 			op := schemaOp()
 			if err := tx.Put(op.Table, op.Key, op.Value); err != nil {
 				return err
@@ -570,7 +571,7 @@ func (c *client) putObject(data string) ([32]byte, error) {
 // have it, and an event for it: commitExactly sends the ops as they are.
 func (c *client) commit(expected uint64, ops ...dbwire.Op) (seq uint64, mark time.Time, err error) {
 	if expected == 0 && !slices.ContainsFunc(ops, func(o dbwire.Op) bool {
-		return o.Table == dbwire.TableMeta && string(o.Key) == dbwire.MetaSchema
+		return o.Table == dbschema.TableMeta && string(o.Key) == dbschema.MetaSchema
 	}) {
 		ops = append([]dbwire.Op{schemaOp()}, ops...)
 		if !slices.ContainsFunc(ops, func(o dbwire.Op) bool { return o.Kind == dbwire.OpEvent }) {
@@ -700,8 +701,8 @@ func (f *fixture) waitSessions(n int) {
 
 // schemaOp is the row that a store of this version has in its meta table.
 func schemaOp() dbwire.Op {
-	return dbwire.Op{Kind: dbwire.OpPut, Table: dbwire.TableMeta, Key: []byte(dbwire.MetaSchema),
-		Value: binary.AppendUvarint(nil, dbwire.TableVersion)}
+	return dbwire.Op{Kind: dbwire.OpPut, Table: dbschema.TableMeta, Key: []byte(dbschema.MetaSchema),
+		Value: binary.AppendUvarint(nil, dbschema.TableVersion)}
 }
 
 // objectPath is the path in the data directory of the file of the object with the data.

@@ -18,8 +18,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
@@ -39,7 +39,7 @@ func rawEvents(t *testing.T, s *Store) []logdb.Event {
 	t.Helper()
 	var got []logdb.Event
 	for _, e := range allEvents(t, s) {
-		if !dbwire.IsDaemonEvent(e.Data) {
+		if !dbschema.IsDaemonEvent(e.Data) {
 			got = append(got, e)
 		}
 	}
@@ -948,7 +948,7 @@ func TestUpgradeTrialEvent(t *testing.T) {
 	}
 	rewriteEngine(t, dir, logdb.Rewrite{
 		Event: func(e logdb.Event) ([]byte, bool) {
-			if dbwire.IsDaemonEvent(e.Data) {
+			if dbschema.IsDaemonEvent(e.Data) {
 				return e.Data, true
 			}
 			return []byte("pair 1"), true
@@ -1004,7 +1004,7 @@ func appendRawEvents(t *testing.T, s *Store, events ...[]byte) {
 
 // testMark is the mark of the second after testTime.
 func testMark(second int) []byte {
-	return dbwire.AppendMark(nil, testTime.Add(time.Duration(second)*time.Second))
+	return dbschema.AppendMark(nil, testTime.Add(time.Duration(second)*time.Second))
 }
 
 // markedStore makes a store whose events are 1 a mark, 2 store.create (activity 1), 3 a mark, 4 activity 2, 5 login 1,
@@ -1034,14 +1034,14 @@ func markedStore(t *testing.T) (s *Store, dir string, heads []audit.Head) {
 	s = closeAndRewrite(t, s, dir, rewriteEvents(map[uint64][]byte{1: events[1].Data, 2: events[0].Data}, nil, nil))
 	got := allEvents(t, s)
 	for i, mark := range []bool{true, false, true, false, false, true, true, true, false, true, true} {
-		if dbwire.IsDaemonEvent(got[i].Data) != mark {
+		if dbschema.IsDaemonEvent(got[i].Data) != mark {
 			t.Fatalf("the event %d is a mark: %v, want %v", i+1, !mark, mark)
 		}
 	}
 	return s, dir, heads
 }
 
-// TestMarksAreSkipped checks that the marks that the daemon adds to the events (dbwire.AppendMark) are no records of
+// TestMarksAreSkipped checks that the marks that the daemon adds to the events (dbschema.AppendMark) are no records of
 // the audit log: ReadAudit passes none of them to its function, VerifyAudit goes past them, and the numbers of the
 // events in its errors are those of the engine, which count them. An event of the daemon that is not a mark is broken.
 func TestMarksAreSkipped(t *testing.T) {
@@ -1156,9 +1156,9 @@ func TestMarksAreSkipped(t *testing.T) {
 		// store.create, a, login x, b and the record of the Put, and a mark at the end of each of the four commits.
 		var records, marks []uint64
 		for i, e := range events {
-			if _, ok := dbwire.ParseMark(e.Data); ok {
+			if _, ok := dbschema.ParseMark(e.Data); ok {
 				marks = append(marks, e.Seq)
-				if i == 0 || events[i-1].Seq != e.Seq || dbwire.IsDaemonEvent(events[i-1].Data) {
+				if i == 0 || events[i-1].Seq != e.Seq || dbschema.IsDaemonEvent(events[i-1].Data) {
 					t.Errorf("the mark %d is not after a record of its commit: %+v", i+1, events)
 				}
 				if i+1 < len(events) && events[i+1].Seq == e.Seq {
@@ -1166,7 +1166,7 @@ func TestMarksAreSkipped(t *testing.T) {
 				}
 				continue
 			}
-			if dbwire.IsDaemonEvent(e.Data) {
+			if dbschema.IsDaemonEvent(e.Data) {
 				t.Errorf("the event %d is of the daemon, and no mark: %q", i+1, e.Data)
 			}
 			records = append(records, e.Seq)
@@ -1189,8 +1189,8 @@ func TestMarksAreSkipped(t *testing.T) {
 	// A mark of any time is a mark: the seconds are not looked at.
 	t.Run("marks of any time", func(t *testing.T) {
 		s, dir := newLogStore(t, logdb.Options{})
-		appendRawEvents(t, s, dbwire.AppendMark(nil, time.Unix(0, 0)), dbwire.AppendMark(nil, time.Unix(1<<40, 999999999)),
-			dbwire.AppendMark(nil, time.Unix(-5, 1)))
+		appendRawEvents(t, s, dbschema.AppendMark(nil, time.Unix(0, 0)), dbschema.AppendMark(nil, time.Unix(1<<40, 999999999)),
+			dbschema.AppendMark(nil, time.Unix(-5, 1)))
 		for who, st := range map[string]*Store{"the writer": s, "a reader": openReaderOf(t, dir)} {
 			if got := recordLines(allRecords(t, st)); !slices.Equal(got, []string{"activity 1 store.create "}) {
 				t.Errorf("ReadAudit() of %s = %q, want store.create", who, got)
@@ -1502,7 +1502,7 @@ func rewriteRecords(replace map[uint64][]byte, drop []uint64, heads map[audit.Lo
 	r := rewriteEvents(nil, nil, heads)
 	pos := uint64(0)
 	r.Event = func(e logdb.Event) ([]byte, bool) {
-		if dbwire.IsDaemonEvent(e.Data) {
+		if dbschema.IsDaemonEvent(e.Data) {
 			return e.Data, true
 		}
 		pos++
@@ -2146,7 +2146,7 @@ func TestAuditCompactLoginInterrupted(t *testing.T) {
 	}
 	deletions := 0
 	for _, e := range allEvents(t, s) {
-		if _, ok := dbwire.ParseDeleted(e.Data); ok {
+		if _, ok := dbschema.ParseDeleted(e.Data); ok {
 			deletions++
 		}
 	}
@@ -2309,7 +2309,7 @@ func TestAuditAcceptBreakThenCompact(t *testing.T) {
 	}
 	accepted, rows := 0, 0
 	for _, e := range allEvents(t, s) {
-		if a, ok := dbwire.ParseAccepted(e.Data); ok && a.Log == dbwire.LogLogin && a.N == 3 {
+		if a, ok := dbschema.ParseAccepted(e.Data); ok && a.Log == dbschema.LogLogin && a.N == 3 {
 			accepted++
 		}
 	}
@@ -2400,7 +2400,7 @@ func TestAuditCompactLoginInterruptedLostEvent(t *testing.T) {
 	s = reopenLog(t, dir, logdb.Options{})
 	var lost []uint64
 	for _, e := range allEvents(t, s) {
-		if _, ok := dbwire.ParseDeleted(e.Data); ok {
+		if _, ok := dbschema.ParseDeleted(e.Data); ok {
 			lost = append(lost, e.Number)
 		}
 	}
@@ -2459,7 +2459,7 @@ func TestAuditCompactLoginLostMark(t *testing.T) {
 				if e.Number == ev {
 					seq = e.Seq
 				}
-				if _, ok := dbwire.ParseMark(e.Data); ok && seq != 0 && e.Seq == seq && e.Number > ev {
+				if _, ok := dbschema.ParseMark(e.Data); ok && seq != 0 && e.Seq == seq && e.Number > ev {
 					drop = append(drop, e.Number)
 				}
 			}

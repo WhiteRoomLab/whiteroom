@@ -1,9 +1,11 @@
-package dbwire
+package dbschema
 
 import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
 // TableVersion is the table schema that this protocol version works with.
@@ -55,7 +57,7 @@ func ValidHeadRow(key, value []byte) bool {
 			return false
 		}
 	}
-	return ValidHeadLine(value)
+	return dbwire.ValidHeadLine(value)
 }
 
 // ParseHeadLine returns the log, the number and the hash of the head that line tells, in the form that audit.Head.String

@@ -79,7 +79,7 @@ type backendTx interface {
 	// currentSchema returns false for a store of a table schema before the current one (logSchemaVersion), which a writer upgrades.
 	currentSchema() (bool, error)
 	// chainRow returns the value of key in the table chains, and chainRows calls fn with the rows whose keys start with
-	// prefix, in order, until fn returns false (dbwire.TableChains): the chain starts, the accepted breaks, the holes and
+	// prefix, in order, until fn returns false (dbschema.TableChains): the chain starts, the accepted breaks, the holes and
 	// the accepted gaps of the audit logs, which only the maintenance of the daemon writes, and which a store of a table
 	// schema before 8 has none of (before 9, no holes, and before 10, no gaps). The backend writes none of them.
 	chainRow(key []byte) ([]byte, bool, error)

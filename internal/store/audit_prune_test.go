@@ -11,8 +11,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -20,7 +20,7 @@ import (
 func loginEventOf(t *testing.T, s *Store, n uint64) logdb.Event {
 	t.Helper()
 	for _, e := range rawEvents(t, s) {
-		if log, got, _, ok := dbwire.ReadRecordID(e.Data); ok && log == dbwire.LogLogin && got == n {
+		if log, got, _, ok := dbschema.ReadRecordID(e.Data); ok && log == dbschema.LogLogin && got == n {
 			return e
 		}
 	}
