@@ -5,7 +5,7 @@ package dbserver
 import (
 	"io/fs"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // dataLevel is not checked on a system other than Linux, where the daemon does not run and Repair refuses without a boot ID.

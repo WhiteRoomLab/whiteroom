@@ -17,7 +17,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // findProblems returns every problem that Check of s finds, in the order in which it finds them.

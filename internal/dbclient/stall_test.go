@@ -20,8 +20,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 const (

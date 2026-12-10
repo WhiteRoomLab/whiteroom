@@ -11,7 +11,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // sentence is the error of a Backup that ends with a reply of the code CodeFailed and this text, which holds no value of a

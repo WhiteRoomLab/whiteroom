@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // durable returns a file system with the file f, whose data and name are durable.

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // pairF returns a function for Update that makes the commit n: a pair of keys, an object and an event, all with n.

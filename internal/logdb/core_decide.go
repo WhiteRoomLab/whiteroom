@@ -12,7 +12,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The core has checked what it reads from a file, so these values fit the types of the engine; if one does not, the

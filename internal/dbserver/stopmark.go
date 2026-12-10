@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The mark that a daemon leaves in the data directory when it stops after a sync failed: the page cache may hold changes

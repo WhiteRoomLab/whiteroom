@@ -8,7 +8,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // lockFile takes an exclusive flock(2) lock on the file name, opened to read only, and unlock closes the file. It never

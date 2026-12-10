@@ -11,7 +11,7 @@ import (
 	"os"
 	"path"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // segment is a segment of the log that the writer has open.

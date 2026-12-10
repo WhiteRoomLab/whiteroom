@@ -17,8 +17,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/unixsock"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Engine returns the name of the engine that the daemons of this package run (logdb.Engine).

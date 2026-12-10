@@ -9,7 +9,7 @@ import (
 	"path"
 	"slices"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // goScanner is the Go engine's scan of the segments of one generation.

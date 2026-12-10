@@ -3,7 +3,7 @@ package logdb
 import (
 	"context"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // impl is what a DB runs where the code of the Go engine and the core overlap (3.6): the write paths, the decision of

@@ -26,7 +26,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The benchmarks of 3.5, whose conditions docs/03.05-log-engine.md gives: TestBenchmarks compares the log backend in

@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // scanProbe is what a test sets to look at the steps of the scan of the core: each function is called at the place where

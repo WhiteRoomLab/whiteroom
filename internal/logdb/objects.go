@@ -15,7 +15,7 @@ import (
 	"path"
 	"slices"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Placement is where the engine puts the data of new objects.

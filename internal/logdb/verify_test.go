@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 var verifyOptions = Options{Placement: Hybrid, Threshold: 100, SegmentBytes: 300}

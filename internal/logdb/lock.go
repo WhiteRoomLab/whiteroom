@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The locks are taken in the order lock/entry, lock/readers, lock/writer, everywhere.

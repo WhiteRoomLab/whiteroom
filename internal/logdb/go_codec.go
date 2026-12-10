@@ -9,7 +9,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)

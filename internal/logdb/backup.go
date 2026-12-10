@@ -11,7 +11,7 @@ import (
 	"path"
 	"slices"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Position is a commit in the log of a store: the end of its record, End in the segment Segment of the generation

@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"path"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // goDriver is the write driver of the engine: it calls the code that the engine has always run. goImpl makes it.

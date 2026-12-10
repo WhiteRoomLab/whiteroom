@@ -76,7 +76,7 @@ linters:
           files:
             - "!$test"
           deny:
-            - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
               desc: simfs は、テスト用の模擬ファイルシステムで、テストだけが使う
         to-core:
           list-mode: lax
@@ -150,7 +150,6 @@ linters:
             - "!**/internal/imaging/*.go"
             - "!**/internal/lintrules/*.go"
             - "!**/internal/logdb/*.go"
-            - "!**/internal/logdb/simfs/*.go"
             - "!**/internal/mediafile/*_test.go"
             - "!**/internal/publish/*.go"
             - "!**/internal/render/*.go"
@@ -161,6 +160,7 @@ linters:
             - "!**/internal/store/*.go"
             - "!**/internal/store/storetest/*.go"
             - "!**/internal/theme/*.go"
+            - "!**/internal/vfs/simfs/*.go"
             - "!**/internal/wpimport/*.go"
           allow:
             - $gostd
@@ -375,7 +375,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         storetest:
           list-mode: strict
           files:
@@ -403,9 +403,9 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/dmlog$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbserver:
           list-mode: strict
           files:
@@ -416,8 +416,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         dbserver-test:
           list-mode: strict
           files:
@@ -427,8 +427,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbclient:
           list-mode: strict
           files:
@@ -437,7 +437,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         dbclient-test:
           list-mode: strict
           files:
@@ -450,8 +450,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbtest:
           list-mode: strict
           files:
@@ -463,8 +463,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         logdb:
           list-mode: strict
           files:
@@ -473,7 +473,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         logdb-test:
           list-mode: strict
           files:
@@ -481,16 +481,16 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
-        logdb/simfs:
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
+        vfs/simfs:
           list-mode: strict
           files:
-            - "**/internal/logdb/simfs/*.go"
+            - "**/internal/vfs/simfs/*.go"
           allow:
             - $gostd
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         account:
           list-mode: strict
           files:

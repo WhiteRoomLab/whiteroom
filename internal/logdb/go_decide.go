@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // decide reads the log and the checkpoint of the store in fsys with read, and decides, without changing a file, what

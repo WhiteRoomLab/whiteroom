@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // ErrCrashed is the error, in an *fs.PathError or an *os.LinkError, of every operation after the point of CrashAt.

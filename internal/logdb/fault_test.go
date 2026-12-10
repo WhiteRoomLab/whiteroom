@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // namedFault is a fault of TestFaultMatrix: one, or two that a fault and the undo that it causes meet.
