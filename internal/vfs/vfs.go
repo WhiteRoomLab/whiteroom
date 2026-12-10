@@ -1,6 +1,6 @@
-// Package vfs is the file-system interface of internal/logdb and of the originals of internal/store. Its OS
-// implementation is an *os.Root, and returns the errors of the os package unchanged; internal/logdb/simfs simulates
-// one for the tests.
+// Package vfs is the file-system interface of the engine (internal/logdb) and of the daemon (internal/dbserver), which
+// keeps the originals with it; LockPath takes the lock of the writer for internal/dbclient. Its OS implementation is an
+// *os.Root, and returns the errors of the os package unchanged; internal/vfs/simfs simulates one for the tests.
 package vfs
 
 import (
