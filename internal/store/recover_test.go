@@ -259,10 +259,10 @@ func TestRecover(t *testing.T) {
 	}
 	var want []Lost
 	for _, th := range byHash(f.origX, f.origOld, f.origNew) {
-		want = append(want, f.lost(th, true, Recovered))
+		want = append(want, f.lost(th, true, RecoverRestored))
 	}
 	for _, th := range byHash(f.termNow, f.termBefore, f.revision, f.medium) {
-		want = append(want, f.lost(th, false, Recovered))
+		want = append(want, f.lost(th, false, RecoverRestored))
 	}
 	wantLost(t, "the first Recover", got, want...)
 	if problems, notes := doctorOf(t, s, f.dir, nil); len(problems) != 0 || len(holeNotes(notes)) != 0 {
@@ -316,7 +316,7 @@ func TestRecoverNotInCopy(t *testing.T) {
 				return err
 			}
 			laterMedium = thing{doc.Hash, []string{fmt.Sprintf("history media %s version %d", medium4, doc.Seq), "documents media " + medium4}}
-			unknown = Lost{Original: true, Refs: []string{fmt.Sprintf("media %s version %d", medium4, doc.Seq)}, State: UnknownOriginal}
+			unknown = Lost{Original: true, Refs: []string{fmt.Sprintf("media %s version %d", medium4, doc.Seq)}, State: RecoverUnknownOriginal}
 			return nil
 		})
 	})
@@ -332,7 +332,7 @@ func TestRecoverNotInCopy(t *testing.T) {
 	}
 	// The object of the medium comes first, as it is read for the hash of its original, which stays unknown.
 	wantLost(t, "the objects of the later versions", got,
-		f.lost(laterMedium, false, NotInCopy), unknown, f.lost(laterTerm, false, NotInCopy), f.lost(f.revision, false, Recovered))
+		f.lost(laterMedium, false, RecoverNotInCopy), unknown, f.lost(laterTerm, false, RecoverNotInCopy), f.lost(f.revision, false, RecoverRestored))
 	for _, l := range got[:3] {
 		if l.Detail != "" {
 			t.Errorf("Recover told the detail %q of a thing that is not in the copy, want none", l.Detail)
@@ -375,7 +375,7 @@ func TestRecoverOtherData(t *testing.T) {
 		if want := (RecoverResult{Objects: 1, Left: 1}); res != want {
 			t.Errorf("Recover() = %+v, want %+v", res, want)
 		}
-		wantLost(t, "an object with other data", got, f.lost(f.termBefore, false, OtherInCopy), f.lost(f.revision, false, Recovered))
+		wantLost(t, "an object with other data", got, f.lost(f.termBefore, false, RecoverOtherInCopy), f.lost(f.revision, false, RecoverRestored))
 		if want := "the copy has other data for it: object " + f.termBefore.hash + ": the data has the hash sha256:"; len(got) > 0 && !strings.HasPrefix(got[0].Detail, want) {
 			t.Errorf("Recover told the detail %q, want it to start with %q", got[0].Detail, want)
 		}
@@ -401,7 +401,7 @@ func TestRecoverOtherData(t *testing.T) {
 		if want := (RecoverResult{Objects: 1, Left: 1}); res != want {
 			t.Errorf("Recover() = %+v, want %+v", res, want)
 		}
-		wantLost(t, "an original with other data", got, f.lost(f.origOld, true, OtherInCopy), f.lost(f.revision, false, Recovered))
+		wantLost(t, "an original with other data", got, f.lost(f.origOld, true, RecoverOtherInCopy), f.lost(f.revision, false, RecoverRestored))
 		if len(got) > 0 && !strings.Contains(got[0].Detail, "the data has the hash "+sum([]byte("other data"))) {
 			t.Errorf("Recover told the detail %q, want the hash of the data of the copy", got[0].Detail)
 		}
@@ -426,7 +426,7 @@ func TestRecoverCopyCannotRead(t *testing.T) {
 	if want := (RecoverResult{Objects: 1, Left: 1}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	wantLost(t, "an object that the copy cannot read", got, f.lost(f.termBefore, false, OtherInCopy), f.lost(f.revision, false, Recovered))
+	wantLost(t, "an object that the copy cannot read", got, f.lost(f.termBefore, false, RecoverOtherInCopy), f.lost(f.revision, false, RecoverRestored))
 	if len(got) > 0 && !strings.HasPrefix(got[0].Detail, "the copy cannot read it: ") {
 		t.Errorf("Recover told the detail %q, want it to start with \"the copy cannot read it: \"", got[0].Detail)
 	}
@@ -442,7 +442,7 @@ func TestRecoverOriginalNotInCopy(t *testing.T) {
 	if want := (RecoverResult{Objects: 1, Left: 1}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	wantLost(t, "an original that the copy does not have", got, f.lost(f.origX, true, NotInCopy), f.lost(f.revision, false, Recovered))
+	wantLost(t, "an original that the copy does not have", got, f.lost(f.origX, true, RecoverNotInCopy), f.lost(f.revision, false, RecoverRestored))
 	if problems, _ := doctorOf(t, s, f.dir, nil); len(problems) != 1 || !strings.HasPrefix(problems[0], "original: "+f.origX.hash) {
 		t.Errorf("whiteroom doctor finds %q, want the one problem of the original that is left", problems)
 	}
@@ -468,7 +468,7 @@ func TestRecoverUnreadable(t *testing.T) {
 	if want := (RecoverResult{Left: 1}); res != want {
 		t.Errorf("Recover() before the repair = %+v, want %+v", res, want)
 	}
-	wantLost(t, "before the repair", got, f.lost(f.termNow, false, Unreadable))
+	wantLost(t, "before the repair", got, f.lost(f.termNow, false, RecoverUnreadable))
 	if len(got) == 1 && !strings.Contains(got[0].Detail, "the data has the hash") {
 		t.Errorf("Recover told the detail %q, want why the store cannot read it", got[0].Detail)
 	}
@@ -489,7 +489,7 @@ func TestRecoverUnreadable(t *testing.T) {
 	if want := (RecoverResult{Objects: 1}); res != want {
 		t.Errorf("Recover() after the repair = %+v, want %+v", res, want)
 	}
-	wantLost(t, "after the repair", got, f.lost(f.termNow, false, Recovered))
+	wantLost(t, "after the repair", got, f.lost(f.termNow, false, RecoverRestored))
 	if problems, _ := doctorOf(t, s, f.dir, nil); len(problems) != 0 {
 		t.Errorf("whiteroom doctor finds %q after Recover, want nothing", problems)
 	}
@@ -521,7 +521,7 @@ func TestRecoverOriginals(t *testing.T) {
 	}
 	var want []Lost
 	for _, th := range byHash(f.origX, f.origNew) {
-		want = append(want, f.lost(th, true, Recovered))
+		want = append(want, f.lost(th, true, RecoverRestored))
 	}
 	wantLost(t, "the originals", got, want...)
 	if problems, _ := doctorOf(t, s, f.dir, nil); len(problems) != 0 {
@@ -587,7 +587,7 @@ func TestRecoverInline(t *testing.T) {
 		t.Fatalf("whiteroom doctor finds %q before Recover, want the row of the history that points at the dropped object", problems)
 	}
 	res, got := recoverOf(t, s, from)
-	if res.Objects != 1 || res.Originals != 0 || res.Left != 0 || len(got) != 1 || got[0].Hash != sum(want) || got[0].State != Recovered {
+	if res.Objects != 1 || res.Originals != 0 || res.Left != 0 || len(got) != 1 || got[0].Hash != sum(want) || got[0].State != RecoverRestored {
 		t.Errorf("Recover() = %+v, told %+v, want the object %s restored", res, got, sum(want))
 	}
 	problems, notes := doctorOf(t, s, dir, nil)
@@ -611,9 +611,9 @@ func TestRecoverBatches(t *testing.T) {
 	if want := (RecoverResult{Objects: 4, Originals: 1}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	want := []Lost{f.lost(f.origX, true, Recovered)}
+	want := []Lost{f.lost(f.origX, true, RecoverRestored)}
 	for _, th := range byHash(f.termNow, f.termBefore, f.revision, f.medium) {
-		want = append(want, f.lost(th, false, Recovered))
+		want = append(want, f.lost(th, false, RecoverRestored))
 	}
 	wantLost(t, "the batches", got, want...)
 	records := recordsOfRecover(t, s)
@@ -753,14 +753,14 @@ func TestRecoverWindows(t *testing.T) {
 	var size int64
 	flush := func() {
 		for _, i := range staged {
-			want = append(want, told{hashes[i], Recovered})
+			want = append(want, told{hashes[i], RecoverRestored})
 		}
 		commits = append(commits, len(staged))
 		staged, size = nil, 0
 	}
 	for i, h := range hashes {
 		if refused[i] {
-			want = append(want, told{h, OtherInCopy})
+			want = append(want, told{h, RecoverOtherInCopy})
 			continue
 		}
 		if len(staged) > 0 && size+sizes[i] > recoverBatch {
@@ -822,8 +822,8 @@ func TestRecoverUnreadableMedium(t *testing.T) {
 	if want := (RecoverResult{Left: 2}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	wantLost(t, "an unreadable object of a medium", got, f.lost(f.medium, false, Unreadable),
-		Lost{Original: true, Refs: f.origX.refs, State: UnknownOriginal})
+	wantLost(t, "an unreadable object of a medium", got, f.lost(f.medium, false, RecoverUnreadable),
+		Lost{Original: true, Refs: f.origX.refs, State: RecoverUnknownOriginal})
 }
 
 // TestRecoverNothingLost checks that a copy that cannot be read is an error when the store has lost nothing too.

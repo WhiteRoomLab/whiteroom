@@ -53,8 +53,8 @@ const marker = "store-helper: "
 // crashOriginal is the original that the helper puts.
 var crashOriginal = bytes.Repeat([]byte("original "), 100_000)
 
-// The points of the engine of the log backend at which the helper process blocks in an Update, in the modes of the same
-// names.
+// The points of the engine of the daemon backend at which the helper process blocks in an Update, in the modes of the
+// same names.
 var enginePoints = []string{"logdb:update:objects", "logdb:update:written", "logdb:update:synced",
 	"logdb:update:published"}
 
@@ -857,10 +857,10 @@ func isViolation(mark string) bool {
 }
 
 // TestReadersWhileWriting runs two readers in other processes (the helper in the mode reader), which check the pair in
-// Views (checkPairView), while the pair is put 200 times in a store of the log backend, in segments of 4096 bytes with
-// checkpoints every 8192 bytes: no reader sees a violation or a step back, and each sees a pair before the last one,
-// and then the last one. The readers are clients of the sockets of the daemon, and the writer is the test, which has
-// the daemon; or the test, which has a client, while the daemon is a process of its own.
+// Views (checkPairView), while the pair is put 200 times in a store of the daemon backend, in segments of 4096 bytes
+// with checkpoints every 8192 bytes: no reader sees a violation or a step back, and each sees a pair before the last
+// one, and then the last one. The readers are clients of the sockets of the daemon, and the writer is the test, which
+// has the daemon; or the test, which has a client, while the daemon is a process of its own.
 func TestReadersWhileWriting(t *testing.T) {
 	const updates = 200
 	forBackends(t, allBackends[:2:2], func(t *testing.T, tb testBackend) {
@@ -938,7 +938,7 @@ func logSegments(t *testing.T, dir string) []string {
 }
 
 // TestCrashAtEnginePoints kills a process at each point of enginePoints in an Update that puts the pair after the third
-// one, on the log backend in each placement. The store then has the third pair if the process was killed before the
+// one, on the daemon backend in each placement. The store then has the third pair if the process was killed before the
 // engine wrote the record of the Update (logdb:update:objects: the objects of a placement with files are written before
 // it), and else the fourth one, whose record the page cache has kept, and which Open makes durable; it passes
 // checkIntegrity and checkConsistent. The process is the daemon and the client together; or the daemon alone, whose

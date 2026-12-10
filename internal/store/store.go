@@ -2,7 +2,7 @@
 // saved, the revisions of the entries and the originals of the media. The tables, the objects and the originals are in a
 // data directory that only the DB daemon (3.6) opens, and the store talks to the daemon through internal/dbclient: the
 // tables and the objects are those of the engine of internal/logdb (3.5) in logdb/ of the data directory, with the tables
-// of logbackend.go, and the originals are files in files/:
+// of schema.go, and the originals are files in files/:
 //
 //	files/<2 hex>/<64 hex>   the originals, by the 64 lower case hex digits of their SHA-256, in directories named by
 //	                         the first 2 of them
@@ -38,12 +38,12 @@ var ErrUnavailable = dbclient.ErrUnavailable
 
 // Store is the Content Store of the data directory of a DB daemon. Its methods may be called concurrently.
 type Store struct {
-	b        backend
-	c        *dbclient.Client
-	now      func() time.Time
-	hook     func(point string) error // nil outside the tests, which make it fail at points such as "commit"
-	readOnly bool                     // opened by OpenReader
-	lost     atomic.Bool              // the table lost may have a row; once it is true, it stays so until the next Open
+	b           backend
+	c           *dbclient.Client
+	now         func() time.Time
+	hook        func(point string) error // nil outside the tests, which make it fail at points such as "commit"
+	readOnly    bool                     // opened by OpenReader
+	hasAccepted atomic.Bool              // the table lost may have a row; once it is true, it stays so until the next Open
 }
 
 // Create makes the store in the data directory that the daemon of d serves, which must be new: one that whiteroom-db init
@@ -61,7 +61,7 @@ func createOn(ctx context.Context, d dbclient.Dialer, now func() time.Time, o db
 	if err != nil {
 		return nil, err
 	}
-	if err := createLog(ctx, s.c, dialerName(d), s.now); err != nil {
+	if err := createSchema(ctx, s.c, dialerName(d), s.now); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -103,11 +103,11 @@ func openOn(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func()
 		return nil, err
 	}
 	if role == dbwire.RoleWriter {
-		if err := upgradeLog(ctx, s.c, name, s.now); err != nil {
+		if err := upgradeSchema(ctx, s.c, name, s.now); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
-		if err := s.rememberLost(ctx); err != nil {
+		if err := s.rememberAccepted(ctx); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
@@ -122,7 +122,7 @@ func connect(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func(
 	if err != nil {
 		return nil, err
 	}
-	return &Store{b: &logBackend{c: c}, c: c, now: now, readOnly: role == dbwire.RoleReader}, nil
+	return &Store{b: &daemonBackend{c: c}, c: c, now: now, readOnly: role == dbwire.RoleReader}, nil
 }
 
 // dialerName is the name of d in errors.
@@ -152,7 +152,7 @@ type Tx struct {
 	readOnly, done bool
 	savedAt        string       // the time of the versions and the records that the Update saves, as saved_at has it
 	records        int          // the audit records that the Update has added
-	lost           *atomic.Bool // Store.lost, in an Update of a writer: if it is true, saving an object removes its mark
+	hasAccepted    *atomic.Bool // Store.hasAccepted, in an Update of a writer: if it is true, saving an object removes its mark
 }
 
 // savedAtLayout is RFC 3339 with 9 digits of fractional seconds, in UTC, so that the order of the texts of saved_at is
@@ -177,7 +177,7 @@ var ErrUnrecorded = errors.New("the transaction writes but adds no audit record"
 // nothing; an Update that only adds records, and one that writes nothing, are as they were.
 func (s *Store) Update(ctx context.Context, f func(*Tx) error) error {
 	return s.b.update(ctx, func(b backendTx) error {
-		t := &Tx{b: b, savedAt: s.now().UTC().Format(savedAtLayout), lost: &s.lost}
+		t := &Tx{b: b, savedAt: s.now().UTC().Format(savedAtLayout), hasAccepted: &s.hasAccepted}
 		if err := t.run(f); err != nil {
 			return err
 		}

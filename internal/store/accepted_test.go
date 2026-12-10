@@ -31,12 +31,12 @@ func markHashes(t *testing.T, s *Store, objects []string, originals []string) {
 	t.Helper()
 	update(t, s, func(tx *Tx) error {
 		for _, h := range objects {
-			if err := tx.markLost(false, digestOf(t, h)); err != nil {
+			if err := tx.markAccepted(false, digestOf(t, h)); err != nil {
 				return err
 			}
 		}
 		for _, h := range originals {
-			if err := tx.markLost(true, digestOf(t, h)); err != nil {
+			if err := tx.markAccepted(true, digestOf(t, h)); err != nil {
 				return err
 			}
 		}
@@ -48,7 +48,7 @@ func markHashes(t *testing.T, s *Store, objects []string, originals []string) {
 func marksOf(t *testing.T, s *Store) (objects, originals []string) {
 	t.Helper()
 	view(t, s, func(tx *Tx) error {
-		m, err := tx.lostMarks()
+		m, err := tx.acceptedMarks()
 		if err != nil {
 			return err
 		}
@@ -109,8 +109,8 @@ func TestLostMarks(t *testing.T) {
 	a, b, c := sha256.Sum256([]byte("a")), sha256.Sum256([]byte("b")), sha256.Sum256([]byte("c"))
 
 	view(t, s, func(tx *Tx) error {
-		if m, err := tx.lostMarks(); err != nil || len(m.objects) != 0 || len(m.originals) != 0 {
-			t.Errorf("lostMarks() of a store without marks = %+v, %v, want none", m, err)
+		if m, err := tx.acceptedMarks(); err != nil || len(m.objects) != 0 || len(m.originals) != 0 {
+			t.Errorf("acceptedMarks() of a store without marks = %+v, %v, want none", m, err)
 		}
 		return nil
 	})
@@ -121,16 +121,16 @@ func TestLostMarks(t *testing.T) {
 			original bool
 			sum      [sha256.Size]byte
 		}{{false, a}, {true, a}, {false, b}} {
-			if err := tx.markLost(m.original, m.sum); err != nil {
+			if err := tx.markAccepted(m.original, m.sum); err != nil {
 				return err
 			}
 		}
-		m, err := tx.lostMarks()
+		m, err := tx.acceptedMarks()
 		if err != nil {
 			return err
 		}
 		if !m.has(false, a) || !m.has(true, a) || !m.has(false, b) || m.has(true, b) || m.has(false, c) || len(m.objects) != 2 || len(m.originals) != 1 {
-			t.Errorf("lostMarks() in the Update = %+v, want the objects a and b and the original a", m)
+			t.Errorf("acceptedMarks() in the Update = %+v, want the objects a and b and the original a", m)
 		}
 		if !m.hasHash(true, hashText(a[:])) || m.hasHash(true, "sha256:zz") || m.hasHash(false, "") {
 			t.Errorf("hasHash() does not follow has()")
@@ -153,7 +153,7 @@ func TestLostMarks(t *testing.T) {
 
 	// A second mark of the same row, the removal of one that is not there, and the removal of one that is.
 	update(t, s, func(tx *Tx) error {
-		return errorsJoin(tx.markLost(false, a), tx.unmarkLost(false, c), tx.unmarkLost(true, a))
+		return errorsJoin(tx.markAccepted(false, a), tx.unmarkAccepted(false, c), tx.unmarkAccepted(true, a))
 	})
 	objects, originals := marksOf(t, s)
 	if want := slices.Sorted(slices.Values([]string{hashText(a[:]), hashText(b[:])})); !slices.Equal(objects, want) || len(originals) != 0 {
@@ -162,16 +162,16 @@ func TestLostMarks(t *testing.T) {
 
 	// A View cannot write them.
 	view(t, s, func(tx *Tx) error {
-		if err := tx.markLost(false, c); err == nil {
-			t.Error("markLost() in a View = nil, want an error")
+		if err := tx.markAccepted(false, c); err == nil {
+			t.Error("markAccepted() in a View = nil, want an error")
 		}
-		if err := tx.unmarkLost(false, a); err == nil {
-			t.Error("unmarkLost() in a View = nil, want an error")
+		if err := tx.unmarkAccepted(false, a); err == nil {
+			t.Error("unmarkAccepted() in a View = nil, want an error")
 		}
 		return nil
 	})
 	// An Update that writes a mark and no record is refused, like any other write.
-	if err := s.Update(t.Context(), func(tx *Tx) error { return tx.markLost(false, c) }); err == nil {
+	if err := s.Update(t.Context(), func(tx *Tx) error { return tx.markAccepted(false, c) }); err == nil {
 		t.Error("an Update that marks and adds no record = nil, want ErrUnrecorded")
 	}
 }
@@ -371,9 +371,9 @@ func TestRecoverMarked(t *testing.T) {
 	if want := (RecoverResult{Objects: 2, Originals: 1}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	want := []Lost{f.lost(f.origOld, true, Recovered)}
+	want := []Lost{f.lost(f.origOld, true, RecoverRestored)}
 	for _, th := range byHash(f.termBefore, f.revision) {
-		want = append(want, f.lost(th, false, Recovered))
+		want = append(want, f.lost(th, false, RecoverRestored))
 	}
 	wantLost(t, "with marks", got, want...)
 	if len(allEvents(t, s)) <= events {
@@ -445,7 +445,7 @@ func TestRecoverMarkedOnly(t *testing.T) {
 		if want := (RecoverResult{Originals: 1}); res != want {
 			t.Errorf("Recover() = %+v, want %+v", res, want)
 		}
-		wantLost(t, "an original", got, f.lost(f.origOld, true, Recovered))
+		wantLost(t, "an original", got, f.lost(f.origOld, true, RecoverRestored))
 		if _, originals := marksOf(t, s); len(originals) != 0 {
 			t.Errorf("the marks after Recover are %q, want none", originals)
 		}
@@ -494,7 +494,7 @@ func TestRecoverUnmarkedAsBefore(t *testing.T) {
 	if want := (RecoverResult{Objects: 1, Left: 1}); res != want {
 		t.Errorf("Recover() = %+v, want %+v", res, want)
 	}
-	wantLost(t, "an object that is not marked", got, f.lost(laterTerm, false, NotInCopy), f.lost(f.revision, false, Recovered))
+	wantLost(t, "an object that is not marked", got, f.lost(laterTerm, false, RecoverNotInCopy), f.lost(f.revision, false, RecoverRestored))
 	records := recordsOfRecover(t, s)
 	if len(records) != 1 {
 		t.Fatalf("the activity log has %d records store.recover, want 1", len(records))
@@ -595,7 +595,7 @@ func TestAcceptLossThenRecover(t *testing.T) {
 	was := thing{f.termNow.hash, f.termNow.refs[:1]}
 	var want []Lost
 	for _, th := range byHash(was, f.termBefore) {
-		want = append(want, f.lost(th, false, Recovered))
+		want = append(want, f.lost(th, false, RecoverRestored))
 	}
 	wantLost(t, "after AcceptLoss", got, want...)
 	if len(allEvents(t, s)) <= events {
@@ -661,7 +661,7 @@ func TestMarkRemovedWhenSavedAgain(t *testing.T) {
 			t.Errorf("Check finds %d problems that are accepted after the second loss, want none", accepted)
 		}
 		res, got := recoverOf(t, s, from)
-		if res.Left != 1 || len(got) != 1 || got[0].State != NotInCopy || got[0].Hash != sum(z) {
+		if res.Left != 1 || len(got) != 1 || got[0].State != RecoverNotInCopy || got[0].Hash != sum(z) {
 			t.Errorf("Recover() = %+v, told %+v, want the object that the copy lacks, as lost", res, got)
 		}
 		if res, _ := lossOf(t, s, false); res != (AcceptLossResult{Objects: 1}) {
@@ -721,32 +721,32 @@ func TestMarkRemovedWhenSavedAgain(t *testing.T) {
 func TestLostRemembered(t *testing.T) {
 	f := newRecoverFixture(t, nil)
 	s := openStore(t, f.dir)
-	if s.lost.Load() {
+	if s.hasAccepted.Load() {
 		t.Fatal("a store that has no mark remembers one")
 	}
 	putBy(t, s, content.RefTerm, lossTerm, lossTermJSON(lossTerm, "one"), userID)
-	if s.lost.Load() {
+	if s.hasAccepted.Load() {
 		t.Error("a store that has no mark remembers one after a Put")
 	}
 	markHashes(t, s, []string{f.revision.hash}, nil)
-	if !s.lost.Load() {
+	if !s.hasAccepted.Load() {
 		t.Error("the store does not remember the mark that it has written")
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s = openStore(t, f.dir)
-	if !s.lost.Load() {
+	if !s.hasAccepted.Load() {
 		t.Error("a store that has a mark does not remember it when it is opened")
 	}
-	update(t, s, func(tx *Tx) error { return tx.unmarkLost(false, digestOf(t, f.revision.hash)) })
-	if !s.lost.Load() {
+	update(t, s, func(tx *Tx) error { return tx.unmarkAccepted(false, digestOf(t, f.revision.hash)) })
+	if !s.hasAccepted.Load() {
 		t.Error("the store forgets its marks while it is open: want it to stay until the next Open")
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if s = openStore(t, f.dir); s.lost.Load() {
+	if s = openStore(t, f.dir); s.hasAccepted.Load() {
 		t.Error("a store whose marks are all removed remembers one when it is opened")
 	}
 	reader, err := openLogReader(f.dir, repairOptions())
@@ -754,7 +754,7 @@ func TestLostRemembered(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reader.Close() })
-	if reader.lost.Load() {
+	if reader.hasAccepted.Load() {
 		t.Error("a reader remembers a mark")
 	}
 }

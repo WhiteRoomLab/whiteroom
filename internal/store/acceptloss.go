@@ -26,13 +26,15 @@ const (
 	LossMark                           // marks the object or the original lost, in the table lost: Original, Hash and Refs name it
 )
 
-// The values of Loss.Lost.
+// LossReason is what a document needs and the store lacks, the value of Loss.Reason.
+type LossReason string
+
 const (
-	LostVersion           = "version"           // the object of the current version of the document
-	LostPublishedRevision = "publishedRevision" // the object of the revision that the entry publishes
-	LostScheduledRevision = "scheduledRevision" // the object of the revision that the entry schedules
-	LostOriginal          = "original"          // the original of the current version of the medium
-	LostLatestRevision    = "latestRevision"    // the object of the last revision of the entry
+	LossReasonVersion           LossReason = "version"           // the object of the current version of the document
+	LossReasonPublishedRevision LossReason = "publishedRevision" // the object of the revision that the entry publishes
+	LossReasonScheduledRevision LossReason = "scheduledRevision" // the object of the revision that the entry schedules
+	LossReasonOriginal          LossReason = "original"          // the original of the current version of the medium
+	LossReasonLatestRevision    LossReason = "latestRevision"    // the object of the last revision of the entry
 )
 
 // Loss is what AcceptLoss does with a document that needs something that the store has lost, or why it leaves a thing.
@@ -42,11 +44,11 @@ type Loss struct {
 	Kind   content.RefKind
 	ID     string
 
-	Lost         string // what the document needs and the store lacks: one of the values Lost...
-	LostSeq      int64  // the current version that is lost, or that names what is lost
-	LostRef      string // the revision that is lost, or the hash of the original
-	From         int64  // LossRevert: the version that is saved again
-	FromRevision string // LossCopyRevision: the revision that is copied
+	Reason       LossReason // what the document needs and the store lacks
+	LostSeq      int64      // the current version that is lost, or that names what is lost
+	LostRef      string     // the revision that is lost, or the hash of the original
+	From         int64      // LossRevert: the version that is saved again
+	FromRevision string     // LossCopyRevision: the revision that is copied
 
 	Seq      int64  // with Apply: the version that LossRevert and LossDelete have added
 	Revision string // with Apply: the revision that LossCopyRevision has added
@@ -148,10 +150,10 @@ func (s *Store) AcceptLoss(ctx context.Context, o AcceptLossOptions, told func(L
 	return a.res, err
 }
 
-// lossReason is what a current document lacks.
-type lossReason struct {
-	lost string // "" if nothing
-	ref  string // the revision or the original
+// lack is what a current document lacks.
+type lack struct {
+	reason LossReason // "" if nothing
+	ref    string     // the revision or the original
 }
 
 // lossStep is what AcceptLoss does for one document, with what it needs to do it.
@@ -198,7 +200,7 @@ type acceptance struct {
 	origOf    map[mediaVersion]string // the hash of the original of each version of a medium whose object is read
 	rows      []Version               // the current versions, in the order of the documents
 	lostLast  map[string]string       // the last revision of an entry, if its object is lost, by the entry
-	entryWhy  map[string]lossReason   // what the entries that are not lost themselves lack
+	entryWhy  map[string]lack         // what the entries that are not lost themselves lack
 	fixes     []*docFix
 }
 
@@ -369,7 +371,7 @@ func (a *acceptance) verifyOriginals() error {
 			}
 		case unchecked(err):
 			return err
-		case lostOriginal(err):
+		case originalGone(err):
 			a.lostOrig[hash] = struct{}{}
 		default:
 			a.unreadOrg = append(a.unreadOrg, unreadableOriginal{hash, err.Error()})
@@ -422,7 +424,7 @@ func (a *acceptance) plan() error {
 			if v.Kind == content.RefEntry {
 				last = a.lostLast[v.ID]
 			}
-			if why.lost == "" && last == "" {
+			if why.reason == "" && last == "" {
 				continue
 			}
 			f, err := a.fix(t, v, why, last)
@@ -436,9 +438,9 @@ func (a *acceptance) plan() error {
 }
 
 // lacks returns what the current version v needs and the store lacks, or nothing.
-func (a *acceptance) lacks(v Version) lossReason {
+func (a *acceptance) lacks(v Version) lack {
 	if _, lost := a.missing[v.Hash]; lost {
-		return lossReason{lost: LostVersion}
+		return lack{reason: LossReasonVersion}
 	}
 	if v.Kind == content.RefEntry {
 		return a.entryWhy[v.ID]
@@ -446,17 +448,17 @@ func (a *acceptance) lacks(v Version) lossReason {
 	if v.Kind == content.RefMedia {
 		if hash := a.origOf[mediaVersion{v.ID, v.Seq}]; hash != "" {
 			if _, lost := a.lostOrig[hash]; lost {
-				return lossReason{lost: LostOriginal, ref: hash}
+				return lack{reason: LossReasonOriginal, ref: hash}
 			}
 		}
 	}
-	return lossReason{}
+	return lack{}
 }
 
 // readEntries finds the entries whose objects the store has, and whose published or scheduled revision it lacks. It reads
 // the objects of the entries in windows, and only if a revision is lost.
 func (a *acceptance) readEntries(t *Tx) error {
-	a.entryWhy = map[string]lossReason{}
+	a.entryWhy = map[string]lack{}
 	if len(a.lostRevs) == 0 {
 		return nil
 	}
@@ -500,9 +502,9 @@ func (a *acceptance) readEntries(t *Tx) error {
 			switch {
 			case err != nil || !isEntry:
 			case lostRev(e.PublishedRevision):
-				a.entryWhy[v.ID] = lossReason{LostPublishedRevision, e.PublishedRevision}
+				a.entryWhy[v.ID] = lack{LossReasonPublishedRevision, e.PublishedRevision}
 			case lostRev(e.ScheduledRevision):
-				a.entryWhy[v.ID] = lossReason{LostScheduledRevision, e.ScheduledRevision}
+				a.entryWhy[v.ID] = lack{LossReasonScheduledRevision, e.ScheduledRevision}
 			}
 		}
 		t.b.forget()
@@ -512,9 +514,9 @@ func (a *acceptance) readEntries(t *Tx) error {
 
 // fix decides what to do for the current version cur of a document, which lacks why, and whose last revision, last, is
 // lost if it is not "".
-func (a *acceptance) fix(t *Tx, cur Version, why lossReason, last string) (*docFix, error) {
+func (a *acceptance) fix(t *Tx, cur Version, why lack, last string) (*docFix, error) {
 	f := &docFix{cur: cur}
-	if why.lost != "" {
+	if why.reason != "" {
 		st, err := a.earlier(t, cur, why)
 		if err != nil {
 			return nil, err
@@ -530,7 +532,7 @@ func (a *acceptance) fix(t *Tx, cur Version, why lossReason, last string) (*docF
 			f.steps = append(f.steps, st)
 		} else {
 			// No revision can be read, so the entry has nothing to show: it is deleted for that, whatever else it lacks.
-			loss := Loss{Action: LossDelete, Kind: cur.Kind, ID: cur.ID, Lost: LostLatestRevision, LostSeq: cur.Seq, LostRef: last}
+			loss := Loss{Action: LossDelete, Kind: cur.Kind, ID: cur.ID, Reason: LossReasonLatestRevision, LostSeq: cur.Seq, LostRef: last}
 			f.steps = []lossStep{{loss: loss, by: cur.SavedBy}}
 		}
 	}
@@ -544,8 +546,8 @@ func (a *acceptance) fix(t *Tx, cur Version, why lossReason, last string) (*docF
 
 // earlier decides what to do for the current version cur of a document that lacks why: it looks for the newest earlier
 // version that can be used, and stops at a deletion.
-func (a *acceptance) earlier(t *Tx, cur Version, why lossReason) (lossStep, error) {
-	base := Loss{Kind: cur.Kind, ID: cur.ID, Lost: why.lost, LostSeq: cur.Seq, LostRef: why.ref}
+func (a *acceptance) earlier(t *Tx, cur Version, why lack) (lossStep, error) {
+	base := Loss{Kind: cur.Kind, ID: cur.ID, Reason: why.reason, LostSeq: cur.Seq, LostRef: why.ref}
 	versions, err := t.History(cur.Kind, cur.ID)
 	if err != nil {
 		return lossStep{}, err
@@ -622,7 +624,7 @@ func (a *acceptance) copyOf(t *Tx, cur Version, last string) (lossStep, bool, er
 		if _, err := decodeRevisionData(r.ID, full.Data); err != nil {
 			continue
 		}
-		l := Loss{Action: LossCopyRevision, Kind: cur.Kind, ID: cur.ID, Lost: LostLatestRevision, LostRef: last, FromRevision: r.ID}
+		l := Loss{Action: LossCopyRevision, Kind: cur.Kind, ID: cur.ID, Reason: LossReasonLatestRevision, LostRef: last, FromRevision: r.ID}
 		return lossStep{loss: l, by: r.SavedBy, size: int64(len(full.Data))}, true, nil
 	}
 	return lossStep{}, false, nil
@@ -735,7 +737,7 @@ func (a *acceptance) write(t *Tx, f *docFix) error {
 		}
 	}
 	first := f.steps[0].loss
-	detail := map[string]string{"lost": first.Lost}
+	detail := map[string]string{"lost": string(first.Reason)}
 	if first.Action == LossRevert {
 		detail["from"] = strconv.FormatInt(first.From, 10)
 	}
@@ -806,13 +808,13 @@ func (a *acceptance) applyMarks() error {
 				var err error
 				switch {
 				case op.unmark:
-					err = t.unmarkLost(op.original, op.sum)
+					err = t.unmarkAccepted(op.original, op.sum)
 					unmarked++
 				case op.original:
-					err = t.markLost(true, op.sum)
+					err = t.markAccepted(true, op.sum)
 					originals++
 				default:
-					err = t.markLost(false, op.sum)
+					err = t.markAccepted(false, op.sum)
 					objects++
 				}
 				if err != nil {

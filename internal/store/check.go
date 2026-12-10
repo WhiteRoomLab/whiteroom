@@ -187,8 +187,10 @@ func (c *checker) compareIndex(t *Tx) error {
 		c.report(Problem{Area: AreaIndex, Detail: err.Error()})
 		return nil
 	}
-	tables := []indexTable{indexSummaries, indexReferences}
-	want := map[indexTable]map[string]struct{}{indexSummaries: {}, indexReferences: {}}
+	want := map[rowTable]map[string]struct{}{}
+	for _, table := range indexTables {
+		want[table] = map[string]struct{}{}
+	}
 	largest, err := t.computeIndexRows(func(rows []indexRow) error {
 		if err := c.ctx.Err(); err != nil {
 			return err
@@ -201,7 +203,7 @@ func (c *checker) compareIndex(t *Tx) error {
 				return err
 			}
 			want[r.table][string(r.key)] = struct{}{}
-			got, ok, err := t.b.indexGet(r.table, r.key)
+			got, ok, err := t.b.rowGet(r.table, r.key)
 			switch {
 			case err != nil:
 				return err
@@ -222,9 +224,9 @@ func (c *checker) compareIndex(t *Tx) error {
 		}
 		return fmt.Errorf("the rows that the documents give cannot be computed: %w", err)
 	}
-	for _, table := range tables {
+	for _, table := range indexTables {
 		var serr error
-		if err := t.b.indexScan(table, nil, func(key, _ []byte) bool {
+		if err := t.b.rowScan(table, nil, func(key, _ []byte) bool {
 			if _, ok := want[table][string(key)]; !ok {
 				c.indexProblem(table, key, "the row is not given by any document")
 			}
@@ -261,14 +263,14 @@ func (c *checker) stopError() error {
 }
 
 // indexProblem reports the problem of the row key of table.
-func (c *checker) indexProblem(table indexTable, key []byte, detail string) {
+func (c *checker) indexProblem(table rowTable, key []byte, detail string) {
 	c.report(Problem{Area: AreaIndex, Target: rowName(table, key), Detail: detail})
 }
 
 // rowName returns the name of the row key of table, summaries or references, for a person.
-func rowName(table indexTable, key []byte) string {
-	name := indexTableNames[table]
-	if table == indexSummaries {
+func rowName(table rowTable, key []byte) string {
+	name := rowTableNames[table]
+	if table == rowSummaries {
 		if kind, id, ok := bytes.Cut(key, []byte{0}); ok && len(kind) > 0 {
 			return name + " " + docLabel(content.RefKind(kind), string(id))
 		}
@@ -289,7 +291,7 @@ func docLabel(kind content.RefKind, id string) string {
 
 // checkOriginals reads each original that media, the current media documents, and earlier, their other versions, refer to,
 // in the order of the hashes, to its end. mediaErr is why media is not known, if it is not.
-func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlier earlierOf, marks lostMarks) error {
+func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlier earlierOf, marks acceptedMarks) error {
 	if mediaErr != nil && !c.report(Problem{Area: AreaOriginal,
 		Detail: "the media documents cannot be read: " + mediaErr.Error()}) {
 		return nil
@@ -309,7 +311,7 @@ func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlie
 		if unchecked(err) {
 			return err
 		}
-		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash) && lostOriginal(err),
+		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash) && originalGone(err),
 			Detail: fmt.Sprintf("%s (%s)", err, referrers(media[hash], earlier[hash]))}) {
 			return nil
 		}

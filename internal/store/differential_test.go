@@ -183,21 +183,21 @@ func (l *diffLines) show(v any) string {
 	return "[" + strings.Join(texts, " ") + "]"
 }
 
-// diffStore is a store of a differential run: the model, or the log backend with log in a directory of the OS or, if
+// diffStore is a store of a differential run: the model, or the daemon backend with log in a directory of the OS or, if
 // fsys is not nil, in that simfs world. The clock of its Updates gives each one a millisecond more.
 type diffStore struct {
 	name   string
 	log    *logdb.Options // nil for the model
-	model  *modelBackend  // of the model; nil for the log backend
+	model  *modelBackend  // of the model; nil for the daemon backend
 	dir    string         // the data directory; with fsys only its name in errors
 	fsys   *simfs.FS
 	s      *Store // nil while closed
-	reader *Store // of the log backend, open since the store was created: its Views read the new commits
+	reader *Store // of the daemon backend, open since the store was created: its Views read the new commits
 	ticks  int    // the calls of the clock so far
 	shown  map[Version]string
 }
 
-// options returns the options of create, open and openLogReader of d, the log backend.
+// options returns the options of create, open and openLogReader of d, the daemon backend.
 func (d *diffStore) options() options {
 	if d.fsys == nil {
 		return options{log: d.log}
@@ -243,8 +243,8 @@ func (d *diffStore) close(t *testing.T) {
 	}
 }
 
-// closeReader closes the reader of d, a store of the log backend, which keeps the daemon of the data directory open as
-// long as it is open: its engine writes the checkpoint when the last store of it is closed.
+// closeReader closes the reader of d, a store of the daemon backend, which keeps the daemon of the data directory open
+// as long as it is open: its engine writes the checkpoint when the last store of it is closed.
 func (d *diffStore) closeReader(t *testing.T) {
 	t.Helper()
 	if d.reader == nil {
@@ -266,7 +266,7 @@ func (d *diffStore) openReader(t *testing.T) {
 	}
 }
 
-// removeCheckpoint removes the checkpoint of d, a closed store of the log backend, so that the next open reads the
+// removeCheckpoint removes the checkpoint of d, a closed store of the daemon backend, so that the next open reads the
 // whole log.
 func (d *diffStore) removeCheckpoint(t *testing.T) {
 	t.Helper()
@@ -392,8 +392,8 @@ type diffCounts struct {
 	aheads                                     int // the calls of ReadAhead, in the Updates and at the start of the reads
 }
 
-// diffRun runs the same steps on the model and on the log backend in each placement, and checks that each log store has
-// the lines of the model.
+// diffRun runs the same steps on the model and on the daemon backend in each placement, and checks that each log store
+// has the lines of the model.
 type diffRun struct {
 	t      *testing.T
 	about  string // the run in the messages
@@ -403,7 +403,7 @@ type diffRun struct {
 	counts diffCounts
 }
 
-// newDiffRun creates the stores of a run: the model, and the log backend in each placement with the options of
+// newDiffRun creates the stores of a run: the model, and the daemon backend in each placement with the options of
 // allBackends changed by change, on simfs if sim is true, else on the OS.
 func newDiffRun(t *testing.T, change func(o *logdb.Options), sim bool) *diffRun {
 	t.Helper()
@@ -685,7 +685,7 @@ var (
 )
 
 // runDiff runs updates Updates of the generator of seed, each with a View that reads everything after it, on the model
-// and on the log backend in each placement on simfs.
+// and on the daemon backend in each placement on simfs.
 func runDiff(t *testing.T, seed uint64, updates int) {
 	segment, checkpoint := diffSegmentBytes[seed%3], diffCheckpointBytes[seed/3%3]
 	r := newDiffRun(t, func(o *logdb.Options) { o.SegmentBytes, o.CheckpointBytes = segment, checkpoint }, true)
@@ -713,10 +713,10 @@ func runDiff(t *testing.T, seed uint64, updates int) {
 	r.finish()
 }
 
-// TestDifferential runs the same seeded random Updates of valid and invalid operations on the model and on the log
-// backend in each placement, with a View that reads everything after each, and checks that every result and every
-// error is that of the model: in the Updates, after the stores are opened again (with and without the checkpoints of
-// the log stores) and after crashes of the log stores, and in readers of the log stores.
+// TestDifferential runs the same seeded random Updates of valid and invalid operations on the model and on the daemon
+// backend in each placement, with a View that reads everything after each, and checks that every result and every error
+// is that of the model: in the Updates, after the stores are opened again (with and without the checkpoints of the log
+// stores) and after crashes of the log stores, and in readers of the log stores.
 func TestDifferential(t *testing.T) {
 	seeds, updates := 6, 120
 	switch {
@@ -734,8 +734,8 @@ func TestDifferential(t *testing.T) {
 }
 
 // TestDifferentialSampleSite puts the documents and the revisions of the sample site of internal/build on the model and
-// on the log backend in each placement, on the OS, and checks that the results and the reads of everything are those of
-// the model, also after the stores are opened again and in readers.
+// on the daemon backend in each placement, on the OS, and checks that the results and the reads of everything are those
+// of the model, also after the stores are opened again and in readers.
 func TestDifferentialSampleSite(t *testing.T) {
 	updates, reads := sampleSiteSteps(t)
 	r := newDiffRun(t, func(*logdb.Options) {}, false)

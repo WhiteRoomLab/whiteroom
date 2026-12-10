@@ -208,7 +208,7 @@ func TestOriginalAfterFailedSync(t *testing.T) {
 	}
 }
 
-// TestStoreFaultMatrix runs the steps of the scenario of the matrices on the log backend in each placement with one
+// TestStoreFaultMatrix runs the steps of the scenario of the matrices on the daemon backend in each placement with one
 // fault (storeFaults) at one of their counted operations, for each operation and fault. A PutOriginal or an Update
 // that the fault fails leaves no temporary file and is not seen, and the store goes on: the same step again succeeds.
 // An Update fails with the stop of the daemon if the fault must stop the store (stopsStore), and only then; a stopped store fails

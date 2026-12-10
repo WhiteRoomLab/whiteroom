@@ -28,14 +28,14 @@ import (
 )
 
 // indexRows are the rows of the tables summaries and references, with their keys and values as text, by table.
-type indexRows map[indexTable]map[string]string
+type indexRows map[rowTable]map[string]string
 
 // storedIndex returns the rows of summaries and references that tx has.
 func storedIndex(tx *Tx) (indexRows, error) {
 	rows := indexRows{}
-	for _, table := range []indexTable{indexSummaries, indexReferences} {
+	for _, table := range indexTables {
 		rows[table] = map[string]string{}
-		if err := tx.b.indexScan(table, nil, func(key, value []byte) bool {
+		if err := tx.b.rowScan(table, nil, func(key, value []byte) bool {
 			rows[table][string(key)] = string(value)
 			return true
 		}); err != nil {
@@ -48,10 +48,10 @@ func storedIndex(tx *Tx) (indexRows, error) {
 // computedIndex returns the rows of summaries and references that tx must have, from the documents and the revisions
 // alone, and the largest number of the entries.
 func computedIndex(tx *Tx) (indexRows, int64, error) {
-	rows := indexRows{indexSummaries: {}, indexReferences: {}}
-	largest, err := tx.computeIndex(func(table indexTable, key, value []byte) error {
+	rows := indexRows{rowSummaries: {}, rowReferences: {}}
+	largest, err := tx.computeIndex(func(table rowTable, key, value []byte) error {
 		if _, ok := rows[table][string(key)]; ok {
-			return fmt.Errorf("the row %q of %s is computed twice", key, indexTableNames[table])
+			return fmt.Errorf("the row %q of %s is computed twice", key, rowTableNames[table])
 		}
 		rows[table][string(key)] = string(value)
 		return nil
@@ -63,8 +63,8 @@ func computedIndex(tx *Tx) (indexRows, int64, error) {
 func diffIndex(got, want indexRows) string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	for _, table := range []indexTable{indexSummaries, indexReferences} {
-		name := indexTableNames[table]
+	for _, table := range indexTables {
+		name := rowTableNames[table]
 		for _, key := range slices.Sorted(maps.Keys(want[table])) {
 			g, ok := got[table][key]
 			switch {
@@ -835,7 +835,7 @@ func TestIndexPublishedRevisionIDs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the rows of the index = %v", err)
 			}
-			if n := len(rows[indexReferences]); n != 0 {
+			if n := len(rows[rowReferences]); n != 0 {
 				t.Errorf("the rows of references = %d, want none: no entry publishes or schedules an ID of a revision", n)
 			}
 			if sums, err := tx.Summaries(content.RefEntry); err != nil || len(sums) != 2*len(odd) {
@@ -1054,7 +1054,7 @@ func TestIndexRollback(t *testing.T) {
 }
 
 // TestRebuildIndex checks that RebuildIndex leaves the index and the operations as they are, in a store of every kind
-// of backend, and that it makes the index again, in a store of the log backend whose rows are removed or damaged.
+// of backend, and that it makes the index again, in a store of the daemon backend whose rows are removed or damaged.
 func TestRebuildIndex(t *testing.T) {
 	ops := []string{"op_A", "op_B"}
 	rebuild := func(t *testing.T, s *Store) {
@@ -1066,7 +1066,7 @@ func TestRebuildIndex(t *testing.T) {
 		checkConsistent(t, s)
 		before := readIndexState(t, s, ops...)
 		// 2 entries, 2 terms, 1 medium (the other is deleted), an author, a menu, a form, a redirect and the settings.
-		if n := len(before.rows[indexSummaries]); n != 10 {
+		if n := len(before.rows[rowSummaries]); n != 10 {
 			t.Fatalf("the index has %d summaries, want 10", n)
 		}
 		if before.number != 8 || before.ops["op_A"] != "second" || len(before.ops) != 2 {
@@ -1153,18 +1153,18 @@ type indexWrites struct {
 }
 
 // indexWrite is how indexWrites notes the write op, "put" or "delete", of the row key of table.
-func indexWrite(op string, table indexTable, key []byte) string {
-	return fmt.Sprintf("%s %s %q", op, indexTableNames[table], key)
+func indexWrite(op string, table rowTable, key []byte) string {
+	return fmt.Sprintf("%s %s %q", op, rowTableNames[table], key)
 }
 
-func (w *indexWrites) indexPut(table indexTable, key, value []byte) error {
+func (w *indexWrites) rowPut(table rowTable, key, value []byte) error {
 	w.writes = append(w.writes, indexWrite("put", table, key))
-	return w.backendTx.indexPut(table, key, value)
+	return w.backendTx.rowPut(table, key, value)
 }
 
-func (w *indexWrites) indexDelete(table indexTable, key []byte) error {
+func (w *indexWrites) rowDelete(table rowTable, key []byte) error {
 	w.writes = append(w.writes, indexWrite("delete", table, key))
-	return w.backendTx.indexDelete(table, key)
+	return w.backendTx.rowDelete(table, key)
 }
 
 func (w *indexWrites) setLastNumber(n int64) error {
@@ -1205,7 +1205,7 @@ func TestRebuildIndexWrites(t *testing.T) {
 		// The row of another document, to put as the value of a row.
 		var formRow []byte
 		view(t, s, func(tx *Tx) error {
-			v, _, err := tx.b.indexGet(indexSummaries, docKey(content.RefForm, formID))
+			v, _, err := tx.b.rowGet(rowSummaries, docKey(content.RefForm, formID))
 			formRow = bytes.Clone(v)
 			return err
 		})
@@ -1213,34 +1213,34 @@ func TestRebuildIndexWrites(t *testing.T) {
 			t.Errorf("RebuildIndex() of an index that is right wrote %q, want nothing", w)
 		}
 
-		put := func(table indexTable, key, value []byte) func(backendTx) error {
-			return func(b backendTx) error { return b.indexPut(table, key, value) }
+		put := func(table rowTable, key, value []byte) func(backendTx) error {
+			return func(b backendTx) error { return b.rowPut(table, key, value) }
 		}
-		del := func(table indexTable, key []byte) func(backendTx) error {
-			return func(b backendTx) error { return b.indexDelete(table, key) }
+		del := func(table rowTable, key []byte) func(backendTx) error {
+			return func(b backendTx) error { return b.rowDelete(table, key) }
 		}
 		damages := []struct {
 			name   string
 			do     func(b backendTx) error
 			repair string // the write that repairs it
 		}{
-			{"a summary that is missing", del(indexSummaries, pageRow), indexWrite("put", indexSummaries, pageRow)},
-			{"a summary with another value", put(indexSummaries, termRow, []byte("not JSON")),
-				indexWrite("put", indexSummaries, termRow)},
-			{"a summary that is the row of another document", put(indexSummaries, menuRow, formRow),
-				indexWrite("put", indexSummaries, menuRow)},
-			{"a summary that nothing gives", put(indexSummaries, extraRow, formRow),
-				indexWrite("delete", indexSummaries, extraRow)},
-			{"a summary with a key that is not one", put(indexSummaries, junk, formRow),
-				indexWrite("delete", indexSummaries, junk)},
-			{"a reference that is missing", del(indexReferences, published),
-				indexWrite("put", indexReferences, published)},
-			{"a reference with a value", put(indexReferences, publishedTerm, []byte("x")),
-				indexWrite("put", indexReferences, publishedTerm)},
-			{"a reference that nothing gives", put(indexReferences, extraRef, nil),
-				indexWrite("delete", indexReferences, extraRef)},
-			{"a reference with a key that is not one", put(indexReferences, junk, nil),
-				indexWrite("delete", indexReferences, junk)},
+			{"a summary that is missing", del(rowSummaries, pageRow), indexWrite("put", rowSummaries, pageRow)},
+			{"a summary with another value", put(rowSummaries, termRow, []byte("not JSON")),
+				indexWrite("put", rowSummaries, termRow)},
+			{"a summary that is the row of another document", put(rowSummaries, menuRow, formRow),
+				indexWrite("put", rowSummaries, menuRow)},
+			{"a summary that nothing gives", put(rowSummaries, extraRow, formRow),
+				indexWrite("delete", rowSummaries, extraRow)},
+			{"a summary with a key that is not one", put(rowSummaries, junk, formRow),
+				indexWrite("delete", rowSummaries, junk)},
+			{"a reference that is missing", del(rowReferences, published),
+				indexWrite("put", rowReferences, published)},
+			{"a reference with a value", put(rowReferences, publishedTerm, []byte("x")),
+				indexWrite("put", rowReferences, publishedTerm)},
+			{"a reference that nothing gives", put(rowReferences, extraRef, nil),
+				indexWrite("delete", rowReferences, extraRef)},
+			{"a reference with a key that is not one", put(rowReferences, junk, nil),
+				indexWrite("delete", rowReferences, junk)},
 			{"a last number below the entries", func(b backendTx) error { return b.setLastNumber(3) }, "number 8"},
 		}
 		var all []string
@@ -1296,7 +1296,7 @@ func TestRebuildIndexWrites(t *testing.T) {
 				"have %+v, want %+v", got, seq, now, counts)
 		}
 
-		update(t, s, func(tx *Tx) error { return tx.b.indexDelete(indexReferences, published) })
+		update(t, s, func(tx *Tx) error { return tx.b.rowDelete(rowReferences, published) })
 		seq, counts = lastCommit(), c.Counts()
 		rebuild()
 		const most = 1024
@@ -1834,7 +1834,7 @@ func TestIndexUpgrade(t *testing.T) {
 			n, prevField = prev.N+1, fmt.Sprintf(`"prev":"sha256:%x",`, prev.Hash)
 		}
 		return fmt.Sprintf(`{"log":"activity","n":%d,%s"at":"2026-11-03T08:00:00.12Z","actor":"system",`+
-			`"action":"store.upgrade","detail":{"from":"%d","to":"%d"}}`, n, prevField, from, logSchemaVersion)
+			`"action":"store.upgrade","detail":{"from":"%d","to":"%d"}}`, n, prevField, from, dbschema.TableVersion)
 	}
 	// upgradedHeads returns the heads of the audit logs of a store of the schema from after its upgrade, from before, the
 	// heads that it has: the head of the login history stays, and that of the activity log is the record of the upgrade.
@@ -1905,7 +1905,7 @@ func TestIndexUpgrade(t *testing.T) {
 		up.tables = tablesOf(t, s)
 		for i, kv := range up.tables[tableMeta] {
 			if kv[0] == metaSchema {
-				up.tables[tableMeta][i][1] = string(binary.AppendUvarint(nil, logSchemaVersion))
+				up.tables[tableMeta][i][1] = string(binary.AppendUvarint(nil, dbschema.TableVersion))
 			}
 		}
 		after := upgradedHeads(from, up.heads)
@@ -1958,8 +1958,8 @@ func TestIndexUpgrade(t *testing.T) {
 	// has returned. It reads the log too if readLog is true, as checkUpgradeRecord does.
 	checkOnlySchema := func(t *testing.T, s *Store, up upgraded, from uint64, readLog bool) {
 		t.Helper()
-		if v := schemaOf(t, s); v != logSchemaVersion {
-			t.Errorf("the schema after Open() = %d, want %d", v, logSchemaVersion)
+		if v := schemaOf(t, s); v != dbschema.TableVersion {
+			t.Errorf("the schema after Open() = %d, want %d", v, dbschema.TableVersion)
 		}
 		if after := seqOf(t, s); after != up.seq+1 {
 			t.Errorf("the last commit after Open() is %d, want %d: one commit more", after, up.seq+1)
@@ -2008,8 +2008,8 @@ func TestIndexUpgrade(t *testing.T) {
 		}
 		first := snapshot(t, dir)
 		s = reopenLog(t, dir, o)
-		if v := schemaOf(t, s); v != logSchemaVersion {
-			t.Errorf("the schema after a second Open() = %d, want %d", v, logSchemaVersion)
+		if v := schemaOf(t, s); v != dbschema.TableVersion {
+			t.Errorf("the schema after a second Open() = %d, want %d", v, dbschema.TableVersion)
 		}
 		if again := seqOf(t, s); again != seq {
 			t.Errorf("the last commit after a second Open() is %d, want %d, that of the first", again, seq)
@@ -2090,8 +2090,8 @@ func TestIndexUpgrade(t *testing.T) {
 
 			// Its writer builds the index in one commit, and sets the schema 11 and the record.
 			s = reopenLog(t, dir, *tb.log)
-			if v := schemaOf(t, s); v != logSchemaVersion {
-				t.Errorf("the schema after Open() = %d, want %d", v, logSchemaVersion)
+			if v := schemaOf(t, s); v != dbschema.TableVersion {
+				t.Errorf("the schema after Open() = %d, want %d", v, dbschema.TableVersion)
 			}
 			checkUpgradeRecord(t, s, 1, upgraded{}, true)
 			checkConsistent(t, s)
@@ -2223,7 +2223,7 @@ func TestIndexUpgrade(t *testing.T) {
 			dropAudit(t, dir)
 			// The error says where the upgrade failed, and wraps the cause.
 			upgrade := fmt.Sprintf("%s: cannot upgrade the table schema to %d: ", dir,
-				logSchemaVersion)
+				dbschema.TableVersion)
 			var first string
 			for i := range 2 {
 				c, err := open(dir, logOpts(o))
@@ -2312,7 +2312,7 @@ func TestIndexUpgrade(t *testing.T) {
 						cause = u.Error()
 					}
 					upgrade := fmt.Sprintf("data: cannot upgrade the table schema to %d: ",
-						logSchemaVersion)
+						dbschema.TableVersion)
 					// The daemon's text of a failed write, which names the file and the error of the file system.
 					if err == nil || err.Error() != upgrade+cause || !strings.HasSuffix(cause, ": "+syscall.EIO.Error()) {
 						t.Fatalf("open() with a write that fails = %v, want the error of its upgrade, and after it the text "+

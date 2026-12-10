@@ -27,7 +27,7 @@ func (t *Tx) Account(id string) ([]byte, bool, error) {
 	if err := content.CheckID(content.RefUser, id); err != nil {
 		return nil, false, err
 	}
-	data, ok, err := t.b.indexGet(indexAccounts, []byte(id))
+	data, ok, err := t.b.rowGet(rowAccounts, []byte(id))
 	if err != nil || !ok {
 		return nil, false, err
 	}
@@ -41,10 +41,10 @@ func (t *Tx) Accounts() ([]AccountRow, error) {
 	}
 	var rows []AccountRow
 	var rerr error
-	if err := t.b.indexScan(indexAccounts, nil, func(key, value []byte) bool {
+	if err := t.b.rowScan(rowAccounts, nil, func(key, value []byte) bool {
 		id := string(key)
 		if content.CheckID(content.RefUser, id) != nil {
-			rerr = invalidKey(indexAccounts, key)
+			rerr = invalidKey(rowAccounts, key)
 			return false
 		}
 		rows = append(rows, AccountRow{ID: id, Data: append([]byte{}, value...)})
@@ -72,7 +72,7 @@ func (t *Tx) PutAccount(id string, data []byte) error {
 	case len(data) > maxAccountBytes:
 		return fmt.Errorf("accounts %q: too large: %d bytes (max %d)", id, len(data), maxAccountBytes)
 	}
-	return t.b.indexPut(indexAccounts, []byte(id), data)
+	return t.b.rowPut(rowAccounts, []byte(id), data)
 }
 
 // DeleteAccount deletes the row of the account id. If there is none, the error wraps fs.ErrNotExist.
@@ -83,12 +83,12 @@ func (t *Tx) DeleteAccount(id string) error {
 	if err := content.CheckID(content.RefUser, id); err != nil {
 		return err
 	}
-	_, ok, err := t.b.indexGet(indexAccounts, []byte(id))
+	_, ok, err := t.b.rowGet(rowAccounts, []byte(id))
 	switch {
 	case err != nil:
 		return err
 	case !ok:
 		return notFoundError(fmt.Sprintf("accounts %q", id))
 	}
-	return t.b.indexDelete(indexAccounts, []byte(id))
+	return t.b.rowDelete(rowAccounts, []byte(id))
 }

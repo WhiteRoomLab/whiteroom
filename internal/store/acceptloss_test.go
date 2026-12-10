@@ -272,9 +272,9 @@ func TestAcceptLossTerms(t *testing.T) {
 	before := len(allEvents(t, s))
 
 	want := []Loss{
-		{Action: LossRevert, Kind: content.RefTerm, ID: lossTerm, Lost: "version", LostSeq: h1[1].Seq, From: h1[0].Seq},
-		{Action: LossDelete, Kind: content.RefTerm, ID: lossTerm2, Lost: "version", LostSeq: h2[0].Seq},
-		{Action: LossDelete, Kind: content.RefTerm, ID: lossTerm3, Lost: "version", LostSeq: h3[3].Seq},
+		{Action: LossRevert, Kind: content.RefTerm, ID: lossTerm, Reason: "version", LostSeq: h1[1].Seq, From: h1[0].Seq},
+		{Action: LossDelete, Kind: content.RefTerm, ID: lossTerm2, Reason: "version", LostSeq: h2[0].Seq},
+		{Action: LossDelete, Kind: content.RefTerm, ID: lossTerm3, Reason: "version", LostSeq: h3[3].Seq},
 	}
 	res, got := docsOf(t, s, false)
 	if wantRes := (AcceptLossResult{Reverted: 1, Deleted: 2}); res != wantRes {
@@ -344,7 +344,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		if want := (AcceptLossResult{Reverted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
-		wantLosses(t, "a state", true, got, Loss{Action: LossRevert, Kind: content.RefEntry, ID: page3, Lost: "version", LostSeq: h[1].Seq, From: h[0].Seq})
+		wantLosses(t, "a state", true, got, Loss{Action: LossRevert, Kind: content.RefEntry, ID: page3, Reason: "version", LostSeq: h[1].Seq, From: h[0].Seq})
 		d := documentOf(t, s, content.RefEntry, page3)
 		if d.Hash != h[0].Hash || d.SavedBy != userID || d.Seq != got[0].Seq {
 			t.Errorf("the entry is %+v, want the first version again, by %s", d.Version, userID)
@@ -380,7 +380,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		}
 		// The states between name the revision too, so the draft before them is the version that is saved again.
 		wantLosses(t, "a published revision", true, got,
-			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryA, Lost: "publishedRevision", LostSeq: h[2].Seq, LostRef: r1, From: h[0].Seq})
+			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryA, Reason: "publishedRevision", LostSeq: h[2].Seq, LostRef: r1, From: h[0].Seq})
 		d := documentOf(t, s, content.RefEntry, lossEntryA)
 		if d.Hash != h[0].Hash || d.SavedBy != userID {
 			t.Errorf("the entry is %+v, want the draft again", d.Version)
@@ -419,7 +419,7 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "a scheduled revision", true, got,
-			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryB, Lost: "scheduledRevision", LostSeq: h[1].Seq, LostRef: r1, From: h[0].Seq})
+			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryB, Reason: "scheduledRevision", LostSeq: h[1].Seq, LostRef: r1, From: h[0].Seq})
 		wantMended(t, s, f.dir, sum(data1))
 		wantQuiet(t, s)
 	})
@@ -441,8 +441,8 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "a published last revision", true, got,
-			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryG, Lost: "publishedRevision", LostSeq: h[1].Seq, LostRef: r1, From: h[0].Seq},
-			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: lossEntryG, Lost: "latestRevision", LostRef: r1, FromRevision: r0})
+			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryG, Reason: "publishedRevision", LostSeq: h[1].Seq, LostRef: r1, From: h[0].Seq},
+			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: lossEntryG, Reason: "latestRevision", LostRef: r1, FromRevision: r0})
 		wantMended(t, s, f.dir, sum(data1))
 		wantQuiet(t, s)
 	})
@@ -459,7 +459,7 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "a last revision", true, got,
-			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: pageID, Lost: "latestRevision", LostRef: last, FromRevision: revision3})
+			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: pageID, Reason: "latestRevision", LostRef: last, FromRevision: revision3})
 		revs := revisionsOf(t, s, pageID)
 		if len(revs) != 3 || revs[0].ID != revision3 || revs[1].ID != last || revs[2].ID != got[0].Revision {
 			t.Fatalf("the revisions of %s are %+v, want %s, %s and the new one", pageID, revs, revision3, last)
@@ -513,8 +513,8 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "a state and a revision", true, got,
-			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryC, Lost: "version", LostSeq: h[1].Seq, From: h[0].Seq},
-			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: lossEntryC, Lost: "latestRevision", LostRef: r1, FromRevision: r0})
+			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryC, Reason: "version", LostSeq: h[1].Seq, From: h[0].Seq},
+			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: lossEntryC, Reason: "latestRevision", LostRef: r1, FromRevision: r0})
 		// One commit, with one record for the entry, and one for the marks.
 		if n := len(rawEvents(t, s)) - events; n != 2 {
 			t.Errorf("AcceptLoss wrote %d events, want the one record of the entry and that of the marks", n)
@@ -553,7 +553,7 @@ func TestAcceptLossEntries(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "no revision", true, got,
-			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryD, Lost: "latestRevision", LostSeq: h[0].Seq, LostRef: r1})
+			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryD, Reason: "latestRevision", LostSeq: h[0].Seq, LostRef: r1})
 		n := historyOf(t, s, content.RefEntry, lossEntryD)
 		if len(n) != 2 || n[1].Hash != "" || n[1].SavedBy != otherUser {
 			t.Errorf("the history is %+v, want a deletion by %s, who saved the version that was current", n, otherUser)
@@ -586,7 +586,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		}
 		// The draft would be saved again, but the entry has no revision to show: it is deleted for that, not for the published revision.
 		wantLosses(t, "a published revision", true, got,
-			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryE, Lost: "latestRevision", LostSeq: h[1].Seq, LostRef: r1})
+			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryE, Reason: "latestRevision", LostSeq: h[1].Seq, LostRef: r1})
 		records := revertRecords(t, s)
 		if len(records) != 1 {
 			t.Fatalf("the activity log has %d records store.revert, want 1", len(records))
@@ -609,7 +609,7 @@ func TestAcceptLossEntries(t *testing.T) {
 		if want := (AcceptLossResult{Deleted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
-		wantLosses(t, "no earlier version", true, got, Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryF, Lost: "version", LostSeq: h[0].Seq})
+		wantLosses(t, "no earlier version", true, got, Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryF, Reason: "version", LostSeq: h[0].Seq})
 		wantMended(t, s, f.dir, sum(state))
 		wantQuiet(t, s)
 	})
@@ -641,9 +641,9 @@ func TestAcceptLossMedia(t *testing.T) {
 		}
 		// The medium whose original is lost goes back to the version whose original is there.
 		wantLosses(t, "media", true, got,
-			Loss{Action: LossRevert, Kind: content.RefMedia, ID: mediaID, Lost: "version", LostSeq: h1[1].Seq, From: h1[0].Seq},
-			Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: "original", LostSeq: h3[2].Seq, LostRef: sum(newer), From: h3[1].Seq},
-			Loss{Action: LossDelete, Kind: content.RefMedia, ID: lossMedia, Lost: "original", LostSeq: h5[0].Seq, LostRef: sum(lonely)})
+			Loss{Action: LossRevert, Kind: content.RefMedia, ID: mediaID, Reason: "version", LostSeq: h1[1].Seq, From: h1[0].Seq},
+			Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Reason: "original", LostSeq: h3[2].Seq, LostRef: sum(newer), From: h3[1].Seq},
+			Loss{Action: LossDelete, Kind: content.RefMedia, ID: lossMedia, Reason: "original", LostSeq: h5[0].Seq, LostRef: sum(lonely)})
 		if d := documentOf(t, s, content.RefMedia, medium3); d.Hash != h3[1].Hash || d.SavedBy != userID {
 			t.Errorf("the medium %s is %+v, want its second version again", medium3, d.Version)
 		}
@@ -669,7 +669,7 @@ func TestAcceptLossMedia(t *testing.T) {
 		h3 := historyOf(t, s, content.RefMedia, medium3)
 		_, got := docsOf(t, s, true)
 		wantLosses(t, "a medium", true, got,
-			Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: "original", LostSeq: h3[2].Seq, LostRef: sum(newer), From: h3[0].Seq})
+			Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Reason: "original", LostSeq: h3[2].Seq, LostRef: sum(newer), From: h3[0].Seq})
 		wantMended(t, s, f.dir, sum(newer), sum([]byte("new original")))
 		wantQuiet(t, s)
 	})
@@ -688,7 +688,7 @@ func TestAcceptLossSettings(t *testing.T) {
 		if want := (AcceptLossResult{Reverted: 1}); res != want {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
-		wantLosses(t, "the settings", true, got, Loss{Action: LossRevert, Kind: SettingsKind, Lost: "version", LostSeq: h[1].Seq, From: h[0].Seq})
+		wantLosses(t, "the settings", true, got, Loss{Action: LossRevert, Kind: SettingsKind, Reason: "version", LostSeq: h[1].Seq, From: h[0].Seq})
 		if d := documentOf(t, s, SettingsKind, ""); sum(d.Data) != sum(v1) || d.SavedBy != userID {
 			t.Errorf("the settings are %+v, want the first version again", d.Version)
 		}
@@ -709,9 +709,9 @@ func TestAcceptLossSettings(t *testing.T) {
 		s := f.lossStore(t, 2)
 		h := historyOf(t, s, SettingsKind, "")
 		events := len(allEvents(t, s))
-		leave := Loss{Action: LossLeave, Kind: SettingsKind, Lost: "version", LostSeq: h[0].Seq, Detail: noEarlierVersion}
+		leave := Loss{Action: LossLeave, Kind: SettingsKind, Reason: "version", LostSeq: h[0].Seq, Detail: noEarlierVersion}
 		terms := historyOf(t, s, content.RefTerm, termID)
-		revert := Loss{Action: LossRevert, Kind: content.RefTerm, ID: termID, Lost: "version", LostSeq: terms[4].Seq, From: terms[3].Seq}
+		revert := Loss{Action: LossRevert, Kind: content.RefTerm, ID: termID, Reason: "version", LostSeq: terms[4].Seq, From: terms[3].Seq}
 		// The term's lost object is marked, and the object of the settings, which is left, is not.
 		mark := Loss{Action: LossMark, Hash: f.termNow.hash, Refs: f.termNow.refs}
 		for _, apply := range []bool{false, true} {
@@ -1304,7 +1304,7 @@ func TestAcceptLossUnreadableOriginal(t *testing.T) {
 				t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 			}
 			wantLosses(t, tt.name, true, got,
-				Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: LostOriginal, LostSeq: h[2].Seq, LostRef: sum(newer), From: h[1].Seq})
+				Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Reason: LossReasonOriginal, LostSeq: h[2].Seq, LostRef: sum(newer), From: h[1].Seq})
 			if _, originals := marksOf(t, s); !slices.Equal(originals, []string{sum(newer)}) {
 				t.Errorf("the marks of originals are %q, want the original that is lost", originals)
 			}
@@ -1340,8 +1340,8 @@ func TestAcceptLossAllOriginalsLost(t *testing.T) {
 	}
 	marks := markLoss(nil, []thing{f.origX, f.origNew})
 	wantLosses(t, "all originals lost", false, got,
-		Loss{Action: LossDelete, Kind: content.RefMedia, ID: mediaID, Lost: LostOriginal, LostSeq: h1[0].Seq, LostRef: f.origX.hash},
-		Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Lost: LostOriginal, LostSeq: h3[1].Seq, LostRef: f.origNew.hash, From: h3[0].Seq},
+		Loss{Action: LossDelete, Kind: content.RefMedia, ID: mediaID, Reason: LossReasonOriginal, LostSeq: h1[0].Seq, LostRef: f.origX.hash},
+		Loss{Action: LossRevert, Kind: content.RefMedia, ID: medium3, Reason: LossReasonOriginal, LostSeq: h3[1].Seq, LostRef: f.origNew.hash, From: h3[0].Seq},
 		marks[0], marks[1])
 	if res, _, err := tryLoss(t, s, AcceptLossOptions{Apply: true, AllOriginalsLost: true}); err != nil || res.Reverted != 1 {
 		t.Errorf("AcceptLoss(Apply, AllOriginalsLost) = %+v, %v, want the medium saved again", res, err)
@@ -1397,7 +1397,7 @@ func TestAcceptLossLostReadableEntry(t *testing.T) {
 		t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 	}
 	wantLosses(t, "a published revision that every version names", true, got,
-		Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryD, Lost: LostPublishedRevision, LostSeq: h[0].Seq, LostRef: r1})
+		Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryD, Reason: LossReasonPublishedRevision, LostSeq: h[0].Seq, LostRef: r1})
 	wantMended(t, s, f.dir, sum(data1))
 	wantQuiet(t, s)
 }
@@ -1618,7 +1618,7 @@ func TestAcceptLossCommitSplit(t *testing.T) {
 				t.Fatalf("the activity log has %d records store.revert, want %d", len(records), n)
 			}
 			for i, r := range records {
-				if r.Target.ID != ids[i] || r.Detail["lost"] != LostVersion {
+				if r.Target.ID != ids[i] || r.Detail["lost"] != string(LossReasonVersion) {
 					t.Errorf("the record %d store.revert is %+v, want the one of %s", i, r, ids[i])
 				}
 			}
@@ -1743,7 +1743,7 @@ func TestAcceptLossWhole(t *testing.T) {
 		}
 		// The version before the current one schedules the revision too: the draft before it is the one that is saved again.
 		wantLosses(t, "a scheduled revision", true, got,
-			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryB, Lost: LostScheduledRevision, LostSeq: h[2].Seq, LostRef: r1, From: h[0].Seq})
+			Loss{Action: LossRevert, Kind: content.RefEntry, ID: lossEntryB, Reason: LossReasonScheduledRevision, LostSeq: h[2].Seq, LostRef: r1, From: h[0].Seq})
 		wantMended(t, s, f.dir, sum(data1))
 		wantQuiet(t, s)
 	})
@@ -1772,7 +1772,7 @@ func TestAcceptLossWhole(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "a version that cannot be decoded", false, got,
-			Loss{Action: LossRevert, Kind: content.RefTerm, ID: lossTerm, Lost: LostVersion, LostSeq: h[2].Seq, From: h[0].Seq})
+			Loss{Action: LossRevert, Kind: content.RefTerm, ID: lossTerm, Reason: LossReasonVersion, LostSeq: h[2].Seq, From: h[0].Seq})
 	})
 }
 
@@ -1801,7 +1801,7 @@ func TestAcceptLossCopy(t *testing.T) {
 		}
 		// The newest revision that can be read is the first of the fixture, not the one before the last.
 		wantLosses(t, "a revision that cannot be decoded", false, got,
-			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: pageID, Lost: LostLatestRevision, LostRef: last, FromRevision: revision3})
+			Loss{Action: LossCopyRevision, Kind: content.RefEntry, ID: pageID, Reason: LossReasonLatestRevision, LostRef: last, FromRevision: revision3})
 	})
 
 	t.Run("an entry that is deleted", func(t *testing.T) {
@@ -1829,7 +1829,7 @@ func TestAcceptLossCopy(t *testing.T) {
 			t.Errorf("AcceptLoss() = %+v, want %+v", res, want)
 		}
 		wantLosses(t, "an entry that is deleted", true, got,
-			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryF, Lost: LostPublishedRevision, LostSeq: h[0].Seq, LostRef: r2})
+			Loss{Action: LossDelete, Kind: content.RefEntry, ID: lossEntryF, Reason: LossReasonPublishedRevision, LostSeq: h[0].Seq, LostRef: r2})
 		wantQuiet(t, s)
 	})
 }

@@ -393,10 +393,10 @@ type testBackend struct {
 	log  *logdb.Options
 }
 
-// allBackends are the backends that the tests run on: the log backend in each placement of objects. With a threshold of
-// 50 bytes, hybrid puts the JSON of docJSON in files, and that of revJSON and of the settings document inline. The log
-// backend writes the checkpoints that the growth of its log starts in the Update, not in the background, so that no
-// goroutine of the engine calls the hook of the store, which the tests change.
+// allBackends are the backends that the tests run on: the daemon backend in each placement of objects. With a threshold
+// of 50 bytes, hybrid puts the JSON of docJSON in files, and that of revJSON and of the settings document inline. The
+// daemon backend writes the checkpoints that the growth of its log starts in the Update, not in the background, so that
+// no goroutine of the engine calls the hook of the store, which the tests change.
 var allBackends = []testBackend{
 	{name: "log-inline", log: &logdb.Options{Placement: logdb.Inline, WriterWait: writerWait, SyncCheckpoints: true}},
 	{name: "log-files", log: &logdb.Options{Placement: logdb.Files, WriterWait: writerWait, SyncCheckpoints: true}},
@@ -409,7 +409,8 @@ var allBackends = []testBackend{
 // tests of a second writer do not wait long.
 const writerWait = 50 * time.Millisecond
 
-// oneBackend is the log backend with inline objects, for what does not depend on the placement, such as the originals.
+// oneBackend is the daemon backend with inline objects, for what does not depend on the placement, such as the
+// originals.
 var oneBackend = allBackends[:1:1]
 
 // forBackends runs f in a subtest of t, named by the backend, for each backend of set.

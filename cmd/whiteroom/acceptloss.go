@@ -241,7 +241,7 @@ func lossLine(l store.Loss, apply bool) string {
 		return line
 	case store.LossDelete:
 		why := "no earlier version can be saved again"
-		if l.Lost == store.LostLatestRevision {
+		if l.Reason == store.LossReasonLatestRevision {
 			why = "no revision can be read"
 		}
 		line := "delete: " + lossLabel(l) + ": " + lossWhat(l) + ", and " + why
@@ -281,15 +281,16 @@ func lossLabel(l store.Loss) string {
 
 // lossWhat returns what the document of l needs and the store lacks.
 func lossWhat(l store.Loss) string {
-	switch l.Lost {
-	case store.LostPublishedRevision:
+	switch l.Reason {
+	case store.LossReasonPublishedRevision:
 		return "the published revision " + l.LostRef + " is lost"
-	case store.LostScheduledRevision:
+	case store.LossReasonScheduledRevision:
 		return "the scheduled revision " + l.LostRef + " is lost"
-	case store.LostOriginal:
+	case store.LossReasonOriginal:
 		return "the original " + l.LostRef + " is lost"
-	case store.LostLatestRevision:
+	case store.LossReasonLatestRevision:
 		return "the last revision " + l.LostRef + " is lost"
+	case store.LossReasonVersion:
 	}
 	return "version " + strconv.FormatInt(l.LostSeq, 10) + " is lost"
 }

@@ -15,7 +15,7 @@ import (
 // lastCommit returns the number of the last commit of the engine of s, and false for the model, which has none.
 func lastCommit(t *testing.T, s *Store) (uint64, bool) {
 	t.Helper()
-	if _, ok := s.b.(*logBackend); !ok {
+	if _, ok := s.b.(*daemonBackend); !ok {
 		return 0, false
 	}
 	var seq uint64
@@ -89,7 +89,7 @@ func TestUnrecordedWrite(t *testing.T) {
 			if err := putEntry(tx); err != nil {
 				return err
 			}
-			return tx.b.indexDelete(indexSummaries, docKey(content.RefEntry, entryID))
+			return tx.b.rowDelete(rowSummaries, docKey(content.RefEntry, entryID))
 		},
 		"DeleteOperation": func(tx *Tx) error { return tx.PutOperation("op_A", []byte("operation")) },
 		"DeleteAccount":   func(tx *Tx) error { return tx.PutAccount(userID, []byte("row")) },

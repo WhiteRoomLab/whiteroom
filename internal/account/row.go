@@ -11,7 +11,7 @@ import (
 
 // row is the value of an account in the table accounts of the store: JSON that encodeRow writes in one form and
 // decodeRow reads in any form that has the same keys, types and values. Its keys are the stored format, which changes
-// only with a new schema of the table (logSchemaVersion of internal/store). A later kind of credential is a new field
+// only with a new schema of the table (dbschema.TableVersion). A later kind of credential is a new field
 // with omitzero, so that the rows written before it stay valid.
 type row struct {
 	ID                   string    `json:"id"`
