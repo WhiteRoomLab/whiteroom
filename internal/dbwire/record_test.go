@@ -38,7 +38,7 @@ func TestReadRecordID(t *testing.T) {
 		{"a member of another type that Decode reads", `{"log":"login","n":3` + minimal + `,"changed":true,"before":{"seq":-1},"detail":{}}`, "login", 3, "", true},
 
 		{"nil", "", "", 0, "", false},
-		{"a mark", string(AppendMark(nil, t2026)), "", 0, "", false},
+		{"a mark", string(AppendMark(nil, markTestTime)), "", 0, "", false},
 		{"an event of the daemon that has the text of a record", "\x00" + loginRecord, "", 0, "", false},
 		{"garbage", "junk", "", 0, "", false},
 		{"null", "null", "", 0, "", false},
@@ -100,7 +100,7 @@ func FuzzReadRecordID(f *testing.F) {
 		activityRecord, loginRecord, firstRecord, suppressedLogin, "", "{}", "null", "[]", `{"log":"login","n":1` + minimal + `}`,
 		`{"log":"login","n":0` + minimal + `}`, `{"log":"login","n":"1"` + minimal + `}`, `{"log":null,"n":1,"prev":null}`,
 		`{"log":"login","n":1,"n":2` + minimal + `}`, `{"log":"login","n":1,"prev":"a"` + minimal + `}x`, "\x00", "\x00\x01",
-		string(AppendMark(nil, t2026)), `{"log":"a\ud800","n":1` + minimal + `}`, "{\"log\":\"\xff\",\"n\":1" + minimal + "}",
+		string(AppendMark(nil, markTestTime)), `{"log":"a\ud800","n":1` + minimal + `}`, "{\"log\":\"\xff\",\"n\":1" + minimal + "}",
 		`{"log":"login","n":18446744073709551616` + minimal + `}`, `{"log":"login","n":-0` + minimal + `}`,
 		`{"log":"login","n":1e2` + minimal + `}`, `{"log":"login","n":1,"at":"x","action":"x"}`, `{"log":"login","n":1,"extra":1` + minimal + `}`,
 	} {

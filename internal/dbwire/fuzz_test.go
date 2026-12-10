@@ -133,7 +133,7 @@ func FuzzReader(f *testing.F) {
 		{"Object request", func(e *Enc) { e.ObjectRequest(hash(1)) }},
 		{"Object reply", func(e *Enc) { e.ObjectReply(true, []byte("object")) }},
 		{"Original reply", func(e *Enc) { e.OriginalReply(3); e.Raw([]byte("abc")) }},
-		{"Events reply", func(e *Enc) { e.Event(Event{Number: 1, Seq: 2, Data: AppendMark(nil, t2026)}); e.EventsEnd() }},
+		{"Events reply", func(e *Enc) { e.Event(Event{Number: 1, Seq: 2, Data: markData(t2026)}); e.EventsEnd() }},
 		{"Backup reply", func(e *Enc) {
 			e.BackupEntry(BackupEntry{Kind: EntryPosition, Position: BackupPosition{Generation: 1, Segment: 1, End: 64, Seq: 1}})
 			e.BackupEntry(BackupEntry{Kind: EntryHead, Line: "audit head login 1 sha256:" + string(bytes.Repeat([]byte("0"), 64))})
