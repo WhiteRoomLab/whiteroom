@@ -14,7 +14,7 @@ import (
 
 // The daemon backend keeps a store in the engine of internal/logdb (3.5), which the DB daemon opens in logdb/ of its data
 // directory, beside files/, and which the backend reaches through the client of internal/dbclient. The tables of its
-// schema, dbschema.TableVersion:
+// table schema, dbschema.TableVersion:
 //
 //	meta (1)            "schema", "versions", "revisions", "numbers" -> uvarint: the schema; the last seq of a
 //	                    version, of a revision; the largest number that an entry has had (none: 0)

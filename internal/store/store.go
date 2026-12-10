@@ -2,7 +2,7 @@
 // saved, the revisions of the entries and the originals of the media. The tables, the objects and the originals are in a
 // data directory that only the DB daemon (3.6) opens, and the store talks to the daemon through internal/dbclient: the
 // tables and the objects are those of the engine of internal/logdb (3.5) in logdb/ of the data directory, with the tables
-// of logbackend.go, and the originals are files in files/:
+// of schema.go, and the originals are files in files/:
 //
 //	files/<2 hex>/<64 hex>   the originals, by the 64 lower case hex digits of their SHA-256, in directories named by
 //	                         the first 2 of them

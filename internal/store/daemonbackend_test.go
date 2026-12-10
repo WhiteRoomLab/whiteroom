@@ -1047,7 +1047,7 @@ func TestHeadsAreThoseOfDbschema(t *testing.T) {
 // checks.
 func TestLogSchemaVersion(t *testing.T) {
 	if dbschema.TableVersion != 11 {
-		t.Fatalf("logSchemaVersion = %d, want 11: change the tests of the schema with it", dbschema.TableVersion)
+		t.Fatalf("dbschema.TableVersion = %d, want 11: change the tests of the schema with it", dbschema.TableVersion)
 	}
 	for _, tt := range []struct {
 		name  string

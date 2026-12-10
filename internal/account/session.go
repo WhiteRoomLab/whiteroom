@@ -52,7 +52,7 @@ var ErrNoSession = errors.New("no valid session")
 // sessionRow is the value of a session in the table sessions of the store, under the key that sessionKey makes of its
 // token: JSON that encodeSession writes in one form and decodeSession reads in any form that has the same keys, types
 // and values. It holds no token, and nothing of the request that made the session. Its keys are the stored format,
-// which changes only with a new schema of the table (logSchemaVersion of internal/store).
+// which changes only with a new schema of the table (dbschema.TableVersion).
 type sessionRow struct {
 	Account         string    `json:"account"`
 	CreatedAt       time.Time `json:"createdAt"`
