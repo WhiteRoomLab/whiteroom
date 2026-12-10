@@ -110,3 +110,12 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir, osDir string, o 
 	}
 	return err
 }
+
+// CollectGarbage is Maintain on the data directory dir with the garbage collection of the engine.
+func CollectGarbage(ctx context.Context, dir string, o dbserver.Options) (res logdb.GCResult, err error) {
+	err = Maintain(ctx, dir, o, func(m *logdb.Maintenance) (err error) {
+		res, err = m.CollectGarbage(ctx)
+		return err
+	})
+	return res, err
+}

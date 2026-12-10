@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -466,4 +467,13 @@ func recordsWords(first, last uint64) string {
 		return fmt.Sprintf("record %d", first)
 	}
 	return fmt.Sprintf("the records %d to %d", first, last)
+}
+
+// AcceptBreakDir is Maintain on the data directory dir with AcceptBreak; the time is as for CompactLoginDir.
+func AcceptBreakDir(ctx context.Context, dir string, o dbserver.Options, log string, n uint64) (acc Acceptance, err error) {
+	err = Maintain(ctx, dir, o, func(m *logdb.Maintenance) (err error) {
+		acc, err = AcceptBreak(ctx, m, log, n, nowOf(o))
+		return err
+	})
+	return acc, err
 }

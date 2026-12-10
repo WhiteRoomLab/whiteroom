@@ -35,7 +35,7 @@ type Limits = dbserver.Limits
 // errors give to it; else dir is a directory on the OS.
 type Options struct {
 	FS vfs.FS
-	// Log are the options of the engine; nil: logdb.Options{Placement: logdb.Hybrid}.
+	// Log are the options of the engine; nil: dbserver.EngineOptions().
 	Log *logdb.Options
 	// ObjectFiles puts every object in a file of its own, whatever Log says about the placement.
 	ObjectFiles bool
@@ -55,7 +55,7 @@ func (o Options) server() dbserver.ServerOptions {
 	if o.Log != nil {
 		so.Log = *o.Log
 	} else {
-		so.Log = logdb.Options{Placement: logdb.Hybrid}
+		so.Log = dbserver.EngineOptions()
 	}
 	if o.ObjectFiles {
 		so.Log.Placement = logdb.Files

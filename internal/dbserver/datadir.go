@@ -10,8 +10,15 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
+
+// EngineOptions are the options with which whiteroom-db opens the engine, for every command (concept section 3.4).
+func EngineOptions() logdb.Options { return logdb.Options{Placement: logdb.Hybrid} }
+
+// Engine is the name of the engine of this build (logdb.Engine).
+func Engine() string { return logdb.Engine() }
 
 // makeDirs makes the directories of CreateDir; a variable for the tests, which look at the call.
 var makeDirs = fspath.MakeDirs

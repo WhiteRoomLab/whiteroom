@@ -41,7 +41,8 @@ type Space struct {
 type Options struct {
 	// Log are the options of the engine; Open sets its Accept.
 	Log logdb.Options
-	// Now is the clock of the marks; nil: time.Now.
+	// Now is the clock of the marks, and of the time of dbmaint.CompactLoginDir and AcceptBreakDir (read after the locks
+	// are taken); nil: time.Now.
 	Now func() time.Time
 	// Boot returns the boot ID of the machine, which changes at each start of it; nil: the content of
 	// /proc/sys/kernel/random/boot_id.

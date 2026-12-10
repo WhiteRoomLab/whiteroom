@@ -681,3 +681,55 @@ func TestMaintainMark(t *testing.T) {
 		}
 	})
 }
+
+// TestMaintenanceDirs checks the maintenances that take the data directory: they are Maintain with the engine's call, and
+// they read the time after the locks are taken.
+func TestMaintenanceDirs(t *testing.T) {
+	f := newDirFixture(t, nil)
+	f.connect(dbwire.RoleWriter).mustCommit(put(2, "a", "1"))
+
+	// A daemon that has the directory open: the wait ends with ErrInUse.
+	if _, err := CollectGarbage(t.Context(), f.dir, f.opts.Options); !errors.Is(err, ErrInUse) {
+		t.Errorf("CollectGarbage() of a directory in use = %v, want ErrInUse", err)
+	}
+	if err := f.srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var order []string
+	o := f.opts.Options
+	o.Hook = func(point string) error {
+		order = append(order, point)
+		return nil
+	}
+	o.Now = func() time.Time {
+		order = append(order, "now")
+		return testBase
+	}
+	if _, err := CollectGarbage(t.Context(), f.dir, o); err != nil {
+		t.Errorf("CollectGarbage() = %v", err)
+	}
+	if len(order) != 1 || order[0] != "maintain:checked" {
+		t.Errorf("CollectGarbage() read the time or hooked %v, want only maintain:checked", order)
+	}
+	order = nil
+	if _, err := CompactLoginDir(t.Context(), f.dir, o); err != nil {
+		t.Errorf("CompactLoginDir() = %v", err)
+	}
+	if len(order) != 2 || order[0] != "maintain:checked" || order[1] != "now" {
+		t.Errorf("CompactLoginDir() hooked and read the time in the order %v, want maintain:checked, now", order)
+	}
+
+	order = nil
+	var want error
+	if err := Maintain(t.Context(), f.dir, o, func(m *logdb.Maintenance) error {
+		_, want = AcceptBreak(t.Context(), m, "no such log", 1, testBase)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := AcceptBreakDir(t.Context(), f.dir, o, "no such log", 1)
+	if want == nil || err == nil || err.Error() != want.Error() {
+		t.Errorf("AcceptBreakDir() of an unknown log = %v, want the error of AcceptBreak(), %v", err, want)
+	}
+}

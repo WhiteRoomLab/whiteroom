@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 )
 
 const usage = `Usage:
@@ -82,7 +82,7 @@ type env struct {
 func catchSIGPIPE() { signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) }
 
 // usageText is the usage, with the engine of this build in its first line.
-func usageText() string { return "engine: " + logdb.Engine() + "\n" + usage }
+func usageText() string { return "engine: " + dbserver.Engine() + "\n" + usage }
 
 // run runs the command with args, those after its name, and returns its exit code: 0 on success, 1 on failure and 2 on a
 // usage error.
