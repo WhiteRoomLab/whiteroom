@@ -21,7 +21,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/sitedir"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -2180,7 +2180,7 @@ func TestIndexUpgrade(t *testing.T) {
 					}
 					// The events of the schema 6 are records alone: the marks of the daemon come with the schema 7.
 					for _, e := range rawEvents(t, r) {
-						if dbwire.IsDaemonEvent(e.Data) {
+						if dbschema.IsDaemonEvent(e.Data) {
 							t.Errorf("the event %d of a store of the schema %d is an event of the daemon", e.Number, schema)
 						}
 					}

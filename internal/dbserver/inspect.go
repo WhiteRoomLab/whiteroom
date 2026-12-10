@@ -53,7 +53,7 @@ func (p Problem) String() string {
 // it does not need to write in the directory, and does not call o.Log.Accept. It returns an error for the end of ctx, and
 // for what stops it from looking.
 func Inspect(ctx context.Context, dir string, o Options, found func(Problem) bool) error {
-	root, _, err := dataRoot(dir)
+	root, _, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 			return err
 		}
 	}
-	if _, err := checkMark(root, dir, boot); err != nil {
+	if _, err := checkStopMark(root, dir, boot); err != nil {
 		return err
 	}
 	logSub, err := root.Sub("logdb")
@@ -109,7 +109,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 		timer.Stop()
 		// A process that stopped while this one waited for the locks has left its mark since the first look: what the page
 		// cache has, and the disk may not, is not what this reads.
-		if _, err := checkMark(root, dir, boot); err != nil {
+		if _, err := checkStopMark(root, dir, boot); err != nil {
 			refused = err
 			return err
 		}

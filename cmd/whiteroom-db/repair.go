@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
 const repairUsage = `Usage: whiteroom-db repair [flags]
@@ -227,7 +227,7 @@ func printRepair(e env, data string, rep dbserver.RepairReport, truncate, dropUn
 		printf(e.stdout, "%s\n", line)
 	}
 	if rep.SchemaFrom != 0 {
-		printf(e.stdout, "schema: the table schema %d is raised to %d, which has the rows of the holes\n", rep.SchemaFrom, dbwire.TableVersion)
+		printf(e.stdout, "schema: the table schema %d is raised to %d, which has the rows of the holes\n", rep.SchemaFrom, dbschema.TableVersion)
 	}
 	for _, g := range rep.Gaps {
 		line := fmt.Sprintf("gap: audit log %q: %s, which this repair does not make: whiteroom doctor ", g.Log, records(g.First, g.Last))

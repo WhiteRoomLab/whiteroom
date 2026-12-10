@@ -29,7 +29,7 @@ const lockWait = 2 * time.Second
 // mark: one that f returns, before the engine lets go of its locks, so that no daemon opens the directory between the
 // failure and the mark.
 func Maintain(ctx context.Context, dir string, o Options, f func(*logdb.Maintenance) error) error {
-	root, opened, err := dataRoot(dir)
+	root, opened, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 			return err
 		}
 	}
-	if _, err := checkMark(root, dir, boot); err != nil {
+	if _, err := checkStopMark(root, dir, boot); err != nil {
 		return err
 	}
 	if !readOnly {
@@ -91,7 +91,7 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 	engineFS := vfs.FS(&writeFS{FS: logFS, to: new(atomic.Pointer[atomic.Uint64]), frozen: frozen})
 	// leave writes the mark for the failure err, which a failed write of it is added to.
 	leave := func(err error) error {
-		if werr := writeMark(root, boot, now(), err); werr != nil {
+		if werr := writeStopMark(root, boot, now(), err); werr != nil {
 			return fmt.Errorf("%w; %s", err, leaveText(dir, werr))
 		}
 		return err
@@ -109,14 +109,14 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 	}, func(e E) error {
 		// A process that stopped while this one waited for the locks has left its mark since the first look: the engine must
 		// not write what the page cache has and the disk may not when it closes.
-		earlier, err := checkMark(root, dir, boot)
+		earlier, err := checkStopMark(root, dir, boot)
 		if err != nil {
 			frozen.Store(true)
 			refused = err
 			return err
 		}
 		if earlier != nil && !readOnly {
-			removeMark(root, dir, earlier, o.Logf)
+			removeStopMark(root, dir, earlier, o.Logf)
 		}
 		err = f(e)
 		if errors.Is(err, logdb.ErrFailed) && !readOnly {

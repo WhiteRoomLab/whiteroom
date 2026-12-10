@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -119,14 +120,14 @@ func TestAcceptBreak(t *testing.T) {
 	marks := map[time.Time]bool{}
 	if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
 		for i, log := range []string{"login", "activity"} {
-			v, found, err := tx.Get(dbwire.TableChains, dbwire.ChainBreakKey(log, 4))
+			v, found, err := tx.Get(dbschema.TableChains, dbschema.ChainBreakKey(log, 4))
 			if err != nil {
 				return err
 			}
 			if !found {
 				return fmt.Errorf("the table chains has no row of the break at record 4 of the %s log", log)
 			}
-			row, ok := dbwire.ParseChainBreak(v)
+			row, ok := dbschema.ParseChainBreak(v)
 			if !ok {
 				return errors.New("the row of the break cannot be read")
 			}
@@ -137,11 +138,11 @@ func TestAcceptBreak(t *testing.T) {
 			marks[row.At] = true
 		}
 		return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
-			switch a, isAccepted := dbwire.ParseAccepted(data); {
+			switch a, isAccepted := dbschema.ParseAccepted(data); {
 			case isAccepted:
 				tail = append(tail, fmt.Sprintf("%s %d %x", a.Log, a.N, a.Hash[:4]))
 			default:
-				if at, isMark := dbwire.ParseMark(data); isMark && marks[at] {
+				if at, isMark := dbschema.ParseCommitMark(data); isMark && marks[at] {
 					tail = append(tail, "mark")
 				}
 			}
@@ -280,7 +281,7 @@ func putHeads(t *testing.T, data string, heads map[string]uint64, hashes map[str
 	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
 		for log, n := range heads {
 			line := fmt.Sprintf("audit head %s %d sha256:%x", log, n, hashes[log])
-			if err := tx.Put(dbwire.TableHeads, []byte(log), []byte(line)); err != nil {
+			if err := tx.Put(dbschema.TableHeads, []byte(log), []byte(line)); err != nil {
 				return err
 			}
 		}
@@ -354,20 +355,20 @@ func TestAcceptGap(t *testing.T) {
 			first, last uint64
 			hash        [sha256.Size]byte
 		}{{"login", 3, 3, sha256.Sum256(login[2])}, {"activity", 1, 2, sha256.Sum256(activity[1])}, {"login", 6, 7, endHash}} {
-			v, found, err := tx.Get(dbwire.TableChains, dbwire.ChainGapKey(want.log, want.first))
+			v, found, err := tx.Get(dbschema.TableChains, dbschema.ChainGapKey(want.log, want.first))
 			if err != nil {
 				return err
 			}
-			row, ok := dbwire.ParseChainHole(want.first, v)
+			row, ok := dbschema.ParseChainHole(want.first, v)
 			if !found || !ok || row.Last != want.last || row.Hash != want.hash || row.At.Before(now) {
 				t.Errorf("the row of the gap of the %s log from the record %d is %+v (found %v, valid %v), want the record %d, the hash %x "+
 					"and a time of the commands", want.log, want.first, row, found, ok, want.last, want.hash[:4])
 			}
 		}
 		return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
-			if g, isGap := dbwire.ParseGap(data); isGap {
+			if g, isGap := dbschema.ParseGap(data); isGap {
 				tail = append(tail, fmt.Sprintf("%s %d-%d %x", g.Log, g.First, g.Last, g.Hash[:4]))
-			} else if _, isMark := dbwire.ParseMark(data); isMark && len(tail) > 0 {
+			} else if _, isMark := dbschema.ParseCommitMark(data); isMark && len(tail) > 0 {
 				tail = append(tail, "mark")
 			}
 			return true
@@ -404,7 +405,7 @@ func putChainRow(t *testing.T, data string, key, value []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error { return tx.Put(dbwire.TableChains, key, value) }); err != nil {
+	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error { return tx.Put(dbschema.TableChains, key, value) }); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.Close(); err != nil {
@@ -420,8 +421,8 @@ func TestAcceptGapAfterRow(t *testing.T) {
 	recs := loginChain(5)
 	// The records 3 and 4 of the login history are lost, and the row of a hole records the record 3.
 	writeCommits(t, d.data, commitAt{now, [][]byte{recs[0], recs[1], recs[4]}})
-	putChainRow(t, d.data, dbwire.ChainHoleKey("login", 3),
-		dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 3, Hash: sha256.Sum256(recs[2]), At: now}))
+	putChainRow(t, d.data, dbschema.ChainHoleKey("login", 3),
+		dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 3, Hash: sha256.Sum256(recs[2]), At: now}))
 
 	code, stdout, stderr := runCmd(t, "repair", "-data", d.data)
 	want := `gap: audit log "login": record 4, which this repair does not make: whiteroom doctor reports it until it is accepted ` +
@@ -456,11 +457,11 @@ func TestAcceptEndGapAfterRow(t *testing.T) {
 			d := newDirs(t)
 			// The login history has the records 1 to 3 and a row for the record 4, and its head names the record 6.
 			writeCommits(t, d.data, commitAt{now, [][]byte{recs[0], recs[1], recs[2]}})
-			key := dbwire.ChainHoleKey("login", 4)
+			key := dbschema.ChainHoleKey("login", 4)
 			if kind == "gap" {
-				key = dbwire.ChainGapKey("login", 4)
+				key = dbschema.ChainGapKey("login", 4)
 			}
-			putChainRow(t, d.data, key, dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 4, Hash: sha256.Sum256(recs[3]), At: now}))
+			putChainRow(t, d.data, key, dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 4, Hash: sha256.Sum256(recs[3]), At: now}))
 			putHeads(t, d.data, map[string]uint64{"login": 6}, map[string][sha256.Size]byte{"login": sha256.Sum256([]byte("the record 6"))})
 
 			code, stdout, stderr := runCmd(t, "repair", "-data", d.data)
@@ -489,11 +490,11 @@ func TestAcceptGapAgain(t *testing.T) {
 			d := newDirs(t)
 			// The record 3 is lost and recorded, with a hash that is not the one that the record 4 has as its prev.
 			writeCommits(t, d.data, commitAt{now, [][]byte{recs[0], recs[1], recs[3]}})
-			key := dbwire.ChainGapKey("login", 3)
+			key := dbschema.ChainGapKey("login", 3)
 			if kind == "hole" {
-				key = dbwire.ChainHoleKey("login", 3)
+				key = dbschema.ChainHoleKey("login", 3)
 			}
-			putChainRow(t, d.data, key, dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 3, Hash: sha256.Sum256([]byte("another record")), At: now}))
+			putChainRow(t, d.data, key, dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 3, Hash: sha256.Sum256([]byte("another record")), At: now}))
 
 			code, stdout, stderr := runCmd(t, "repair", "-data", d.data)
 			want := `gap: audit log "login": record 3, which this repair does not make: whiteroom doctor reports it until it is accepted ` +

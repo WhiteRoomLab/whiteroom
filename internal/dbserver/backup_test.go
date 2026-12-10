@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -33,14 +34,14 @@ func populate(t *testing.T, f *fixture) (originals [][32]byte) {
 	if _, err := w.putObject(strings.Repeat("o", 1000)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := w.commit(seq, put(2, "a", "1"), put(2, "b", "2"), put(dbwire.TableHeads, "activity", headLine(seq+1)),
-		put(dbwire.TableHeads, "other", "audit head other 1 sha256:11"), event("e1")); err != nil {
+	if _, _, err := w.commit(seq, put(2, "a", "1"), put(2, "b", "2"), put(dbschema.TableHeads, "activity", headLine(seq+1)),
+		put(dbschema.TableHeads, "other", "audit head other 1 sha256:11"), event("e1")); err != nil {
 		t.Fatal(err)
 	}
 	for _, data := range [][]byte{[]byte("GIF89a"), bytes.Repeat([]byte("wxyz"), 3000)} {
 		originals = append(originals, mustPut(t, w, data))
 	}
-	w.mustCommit(put(2, "c", "3"), put(dbwire.TableHeads, "activity", headLine(2)))
+	w.mustCommit(put(2, "c", "3"), put(dbschema.TableHeads, "activity", headLine(2)))
 	_ = f.connectAfter(w).conn.Close() // the writer is gone: a test connects its own
 	f.waitSessions(0)
 	return originals
@@ -73,7 +74,7 @@ func checkCopy(t *testing.T, f *fixture, reply *backupReply, copied vfs.FS, want
 	var rows []string
 	r := g.connect(dbwire.RoleReader)
 	r.mustSnapshot()
-	heads, _ := r.scanAll(dbwire.TableHeads, "", 0)
+	heads, _ := r.scanAll(dbschema.TableHeads, "", 0)
 	for _, h := range heads {
 		rows = append(rows, h.Value)
 	}
@@ -340,7 +341,7 @@ func TestBackupWhileWriting(t *testing.T) {
 				return
 			}
 			if _, _, err := w.commit(seq, put(2, fmt.Sprintf("k%d", seq), strings.Repeat("v", int(seq%7)*40)),
-				put(dbwire.TableHeads, "activity", headLine(seq+1)), event("e")); err != nil {
+				put(dbschema.TableHeads, "activity", headLine(seq+1)), event("e")); err != nil {
 				t.Error(err)
 				return
 			}
@@ -360,7 +361,7 @@ func TestBackupWhileWriting(t *testing.T) {
 		// writer's, and the tables are those that the commits before it have made.
 		c := g.connect(dbwire.RoleReader)
 		c.mustSnapshot()
-		if found, line := c.mustGet(dbwire.TableHeads, "activity"); !found || line != headLine(reply.pos.Seq) {
+		if found, line := c.mustGet(dbschema.TableHeads, "activity"); !found || line != headLine(reply.pos.Seq) {
 			t.Errorf("backup %d: the head of activity is %q, want %q", i, line, headLine(reply.pos.Seq))
 		}
 		eventually(t, "commits while the backups go on", func() bool { return committed.Load() > start+1 })
@@ -494,7 +495,7 @@ func TestBackupHeld(t *testing.T) {
 	}()
 	waitOn(t, h.entered, "the Backup at backup:sending")
 	for i := range 3 {
-		if _, _, err := w.tryCommit(put(2, "while", fmt.Sprint("held", i)), put(dbwire.TableHeads, "activity", headLine(want.Seq+1+uint64(i))), event("e")); err != nil {
+		if _, _, err := w.tryCommit(put(2, "while", fmt.Sprint("held", i)), put(dbschema.TableHeads, "activity", headLine(want.Seq+1+uint64(i))), event("e")); err != nil {
 			t.Fatalf("a commit while a Backup is held at its position: %v", err)
 		}
 	}

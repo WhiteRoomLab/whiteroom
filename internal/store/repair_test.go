@@ -16,8 +16,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -269,7 +269,7 @@ func TestRepairRecordBeforeCheckpoint(t *testing.T) {
 				t.Fatal("whiteroom-db check finds nothing in the damaged directory")
 			}
 			rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{})
-			if len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogActivity || rep.Holes[0].First != rep.Holes[0].Last || !rep.Holes[0].Row ||
+			if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.ActivityLog || rep.Holes[0].First != rep.Holes[0].Last || !rep.Holes[0].Row ||
 				len(rep.Gaps) != 0 || len(rep.Plan.Spans) != 1 || rep.Plan.Truncation != nil {
 				t.Errorf("the repair = %+v, want the one span, and the hole of one record of the activity log", rep)
 			}
@@ -554,7 +554,7 @@ func forgedRecord(t *testing.T, s *Store, log audit.Log) uint64 {
 	}
 	var last []byte
 	for _, e := range rawEvents(t, s) {
-		if l, n, _, ok := dbwire.ReadRecordID(e.Data); ok && l == string(log) && n == h.N {
+		if l, n, _, ok := dbschema.ParseRecordID(e.Data); ok && l == string(log) && n == h.N {
 			last = e.Data
 		}
 	}
@@ -641,7 +641,7 @@ func TestRepairForgedRecord(t *testing.T) {
 			}
 			// The events are those that the repair kept, and the events of the hole and its mark.
 			for _, e := range allEvents(t, s) {
-				if c, _, _, ok := dbwire.ReadRecordID(e.Data); !dbwire.IsDaemonEvent(e.Data) && !ok {
+				if c, _, _, ok := dbschema.ParseRecordID(e.Data); !dbschema.IsDaemonEvent(e.Data) && !ok {
 					t.Errorf("event %d is no record (%v) after the repair", e.Number, c)
 				}
 			}
@@ -705,7 +705,7 @@ func TestRepairHoleAtTheEnd(t *testing.T) {
 	segs := repairSegments(t, dir)
 	flipRecord(t, segs[len(segs)-1])
 	rep, keep, _ := repairOf(t, dir, dbserver.RepairOptions{})
-	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogActivity || rep.Holes[0].First != 23 || rep.Holes[0].Last != 23 {
+	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.ActivityLog || rep.Holes[0].First != 23 || rep.Holes[0].Last != 23 {
 		t.Fatalf("the repair made the holes %+v, want the last record of the activity log, which is the record 23", rep.Holes)
 	}
 	s, notes := mended(t, dir, 1)
@@ -757,7 +757,7 @@ func TestRepairHoleBetweenLeftoversAndChainStart(t *testing.T) {
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
 	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
 		DropUnreadable: true, Now: chainTime})
-	if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogLogin || rep.Holes[0].First != 4 ||
+	if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.LoginLog || rep.Holes[0].First != 4 ||
 		rep.Holes[0].Last != 4 || !rep.Holes[0].Row {
 		t.Fatalf("Repair() = %+v, %v, want the hole of the record 4, recorded", rep, err)
 	}
@@ -799,7 +799,7 @@ func TestRepairActivityLogWithNoRecordLeft(t *testing.T) {
 	s, dir, _ := auditFixture(t)
 	replace := map[uint64][]byte{}
 	for _, e := range rawEvents(t, s) {
-		if log, _, _, ok := dbwire.ReadRecordID(e.Data); ok && log == dbwire.LogActivity {
+		if log, _, _, ok := dbschema.ParseRecordID(e.Data); ok && log == dbschema.ActivityLog {
 			replace[e.Number] = []byte("not a record")
 		}
 	}
@@ -810,7 +810,7 @@ func TestRepairActivityLogWithNoRecordLeft(t *testing.T) {
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
 	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
 		DropUnreadable: true, Now: chainTime})
-	if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogActivity || rep.Holes[0].First != 1 ||
+	if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.ActivityLog || rep.Holes[0].First != 1 ||
 		rep.Holes[0].Last != 6 || !rep.Holes[0].Row {
 		t.Fatalf("Repair() = %+v, %v, want the hole of the records 1 to 6, recorded", rep, err)
 	}
@@ -857,14 +857,14 @@ func chainRanges(t *testing.T, s *Store) []string {
 	for _, kv := range rawTable(t, s, tableChains) {
 		key := []byte(kv[0])
 		kind, first := "hole", uint64(0)
-		if _, f, ok := dbwire.ParseChainHoleKey(key); ok {
+		if _, f, ok := dbschema.ParseChainHoleKey(key); ok {
 			first = f
-		} else if _, f, ok := dbwire.ParseChainGapKey(key); ok {
+		} else if _, f, ok := dbschema.ParseChainGapKey(key); ok {
 			kind, first = "gap", f
 		} else {
 			continue
 		}
-		row, ok := dbwire.ParseChainHole(first, []byte(kv[1]))
+		row, ok := dbschema.ParseChainHole(first, []byte(kv[1]))
 		if !ok {
 			t.Fatalf("the row %q of the table chains cannot be read", kv[0])
 		}
@@ -926,7 +926,7 @@ func TestRepairAfterRow(t *testing.T) {
 			loseLogin(t, s, dir, 4)
 
 			rep := repairDropping(t, dir)
-			if len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogLogin || rep.Holes[0].First != 4 || rep.Holes[0].Last != 4 || !rep.Holes[0].Row ||
+			if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.LoginLog || rep.Holes[0].First != 4 || rep.Holes[0].Last != 4 || !rep.Holes[0].Row ||
 				len(rep.Gaps) != 0 {
 				t.Fatalf("the second repair made the holes %+v and told the gaps %+v, want the hole of the record 4, recorded, and no gap", rep.Holes, rep.Gaps)
 			}
@@ -963,7 +963,7 @@ func TestRepairTwoHolesAtTheEnd(t *testing.T) {
 	loseLogin(t, s, dir, 7)
 
 	rep := repairDropping(t, dir)
-	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogLogin || rep.Holes[0].First != 7 || rep.Holes[0].Last != 7 || !rep.Holes[0].Row ||
+	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.LoginLog || rep.Holes[0].First != 7 || rep.Holes[0].Last != 7 || !rep.Holes[0].Row ||
 		len(rep.Gaps) != 0 {
 		t.Fatalf("the second repair made the holes %+v and told the gaps %+v, want the record 7, the last, recorded, and no gap", rep.Holes, rep.Gaps)
 	}
@@ -986,7 +986,7 @@ func TestRepairTwoHolesAtTheEnd(t *testing.T) {
 // that a repair that follows has nothing to do.
 func checkRepairHole(t *testing.T, dir string, rep dbserver.RepairReport, first, last uint64, ranges []string, notes ...string) {
 	t.Helper()
-	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbwire.LogLogin || rep.Holes[0].First != first || rep.Holes[0].Last != last ||
+	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.LoginLog || rep.Holes[0].First != first || rep.Holes[0].Last != last ||
 		!rep.Holes[0].Row || len(rep.Gaps) != 0 {
 		t.Fatalf("the last repair made the holes %+v and told the gaps %+v, want the hole of the records %d to %d, recorded, and no gap",
 			rep.Holes, rep.Gaps, first, last)
@@ -1121,7 +1121,7 @@ func TestRepairLossBeforeRowThatDoesNotPass(t *testing.T) {
 		t.Helper()
 		opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
 		rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{DropUnreadable: true, Now: chainTime})
-		want := dbserver.RepairGap{Log: dbwire.LogLogin, First: 4, Last: 5}
+		want := dbserver.RepairGap{Log: dbschema.LoginLog, First: 4, Last: 5}
 		if err != nil || len(rep.Holes) != 0 || len(rep.Gaps) != 1 || rep.Gaps[0] != want {
 			t.Fatalf("Repair() = holes %+v, gaps %+v, %v, want no hole and the gap %+v, which accept-break does not accept", rep.Holes, rep.Gaps, err, want)
 		}
@@ -1133,8 +1133,8 @@ func TestRepairLossBeforeRowThatDoesNotPass(t *testing.T) {
 		s = reopenLog(t, dir, logdb.Options{})
 		// The row of the record 5 is not the one that the record 6 names.
 		rawUpdate(t, s, func(tx *logdb.Tx) error {
-			return tx.Put(tableChains, dbwire.ChainHoleKey(dbwire.LogLogin, 5),
-				dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 5, Hash: wrong, At: chainTime}))
+			return tx.Put(tableChains, dbschema.ChainHoleKey(dbschema.LoginLog, 5),
+				dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 5, Hash: wrong, At: chainTime}))
 		})
 		loseLogin(t, s, dir, 4)
 		told(t, dir)
@@ -1269,7 +1269,7 @@ func TestAcceptGapAfterRow(t *testing.T) {
 	told := func(t *testing.T, dir string, first, last uint64, end bool) {
 		t.Helper()
 		rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{})
-		if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbserver.RepairGap{Log: dbwire.LogLogin, First: first, Last: last, End: end, Acceptable: true}) {
+		if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbserver.RepairGap{Log: dbschema.LoginLog, First: first, Last: last, End: end, Acceptable: true}) {
 			t.Fatalf("Repair() = gaps %+v, %v, want the gap of the records %d to %d, with the command that accepts it", rep.Gaps, err, first, last)
 		}
 	}
@@ -1360,7 +1360,7 @@ func toldGap(t *testing.T, dir string, first, last uint64, end bool) {
 	t.Helper()
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
 	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{})
-	if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbserver.RepairGap{Log: dbwire.LogLogin, First: first, Last: last, End: end, Acceptable: true}) {
+	if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbserver.RepairGap{Log: dbschema.LoginLog, First: first, Last: last, End: end, Acceptable: true}) {
 		t.Fatalf("Repair() = gaps %+v, %v, want the gap of the records %d to %d, with the command that accepts it", rep.Gaps, err, first, last)
 	}
 }
@@ -1370,7 +1370,7 @@ func gapEventsOf(t *testing.T, s *Store, first, last uint64) int {
 	t.Helper()
 	n := 0
 	for _, e := range allEvents(t, s) {
-		if g, ok := dbwire.ParseGap(e.Data); ok && g.Log == dbwire.LogLogin && g.First == first && g.Last == last {
+		if g, ok := dbschema.ParseGap(e.Data); ok && g.Log == dbschema.LoginLog && g.First == first && g.Last == last {
 			n++
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 )
@@ -126,7 +127,7 @@ func (d *daemon) dial(name string, raw bool) *client {
 
 func TestRun(t *testing.T) {
 	d := startDaemon(t, func(w *client) {
-		w.mustCommit(put(2, "a", "1"), put(dbwire.TableHeads, "activity", headLine(1)))
+		w.mustCommit(put(2, "a", "1"), put(dbschema.TableHeads, "activity", headLine(1)))
 	}, func(c *Config) {
 		c.WriterGID, c.ReaderGID = os.Getegid(), os.Getegid()
 	})
@@ -173,7 +174,7 @@ func TestRun(t *testing.T) {
 	_, _, err = r.commit(seq, put(2, "x", "y"), event("e"))
 	wantCode(t, err, dbwire.CodeDenied)
 	// A reader does not use the writer's place: the writer commits, and the reader sees it after a new snapshot.
-	w.mustCommit(put(2, "b", "2"), put(dbwire.TableHeads, "activity", headLine(2)))
+	w.mustCommit(put(2, "b", "2"), put(dbschema.TableHeads, "activity", headLine(2)))
 	r.mustSnapshot()
 	if found, v := r.mustGet(2, "b"); !found || v != "2" {
 		t.Errorf("the reader reads %v %q", found, v)
@@ -187,7 +188,7 @@ func TestRun(t *testing.T) {
 	}
 
 	// A change that no tick has seen is written at the stop.
-	w.mustCommit(put(dbwire.TableHeads, "activity", headLine(3)))
+	w.mustCommit(put(dbschema.TableHeads, "activity", headLine(3)))
 	if err := d.stop(); err != nil {
 		t.Fatalf("Run = %v after the end of its context", err)
 	}
@@ -407,7 +408,7 @@ func TestRunShutdown(t *testing.T) {
 	w := d.dial(dbwire.WriterSocket, false)
 	res := make(chan error, 1)
 	go func() {
-		_, _, err := w.tryCommit(put(2, "a", "1"), put(dbwire.TableHeads, "activity", headLine(1)))
+		_, _, err := w.tryCommit(put(2, "a", "1"), put(dbschema.TableHeads, "activity", headLine(1)))
 		res <- err
 	}()
 	<-entered
@@ -450,7 +451,7 @@ func TestRunShutdownBackup(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once, unblock sync.Once
 	d := startDaemon(t, func(w *client) {
-		w.mustCommit(put(2, "a", "1"), put(dbwire.TableHeads, "activity", headLine(1)))
+		w.mustCommit(put(2, "a", "1"), put(dbschema.TableHeads, "activity", headLine(1)))
 	}, func(c *Config) {
 		c.shutdownWait = 20 * time.Millisecond
 		c.Options.Hook = func(point string) error {
@@ -466,7 +467,7 @@ func TestRunShutdownBackup(t *testing.T) {
 	r := d.dial(dbwire.ReaderSocket, false)
 	_ = r.send(dbwire.KindBackup, nil)
 	<-entered
-	w.mustCommit(put(dbwire.TableHeads, "activity", headLine(2)))
+	w.mustCommit(put(dbschema.TableHeads, "activity", headLine(2)))
 	d.cancel()
 	// Run has waited for the Backup, and is closing the server, which waits for the session; that has its context ended.
 	eventually(t, "Run to close the server", func() bool {
@@ -520,7 +521,7 @@ func startBlockedHeads(t *testing.T) (*daemon, *blockedHeads, chan time.Time) {
 	t.Helper()
 	w, ticks := newBlockedHeads(), make(chan time.Time, 1)
 	d := startDaemon(t, func(c *client) {
-		c.mustCommit(put(2, "a", "1"), put(dbwire.TableHeads, "activity", headLine(1)))
+		c.mustCommit(put(2, "a", "1"), put(dbschema.TableHeads, "activity", headLine(1)))
 	}, func(c *Config) {
 		c.Heads = w
 		c.Ticks = func() (<-chan time.Time, func()) { return ticks, func() {} }
@@ -542,7 +543,7 @@ func (d *daemon) keepsGoing(t *testing.T) {
 	w, r := d.dial(dbwire.WriterSocket, false), d.dial(dbwire.ReaderSocket, false)
 	done := make(chan error, 1)
 	go func() {
-		if _, _, err := w.tryCommit(put(2, "b", "2"), put(dbwire.TableHeads, "activity", headLine(2))); err != nil {
+		if _, _, err := w.tryCommit(put(2, "b", "2"), put(dbschema.TableHeads, "activity", headLine(2))); err != nil {
 			done <- fmt.Errorf("Commit: %w", err)
 			return
 		}

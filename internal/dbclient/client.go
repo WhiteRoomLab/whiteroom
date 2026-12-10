@@ -48,8 +48,6 @@ const (
 	maxStallTick = 500 * time.Millisecond
 	// cleanupWait bounds a request that ends a transaction when its context has ended already.
 	cleanupWait = 5 * time.Second
-	// helloFrame is the limit of a frame until the daemon has said its own.
-	helloFrame = 1 << 20
 	// maxValue and maxObject bound what the daemon may send as a value, an event or an object.
 	maxValue  = 1 << 28
 	maxObject = 1 << 30
@@ -528,7 +526,7 @@ func (c *Client) attempt(ctx context.Context, role dbwire.Role) (cn *conn, retry
 	if c.o.Stall > 0 {
 		cn.nc = &watchedConn{Conn: nc, cn: cn}
 	}
-	cn.rd, cn.wr = dbwire.NewReader(cn.nc, helloFrame), dbwire.NewWriter(cn.nc, helloFrame)
+	cn.rd, cn.wr = dbwire.NewReader(cn.nc, dbwire.HelloFrame), dbwire.NewWriter(cn.nc, dbwire.HelloFrame)
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()

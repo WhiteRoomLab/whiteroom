@@ -146,6 +146,7 @@ linters:
             - "!**/internal/configfile/*.go"
             - "!**/internal/content/*.go"
             - "!**/internal/dbclient/*.go"
+            - "!**/internal/dbschema/*.go"
             - "!**/internal/dbserver/*.go"
             - "!**/internal/dbserver/dbtest/*.go"
             - "!**/internal/edit/*.go"
@@ -162,6 +163,7 @@ linters:
             - "!**/internal/store/*.go"
             - "!**/internal/store/storetest/*.go"
             - "!**/internal/theme/*.go"
+            - "!**/internal/vfs/*.go"
             - "!**/internal/vfs/simfs/*.go"
             - "!**/internal/wpimport/*.go"
           allow:
@@ -375,6 +377,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/audit$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs$
@@ -399,6 +402,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
@@ -408,6 +412,13 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
+        dbschema:
+          list-mode: strict
+          files:
+            - "**/internal/dbschema/*.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
         dbserver:
           list-mode: strict
           files:
@@ -415,6 +426,7 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
@@ -426,6 +438,7 @@ linters:
             - "**/internal/dbserver/*_test.go"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
@@ -448,6 +461,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
@@ -461,6 +475,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
@@ -485,6 +500,13 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
+        vfs:
+          list-mode: strict
+          files:
+            - "**/internal/vfs/*.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
         vfs/simfs:
           list-mode: strict
           files:
@@ -613,6 +635,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
@@ -627,8 +650,8 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
         cmd/whiteroom-db-test:
           list-mode: strict
@@ -638,6 +661,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
@@ -662,8 +686,8 @@ linters:
         - pattern: ^dbserver\.EngineOf$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
           msg: テストだけが使う（エンジンを直接触る）
-        - pattern: ^dbwire\.RecordShape$
-          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbwire$
+        - pattern: ^dbschema\.RecordShape$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbschema$
           msg: テストだけが使う（audit.Record の形との一致を確かめる）
         - pattern: ^wprest\.SkippedTaxonomies$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/wprest$

@@ -1,9 +1,7 @@
 package dbserver
 
 import (
-	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
@@ -23,9 +21,9 @@ func CreateDir(dir string, o Options) error {
 	if entries, err := os.ReadDir(dir); err != nil {
 		return err
 	} else if len(entries) > 0 {
-		return fmt.Errorf("%s: not empty; a new data directory needs a missing or empty directory", dir)
+		return vfs.NotEmptyError(dir)
 	}
-	root, _, err := dataRoot(dir)
+	root, _, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
 	}
@@ -38,7 +36,7 @@ func CreateDir(dir string, o Options) error {
 // unless o.DataDir is, the identity of dir is its own (unknown on a system other than Linux). It refuses a dir that this
 // process cannot write in (not checked on a system other than Linux), since it could not leave the mark of a failed sync.
 func OpenDir(dir string, o Options) (*Server, error) {
-	root, resolved, err := dataRoot(dir)
+	root, resolved, err := vfs.OpenDir(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -57,19 +55,4 @@ func OpenDir(dir string, o Options) (*Server, error) {
 		}
 	}
 	return Open(root, dir, o)
-}
-
-// dataRoot opens the directory dir on the OS, and returns the path that it has opened.
-func dataRoot(dir string) (root vfs.FS, opened string, err error) {
-	// logdb joins the names of its files to the name of the root as text, which drops a ".." after a symbolic link: such a
-	// root is opened by its resolved path.
-	if fspath.Clean(dir) != filepath.Clean(dir) {
-		if dir, err = fspath.Resolve(dir); err != nil {
-			return nil, "", err
-		}
-	}
-	if root, err = vfs.OpenRoot(dir); err != nil {
-		return nil, "", err
-	}
-	return root, dir, nil
 }

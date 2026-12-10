@@ -15,6 +15,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -1484,7 +1485,7 @@ func smallCommitStore(t *testing.T, f *recoverFixture, dropped int, limit int64)
 	t.Helper()
 	f.repair(t, dropped)
 	o := repairOptions()
-	o.limits = &dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1, Commit: limit}
+	o.limits = &dbtest.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1, Commit: limit}
 	s, err := open(f.dir, o)
 	if err != nil {
 		t.Fatal(err)
@@ -1541,7 +1542,7 @@ func TestAcceptLossCommitSize(t *testing.T) {
 			wantQuiet(t, s)
 
 			// 4 documents and 20 marks fit in what the daemon takes, so a document and a mark are at most 2048 and 409 bytes.
-			usual := dbwire.Limits{}.WithDefaults().Commit
+			usual := dbtest.Limits{}.WithDefaults().Commit
 			if int64(defaultFix)*(limit/4) > usual/2 || int64(defaultMark)*(limit/20) > usual/2 {
 				t.Errorf("the commits of %d documents and of %d marks may be over half of what a daemon takes, %d bytes", defaultFix, defaultMark, usual)
 			}

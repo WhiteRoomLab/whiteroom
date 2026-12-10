@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
@@ -325,7 +326,7 @@ func TestUpdate(t *testing.T) {
 		}))
 		var got []string
 		for _, ev := range f.state().Events {
-			if !dbwire.IsDaemonEvent(ev.Data) && ev.Seq == 2 {
+			if !dbschema.IsDaemonEvent(ev.Data) && ev.Seq == 2 {
 				got = append(got, string(ev.Data))
 			}
 		}
@@ -510,7 +511,7 @@ func TestLostCommitReply(t *testing.T) {
 		wantRows(t, rows(t, w, 2, ""), want...)
 		marks := 0
 		for _, ev := range f.state().Events {
-			if _, ok := dbwire.ParseMark(ev.Data); ok {
+			if _, ok := dbschema.ParseCommitMark(ev.Data); ok {
 				marks++
 			}
 		}

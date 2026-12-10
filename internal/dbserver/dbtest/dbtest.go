@@ -27,6 +27,9 @@ func Engine() string { return logdb.Engine() }
 // releaseWait is how long the last Release lets the requests in progress end.
 const releaseWait = time.Second
 
+// Limits is dbserver.Limits, for the tests that cannot import internal/dbserver.
+type Limits = dbserver.Limits
+
 // Options are the options of Init and Acquire. FS, if it is set, is the data directory, and dir only the name that the
 // errors give to it; else dir is a directory on the OS.
 type Options struct {
@@ -36,7 +39,7 @@ type Options struct {
 	// ObjectFiles puts every object in a file of its own, whatever Log says about the placement.
 	ObjectFiles bool
 	// Limits are the limits of the daemon; nil: no limit of commits per second and no check of the free space.
-	Limits *dbwire.Limits
+	Limits *Limits
 	Now    func() time.Time
 	// Boot returns the boot ID of the machine that the daemon sees; nil: the real one.
 	Boot func() (string, error)
@@ -59,7 +62,7 @@ func (o Options) server() dbserver.Options {
 	if o.Limits != nil {
 		so.Limits = *o.Limits
 	} else {
-		so.Limits = dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}
+		so.Limits = Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}
 	}
 	return so
 }

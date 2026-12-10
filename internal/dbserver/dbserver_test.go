@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -231,10 +232,10 @@ func TestCreateOpen(t *testing.T) {
 	})
 
 	t.Run("negative limits", func(t *testing.T) {
-		for _, set := range []func(*dbwire.Limits){
-			func(l *dbwire.Limits) { l.Frame = -1 }, func(l *dbwire.Limits) { l.Commit = -1 },
-			func(l *dbwire.Limits) { l.Object = -1 }, func(l *dbwire.Limits) { l.Staged = -1 },
-			func(l *dbwire.Limits) { l.Readers = -1 }, func(l *dbwire.Limits) { l.Frame = dbwire.MaxFrame + 1 },
+		for _, set := range []func(*Limits){
+			func(l *Limits) { l.Frame = -1 }, func(l *Limits) { l.Commit = -1 },
+			func(l *Limits) { l.Object = -1 }, func(l *Limits) { l.Staged = -1 },
+			func(l *Limits) { l.Readers = -1 }, func(l *Limits) { l.Frame = dbwire.MaxFrame + 1 },
 		} {
 			fsys := simfs.New("data")
 			if err := Create(fsys, "data", testOptions()); err != nil {
@@ -277,7 +278,7 @@ func TestAccept(t *testing.T) {
 		}
 		if err := db.Update(context.Background(), func(tx *logdb.Tx) error {
 			if row != nil {
-				return tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), row)
+				return tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), row)
 			}
 			if commit {
 				return tx.Put(2, []byte("k"), []byte("v"))

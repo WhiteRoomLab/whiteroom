@@ -285,7 +285,7 @@ func (c *session) originalRequest() bool {
 	case !info.Mode().IsRegular():
 		return c.fail(dbwire.CodeFailed, name+": must be a regular file")
 	case info.Size() > l.Object:
-		return c.fail(dbwire.CodeFailed, fmt.Sprintf("%s: too large: %d bytes (max %d)", name, info.Size(), l.Object))
+		return c.fail(dbwire.CodeFailed, dbwire.OriginalTooLarge(name, info.Size(), l.Object))
 	}
 	f, err := s.files.Open(file)
 	if err != nil {
@@ -299,7 +299,7 @@ func (c *session) originalRequest() bool {
 	case !st.Mode().IsRegular():
 		return c.fail(dbwire.CodeFailed, name+": must be a regular file")
 	case st.Size() > l.Object:
-		return c.fail(dbwire.CodeFailed, fmt.Sprintf("%s: too large: %d bytes (max %d)", name, st.Size(), l.Object))
+		return c.fail(dbwire.CodeFailed, dbwire.OriginalTooLarge(name, st.Size(), l.Object))
 	}
 
 	size := st.Size()

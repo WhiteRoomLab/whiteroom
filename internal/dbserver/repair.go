@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -28,7 +28,7 @@ import (
 const maxUnreadableListed = 1000
 
 // repairLogs are the audit logs, in the order in which a report lists their holes.
-var repairLogs = [...]string{dbwire.LogLogin, dbwire.LogActivity}
+var repairLogs = [...]string{dbschema.LoginLog, dbschema.ActivityLog}
 
 // RepairOptions says what Repair does.
 type RepairOptions struct {
@@ -37,7 +37,7 @@ type RepairOptions struct {
 	// Truncate lets a repair drop the commits that can be read but come after the first damage, which cannot be read. A
 	// repair that needs it fails without it, and changes nothing.
 	Truncate bool
-	// DropUnreadable drops the events that are neither an event of the daemon nor a record that dbwire.ReadRecordID reads.
+	// DropUnreadable drops the events that are neither an event of the daemon nor a record that dbschema.ParseRecordID reads.
 	// Without it they are kept, and listed.
 	DropUnreadable bool
 	// Keep is the directory that gets a copy of logdb/, as it is, before anything is changed: it must be missing (its parent
@@ -87,7 +87,7 @@ type RepairReport struct {
 	Unreadable      []uint64
 	UnreadableTotal int
 	Dropped         bool
-	// SchemaFrom is the table schema that the repair raises to dbwire.TableVersion, for the rows of the holes; 0 if it
+	// SchemaFrom is the table schema that the repair raises to dbschema.TableVersion, for the rows of the holes; 0 if it
 	// raises none.
 	SchemaFrom uint64
 	// Kept is the directory under Keep that has the copy of logdb/, once it is made.
@@ -137,7 +137,7 @@ func Repair(ctx context.Context, dir string, o Options, r RepairOptions) (Repair
 	case !r.Apply && r.Keep != "":
 		return RepairReport{}, errors.New("the directory of the copy is for a repair that is applied")
 	}
-	root, opened, err := dataRoot(dir)
+	root, opened, err := vfs.OpenDir(dir)
 	if err != nil {
 		return RepairReport{}, err
 	}
@@ -215,7 +215,7 @@ func (rr *repairRun) run() error {
 		if err := rr.o.Log.Accept(tx); err != nil {
 			return err
 		}
-		if v, ok := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema)); ok {
+		if v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); ok {
 			schema, _ = schemaVersion(v)
 		}
 		for _, name := range repairLogs {
@@ -247,22 +247,22 @@ func (rr *repairRun) run() error {
 		if !h.Row {
 			continue
 		}
-		hole := dbwire.ChainHole{Last: h.Last, Hash: h.Hash, At: now}
-		puts = append(puts, logdb.RepairPut{Table: dbwire.TableChains, Key: dbwire.ChainHoleKey(h.Log, h.First),
-			Value: dbwire.AppendChainHole(nil, hole)})
-		events = append(events, dbwire.AppendHole(nil, dbwire.Hole{Log: h.Log, First: h.First, Last: h.Last, Hash: h.Hash}))
+		hole := dbschema.ChainHole{Last: h.Last, Hash: h.Hash, At: now}
+		puts = append(puts, logdb.RepairPut{Table: dbschema.TableChains, Key: dbschema.ChainHoleKey(h.Log, h.First),
+			Value: dbschema.AppendChainHole(nil, hole)})
+		events = append(events, dbschema.AppendHole(nil, dbschema.HoleEvent{Log: h.Log, First: h.First, Last: h.Last, Hash: h.Hash}))
 	}
 	if len(events) > 0 {
-		events = append(events, dbwire.AppendMark(nil, now))
+		events = append(events, dbschema.AppendCommitMark(nil, now))
 		switch {
 		case schema < 8:
 			return fmt.Errorf("%s: the repair drops audit records, and the store has the table schema %d, which has no table chains "+
 				"to record the holes in: a writer that opens the store (whiteroom-db serve) upgrades it to %d, or restore the store "+
-				"from a copy", fspath.Join(rr.dir, "logdb"), schema, dbwire.TableVersion)
-		case schema < dbwire.TableVersion:
+				"from a copy", fspath.Join(rr.dir, "logdb"), schema, dbschema.TableVersion)
+		case schema < dbschema.TableVersion:
 			rep.SchemaFrom = schema
-			puts = append(puts, logdb.RepairPut{Table: dbwire.TableMeta, Key: []byte(dbwire.MetaSchema),
-				Value: binary.AppendUvarint(nil, dbwire.TableVersion)})
+			puts = append(puts, logdb.RepairPut{Table: dbschema.TableMeta, Key: []byte(dbschema.MetaSchema),
+				Value: binary.AppendUvarint(nil, dbschema.TableVersion)})
 		}
 	}
 	if plan.Seq == 0 && !plan.Empty() {
@@ -467,7 +467,7 @@ func openKeep(dataInfo fs.FileInfo, keep string, c keepCheck) (*keepDir, error) 
 	if parent != nil {
 		root, err = parent.Sub(filepath.Base(keep))
 	} else {
-		root, _, err = dataRoot(keep)
+		root, _, err = vfs.OpenDir(keep)
 	}
 	if err != nil {
 		closeAll()
@@ -486,7 +486,7 @@ func openKeep(dataInfo fs.FileInfo, keep string, c keepCheck) (*keepDir, error) 
 // made where the check looked, whatever the names lead to now, and it is made durable there. It returns the open parent, what
 // removes the directory again, and the directory that it made.
 func makeKeep(keep string, checked, data fs.FileInfo) (parent vfs.FS, remove func(), made fs.FileInfo, err error) {
-	parent, _, err = dataRoot(filepath.Dir(keep))
+	parent, _, err = vfs.OpenDir(filepath.Dir(keep))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -650,10 +650,10 @@ func (k *keepDir) copyFile(ctx context.Context, src vfs.FS, from, to string) err
 // An auditLog is what the repair reads of one audit log in the state that it keeps, and its walk over the kept events.
 type auditLog struct {
 	name  string
-	start *dbwire.ChainStart
-	holes map[uint64]dbwire.ChainHole
-	gaps  map[uint64]dbwire.ChainHole // the accepted gaps
-	bad   string                      // why a row of the table chains cannot be read, "" if every row can
+	start *dbschema.ChainStart
+	holes map[uint64]dbschema.ChainHole
+	gaps  map[uint64]dbschema.ChainHole // the accepted gaps
+	bad   string                        // why a row of the table chains cannot be read, "" if every row can
 	head  *auditHead
 
 	last, lastEvent uint64            // the last record that was read, and its event; 0: none
@@ -669,15 +669,15 @@ type auditHead struct {
 func readAuditLog(tx *logdb.Tx, name string) *auditLog {
 	l := &auditLog{name: name}
 	rows := readChainRows(tx, name)
-	l.start, l.holes, l.gaps, l.bad = rows.start, rows.holes, rows.gaps, rows.bad
+	l.start, l.holes, l.gaps, l.bad = rows.Start, rows.Holes, rows.Gaps, rows.bad
 	l.head = readHead(tx, name)
 	return l
 }
 
 // readHead returns the head of the audit log named name that the table heads has, nil if it has none that can be read.
 func readHead(tx *logdb.Tx, name string) *auditHead {
-	if v, ok := tx.Get(dbwire.TableHeads, []byte(name)); ok {
-		if log, n, hash, valid := dbwire.ParseHeadLine(v); valid && log == name {
+	if v, ok := tx.Get(dbschema.TableHeads, []byte(name)); ok {
+		if log, n, hash, valid := dbschema.ParseHeadLine(v); valid && log == name {
 			return &auditHead{n, hash}
 		}
 	}
@@ -738,10 +738,10 @@ type classified struct {
 // classify is the one decision of what an event is, which the walk that finds the holes and the rewrite that drops the
 // unreadable events both use.
 func classify(data []byte) classified {
-	if dbwire.IsDaemonEvent(data) {
-		return classified{unreadable: !dbwire.ValidEvent(data)}
+	if dbschema.IsDaemonEvent(data) {
+		return classified{unreadable: !dbschema.ValidDaemonEvent(data)}
 	}
-	log, n, prev, ok := dbwire.ReadRecordID(data)
+	log, n, prev, ok := dbschema.ParseRecordID(data)
 	return classified{record: ok, log: log, n: n, prev: prev, unreadable: !ok}
 }
 
@@ -775,7 +775,7 @@ func (w *auditWalk) event(e logdb.Event) bool {
 }
 
 func (w *auditWalk) record(l *auditLog, c classified, number uint64, sum [sha256.Size]byte) {
-	expected := dbwire.ChainExpected(l.start, l.last)
+	expected := dbschema.ChainExpected(l.start, l.last)
 	if c.n > expected {
 		w.skip(l, c, number, expected)
 	}
@@ -783,7 +783,7 @@ func (w *auditWalk) record(l *auditLog, c classified, number uint64, sum [sha256
 }
 
 // skip finds what the record c, which has the event number number, skips: the log expected the record expected. The rows that the
-// walk goes through from there (dbwire.ChainReach) account for the records up to their end; the records after it, up to c, are
+// walk goes through from there (dbschema.ChainReach) account for the records up to their end; the records after it, up to c, are
 // missing, except those that rows inside that range account for (credited), and are a hole of the repair only if the repair
 // drops at least as many events between the two records as there are records missing: one audit record is one event, so with
 // fewer, a gap that was there before the repair is part of them. Rows that reach the record before c without passing c have
@@ -793,10 +793,10 @@ func (w *auditWalk) skip(l *auditLog, c classified, number, expected uint64) {
 		w.err = fmt.Errorf("audit log %q: %s: the repair cannot tell which of its holes are recorded", l.name, l.bad)
 		return
 	}
-	if dbwire.ChainPass(l.holes, l.gaps, l.start, l.last, c.n, c.prev) != nil {
+	if dbschema.ChainPass(l.holes, l.gaps, l.start, l.last, c.n, c.prev) != nil {
 		return
 	}
-	rows := dbwire.ChainReach(l.holes, l.gaps, l.start, l.last, c.n)
+	rows := dbschema.ChainReach(l.holes, l.gaps, l.start, l.last, c.n)
 	first := reachedTo(rows, expected)
 	hash, isHash := parseHash(c.prev)
 	switch {
@@ -819,13 +819,13 @@ func (w *auditWalk) skip(l *auditLog, c classified, number, expected uint64) {
 // credits nothing, and the events that the repair drops must account for its records. An earlier repair or accept-break recorded
 // the others, so they are no loss of this repair: its hole goes over them, and they stay as they are. ok is false if the record
 // after the range has no hash that can be read.
-func credited(holes, gaps map[uint64]dbwire.ChainHole, first, last uint64, hash [sha256.Size]byte, ok bool) uint64 {
+func credited(holes, gaps map[uint64]dbschema.ChainHole, first, last uint64, hash [sha256.Size]byte, ok bool) uint64 {
 	if !ok || len(holes) == 0 && len(gaps) == 0 {
 		return 0
 	}
 	type span struct{ first, last uint64 }
 	var inside []span
-	for _, rows := range [...]map[uint64]dbwire.ChainHole{holes, gaps} {
+	for _, rows := range [...]map[uint64]dbschema.ChainHole{holes, gaps} {
 		for key, row := range rows {
 			if key >= first && key <= row.Last && row.Last <= last && (row.Last < last || row.Hash == hash) {
 				inside = append(inside, span{key, row.Last})
@@ -845,7 +845,7 @@ func credited(holes, gaps map[uint64]dbwire.ChainHole, first, last uint64, hash 
 
 // reachedTo returns the first record that the rows of a walk that expected the record expected do not account for: the one after
 // the last row, or expected if there is none.
-func reachedTo(rows []dbwire.PassedRow, expected uint64) uint64 {
+func reachedTo(rows []dbschema.PassedRow, expected uint64) uint64 {
 	if len(rows) == 0 {
 		return expected
 	}
@@ -871,28 +871,28 @@ func (w *auditWalk) finish() error {
 	}
 	for _, name := range repairLogs {
 		l := w.logs[name]
-		expected := dbwire.ChainExpected(l.start, l.last)
+		expected := dbschema.ChainExpected(l.start, l.last)
 		if l.head == nil || l.head.n < expected {
 			continue
 		}
-		if dbwire.ChainEndPass(l.holes, l.gaps, l.start, l.last, l.head.n, l.head.hash) != nil {
+		if dbschema.ChainEndPass(l.holes, l.gaps, l.start, l.last, l.head.n, l.head.hash) != nil {
 			continue
 		}
 		if l.bad != "" {
 			return fmt.Errorf("audit log %q: %s: the repair cannot tell which of its holes are recorded", l.name, l.bad)
 		}
-		// The records that the head names after the rows that go through (dbwire.ChainReach: a row that ends with the head does not,
+		// The records that the head names after the rows that go through (dbschema.ChainReach: a row that ends with the head does not,
 		// since it does not pass it, and the hole of the repair takes its place), except those that rows inside that range account
 		// for (credited), against the events dropped after the last record that was read: the records were written in the commits of
 		// the kept state, so the events of the commits after it are none of them.
-		first := reachedTo(dbwire.ChainReach(l.holes, l.gaps, l.start, l.last, l.head.n), expected)
+		first := reachedTo(dbschema.ChainReach(l.holes, l.gaps, l.start, l.last, l.head.n), expected)
 		if l.dropped+w.lost.between(l.lastEvent, w.next) >= l.head.n-first+1-credited(l.holes, l.gaps, first, l.head.n, l.head.hash, true) {
 			w.rep.Holes = append(w.rep.Holes, RepairHole{Log: name, First: first, Last: l.head.n, Hash: l.head.hash, Row: true})
 			continue
 		}
 		gap := RepairGap{Log: name, First: first, Last: l.head.n, End: true}
 		// An activity log that has no record left is not whole with the gap: the log always has a record.
-		gap.Acceptable = (name != dbwire.LogActivity || l.last != 0) && w.acceptable(l, l.head.n, l.head.hash, true)
+		gap.Acceptable = (name != dbschema.ActivityLog || l.last != 0) && w.acceptable(l, l.head.n, l.head.hash, true)
 		w.rep.Gaps = append(w.rep.Gaps, gap)
 	}
 	order := func(a, b string) int {

@@ -294,14 +294,14 @@ func TestMarkRead(t *testing.T) {
 		{"a cause that is not printable", markWith(testBoot, "time: "+at+"\n", "cause: a\x1b[31mb\n"), testBoot, refuses,
 			"data: a sync failed at " + at + refusedTail},
 		{"without a final newline", "boot: " + testBoot, testBoot, refuses, "data: a sync failed" + refusedTail},
-		{"as large as is read", valid(testBoot) + strings.Repeat("x", maxMark-len(valid(testBoot))), anotherBoot, opens, ""},
+		{"as large as is read", valid(testBoot) + strings.Repeat("x", maxStopMark-len(valid(testBoot))), anotherBoot, opens, ""},
 		{"empty", "", testBoot, refuses, unreadable},
 		{"no boot line", markSentence + "\ntime: " + at + "\n", testBoot, refuses, unreadable},
 		{"an upper case ID", markWith("0000000A-0000-4000-8000-00000000000B"), testBoot, refuses, unreadable},
 		{"a short ID", markWith(testBoot[:35]), testBoot, refuses, unreadable},
 		{"an ID with a letter that is not hex", markWith(testBoot[:35] + "g"), testBoot, refuses, unreadable},
 		{"an ID with a missing hyphen", markWith(strings.Replace(testBoot, "-", "0", 1)), testBoot, refuses, unreadable},
-		{"too large", valid(testBoot) + strings.Repeat("x", maxMark+1-len(valid(testBoot))), anotherBoot, refuses, unreadable},
+		{"too large", valid(testBoot) + strings.Repeat("x", maxStopMark+1-len(valid(testBoot))), anotherBoot, refuses, unreadable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, nil)
@@ -656,9 +656,9 @@ func TestStopMarkOnce(t *testing.T) {
 		long := "x/" + strings.Repeat("d", 4000) + "/logdb/log/y.log"
 		f.srv.stop(fmt.Errorf("%w: %w", logdb.ErrFailed, &fs.PathError{Op: "sync", Path: long, Err: syscall.EIO}))
 		mark, _ := worldFile(f.fs, "stopped")
-		if cause := markLine(mark, "cause"); len(mark) > maxMark || len(cause) == 0 || len(cause) > maxCause ||
+		if cause := markLine(mark, "cause"); len(mark) > maxStopMark || len(cause) == 0 || len(cause) > maxCause ||
 			!strings.HasSuffix(mark, "\n") {
-			t.Errorf("the mark has %d bytes and a cause of %d, want at most %d and at most %d", len(mark), len(cause), maxMark,
+			t.Errorf("the mark has %d bytes and a cause of %d, want at most %d and at most %d", len(mark), len(cause), maxStopMark,
 				maxCause)
 		}
 		if err := f.srv.Close(); err != nil {

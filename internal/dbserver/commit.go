@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -36,10 +37,6 @@ type refusal struct {
 }
 
 func (r *refusal) Error() string { return r.msg }
-
-// maxCommitOps is the most ops of a Commit: the limit of bytes counts them as they are sent, and a Commit of very many
-// tiny ops would cost the daemon many times its bytes in memory.
-const maxCommitOps = 1 << 22
 
 // maxStagedObjects is the most distinct objects that a writer stages before its Commit: the limit of bytes does not bound
 // the memory of objects of a few bytes, which cost the daemon more than their bytes.
@@ -169,21 +166,21 @@ func checkOps(ops []dbwire.Op, hasStaged bool) *refusal {
 			switch {
 			case len(o.Value) == 0:
 				return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: an event is empty", i)}
-			case dbwire.IsDaemonEvent(o.Value):
+			case dbschema.IsDaemonEvent(o.Value):
 				return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: an event starts with the byte that is the daemon's", i)}
 			}
 		case dbwire.OpPut, dbwire.OpDelete:
 			rows = true
 			switch {
-			case o.Table == dbwire.TableChains:
+			case o.Table == dbschema.TableChains:
 				return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: table %d is written only by the maintenance of the daemon", i, o.Table)}
 			case o.Table == 0:
 				return &refusal{dbwire.CodeLimit, fmt.Sprintf("op %d: invalid table %d", i, o.Table)}
-			case o.Kind == dbwire.OpDelete && dbwire.AppendOnly(o.Table):
+			case o.Kind == dbwire.OpDelete && dbschema.AppendOnly(o.Table):
 				return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: table %d is append-only: a row is not deleted", i, o.Table)}
-			case o.Kind == dbwire.OpDelete && o.Table == dbwire.TableHeads:
+			case o.Kind == dbwire.OpDelete && o.Table == dbschema.TableHeads:
 				return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: a row of table %d is not deleted", i, o.Table)}
-			case o.Kind == dbwire.OpPut && o.Table == dbwire.TableHeads && !dbwire.ValidHeadRow(o.Key, o.Value):
+			case o.Kind == dbwire.OpPut && o.Table == dbschema.TableHeads && !dbschema.ValidHeadRow(o.Key, o.Value):
 				return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: not a valid row of table %d", i, o.Table)}
 			}
 		}
@@ -232,7 +229,7 @@ func (c *session) update(expected uint64, ops []dbwire.Op, p *pulser) bool {
 			}
 			return c.apply(tx, ops, &p.own, func() []byte {
 				mark = s.now().UTC()
-				return dbwire.AppendMark(nil, mark)
+				return dbschema.AppendCommitMark(nil, mark)
 			})
 		})
 	}()
@@ -258,7 +255,7 @@ func (c *session) update(expected uint64, ops []dbwire.Op, p *pulser) bool {
 // the engine calls no Err in it.
 func (c *session) apply(tx *logdb.Tx, ops []dbwire.Op, steps *atomic.Uint64, markFn func() []byte) error {
 	var before uint64 // the schema version that the store has, 0 if it has none
-	if v, ok := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema)); ok {
+	if v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); ok {
 		before, _ = schemaVersion(v)
 	}
 	for _, hash := range c.staged.order {
@@ -273,12 +270,12 @@ func (c *session) apply(tx *logdb.Tx, ops []dbwire.Op, steps *atomic.Uint64, mar
 		var err error
 		switch o.Kind {
 		case dbwire.OpPut:
-			if dbwire.AppendOnly(o.Table) {
+			if dbschema.AppendOnly(o.Table) {
 				if _, ok := tx.Get(o.Table, o.Key); ok {
 					return &refusal{dbwire.CodeRule, fmt.Sprintf("op %d: table %d is append-only: a row is not changed", i, o.Table)}
 				}
 			}
-			heads = heads || o.Table == dbwire.TableHeads
+			heads = heads || o.Table == dbschema.TableHeads
 			err = tx.Put(o.Table, o.Key, o.Value)
 		case dbwire.OpDelete:
 			err = tx.Delete(o.Table, o.Key)
@@ -292,7 +289,7 @@ func (c *session) apply(tx *logdb.Tx, ops []dbwire.Op, steps *atomic.Uint64, mar
 	if r := checkSchema(tx, before); r != nil {
 		return r
 	}
-	if heads && countRows(tx, dbwire.TableHeads, maxHeadRows+1) > maxHeadRows {
+	if heads && countRows(tx, dbschema.TableHeads, maxHeadRows+1) > maxHeadRows {
 		return &refusal{dbwire.CodeRule, fmt.Sprintf("the table of the heads would have more than %d rows", maxHeadRows)}
 	}
 	return tx.AppendEvent(markFn())
@@ -302,16 +299,16 @@ func (c *session) apply(tx *logdb.Tx, ops []dbwire.Op, steps *atomic.Uint64, mar
 // it, or as a lower version than before, the version that the store had: the daemon never commits a state that it would
 // not open again.
 func checkSchema(tx *logdb.Tx, before uint64) *refusal {
-	v, ok := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema))
+	v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 	if !ok {
 		return &refusal{dbwire.CodeRule, "the commit would leave the store without its schema version"}
 	}
 	switch version, valid := schemaVersion(v); {
 	case !valid:
 		return &refusal{dbwire.CodeRule, "the commit would leave an invalid schema version"}
-	case version > dbwire.TableVersion:
+	case version > dbschema.TableVersion:
 		return &refusal{dbwire.CodeRule, fmt.Sprintf("the commit would set the schema version %d, newer than this daemon knows (%d)",
-			version, dbwire.TableVersion)}
+			version, dbschema.TableVersion)}
 	case version < before:
 		return &refusal{dbwire.CodeRule, fmt.Sprintf("the commit would lower the schema version from %d to %d", before, version)}
 	}

@@ -1,6 +1,11 @@
 package dbwire
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+)
 
 // Code is the code of an error reply.
 type Code uint16
@@ -54,3 +59,25 @@ type RemoteError struct {
 }
 
 func (e *RemoteError) Error() string { return e.Msg }
+
+// OriginalTooLarge and ParseOriginalTooLarge are the one place of the text of the CodeFailed reply to an Original whose
+// file is larger than the daemon's limit; name is files/<2 hex digits>/<64 hex digits>. The store reads it to tell an
+// original that is too large (lost) from one that it cannot read.
+func OriginalTooLarge(name string, size, max int64) string {
+	return fmt.Sprintf("%s: too large: %d bytes (max %d)", name, size, max)
+}
+
+var originalTooLargeText = regexp.MustCompile(`^files/[0-9a-f]{2}/[0-9a-f]{64}: too large: ([0-9]+) bytes \(max [0-9]+\)$`)
+
+// ParseOriginalTooLarge returns the size in text if it is the text of OriginalTooLarge; a size past int64 is MaxInt64.
+func ParseOriginalTooLarge(text string) (size int64, ok bool) {
+	m := originalTooLargeText.FindStringSubmatch(text)
+	if m == nil {
+		return 0, false
+	}
+	size, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return math.MaxInt64, true
+	}
+	return size, true
+}

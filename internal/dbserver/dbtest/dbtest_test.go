@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -72,10 +73,10 @@ func acquire(t *testing.T, dir string) *Daemon {
 func commit(t *testing.T, c *dbclient.Client, key string) {
 	t.Helper()
 	err := c.Update(context.Background(), func(tx *dbclient.Tx) error {
-		if _, ok, err := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema)); err != nil {
+		if _, ok, err := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); err != nil {
 			return err
 		} else if !ok {
-			if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+			if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 				return err
 			}
 		}

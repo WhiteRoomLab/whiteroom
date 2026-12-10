@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -134,7 +134,7 @@ func runAcceptBreak(ctx context.Context, args []string, e env) int {
 	switch {
 	case !flagGiven(flags, "log"):
 		return usageError(flags, "no audit log: give -log login or -log activity")
-	case log != dbwire.LogLogin && log != dbwire.LogActivity:
+	case log != dbschema.LoginLog && log != dbschema.ActivityLog:
 		return usageError(flags, "the audit log %q is neither login nor activity", log)
 	case !flagGiven(flags, "record"):
 		return usageError(flags, "no record: give -record N, the number that whiteroom doctor reports")
@@ -157,7 +157,7 @@ func runAcceptBreak(ctx context.Context, args []string, e env) int {
 	case !acc.Gap:
 		printf(e.stdout, "accepted the break at record %d of the audit log %s in %s; whiteroom doctor checks the log again from it\n",
 			record, log, data)
-	case acc.End && acc.NoRecord && log == dbwire.LogActivity:
+	case acc.End && acc.NoRecord && log == dbschema.ActivityLog:
 		printf(e.stdout, "accepted %s at the end of the audit log %s in %s; whiteroom doctor goes on reporting that the log has no "+
 			"record until the writer adds its next record\n", gap, log, data)
 	case acc.End && acc.NoRecord:

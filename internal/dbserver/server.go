@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -38,8 +39,8 @@ type Space struct {
 type Options struct {
 	// Log are the options of the engine; Open sets its Accept.
 	Log logdb.Options
-	// Limits are the limits of the daemon; a zero field is its default (dbwire.Limits.WithDefaults).
-	Limits dbwire.Limits
+	// Limits are the limits of the daemon; a zero field is its default (Limits.WithDefaults).
+	Limits Limits
 	// Now is the clock of the marks; nil: time.Now.
 	Now func() time.Time
 	// Boot returns the boot ID of the machine, which changes at each start of it; nil: the content of
@@ -78,7 +79,7 @@ type Server struct {
 	db     *logdb.DB
 	logFS  vfs.FS // logdb/
 	files  vfs.FS // files/
-	limits dbwire.Limits
+	limits Limits
 	o      Options
 	now    func() time.Time
 	bootID [16]byte // of this daemon, which Hello tells; not the boot ID of the machine (boot)
@@ -156,7 +157,7 @@ func Create(root vfs.FS, name string, o Options) error {
 		return err
 	}
 	if len(entries) > 0 {
-		return fmt.Errorf("%s: not empty; a new data directory needs a missing or empty directory", name)
+		return vfs.NotEmptyError(name)
 	}
 	for _, dir := range []string{"files", "logdb"} {
 		if err := root.Mkdir(dir, 0o700); err != nil {
@@ -183,7 +184,7 @@ func Create(root vfs.FS, name string, o Options) error {
 // sync that failed in the boot of the machine that runs now (ErrNotRestarted), and one on the OS that this process cannot
 // write in (OpenDir), before the engine changes a file, and removes the mark of an earlier boot once the engine has
 // opened. It refuses a store that has commits and no schema row, an invalid row, and a schema newer than
-// dbwire.TableVersion, before the engine changes a file. It removes the temporary files that a daemon that was killed left
+// dbschema.TableVersion, before the engine changes a file. It removes the temporary files that a daemon that was killed left
 // in files/; if it cannot, it fails, and the store is as it was. name is the directory in errors. root stays the
 // caller's: Close does not close it.
 func Open(root vfs.FS, name string, o Options) (*Server, error) {
@@ -202,7 +203,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 			return nil, err
 		}
 	}
-	if _, err := checkMark(root, name, boot); err != nil {
+	if _, err := checkStopMark(root, name, boot); err != nil {
 		return nil, err
 	}
 	if err := checkWritable(name, o.osDir); err != nil {
@@ -244,7 +245,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 		_ = files.Close()
 		_ = own.Close()
 		if errors.Is(err, logdb.ErrFailed) {
-			if werr := writeMark(root, boot, now(), err); werr != nil {
+			if werr := writeStopMark(root, boot, now(), err); werr != nil {
 				err = fmt.Errorf("%w; %s", err, leaveText(name, werr))
 			}
 		}
@@ -252,7 +253,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	}
 	// A daemon that stopped while the engine waited for the lock has left its mark since the check: the engine must not
 	// write what the page cache has and the disk may not (a checkpoint of the state that it has read).
-	earlier, err := checkMark(root, name, boot)
+	earlier, err := checkStopMark(root, name, boot)
 	if err != nil {
 		frozen.Store(true)
 		_ = db.Close()
@@ -263,7 +264,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	}
 	s := &Server{name: name, db: db, logFS: logFS, files: files, root: own, boot: boot, writeTo: writeTo, pulse: o.Pulse,
 		limits: o.Limits, o: o, now: now, bucket: newBucket(o.Limits.CommitsPerSecond), sessions: map[*session]struct{}{},
-		maxOps: maxCommitOps, maxStagedCount: maxStagedObjects, spaceStep: originalSpaceStep, drained: make(chan struct{}),
+		maxOps: dbwire.MaxCommitOps, maxStagedCount: maxStagedObjects, spaceStep: originalSpaceStep, drained: make(chan struct{}),
 		started: time.Now(), turn: make(chan struct{}, 1)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.startClock()
@@ -277,7 +278,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 		return nil, err
 	}
 	if earlier != nil {
-		removeMark(s.root, name, earlier, s.logf)
+		removeStopMark(s.root, name, earlier, s.logf)
 	}
 	return s, nil
 }
@@ -320,7 +321,7 @@ func (s *Server) startClock() {
 	}()
 }
 
-func checkLimits(l dbwire.Limits) error {
+func checkLimits(l Limits) error {
 	for _, f := range []struct {
 		name string
 		v    int64
@@ -358,7 +359,7 @@ func checkDir(root vfs.FS, name, dir string) error {
 // a valid schema row of a version that this program knows.
 func acceptSchema(name string) func(*logdb.Tx) error {
 	return func(tx *logdb.Tx) error {
-		v, ok := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema))
+		v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 		if !ok {
 			if tx.Seq() == 0 {
 				return nil
@@ -367,10 +368,10 @@ func acceptSchema(name string) func(*logdb.Tx) error {
 		}
 		switch version, valid := schemaVersion(v); {
 		case !valid:
-			return fmt.Errorf("%s: meta %q: invalid value", name, dbwire.MetaSchema)
-		case version > dbwire.TableVersion:
+			return fmt.Errorf("%s: meta %q: invalid value", name, dbschema.MetaSchema)
+		case version > dbschema.TableVersion:
 			return fmt.Errorf("%s: the store schema is of version %d, newer than this program knows (%d)", name,
-				version, dbwire.TableVersion)
+				version, dbschema.TableVersion)
 		}
 		return nil
 	}
@@ -491,7 +492,7 @@ func (s *Server) stop(err error) {
 		s.stopped.Store(true)
 		s.logf("the store has stopped after a sync failed (%s); writes are refused until the daemon is started again "+
 			"after a restart of the machine", safeText(err))
-		if werr := writeMark(s.root, s.boot, s.now(), err); werr != nil {
+		if werr := writeStopMark(s.root, s.boot, s.now(), err); werr != nil {
 			s.logf("%s", leaveText(s.name, werr))
 		}
 	})

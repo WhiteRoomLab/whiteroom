@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -131,7 +132,7 @@ func (in *interp) call(tx txn, p string, c call) {
 	case opEvents:
 		var datas []string
 		err := tx.Events(bg, func(_ uint64, data []byte) bool {
-			if !dbwire.IsDaemonEvent(data) {
+			if !dbschema.IsDaemonEvent(data) {
 				datas = append(datas, string(data))
 			}
 			return true
@@ -172,7 +173,7 @@ func allowed(a action, key []byte) bool {
 	case 11:
 		return a.op == opPut || a.op == opDelete && strings.HasPrefix(string(key), "zz-missing-")
 	case 1:
-		return string(key) != dbwire.MetaSchema
+		return string(key) != dbschema.MetaSchema
 	}
 	return true
 }
@@ -262,7 +263,7 @@ func differential(t *testing.T, seed int64, steps int) {
 	must(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	first := func(tx txn) error {
-		if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion)); err != nil {
+		if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion)); err != nil {
 			return err
 		}
 		return tx.AppendEvent([]byte(`{"seed":true}`))

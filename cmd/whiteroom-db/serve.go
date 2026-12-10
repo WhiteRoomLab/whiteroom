@@ -15,7 +15,6 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -76,7 +75,7 @@ type serveFlags struct {
 
 func newServeFlags(stderr io.Writer) (*flag.FlagSet, *serveFlags) {
 	flags := newFlagSet("whiteroom-db serve", serveUsage, stderr)
-	def := dbwire.Limits{}.WithDefaults()
+	def := dbserver.Limits{}.WithDefaults()
 	var f serveFlags
 	flags.StringVar(&f.config, "config", "", "read the settings from the YAML file `FILE`; the flags override them")
 	flags.StringVar(&f.data, "data", "", "open the data directory `DIR` (required unless the config file has data)")
@@ -113,7 +112,7 @@ type serveSettings struct {
 	data, db             string
 	writerUID            uint32
 	writerGID, readerGID int // -1: as the system makes the socket
-	limits               dbwire.Limits
+	limits               dbserver.Limits
 }
 
 // setting returns the value of a setting: the flag's if the command line gave it, else the config file's if it gives the
@@ -211,7 +210,7 @@ func (f *serveFlags) resolve(flags *flag.FlagSet, cfg configfile.File, stderr io
 		return s, bad(fromFile, "max-staged", "maxStaged", "must be an integer of 1 or more")
 	}
 	// A limit that 0 turns off is negative for the daemon, whose 0 is the default.
-	s.limits = dbwire.Limits{Readers: readers, Staged: staged, CommitsPerSecond: offIfZero(rate), MinFree: offIfZero(minFree),
+	s.limits = dbserver.Limits{Readers: readers, Staged: staged, CommitsPerSecond: offIfZero(rate), MinFree: offIfZero(minFree),
 		MinFreeInodes: offIfZero(minFreeInodes), SnapshotIdle: offIfZero(idle), Stall: offIfZero(stall)}
 	return s, true
 }

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -272,7 +272,7 @@ func TestAuditBreakRule(t *testing.T) {
 		// after changes the store when the acceptance, if there is one, has been made.
 		after  func(t *testing.T, s *Store, dir string) *Store
 		verify string // the error of VerifyAudit after that, up to the number of the event, "" if it passes
-		// stop is where the walk of compact stops, as Deleted.Stopped says it (its start), "" if it does not.
+		// stop is where the walk of compact stops, as CompactResult.Stopped says it (its start), "" if it does not.
 		stop string
 		// last is the last record that compact drops if the walk does not stop (6 if 0), and remains the first login record that
 		// is left then (0: not looked at). A deletion does not leave a break at the start of the chain, which is not honored.
@@ -499,7 +499,7 @@ func TestAuditBreakRule(t *testing.T) {
 				"accepted gap cannot be read)",
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				s = rewriteRecord(t, s, dir, audit.LoginLog, 3, loginChange)
-				injectChains(t, s, []chainRow{{dbwire.ChainGapKey("login", 2), []byte("abc")}})
+				injectChains(t, s, []chainRow{{dbschema.ChainGapKey("login", 2), []byte("abc")}})
 				return s
 			},
 			verify: "a row of the table chains for an accepted gap cannot be read",
@@ -567,7 +567,7 @@ func TestAuditBreakRule(t *testing.T) {
 				"cannot be read)",
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				s = rewriteRecord(t, s, dir, audit.LoginLog, 3, loginChange)
-				injectChains(t, s, []chainRow{{dbwire.ChainHoleKey("login", 2), []byte("abc")}})
+				injectChains(t, s, []chainRow{{dbschema.ChainHoleKey("login", 2), []byte("abc")}})
 				return s
 			},
 			verify: "a row of the table chains for a hole cannot be read", stop: "the table chains: a row of a hole cannot be read"},

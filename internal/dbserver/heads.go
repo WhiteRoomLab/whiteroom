@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -32,7 +32,7 @@ func (s *Server) headRows(ctx context.Context) (seq uint64, rows []headRow, err 
 // headRowsOf returns the rows of the table of the heads in tx, and the sequence number of the state of tx.
 func headRowsOf(tx *logdb.Tx) (seq uint64, rows []headRow, err error) {
 	seq = tx.Seq()
-	tx.Scan(dbwire.TableHeads, nil, func(key, value []byte) bool {
+	tx.Scan(dbschema.TableHeads, nil, func(key, value []byte) bool {
 		rows = append(rows, headRow{string(key), string(value)})
 		return len(rows) <= maxHeadRows
 	})
@@ -63,7 +63,7 @@ func (s *Server) ExportHeads(ctx context.Context, w io.Writer, ticks <-chan time
 			if last, ok := written[r.key]; ok && last == r.value {
 				continue
 			}
-			if !dbwire.ValidHeadRow([]byte(r.key), []byte(r.value)) {
+			if !dbschema.ValidHeadRow([]byte(r.key), []byte(r.value)) {
 				written[r.key], invalid = r.value, true
 				continue
 			}

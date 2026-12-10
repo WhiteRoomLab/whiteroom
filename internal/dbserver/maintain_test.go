@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -240,13 +241,13 @@ func TestMaintainErrors(t *testing.T) {
 	}
 }
 
-// TestMaintainSchema checks that a store of a table schema newer than dbwire.TableVersion is refused as OpenDir refuses it,
+// TestMaintainSchema checks that a store of a table schema newer than dbschema.TableVersion is refused as OpenDir refuses it,
 // without calling f, and without changing a file.
 func TestMaintainSchema(t *testing.T) {
 	f := newDirFixture(t, nil)
 	f.connect(dbwire.RoleWriter).mustCommit(put(2, "a", "1"))
 	if err := f.db().Update(t.Context(), func(tx *logdb.Tx) error {
-		return tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, dbwire.TableVersion+1))
+		return tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, dbschema.TableVersion+1))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +262,7 @@ func TestMaintainSchema(t *testing.T) {
 		return nil
 	})
 	want := fmt.Sprintf("%s: the store schema is of version %d, newer than this program knows (%d)",
-		filepath.Join(f.dir, "logdb"), dbwire.TableVersion+1, dbwire.TableVersion)
+		filepath.Join(f.dir, "logdb"), dbschema.TableVersion+1, dbschema.TableVersion)
 	if err == nil || err.Error() != want || openErr == nil || openErr.Error() != want {
 		t.Errorf("Maintain() of a newer schema = %v, OpenDir() = %v, want both %q", err, openErr, want)
 	}

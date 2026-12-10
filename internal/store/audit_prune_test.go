@@ -11,8 +11,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -20,7 +20,7 @@ import (
 func loginEventOf(t *testing.T, s *Store, n uint64) logdb.Event {
 	t.Helper()
 	for _, e := range rawEvents(t, s) {
-		if log, got, _, ok := dbwire.ReadRecordID(e.Data); ok && log == dbwire.LogLogin && got == n {
+		if log, got, _, ok := dbschema.ParseRecordID(e.Data); ok && log == dbschema.LoginLog && got == n {
 			return e
 		}
 	}
@@ -114,9 +114,9 @@ func TestAuditCompactLoginIdle(t *testing.T) {
 		}
 		for i := range 2 {
 			d, err := compactLoginOf(t, dir, chainTime, nil)
-			want := dbserver.Deleted{First: 1, Last: 2}
+			want := dbserver.CompactResult{First: 1, Last: 2}
 			if i == 1 {
-				want = dbserver.Deleted{}
+				want = dbserver.CompactResult{}
 			}
 			if err != nil || d.First != want.First || d.Last != want.Last || !d.Cutoff.Equal(cutoff) {
 				t.Errorf("CompactLogin() number %d after the acceptance = %+v, %v, want %+v, from before %v", i+1, d, err, want, cutoff)

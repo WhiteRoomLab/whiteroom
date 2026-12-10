@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"time"
 )
 
 // readStep bounds what Dec.Bytes allocates before the bytes have arrived.
@@ -286,4 +287,18 @@ func (d *Dec) End() error {
 		d.fail(err)
 	}
 	return d.Err
+}
+
+// TimeFields returns the seconds since 1970-01-01T00:00:00Z and the nanoseconds of t, as the protocol and the tables write a
+// time.
+func TimeFields(t time.Time) (sec int64, nsec uint32) {
+	return t.Unix(), uint32(t.Nanosecond())
+}
+
+// TimeOf returns the time at sec and nsec, in UTC, if nsec is a number of nanoseconds in a second.
+func TimeOf(sec int64, nsec uint32) (time.Time, bool) {
+	if nsec >= 1e9 {
+		return time.Time{}, false
+	}
+	return time.Unix(sec, int64(nsec)).UTC(), true
 }

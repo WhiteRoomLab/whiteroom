@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -213,7 +214,7 @@ func TestCommit(t *testing.T) {
 		t.Errorf("objects %v, want the staged one", d.Objects)
 	}
 	wantEvents := []string{
-		`1@1:"first"`, `2@1:"second"`, fmt.Sprintf("3@1:%q", dbwire.AppendMark(nil, testBase)),
+		`1@1:"first"`, `2@1:"second"`, fmt.Sprintf("3@1:%q", dbschema.AppendCommitMark(nil, testBase)),
 	}
 	if !slices.Equal(d.Events, wantEvents) {
 		t.Errorf("events %v, want %v", d.Events, wantEvents)
@@ -243,7 +244,7 @@ func TestCommit(t *testing.T) {
 			t.Errorf("objects only: %d %v", got, err)
 		}
 		last := f.dump().Events
-		if want := fmt.Sprintf("6@3:%q", dbwire.AppendMark(nil, testBase.Add(2*time.Second))); last[len(last)-1] != want {
+		if want := fmt.Sprintf("6@3:%q", dbschema.AppendCommitMark(nil, testBase.Add(2*time.Second))); last[len(last)-1] != want {
 			t.Errorf("the last event is %s, want %s", last[len(last)-1], want)
 		}
 	})
@@ -253,7 +254,7 @@ func TestCommit(t *testing.T) {
 		f.clock.set(back)
 		w.mustCommit(put(2, "k", "v"))
 		last := f.dump().Events
-		if want := fmt.Sprintf("%q", dbwire.AppendMark(nil, back)); !strings.HasSuffix(last[len(last)-1], want) {
+		if want := fmt.Sprintf("%q", dbschema.AppendCommitMark(nil, back)); !strings.HasSuffix(last[len(last)-1], want) {
 			t.Errorf("the mark is %s, want the time %v as it is", last[len(last)-1], back)
 		}
 	})
@@ -272,7 +273,7 @@ func TestCommit(t *testing.T) {
 			if e.Number != uint64(i+1) {
 				t.Errorf("event %d has the number %d", i+1, e.Number)
 			}
-			if _, ok := dbwire.ParseMark(e.Data); ok {
+			if _, ok := dbschema.ParseCommitMark(e.Data); ok {
 				marks++
 				if i+1 < len(events) && events[i+1].Seq == e.Seq {
 					t.Errorf("the mark of commit %d is not its last event", e.Seq)
@@ -289,10 +290,10 @@ func TestCommitRules(t *testing.T) {
 	f := newFixture(t, nil)
 	f.update(func(tx *logdb.Tx) {
 		_ = tx.Put(2, []byte("k"), []byte("v"))
-		_ = tx.Put(dbwire.TableHistory, []byte("h1"), []byte("old"))
-		_ = tx.Put(dbwire.TableRevisions, []byte("r1"), []byte("old"))
-		_ = tx.Put(dbwire.TableEntryRevisions, []byte("e1"), []byte("old"))
-		_ = tx.Put(dbwire.TableHeads, []byte("activity"), []byte("audit head activity 3 sha256:00"))
+		_ = tx.Put(dbschema.TableHistory, []byte("h1"), []byte("old"))
+		_ = tx.Put(dbschema.TableRevisions, []byte("r1"), []byte("old"))
+		_ = tx.Put(dbschema.TableEntryRevisions, []byte("e1"), []byte("old"))
+		_ = tx.Put(dbschema.TableHeads, []byte("activity"), []byte("audit head activity 3 sha256:00"))
 	})
 	w := f.connect(dbwire.RoleWriter)
 	good := "audit head activity 4 sha256:00"
@@ -311,9 +312,9 @@ func TestCommitRules(t *testing.T) {
 		{name: "a delete of a key that is not there, and no event", code: dbwire.CodeRule, ops: []dbwire.Op{del(2, "none")}, text: "needs an audit event"},
 		{name: "an empty event", code: dbwire.CodeRule, ops: []dbwire.Op{put(2, "x", "y"), event("e"), event("")}, text: "is empty"},
 		{name: "an event that is the byte of the daemon", code: dbwire.CodeRule, ops: []dbwire.Op{event("\x00")}, text: "daemon's"},
-		{name: "an event that is a mark", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbwire.AppendMark(nil, testBase)))}, text: "daemon's"},
-		{name: "an event that is a hole", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbwire.AppendHole(nil, dbwire.Hole{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
-		{name: "an event that is a gap", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbwire.AppendGap(nil, dbwire.Hole{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
+		{name: "an event that is a mark", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendCommitMark(nil, testBase)))}, text: "daemon's"},
+		{name: "an event that is a hole", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendHole(nil, dbschema.HoleEvent{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
+		{name: "an event that is a gap", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendGap(nil, dbschema.HoleEvent{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
 		{name: "an event of the daemon after other ops", code: dbwire.CodeRule, ops: []dbwire.Op{put(2, "x", "y"), event("e"), event("\x00text")}, text: "daemon's"},
 		{name: "a put in history of a key that is there", code: dbwire.CodeRule, ops: []dbwire.Op{put(3, "h1", "new"), event("e")}, text: "append-only"},
 		{name: "a put in revisions of a key that is there", code: dbwire.CodeRule, ops: []dbwire.Op{put(4, "r1", "new"), event("e")}, text: "append-only"},
@@ -338,15 +339,15 @@ func TestCommitRules(t *testing.T) {
 		{name: "a delete in chains of a key that is not there", code: dbwire.CodeRule, ops: []dbwire.Op{del(12, "zzz"), event("e")}, text: "table 12 is written only by"},
 		{name: "a put in chains and no event", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, "login", "x")}, text: "table 12 is written only by"},
 		{name: "a put in chains after other ops", code: dbwire.CodeRule, ops: []dbwire.Op{put(2, "x", "y"), put(11, "activity", good), put(12, "activity", "x"), event("e")}, text: "op 2: table 12 is written only by"},
-		{name: "a put in chains of a valid start", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, "login", string(dbwire.AppendChainStart(nil, dbwire.ChainStart{First: 2}))), event("e")}, text: "table 12 is written only by"},
-		{name: "a put in chains of a valid hole", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, string(dbwire.ChainHoleKey("login", 3)), string(dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 4}))), event("e")}, text: "table 12 is written only by"},
+		{name: "a put in chains of a valid start", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, "login", string(dbschema.AppendChainStart(nil, dbschema.ChainStart{First: 2}))), event("e")}, text: "table 12 is written only by"},
+		{name: "a put in chains of a valid hole", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, string(dbschema.ChainHoleKey("login", 3)), string(dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 4}))), event("e")}, text: "table 12 is written only by"},
 		{name: "a put in chains of the key of a hole", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, "activity\x01\x00\x00\x00\x00\x00\x00\x00\x02", "x"), event("e")}, text: "table 12 is written only by"},
-		{name: "a delete in chains of the key of a hole", code: dbwire.CodeRule, ops: []dbwire.Op{del(12, string(dbwire.ChainHoleKey("login", 3))), event("e")}, text: "table 12 is written only by"},
-		{name: "a put in chains of a valid gap", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, string(dbwire.ChainGapKey("login", 3)), string(dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 4}))), event("e")}, text: "table 12 is written only by"},
+		{name: "a delete in chains of the key of a hole", code: dbwire.CodeRule, ops: []dbwire.Op{del(12, string(dbschema.ChainHoleKey("login", 3))), event("e")}, text: "table 12 is written only by"},
+		{name: "a put in chains of a valid gap", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, string(dbschema.ChainGapKey("login", 3)), string(dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 4}))), event("e")}, text: "table 12 is written only by"},
 		{name: "a put in chains of the key of a gap", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, "activity\x02\x00\x00\x00\x00\x00\x00\x00\x02", "x"), event("e")}, text: "table 12 is written only by"},
-		{name: "a delete in chains of the key of a gap", code: dbwire.CodeRule, ops: []dbwire.Op{del(12, string(dbwire.ChainGapKey("login", 3))), event("e")}, text: "table 12 is written only by"},
-		{name: "an event that is a deletion", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbwire.AppendDeleted(nil, dbwire.Deleted{Log: dbwire.LogLogin, First: 2})))}, text: "daemon's"},
-		{name: "an event that is an acceptance", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbwire.AppendAccepted(nil, dbwire.Accepted{Log: dbwire.LogLogin, N: 2})))}, text: "daemon's"},
+		{name: "a delete in chains of the key of a gap", code: dbwire.CodeRule, ops: []dbwire.Op{del(12, string(dbschema.ChainGapKey("login", 3))), event("e")}, text: "table 12 is written only by"},
+		{name: "an event that is a deletion", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: 2})))}, text: "daemon's"},
+		{name: "an event that is an acceptance", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.LoginLog, N: 2})))}, text: "daemon's"},
 		{name: "no op and nothing staged", code: dbwire.CodeRule, unstaged: true, text: "no op and no staged object"},
 		{name: "table 0", code: dbwire.CodeLimit, ops: []dbwire.Op{put(0, "k", "v"), event("e")}, text: "invalid table 0"},
 		{name: "a delete in table 0", code: dbwire.CodeLimit, ops: []dbwire.Op{del(0, "k"), event("e")}, text: "invalid table 0"},
@@ -920,7 +921,7 @@ func TestHookFailure(t *testing.T) {
 func TestCommitSchemaRule(t *testing.T) {
 	version := func(v uint64) []byte { return binary.AppendUvarint(nil, v) }
 	row := func(value []byte) dbwire.Op {
-		return dbwire.Op{Kind: dbwire.OpPut, Table: dbwire.TableMeta, Key: []byte(dbwire.MetaSchema), Value: value}
+		return dbwire.Op{Kind: dbwire.OpPut, Table: dbschema.TableMeta, Key: []byte(dbschema.MetaSchema), Value: value}
 	}
 	f := newFixture(t, nil)
 	w := f.connect(dbwire.RoleWriter)
@@ -951,7 +952,7 @@ func TestCommitSchemaRule(t *testing.T) {
 	refuse("no row", "the commit would leave the store without its schema version", put(2, "a", "1"))
 	refuse("only an event", "the commit would leave the store without its schema version")
 	refuse("the delete of a row that is not there", "the commit would leave the store without its schema version",
-		del(dbwire.TableMeta, dbwire.MetaSchema))
+		del(dbschema.TableMeta, dbschema.MetaSchema))
 	refuse("a version over the one that the daemon knows",
 		"the commit would set the schema version 12, newer than this daemon knows (11)", row(version(12)))
 	refuse("a version far over", "the commit would set the schema version 1000000, newer than this daemon knows (11)",
@@ -972,7 +973,7 @@ func TestCommitSchemaRule(t *testing.T) {
 	// A version from 1 to 11 is a first commit that works; the store is then of that version.
 	accept("version 6", row(version(6)))
 	refuse("a delete of the row", "the commit would leave the store without its schema version",
-		del(dbwire.TableMeta, dbwire.MetaSchema))
+		del(dbschema.TableMeta, dbschema.MetaSchema))
 	refuse("a lower version", "the commit would lower the schema version from 6 to 5", row(version(5)))
 	refuse("a lower version in two puts", "the commit would lower the schema version from 6 to 1", row(version(7)),
 		row(version(1)))
@@ -986,7 +987,7 @@ func TestCommitSchemaRule(t *testing.T) {
 	refuse("the version before it", "the commit would lower the schema version from 11 to 10", row(version(10)))
 	accept("a commit that does not touch the row", put(2, "b", "2"))
 	// A delete and a put of the row in one commit leaves it.
-	accept("a delete and a put", del(dbwire.TableMeta, dbwire.MetaSchema), row(version(11)))
+	accept("a delete and a put", del(dbschema.TableMeta, dbschema.MetaSchema), row(version(11)))
 	if f.dump().Seq != 6 {
 		t.Errorf("the store has the sequence number %d, want 6", f.dump().Seq)
 	}
@@ -1063,20 +1064,20 @@ func TestHeadRowsLimit(t *testing.T) {
 	line := func(i, n int) string { return fmt.Sprintf("audit head log%02d %d sha256:00", i, n) }
 	for i := range maxHeadRows {
 		// Several commits: one row each, and in the last also a row that is there.
-		ops := []dbwire.Op{put(dbwire.TableHeads, key(i), line(i, 1))}
+		ops := []dbwire.Op{put(dbschema.TableHeads, key(i), line(i, 1))}
 		if i == maxHeadRows-1 {
-			ops = append(ops, put(dbwire.TableHeads, key(i-1), line(i-1, 2)))
+			ops = append(ops, put(dbschema.TableHeads, key(i-1), line(i-1, 2)))
 		}
 		w.mustCommit(ops...)
 	}
 	before := f.dump()
-	if got := len(before.Tables[dbwire.TableHeads]); got != maxHeadRows {
+	if got := len(before.Tables[dbschema.TableHeads]); got != maxHeadRows {
 		t.Fatalf("the table has %d rows, want %d", got, maxHeadRows)
 	}
 	for name, ops := range map[string][]dbwire.Op{
-		"a 17th key":              {put(dbwire.TableHeads, key(16), line(16, 1))},
-		"a 17th key with a reput": {put(dbwire.TableHeads, key(0), line(0, 5)), put(dbwire.TableHeads, key(16), line(16, 1))},
-		"two new keys":            {put(dbwire.TableHeads, key(16), line(16, 1)), put(dbwire.TableHeads, key(17), line(17, 1))},
+		"a 17th key":              {put(dbschema.TableHeads, key(16), line(16, 1))},
+		"a 17th key with a reput": {put(dbschema.TableHeads, key(0), line(0, 5)), put(dbschema.TableHeads, key(16), line(16, 1))},
+		"two new keys":            {put(dbschema.TableHeads, key(16), line(16, 1)), put(dbschema.TableHeads, key(17), line(17, 1))},
 	} {
 		seq := w.mustSnapshot()
 		_, _, err := w.commit(seq, append(ops, event("e"))...)
@@ -1088,9 +1089,9 @@ func TestHeadRowsLimit(t *testing.T) {
 	}
 	// A row that is there is replaced, as often as the writer wants.
 	for n := 3; n < 6; n++ {
-		w.mustCommit(put(dbwire.TableHeads, key(0), line(0, n)), put(dbwire.TableHeads, key(15), line(15, n)))
+		w.mustCommit(put(dbschema.TableHeads, key(0), line(0, n)), put(dbschema.TableHeads, key(15), line(15, n)))
 	}
-	if after := f.dump(); len(after.Tables[dbwire.TableHeads]) != maxHeadRows || after.Seq != before.Seq+3 {
-		t.Errorf("after the commits that replace rows, the table has %d rows at %d", len(after.Tables[dbwire.TableHeads]), after.Seq)
+	if after := f.dump(); len(after.Tables[dbschema.TableHeads]) != maxHeadRows || after.Seq != before.Seq+3 {
+		t.Errorf("after the commits that replace rows, the table has %d rows at %d", len(after.Tables[dbschema.TableHeads]), after.Seq)
 	}
 }
