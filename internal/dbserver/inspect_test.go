@@ -722,10 +722,10 @@ func TestInspectMark(t *testing.T) {
 		{"this boot", valid(testBoot), testBoot, "%s: a sync failed at " + at + " (" + cause + ")" + refusedTail},
 		{"no time and no cause", markWith(testBoot), testBoot, "%s: a sync failed" + refusedTail},
 		{"another boot", valid(testBoot), anotherBoot, ""},
-		{"another boot, as large as is read", valid(testBoot) + strings.Repeat("x", maxMark-len(valid(testBoot))), anotherBoot, ""},
+		{"another boot, as large as is read", valid(testBoot) + strings.Repeat("x", maxStopMark-len(valid(testBoot))), anotherBoot, ""},
 		{"empty", "", testBoot, "%s/stopped: the mark of a failed sync has no boot ID that this program can read; restart the " +
 			"machine if it has not restarted since the sync failed, and then remove the mark"},
-		{"too large", valid(testBoot) + strings.Repeat("x", maxMark+1-len(valid(testBoot))), anotherBoot,
+		{"too large", valid(testBoot) + strings.Repeat("x", maxStopMark+1-len(valid(testBoot))), anotherBoot,
 			"%s/stopped: the mark of a failed sync has no boot ID that this program can read; restart the machine if it has " +
 				"not restarted since the sync failed, and then remove the mark"},
 	} {

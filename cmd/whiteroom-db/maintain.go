@@ -195,7 +195,7 @@ func runCompact(ctx context.Context, args []string, e env) int {
 	if !ok {
 		return code
 	}
-	var deleted dbserver.Deleted
+	var deleted dbserver.CompactResult
 	err := dbserver.Maintain(ctx, data, maintainOptions(e, "whiteroom-db compact"), func(m *logdb.Maintenance) (err error) {
 		deleted, err = dbserver.CompactLogin(ctx, m, time.Now())
 		return err

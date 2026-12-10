@@ -1917,9 +1917,9 @@ func TestVerifyAuditWhileWriting(t *testing.T) {
 
 // compactLoginOf runs CompactLogin at now in a maintenance of the data directory dir, which no process has open, whose
 // engine calls hook at its points; the harness's daemon of dir must have been released.
-func compactLoginOf(t *testing.T, dir string, now time.Time, hook func(point string) error) (dbserver.Deleted, error) {
+func compactLoginOf(t *testing.T, dir string, now time.Time, hook func(point string) error) (dbserver.CompactResult, error) {
 	t.Helper()
-	var d dbserver.Deleted
+	var d dbserver.CompactResult
 	err := dbserver.Maintain(t.Context(), dir, dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid, Hook: hook}},
 		func(m *logdb.Maintenance) (err error) {
 			d, err = dbserver.CompactLogin(t.Context(), m, now)
@@ -2003,7 +2003,7 @@ func TestAuditCompactLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompactLogin() = %v", err)
 	}
-	if want := (dbserver.Deleted{First: 1, Last: 4, Cutoff: chainTime.AddDate(-1, 0, 0)}); d.First != want.First || d.Last != want.Last ||
+	if want := (dbserver.CompactResult{First: 1, Last: 4, Cutoff: chainTime.AddDate(-1, 0, 0)}); d.First != want.First || d.Last != want.Last ||
 		!d.Cutoff.Equal(want.Cutoff) || d.Stopped != "" {
 		t.Fatalf("CompactLogin() = %+v, want %+v", d, want)
 	}

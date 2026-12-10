@@ -1189,7 +1189,7 @@ func TestAcceptBreakThenCompact(t *testing.T) {
 	if err := acceptBreak(t, f, dbschema.LoginLog, 5); err != nil {
 		t.Fatalf("AcceptBreak() = %v", err)
 	}
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 6, Cutoff: pruneNow.AddDate(-1, 0, 0)})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 6, Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	after := viewOf(t, f)
 	checkStart(t, after, 7, chain.sum(6), pruneNow)
 	kept(t, before, after, "L1", "L2", "L3", "L4", "L5", "L6")
@@ -1202,7 +1202,7 @@ func TestAcceptBreakThenCompact(t *testing.T) {
 }
 
 // compactLoginWorld runs CompactLogin at now on the world, with the options of f.
-func compactLoginWorld(t *testing.T, world *simfs.FS, f *fixture, now time.Time) Deleted {
+func compactLoginWorld(t *testing.T, world *simfs.FS, f *fixture, now time.Time) CompactResult {
 	t.Helper()
 	return compactLogin(t, &fixture{t: t, fs: world, opts: f.opts, logs: f.logs, clock: f.clock}, now)
 }

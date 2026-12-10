@@ -72,7 +72,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 			return err
 		}
 	}
-	if _, err := checkMark(root, dir, boot); err != nil {
+	if _, err := checkStopMark(root, dir, boot); err != nil {
 		return err
 	}
 	logSub, err := root.Sub("logdb")
@@ -109,7 +109,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 		timer.Stop()
 		// A process that stopped while this one waited for the locks has left its mark since the first look: what the page
 		// cache has, and the disk may not, is not what this reads.
-		if _, err := checkMark(root, dir, boot); err != nil {
+		if _, err := checkStopMark(root, dir, boot); err != nil {
 			refused = err
 			return err
 		}

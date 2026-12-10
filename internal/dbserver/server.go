@@ -203,7 +203,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 			return nil, err
 		}
 	}
-	if _, err := checkMark(root, name, boot); err != nil {
+	if _, err := checkStopMark(root, name, boot); err != nil {
 		return nil, err
 	}
 	if err := checkWritable(name, o.osDir); err != nil {
@@ -245,7 +245,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 		_ = files.Close()
 		_ = own.Close()
 		if errors.Is(err, logdb.ErrFailed) {
-			if werr := writeMark(root, boot, now(), err); werr != nil {
+			if werr := writeStopMark(root, boot, now(), err); werr != nil {
 				err = fmt.Errorf("%w; %s", err, leaveText(name, werr))
 			}
 		}
@@ -253,7 +253,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	}
 	// A daemon that stopped while the engine waited for the lock has left its mark since the check: the engine must not
 	// write what the page cache has and the disk may not (a checkpoint of the state that it has read).
-	earlier, err := checkMark(root, name, boot)
+	earlier, err := checkStopMark(root, name, boot)
 	if err != nil {
 		frozen.Store(true)
 		_ = db.Close()
@@ -278,7 +278,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 		return nil, err
 	}
 	if earlier != nil {
-		removeMark(s.root, name, earlier, s.logf)
+		removeStopMark(s.root, name, earlier, s.logf)
 	}
 	return s, nil
 }
@@ -492,7 +492,7 @@ func (s *Server) stop(err error) {
 		s.stopped.Store(true)
 		s.logf("the store has stopped after a sync failed (%s); writes are refused until the daemon is started again "+
 			"after a restart of the machine", safeText(err))
-		if werr := writeMark(s.root, s.boot, s.now(), err); werr != nil {
+		if werr := writeStopMark(s.root, s.boot, s.now(), err); werr != nil {
 			s.logf("%s", leaveText(s.name, werr))
 		}
 	})

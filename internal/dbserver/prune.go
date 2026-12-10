@@ -11,8 +11,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
-// Deleted is what CompactLogin did to the login history.
-type Deleted struct {
+// CompactResult is what CompactLogin did to the login history.
+type CompactResult struct {
 	// First and Last are the numbers of the first and of the last login record that the compaction dropped: 0 if it
 	// dropped none.
 	First, Last uint64
@@ -56,7 +56,7 @@ type Deleted struct {
 // or go on through holes and accepted gaps (dbschema.ChainPass) to the first record that is walked or, if none is, to the head of
 // the login history (dbschema.ChainEndPass), as VerifyAudit passes them, and the step across K is the one that dbschema.ChainCross
 // accepts: the row that ends with K-1 has that hash, or a row holds K-1 and K. The event of the deletion is not needed: the chain
-// start says what the deletion left, and a store that has lost the event has it in Deleted.LeftBy. They go also when the walk
+// start says what the deletion left, and a store that has lost the event has it in CompactResult.LeftBy. They go also when the walk
 // then stops at the first record that remains, which the chain start names (K): a break at it that no row accepts, or a first
 // record that is above it. The record before K goes with them: its hash is the one that the chain start (and the event of the
 // deletion, if the store has it) keeps. Otherwise they are evidence, and the call keeps them and says where it stopped. The cutoff of a
@@ -67,18 +67,18 @@ type Deleted struct {
 //
 // A store of a table schema older than dbschema.TableVersion is compacted and nothing is dropped from it: the chain start
 // and the event of a deletion are of the schema 8, which the first writer that opens the store (store.Open) makes it.
-// Deleted.Schema says so.
+// CompactResult.Schema says so.
 //
 // It reads every event once before it compacts, and keeps the hash and the time of each login record that it walks up to
 // the first that is not old enough.
-func CompactLogin(ctx context.Context, m *logdb.Maintenance, now time.Time) (Deleted, error) {
+func CompactLogin(ctx context.Context, m *logdb.Maintenance, now time.Time) (CompactResult, error) {
 	now = now.UTC()
 	p := &loginPass{upper: now.AddDate(-1, 0, 0)}
 	if err := m.View(ctx, p.readChains); err != nil {
-		return Deleted{}, err
+		return CompactResult{}, err
 	}
 	if err := m.Events(ctx, p.event); err != nil {
-		return Deleted{}, err
+		return CompactResult{}, err
 	}
 	p.end()
 	d := p.plan(now)
@@ -102,7 +102,7 @@ func CompactLogin(ctx context.Context, m *logdb.Maintenance, now time.Time) (Del
 			return tx.AppendEvent(dbschema.AppendCommitMark(nil, now))
 		})
 		if err != nil {
-			return Deleted{}, err
+			return CompactResult{}, err
 		}
 	}
 	var r logdb.Rewrite
@@ -117,9 +117,9 @@ func CompactLogin(ctx context.Context, m *logdb.Maintenance, now time.Time) (Del
 		}
 	}
 	if err := m.Compact(ctx, r); err != nil {
-		return Deleted{}, err
+		return CompactResult{}, err
 	}
-	return Deleted{First: d.dropFirst, Last: d.dropLast, Cutoff: d.cutoff, Stopped: d.stopped, Schema: schema,
+	return CompactResult{First: d.dropFirst, Last: d.dropLast, Cutoff: d.cutoff, Stopped: d.stopped, Schema: schema,
 		LeftBefore: d.leftBefore, LeftBy: d.leftBy, LeftLast: d.leftLast}, nil
 }
 
@@ -478,7 +478,7 @@ type deletion struct {
 	limit               uint64
 	dropFirst, dropLast uint64
 	stopped             string
-	// leftBefore, leftBy and leftLast are those of Deleted.
+	// leftBefore, leftBy and leftLast are those of CompactResult.
 	leftBefore uint64
 	leftBy     time.Time
 	leftLast   uint64

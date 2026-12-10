@@ -272,7 +272,7 @@ func TestAuditBreakRule(t *testing.T) {
 		// after changes the store when the acceptance, if there is one, has been made.
 		after  func(t *testing.T, s *Store, dir string) *Store
 		verify string // the error of VerifyAudit after that, up to the number of the event, "" if it passes
-		// stop is where the walk of compact stops, as Deleted.Stopped says it (its start), "" if it does not.
+		// stop is where the walk of compact stops, as CompactResult.Stopped says it (its start), "" if it does not.
 		stop string
 		// last is the last record that compact drops if the walk does not stop (6 if 0), and remains the first login record that
 		// is left then (0: not looked at). A deletion does not leave a break at the start of the chain, which is not honored.

@@ -24,7 +24,7 @@ func TestRootNotWritable(t *testing.T) {
 	if err := f.srv.Close(); err != nil {
 		t.Fatal(err)
 	}
-	mark := filepath.Join(f.dir, markName)
+	mark := filepath.Join(f.dir, stopMarkName)
 	restore := func() {
 		if err := os.Chmod(f.dir, 0o700); err != nil {
 			t.Fatal(err)

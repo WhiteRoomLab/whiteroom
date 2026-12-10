@@ -114,9 +114,9 @@ func TestAuditCompactLoginIdle(t *testing.T) {
 		}
 		for i := range 2 {
 			d, err := compactLoginOf(t, dir, chainTime, nil)
-			want := dbserver.Deleted{First: 1, Last: 2}
+			want := dbserver.CompactResult{First: 1, Last: 2}
 			if i == 1 {
-				want = dbserver.Deleted{}
+				want = dbserver.CompactResult{}
 			}
 			if err != nil || d.First != want.First || d.Last != want.Last || !d.Cutoff.Equal(cutoff) {
 				t.Errorf("CompactLogin() number %d after the acceptance = %+v, %v, want %+v, from before %v", i+1, d, err, want, cutoff)

@@ -105,9 +105,9 @@ func (f *fixture) commitLater(at time.Time, events ...[]byte) {
 }
 
 // compactLogin runs CompactLogin at now on the world of f.
-func compactLogin(t *testing.T, f *fixture, now time.Time) Deleted {
+func compactLogin(t *testing.T, f *fixture, now time.Time) CompactResult {
 	t.Helper()
-	var d Deleted
+	var d CompactResult
 	if err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) (err error) {
 		d, err = CompactLogin(t.Context(), m, now)
 		return err
@@ -249,7 +249,7 @@ func (v view) newEvents(before view) []uint64 {
 	return out
 }
 
-func checkDeleted(t *testing.T, got, want Deleted) {
+func checkDeleted(t *testing.T, got, want CompactResult) {
 	t.Helper()
 	if got.First != want.First || got.Last != want.Last || got.Stopped != want.Stopped || got.Schema != want.Schema ||
 		got.LeftBefore != want.LeftBefore || got.LeftLast != want.LeftLast || !got.LeftBy.Equal(want.LeftBy) || !want.Cutoff.IsZero() && !got.Cutoff.Equal(want.Cutoff) {
@@ -279,7 +279,7 @@ func TestCompactLoginDeletes(t *testing.T) {
 		t.Fatalf("the store is %q, want %q", before.shape, want)
 	}
 	cutoff := pruneNow.AddDate(-1, 0, 0)
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: cutoff})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: cutoff})
 	after := viewOf(t, f)
 	if want := "A1 M A2 M A3 M A4 L4 M A5 L5 M A6 L6 M A99 M D4 M"; after.shape != want {
 		t.Errorf("the store is %q, want %q", after.shape, want)
@@ -300,7 +300,7 @@ func TestCompactLoginDeletes(t *testing.T) {
 	}
 
 	// A second call finds nothing more, and changes no event and no row.
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{})
 	second := viewOf(t, f)
 	if second.shape != after.shape || !maps.Equal(numbered(second.events), numbered(after.events)) {
 		t.Errorf("a second call made the store %q, was %q", second.shape, after.shape)
@@ -311,7 +311,7 @@ func TestCompactLoginDeletes(t *testing.T) {
 	// A year later the record 4 is old, and the record 5, whose mark is at the cutoff, is not.
 	later := pruneNow.AddDate(0, 11, 0)
 	f.commitLater(later, auditRecord("activity", 100, ""))
-	checkDeleted(t, compactLogin(t, f, later), Deleted{First: 4, Last: 4, Cutoff: later.AddDate(-1, 0, 0)})
+	checkDeleted(t, compactLogin(t, f, later), CompactResult{First: 4, Last: 4, Cutoff: later.AddDate(-1, 0, 0)})
 	third := viewOf(t, f)
 	if want := "A1 M A2 M A3 M A4 M A5 L5 M A6 L6 M A99 M D4 M A100 M D5 M"; third.shape != want {
 		t.Errorf("the store is %q, want %q", third.shape, want)
@@ -323,7 +323,7 @@ func TestCompactLoginNothingOld(t *testing.T) {
 	chain := newLoginChain(3)
 	f := loginFixture(t, chain, monthsAgo(11), monthsAgo(5), pruneNow)
 	before := viewOf(t, f)
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: pruneNow.AddDate(-1, 0, 0)})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	after := viewOf(t, f)
 	if after.shape != before.shape || after.start != nil {
 		t.Errorf("the store is %q with the start %+v, was %q", after.shape, after.start, before.shape)
@@ -336,7 +336,7 @@ func TestCompactLoginEveryRecord(t *testing.T) {
 	chain := newLoginChain(3)
 	f := loginFixture(t, chain, monthsAgo(40), monthsAgo(30), monthsAgo(20))
 	before := viewOf(t, f)
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: pruneNow.AddDate(-1, 0, 0)})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	after := viewOf(t, f)
 	if want := "A1 M A2 M A3 M A99 M D4 M"; after.shape != want {
 		t.Errorf("the store is %q, want %q", after.shape, want)
@@ -344,7 +344,7 @@ func TestCompactLoginEveryRecord(t *testing.T) {
 	checkStart(t, after, 4, chain.sum(3), pruneNow)
 	kept(t, before, after, "L1", "L2", "L3")
 	checkRows(t, before, after)
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{})
 }
 
 // TestCompactLoginCutoff checks that the cutoff is a calendar year before the earlier of the time of the process and
@@ -367,18 +367,18 @@ func TestCompactLoginCutoff(t *testing.T) {
 		f, chain := build(t)
 		now := pruneNow.AddDate(5, 0, 0)
 		// The newest mark, a month before pruneNow, makes the cutoff 13 months before it: only the record 1 is older.
-		checkDeleted(t, compactLogin(t, f, now), Deleted{First: 1, Last: 1, Cutoff: newest.AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, now), CompactResult{First: 1, Last: 1, Cutoff: newest.AddDate(-1, 0, 0)})
 		checkStart(t, viewOf(t, f), 2, chain.sum(1), now)
 	})
 	t.Run("a clock set back", func(t *testing.T) {
 		f, chain := build(t)
 		early := monthsAgo(25) // the cutoff is 37 months before pruneNow: no record is older
-		checkDeleted(t, compactLogin(t, f, early), Deleted{Cutoff: early.AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, early), CompactResult{Cutoff: early.AddDate(-1, 0, 0)})
 		if v := viewOf(t, f); v.start != nil {
 			t.Errorf("the chain start is %+v after a call with a clock that is set back", v.start)
 		}
 		now := monthsAgo(7) // before the newest mark, so that the cutoff is 19 months before pruneNow
-		checkDeleted(t, compactLogin(t, f, now), Deleted{First: 1, Last: 1, Cutoff: now.AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, now), CompactResult{First: 1, Last: 1, Cutoff: now.AddDate(-1, 0, 0)})
 		checkStart(t, viewOf(t, f), 2, chain.sum(1), now)
 	})
 	t.Run("a year is a calendar year", func(t *testing.T) {
@@ -390,10 +390,10 @@ func TestCompactLoginCutoff(t *testing.T) {
 		// A record at the cutoff stays; one a nanosecond older goes.
 		for _, tt := range []struct {
 			at   time.Time
-			want Deleted
+			want CompactResult
 		}{
-			{cutoff.Add(-time.Nanosecond), Deleted{First: 1, Last: 1, Cutoff: cutoff}},
-			{cutoff, Deleted{Cutoff: cutoff}},
+			{cutoff.Add(-time.Nanosecond), CompactResult{First: 1, Last: 1, Cutoff: cutoff}},
+			{cutoff, CompactResult{Cutoff: cutoff}},
 		} {
 			chain := newLoginChain(2)
 			f := newFixture(t, nil)
@@ -415,7 +415,7 @@ func TestCompactLoginCutoff(t *testing.T) {
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, now), Deleted{Cutoff: time.Date(2023, 3, 10, 10, 0, 0, 0, time.UTC)})
+		checkDeleted(t, compactLogin(t, f, now), CompactResult{Cutoff: time.Date(2023, 3, 10, 10, 0, 0, 0, time.UTC)})
 	})
 	t.Run("the time of the process is in UTC", func(t *testing.T) {
 		chain := newLoginChain(2)
@@ -465,7 +465,7 @@ func TestCompactLoginPrefix(t *testing.T) {
 			chain := newLoginChain(len(tt.marks))
 			f := loginFixture(t, chain, tt.marks...)
 			before := viewOf(t, f)
-			want := Deleted{Cutoff: pruneNow.AddDate(-1, 0, 0)}
+			want := CompactResult{Cutoff: pruneNow.AddDate(-1, 0, 0)}
 			var dropped []string
 			if tt.first != 0 {
 				want.First, want.Last = 1, tt.first-1
@@ -501,7 +501,7 @@ func TestCompactLoginCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := viewOf(t, f)
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: pruneNow.AddDate(-1, 0, 0)})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	after := viewOf(t, f)
 	if want := "A1 M M L4 L5 M A99 M D4 M"; after.shape != want {
 		t.Errorf("the store is %q, want %q", after.shape, want)
@@ -527,7 +527,7 @@ func TestCompactLoginKeeps(t *testing.T) {
 	}
 	before := viewOf(t, f)
 	// The walk stops at the event that is no record: the records before it go, except the last of them.
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: pruneNow.AddDate(-1, 0, 0),
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: pruneNow.AddDate(-1, 0, 0),
 		Stopped: "event 10: it is not an audit record"})
 	after := viewOf(t, f)
 	if want := "A1 M A2 M A3 L3 M ? A4 L4 M A5 L5 M A99 M D3 M"; after.shape != want {
@@ -545,68 +545,68 @@ func TestCompactLoginEvidence(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		records [][]byte
-		want    Deleted
+		want    CompactResult
 		start   uint64 // the first record that remains; 0: no deletion
 		shape   string
 	}{
 		{
 			name:    "a record whose prev is not the hash of the one before it",
 			records: [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), other("login", 4, hashText(chain.sum(1))), chain.rec(5)},
-			want:    Deleted{First: 1, Last: 2, Stopped: "record 4: prev is not the hash of record 3"},
+			want:    CompactResult{First: 1, Last: 2, Stopped: "record 4: prev is not the hash of record 3"},
 			start:   3,
 			shape:   "A1 M A2 M A3 L3 M A4 L4 M A5 L5 M A99 M D3 M",
 		},
 		{
 			name:    "a record whose number does not follow",
 			records: [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), chain.rec(5), chain.rec(6)},
-			want:    Deleted{First: 1, Last: 2, Stopped: "record 5: the number does not follow that of record 3"},
+			want:    CompactResult{First: 1, Last: 2, Stopped: "record 5: the number does not follow that of record 3"},
 			start:   3,
 			shape:   "A1 M A2 M A3 L3 M A4 L5 M A5 L6 M A99 M D3 M",
 		},
 		{
 			name:    "the first record is not the first",
 			records: [][]byte{chain.rec(2), chain.rec(3)},
-			want:    Deleted{Stopped: "record 2: the first record of a log is number 1"},
+			want:    CompactResult{Stopped: "record 2: the first record of a log is number 1"},
 			shape:   "A1 L2 M A2 L3 M A99 M",
 		},
 		{
 			name:    "the first record has a prev",
 			records: [][]byte{other("login", 1, hashText(chain.sum(1))), chain.rec(2)},
-			want:    Deleted{Stopped: "record 1: the first record has the hash of one before it"},
+			want:    CompactResult{Stopped: "record 1: the first record has the hash of one before it"},
 			shape:   "A1 L1 M A2 L2 M A99 M",
 		},
 		{
 			name:    "a record twice, the second after the others",
 			records: [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), chain.rec(2)},
-			want:    Deleted{First: 1, Last: 2, Stopped: "record 2: the number does not follow that of record 3"},
+			want:    CompactResult{First: 1, Last: 2, Stopped: "record 2: the number does not follow that of record 3"},
 			start:   3,
 			shape:   "A1 M A2 M A3 L3 M A4 L2 M A99 M D3 M",
 		},
 		{
 			name:    "an event that is no record between the records",
 			records: [][]byte{chain.rec(1), chain.rec(2), []byte("junk"), chain.rec(3), chain.rec(4)},
-			want:    Deleted{First: 1, Last: 1, Stopped: "event 8: it is not an audit record"},
+			want:    CompactResult{First: 1, Last: 1, Stopped: "event 8: it is not an audit record"},
 			start:   2,
 			shape:   "A1 M A2 L2 M A3 ? M A4 L3 M A5 L4 M A99 M D2 M",
 		},
 		{
 			name:    "a record of a log that is neither",
 			records: [][]byte{chain.rec(1), chain.rec(2), other("other", 3, ""), chain.rec(3)},
-			want:    Deleted{First: 1, Last: 1, Stopped: "event 8: it is not an audit record"},
+			want:    CompactResult{First: 1, Last: 1, Stopped: "event 8: it is not an audit record"},
 			start:   2,
 			shape:   "A1 M A2 L2 M A3 ? M A4 L3 M A99 M D2 M",
 		},
 		{
 			name:    "an event of the daemon that cannot be read",
 			records: [][]byte{chain.rec(1), chain.rec(2), {dbschema.DaemonEvent, 0x7f}, chain.rec(3)},
-			want:    Deleted{First: 1, Last: 1, Stopped: "event 8: it is an event of the daemon that cannot be read"},
+			want:    CompactResult{First: 1, Last: 1, Stopped: "event 8: it is an event of the daemon that cannot be read"},
 			start:   2,
 			shape:   "A1 M A2 L2 M A3 ? M A4 L3 M A99 M D2 M",
 		},
 		{
 			name:    "a record without a number",
 			records: [][]byte{chain.rec(1), chain.rec(2), []byte(`{"log":"login","prev":"x"}`), chain.rec(3)},
-			want:    Deleted{First: 1, Last: 1, Stopped: "event 8: it is not an audit record"},
+			want:    CompactResult{First: 1, Last: 1, Stopped: "event 8: it is not an audit record"},
 			start:   2,
 			shape:   "A1 M A2 L2 M A3 ? M A4 L3 M A99 M D2 M",
 		},
@@ -640,7 +640,7 @@ func TestCompactLoginEvidence(t *testing.T) {
 				checkStart(t, after, tt.start, chain.sum(int(tt.start)-1), pruneNow)
 			}
 			// A second call finds the same stop, and deletes nothing.
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Stopped: tt.want.Stopped})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Stopped: tt.want.Stopped})
 			if again := viewOf(t, f); again.shape != after.shape {
 				t.Errorf("a second call made the store %q, was %q", again.shape, after.shape)
 			}
@@ -665,7 +665,7 @@ func TestCompactLoginStopped(t *testing.T) {
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 1, Cutoff: monthsAgo(20).AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 1, Cutoff: monthsAgo(20).AddDate(-1, 0, 0)})
 		checkStart(t, viewOf(t, f), 2, chain.sum(1), pruneNow)
 	})
 	t.Run("an event that is no record, with no login record after it", func(t *testing.T) {
@@ -678,7 +678,7 @@ func TestCompactLoginStopped(t *testing.T) {
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff})
 		checkStart(t, viewOf(t, f), 3, chain.sum(2), pruneNow)
 	})
 	t.Run("an event that is no record, before every login record", func(t *testing.T) {
@@ -692,7 +692,7 @@ func TestCompactLoginStopped(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: "event 1: it is not an audit record"})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: "event 1: it is not an audit record"})
 		kept(t, before, viewOf(t, f))
 	})
 }
@@ -730,7 +730,7 @@ func TestCompactLoginOlderSchema(t *testing.T) {
 		f := loginFixture(t, chain, monthsAgo(40), monthsAgo(30), monthsAgo(13), monthsAgo(11), monthsAgo(1), pruneNow)
 		f.setSchema(older)
 		before, was := viewOf(t, f), generation(f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Schema: older})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Schema: older})
 		after := viewOf(t, f)
 		kept(t, before, after)
 		checkRows(t, before, after)
@@ -741,7 +741,7 @@ func TestCompactLoginOlderSchema(t *testing.T) {
 			t.Errorf("the log has the segments %q after the call: want a new generation", got)
 		}
 		// The call says it again, and the store is the same.
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Schema: older})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Schema: older})
 		kept(t, after, viewOf(t, f))
 	})
 	t.Run("nothing old", func(t *testing.T) {
@@ -749,7 +749,7 @@ func TestCompactLoginOlderSchema(t *testing.T) {
 		f := loginFixture(t, chain, monthsAgo(11), monthsAgo(5), pruneNow)
 		f.setSchema(older)
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
 		kept(t, before, viewOf(t, f))
 	})
 	t.Run("a stop that the schema does not hide", func(t *testing.T) {
@@ -765,7 +765,7 @@ func TestCompactLoginOlderSchema(t *testing.T) {
 		}
 		f.setSchema(older)
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Schema: older,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Schema: older,
 			Stopped: "record 4: prev is not the hash of record 3"})
 		kept(t, before, viewOf(t, f))
 	})
@@ -782,21 +782,21 @@ func TestCompactLoginOlderSchema(t *testing.T) {
 		}
 		f.setSchema(older)
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Schema: older})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Schema: older})
 		kept(t, before, viewOf(t, f))
 	})
 	t.Run("the schema of the program", func(t *testing.T) {
 		chain := newLoginChain(3)
 		f := loginFixture(t, chain, monthsAgo(40), monthsAgo(30), monthsAgo(1))
 		f.setSchema(dbschema.TableVersion)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff})
 	})
 	t.Run("a store with no commit", func(t *testing.T) {
 		f := newFixture(t, nil)
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: pruneNow.AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	})
 }
 
@@ -846,7 +846,7 @@ func TestCompactLoginBreaks(t *testing.T) {
 	cutoff := pruneNow.AddDate(-1, 0, 0)
 	t.Run("an accepted break lets the walk go on", func(t *testing.T) {
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), broken, after}, old(5), 4, sha256.Sum256(broken))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 5, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 5, Cutoff: cutoff})
 		v := viewOf(t, f)
 		// The row and the event of the acceptance stay: the record 4 is gone, and they are what is left of the break.
 		checkStart(t, v, 6, sha256.Sum256(after), pruneNow)
@@ -856,32 +856,32 @@ func TestCompactLoginBreaks(t *testing.T) {
 	})
 	t.Run("a break for another hash does not", func(t *testing.T) {
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), broken, chain.rec(5)}, old(5), 4, chain.sum(4))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff,
 			Stopped: "record 4: prev is not the hash of record 3"})
 		checkStart(t, viewOf(t, f), 3, chain.sum(2), pruneNow)
 	})
 	t.Run("a break for another record does not", func(t *testing.T) {
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), broken, chain.rec(5)}, old(5), 5, sha256.Sum256(chain.rec(5)))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff,
 			Stopped: "record 4: prev is not the hash of record 3"})
 	})
 	t.Run("a number that goes back is not accepted", func(t *testing.T) {
 		again := chain.rec(2)
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), again}, old(4), 2, sha256.Sum256(again))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff,
 			Stopped: "record 2: the number does not follow that of record 3"})
 	})
 	t.Run("a gap is not accepted", func(t *testing.T) {
 		// The record 4 is missing, and the break at the record 5 is accepted: a lost record is no break.
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), chain.rec(5), chain.rec(6)}, old(5), 5, chain.sum(5))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff,
 			Stopped: "record 5: the number does not follow that of record 3"})
 		checkStart(t, viewOf(t, f), 3, chain.sum(2), pruneNow)
 	})
 	t.Run("a number that skips with another prev is not accepted", func(t *testing.T) {
 		skipping := auditRecord("login", 5, hashText(chain.sum(3)))
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), skipping}, old(4), 5, sha256.Sum256(skipping))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff,
 			Stopped: "record 5: the number does not follow that of record 3"})
 	})
 	t.Run("a break at record 1 lets the walk go on", func(t *testing.T) {
@@ -890,7 +890,7 @@ func TestCompactLoginBreaks(t *testing.T) {
 		two := auditRecord("login", 2, hashText(sha256.Sum256(one)))
 		three := auditRecord("login", 3, hashText(sha256.Sum256(two)))
 		f := build(t, [][]byte{one, two, three}, old(3), 1, sha256.Sum256(one))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: cutoff})
 		v := viewOf(t, f)
 		checkStart(t, v, 4, sha256.Sum256(three), pruneNow)
 		if v.breaks != 1 || !strings.Contains(v.shape, "B1") {
@@ -901,14 +901,14 @@ func TestCompactLoginBreaks(t *testing.T) {
 		one := auditRecord("login", 1, hashText(wrong32))
 		f := build(t, [][]byte{one, auditRecord("login", 2, hashText(sha256.Sum256(one)))}, old(2), 1, wrong32)
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: "record 1: the first record has the hash of one before it"})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: "record 1: the first record has the hash of one before it"})
 		kept(t, before, viewOf(t, f))
 	})
 	t.Run("a break at the first record that remains lets the walk go on", func(t *testing.T) {
 		// The chain starts at the record 3, which does not have the hash that the chain start has of the record 2, and the
 		// records before it are gone.
 		f := build(t, [][]byte{chain.rec(3), chain.rec(4), chain.rec(5)}, old(3), 3, chain.sum(3), startAt(3, wrong32))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 3, Last: 5, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 3, Last: 5, Cutoff: cutoff})
 		v := viewOf(t, f)
 		checkStart(t, v, 6, chain.sum(5), pruneNow)
 		if v.breaks != 1 || !strings.Contains(v.shape, "B3") {
@@ -919,7 +919,7 @@ func TestCompactLoginBreaks(t *testing.T) {
 		f := build(t, [][]byte{chain.rec(3), chain.rec(4), chain.rec(5)}, append(old(1), monthsAgo(2), monthsAgo(1)), 3, chain.sum(3),
 			startAt(3, wrong32))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 3, Last: 3, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 3, Last: 3, Cutoff: cutoff})
 		after := viewOf(t, f)
 		checkStart(t, after, 4, chain.sum(3), pruneNow)
 		kept(t, before, after, "L3")
@@ -927,14 +927,14 @@ func TestCompactLoginBreaks(t *testing.T) {
 	t.Run("a break at the first record that remains for another hash does not", func(t *testing.T) {
 		f := build(t, [][]byte{chain.rec(3), chain.rec(4)}, old(2), 3, chain.sum(4), startAt(3, wrong32))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff,
 			Stopped: "record 3: prev is not the hash that the chain start has of record 2"})
 		kept(t, before, viewOf(t, f))
 	})
 	t.Run("a break at a first record that is not the one that the log starts with is not accepted", func(t *testing.T) {
 		f := build(t, [][]byte{chain.rec(2), chain.rec(3)}, old(2), 2, chain.sum(2))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: "record 2: the first record of a log is number 1"})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: "record 2: the first record of a log is number 1"})
 		kept(t, before, viewOf(t, f))
 	})
 	t.Run("the cut that lands at an accepted break goes back: the record before it stays", func(t *testing.T) {
@@ -949,17 +949,17 @@ func TestCompactLoginBreaks(t *testing.T) {
 			records [][]byte
 			marks   []time.Time
 			steps   []func(t *testing.T, f *fixture)
-			want    Deleted
+			want    CompactResult
 			first   uint64 // the first record that remains, and the hash of the record before it
 			prev    [sha256.Size]byte
 		}{
 			{"at it", [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), broken, after}, append(old(3), monthsAgo(1), monthsAgo(1)), nil,
-				Deleted{First: 1, Last: 2, Cutoff: cutoff}, 3, chain.sum(2)},
+				CompactResult{First: 1, Last: 2, Cutoff: cutoff}, 3, chain.sum(2)},
 			{"just after it", [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), broken, after}, append(old(4), monthsAgo(1)), nil,
-				Deleted{First: 1, Last: 4, Cutoff: cutoff}, 5, sha256.Sum256(broken)},
+				CompactResult{First: 1, Last: 4, Cutoff: cutoff}, 5, sha256.Sum256(broken)},
 			{"after two of them in a row", [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), broken, broken5, six},
 				append(old(4), monthsAgo(1), monthsAgo(1)), []func(t *testing.T, f *fixture){breakAt5},
-				Deleted{First: 1, Last: 2, Cutoff: cutoff}, 3, chain.sum(2)},
+				CompactResult{First: 1, Last: 2, Cutoff: cutoff}, 3, chain.sum(2)},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				f := build(t, tt.records, tt.marks, 4, sha256.Sum256(broken), tt.steps...)
@@ -984,12 +984,12 @@ func TestCompactLoginBreaks(t *testing.T) {
 		four := auditRecord("login", 4, hashText(sha256.Sum256(first)))
 		f := build(t, [][]byte{chain.rec(1), chain.rec(2), first, four}, old(4), 3, sha256.Sum256(first), startAt(3, chain.sum(2)))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff, LeftBefore: 3, LeftBy: pruneNow, LeftLast: 2,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff, LeftBefore: 3, LeftBy: pruneNow, LeftLast: 2,
 			Stopped: "record 3: prev is not the hash that the chain start has of record 2"})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2")
 		checkStart(t, after, 3, chain.sum(2), pruneNow)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 3, Last: 4, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 3, Last: 4, Cutoff: cutoff})
 		checkStart(t, viewOf(t, f), 5, sha256.Sum256(four), pruneNow)
 	})
 }
@@ -1075,7 +1075,7 @@ func checkCompactLoginBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := viewOf(t, f)
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 7, Cutoff: pruneNow.AddDate(-1, 0, 0)})
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 7, Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	after := viewOf(t, f)
 	kept(t, before, after, "L1", "L2", "L4", "L6", "L7")
 	checkStart(t, after, 8, chain.sum(7), pruneNow)
@@ -1123,54 +1123,54 @@ func checkCompactLoginRanges(t *testing.T, r ranges) {
 		ns    []int // the records that the store has
 		marks []time.Time
 		steps []func(t *testing.T, f *fixture)
-		want  Deleted
+		want  CompactResult
 		gone  []int  // the records that are gone after the call
 		first uint64 // the first record that remains, and the hash of the one before it, 0 if the call writes no start
 		prev  [sha256.Size]byte
 	}{
 		{"a hole lets the walk go on", []int{1, 2, 4, 5, 6}, old(5), []func(t *testing.T, f *fixture){put(3, 3, chain.sum(3))},
-			Deleted{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 2, 4, 5, 6}, 7, chain.sum(6)},
+			CompactResult{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 2, 4, 5, 6}, 7, chain.sum(6)},
 		{"a hole of two records", []int{1, 2, 5, 6}, old(4), []func(t *testing.T, f *fixture){put(3, 4, chain.sum(4))},
-			Deleted{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 2, 5, 6}, 7, chain.sum(6)},
+			CompactResult{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 2, 5, 6}, 7, chain.sum(6)},
 		{"a hole at the start of the log", []int{2, 3, 4, 5, 6}, old(5), []func(t *testing.T, f *fixture){put(1, 1, chain.sum(1))},
-			Deleted{First: 2, Last: 6, Cutoff: cutoff}, []int{2, 3, 4, 5, 6}, 7, chain.sum(6)},
+			CompactResult{First: 2, Last: 6, Cutoff: cutoff}, []int{2, 3, 4, 5, 6}, 7, chain.sum(6)},
 		{"a hole at the end of the log", []int{1, 2, 3, 4, 5}, old(5), []func(t *testing.T, f *fixture){put(6, 6, chain.sum(6))},
-			Deleted{First: 1, Last: 5, Cutoff: cutoff}, []int{1, 2, 3, 4, 5}, 6, chain.sum(5)},
+			CompactResult{First: 1, Last: 5, Cutoff: cutoff}, []int{1, 2, 3, 4, 5}, 6, chain.sum(5)},
 		{"a hole at the chain start", []int{5, 6}, old(2), []func(t *testing.T, f *fixture){
 			startAt(3, chain.sum(2)), put(3, 4, chain.sum(4))},
-			Deleted{First: 5, Last: 6, Cutoff: cutoff}, []int{5, 6}, 7, chain.sum(6)},
+			CompactResult{First: 5, Last: 6, Cutoff: cutoff}, []int{5, 6}, 7, chain.sum(6)},
 		{"the cut that lands at the record after a hole goes back", []int{1, 2, 4, 5, 6},
 			append(old(2), monthsAgo(5), monthsAgo(4), monthsAgo(3)), []func(t *testing.T, f *fixture){put(3, 3, chain.sum(3))},
-			Deleted{First: 1, Last: 1, Cutoff: cutoff}, []int{1}, 2, chain.sum(1)},
+			CompactResult{First: 1, Last: 1, Cutoff: cutoff}, []int{1}, 2, chain.sum(1)},
 		{"the cut that lands just after the record after a hole", []int{1, 2, 4, 5}, append(old(3), monthsAgo(5)),
 			[]func(t *testing.T, f *fixture){put(3, 3, chain.sum(3))},
-			Deleted{First: 1, Last: 4, Cutoff: cutoff}, []int{1, 2, 4}, 5, chain.sum(4)},
+			CompactResult{First: 1, Last: 4, Cutoff: cutoff}, []int{1, 2, 4}, 5, chain.sum(4)},
 		{"two holes in a row of records", []int{1, 3, 5, 6}, old(4), []func(t *testing.T, f *fixture){
 			put(2, 2, chain.sum(2)), put(4, 4, chain.sum(4))},
-			Deleted{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 3, 5, 6}, 7, chain.sum(6)},
+			CompactResult{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 3, 5, 6}, 7, chain.sum(6)},
 
 		// A row that is not for the gap that the log has passes nothing: the walk stops at the record after it.
 		{"a row that is one record wider", []int{1, 2, 4, 5, 6}, old(5), []func(t *testing.T, f *fixture){put(3, 4, chain.sum(4))},
-			Deleted{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
+			CompactResult{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
 			chain.sum(1)},
 		{"a row that is one record narrower", []int{1, 2, 5, 6}, old(4), []func(t *testing.T, f *fixture){put(3, 3, chain.sum(3))},
-			Deleted{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 5: the number does not follow that of record 2"}, []int{1}, 2,
+			CompactResult{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 5: the number does not follow that of record 2"}, []int{1}, 2,
 			chain.sum(1)},
 		{"a row that starts one record later", []int{1, 2, 4, 5, 6}, old(5), []func(t *testing.T, f *fixture){put(4, 4, chain.sum(3))},
-			Deleted{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
+			CompactResult{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
 			chain.sum(1)},
 		{"a row with another hash", []int{1, 2, 4, 5, 6}, old(5), []func(t *testing.T, f *fixture){put(3, 3, wrong32)},
-			Deleted{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
+			CompactResult{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
 			chain.sum(1)},
 		{"a row with the hash of the record before", []int{1, 2, 4, 5, 6}, old(5),
 			[]func(t *testing.T, f *fixture){put(3, 3, chain.sum(2))},
-			Deleted{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
+			CompactResult{First: 1, Last: 1, Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"}, []int{1}, 2,
 			chain.sum(1)},
 		{"a row that is one record narrower, at the chain start", []int{5, 6}, old(2), []func(t *testing.T, f *fixture){
 			startAt(3, chain.sum(2)), put(3, 3, chain.sum(3))},
-			Deleted{Cutoff: cutoff, Stopped: "record 5: the chain starts at record 3, which is not there"}, nil, 0, [sha256.Size]byte{}},
+			CompactResult{Cutoff: cutoff, Stopped: "record 5: the chain starts at record 3, which is not there"}, nil, 0, [sha256.Size]byte{}},
 		{"a hole for the log that has no gap", []int{1, 2, 3, 4, 5, 6}, old(6), []func(t *testing.T, f *fixture){put(3, 3, chain.sum(3))},
-			Deleted{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 2, 3, 4, 5, 6}, 7, chain.sum(6)},
+			CompactResult{First: 1, Last: 6, Cutoff: cutoff}, []int{1, 2, 3, 4, 5, 6}, 7, chain.sum(6)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := build(t, tt.ns, tt.marks, tt.steps...)
@@ -1223,7 +1223,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 	t.Run("a row among them", func(t *testing.T) {
 		f := mk(t, r.put(3, 3, chain.sum(3)))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 4, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 4, Cutoff: deletedCutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2", "L4")
 		checkStart(t, after, 5, chain.sum(4), pruneNow)
@@ -1234,13 +1234,13 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 	t.Run("a row that does not match", func(t *testing.T) {
 		f := mk(t, r.put(3, 3, wrong32))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"})
 		kept(t, before, viewOf(t, f))
 	})
 	t.Run("no row", func(t *testing.T) {
 		f := mk(t, func(*testing.T, *fixture) {})
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: "record 4: the number does not follow that of record 2"})
 		kept(t, before, viewOf(t, f))
 	})
 	// The records 1 to 3 or 1 and 2 are the records before the chain start, which is at the record 5, and what is between them and
@@ -1261,19 +1261,19 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 	t.Run("a row between them and the chain start", func(t *testing.T) {
 		f := between(t, []int{1, 2, 3, 5, 6}, 5, chain.sum(4), r.put(4, 4, chain.sum(4)))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: deletedCutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2", "L3")
 		checkStart(t, after, 5, chain.sum(4), pruneNow)
 		if r.rows(after) != 1 {
 			t.Errorf("the store has %d rows of %s, want the one that it had", r.rows(after), r.name)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
 	})
 	t.Run("a row of two records between them and the chain start", func(t *testing.T) {
 		f := between(t, []int{1, 2, 5, 6}, 5, chain.sum(4), r.put(3, 4, chain.sum(4)))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: deletedCutoff})
 		kept(t, before, viewOf(t, f), "L1", "L2")
 	})
 	t.Run("a row between them and the chain start, which has no event of its deletion", func(t *testing.T) {
@@ -1288,7 +1288,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 			t.Fatal(err)
 		}
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: cutoff, LeftBefore: 5, LeftBy: monthsAgo(25), LeftLast: 3})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: cutoff, LeftBefore: 5, LeftBy: monthsAgo(25), LeftLast: 3})
 		kept(t, before, viewOf(t, f), "L1", "L2", "L3")
 	})
 	t.Run("a row between them and the chain start, with the walk that goes on", func(t *testing.T) {
@@ -1303,7 +1303,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 			t.Fatal(err)
 		}
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 6, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 6, Cutoff: cutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2", "L3", "L5", "L6")
 		checkStart(t, after, 7, chain.sum(6), pruneNow)
@@ -1332,7 +1332,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 		t.Run(tt.name+", between them and the chain start", func(t *testing.T) {
 			f := between(t, tt.ns, tt.first, tt.prev, tt.row)
 			before := viewOf(t, f)
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: tt.stop})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: tt.stop})
 			kept(t, before, viewOf(t, f))
 		})
 	}
@@ -1351,7 +1351,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 			t.Fatal(err)
 		}
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 1, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 1, Cutoff: deletedCutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1")
 		checkStart(t, after, 3, chain.sum(2), pruneNow)
@@ -1371,7 +1371,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 			t.Fatal(err)
 		}
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 6, Last: 8, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 6, Last: 8, Cutoff: cutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L6", "L7", "L8")
 		checkStart(t, after, 9, chain.sum(8), pruneNow)
@@ -1474,10 +1474,10 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 				t.Fatal(err)
 			}
 			before := viewOf(t, f)
-			want := Deleted{Cutoff: cutoff, Stopped: tt.stop}
+			want := CompactResult{Cutoff: cutoff, Stopped: tt.stop}
 			var gone []string
 			if tt.dropped > 0 {
-				want = Deleted{First: 1, Last: uint64(tt.dropped), Cutoff: deletedCutoff}
+				want = CompactResult{First: 1, Last: uint64(tt.dropped), Cutoff: deletedCutoff}
 				for n := 1; n <= tt.dropped; n++ {
 					gone = append(gone, fmt.Sprintf("L%d", n))
 				}
@@ -1489,7 +1489,7 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 				t.Errorf("the store has %d rows of %s, want the %d that it had", r.rows(after), r.name, r.rows(before))
 			}
 			// A second call finds nothing more to drop, and the same stop.
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: tt.stop})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: tt.stop})
 		})
 	}
 }
@@ -1548,7 +1548,7 @@ func TestCompactLoginUnreadableRows(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := viewOf(t, f)
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: pruneNow.AddDate(-1, 0, 0), Stopped: tt.stopped})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: pruneNow.AddDate(-1, 0, 0), Stopped: tt.stopped})
 			kept(t, before, viewOf(t, f))
 		})
 	}
@@ -1573,7 +1573,7 @@ func TestCompactLoginUnreadableRowsTogether(t *testing.T) {
 	if err := f.srv.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: pruneNow.AddDate(-1, 0, 0),
+	checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: pruneNow.AddDate(-1, 0, 0),
 		Stopped: "the table chains: a row of an accepted break cannot be read"})
 
 	// A row of a hole and a row of a gap: the hole is told.
@@ -1592,7 +1592,7 @@ func TestCompactLoginUnreadableRowsTogether(t *testing.T) {
 	if err := g.srv.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkDeleted(t, compactLogin(t, g, pruneNow), Deleted{Cutoff: pruneNow.AddDate(-1, 0, 0),
+	checkDeleted(t, compactLogin(t, g, pruneNow), CompactResult{Cutoff: pruneNow.AddDate(-1, 0, 0),
 		Stopped: "the table chains: a row of a hole cannot be read"})
 }
 
@@ -1830,7 +1830,7 @@ func TestCompactLoginLeftover(t *testing.T) {
 		f := mk(t, marks)
 		before := viewOf(t, f)
 		// The cutoff of the call, not that of the deletion that left the records.
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: cutoff})
 		after := viewOf(t, f)
 		checkStart(t, after, 4, chain.sum(3), pruneNow)
 		kept(t, before, after, "L1", "L2", "L3")
@@ -1841,7 +1841,7 @@ func TestCompactLoginLeftover(t *testing.T) {
 	t.Run("the first record that remains is not that of the start", func(t *testing.T) {
 		f := mkWith(t, old, wrong32)
 		before := viewOf(t, f)
-		want := Deleted{Cutoff: cutoff, Stopped: "record 2: its hash is not the hash that the chain start has of it"}
+		want := CompactResult{Cutoff: cutoff, Stopped: "record 2: its hash is not the hash that the chain start has of it"}
 		checkDeleted(t, compactLogin(t, f, pruneNow), want)
 		after := viewOf(t, f)
 		kept(t, before, after)
@@ -1852,19 +1852,19 @@ func TestCompactLoginLeftover(t *testing.T) {
 	t.Run("nothing new to delete", func(t *testing.T) {
 		f := mk(t, young)
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: deletedCutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2")
 		checkStart(t, after, 3, chain.sum(2), pruneNow)
 		if len(after.events) != len(before.events)-2 {
 			t.Errorf("the store has %d events, want %d: no deletion and no mark are added", len(after.events), len(before.events)-2)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{})
 	})
 	t.Run("a record before the start after the first that remains", func(t *testing.T) {
 		f := mk(t, young, chain.rec(2)) // a second record 2, after the record 5
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: deletedCutoff})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2")
 		if want := "A1 M A2 M A3 L3 M A4 L4 M A5 L5 M L2 M D3 M A99 M"; after.shape != want {
@@ -1874,7 +1874,7 @@ func TestCompactLoginLeftover(t *testing.T) {
 	t.Run("and the walk stops at it", func(t *testing.T) {
 		f := mk(t, old, chain.rec(2))
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 4, Cutoff: cutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 4, Cutoff: cutoff,
 			Stopped: "record 2: the number does not follow that of record 5"})
 		after := viewOf(t, f)
 		kept(t, before, after, "L1", "L2", "L3", "L4")
@@ -1901,7 +1901,7 @@ func TestCompactLoginLeftover(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := viewOf(t, f)
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 4, Cutoff: deletedCutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 4, Cutoff: deletedCutoff})
 		kept(t, before, viewOf(t, f), "L1", "L2", "L3", "L4")
 	})
 	t.Run("an event that is no record stops the walk after its first record", func(t *testing.T) {
@@ -1916,7 +1916,7 @@ func TestCompactLoginLeftover(t *testing.T) {
 		}
 		before := viewOf(t, f)
 		// The records before the start go, and the record 3 stays, with the event that is no record: it is the record before it.
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: deletedCutoff,
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: deletedCutoff,
 			Stopped: "event 11: it is not an audit record"})
 		kept(t, before, viewOf(t, f), "L1", "L2")
 	})
@@ -2047,7 +2047,7 @@ func TestCompactLoginLeftoverEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := viewOf(t, f)
-			want := Deleted{Cutoff: cutoff, Stopped: tt.stopped}
+			want := CompactResult{Cutoff: cutoff, Stopped: tt.stopped}
 			checkDeleted(t, compactLogin(t, f, pruneNow), want)
 			after := viewOf(t, f)
 			kept(t, before, after)
@@ -2066,10 +2066,10 @@ func TestCompactLoginLeftoverEvidence(t *testing.T) {
 	t.Run("a record of a deleted number, after a deletion that has left none", func(t *testing.T) {
 		chain := newLoginChain(3)
 		f := loginFixture(t, chain, monthsAgo(40), monthsAgo(38), monthsAgo(36))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 3, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 3, Cutoff: cutoff})
 		f.commitLater(pruneNow, chain.rec(1))
 		before := viewOf(t, f)
-		want := Deleted{Cutoff: cutoff, Stopped: "record 1: the chain starts at record 4, so the records before it end with record 3"}
+		want := CompactResult{Cutoff: cutoff, Stopped: "record 1: the chain starts at record 4, so the records before it end with record 3"}
 		checkDeleted(t, compactLogin(t, f, pruneNow), want)
 		kept(t, before, viewOf(t, f))
 	})
@@ -2095,16 +2095,16 @@ func TestCompactLoginMaintenanceMark(t *testing.T) {
 	cutoff := monthsAgo(18).AddDate(-1, 0, 0)
 	t.Run("a deletion", func(t *testing.T) {
 		f := idle(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), chain.rec(4)})
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff})
 		after := viewOf(t, f)
 		// The next call has the same newest mark, that of the writer: it drops nothing, and finds the same cutoff, also at a
 		// time of the maintenance that is far ahead.
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
-		checkDeleted(t, compactLogin(t, f, pruneNow.AddDate(3, 0, 0)), Deleted{Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow.AddDate(3, 0, 0)), CompactResult{Cutoff: cutoff})
 		kept(t, after, viewOf(t, f))
 		// A commit of the writer with only a mark, which one with staged objects and no op is, is the newest mark.
 		f.commitLater(monthsAgo(1))
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 3, Last: 4, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 3, Last: 4, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)})
 	})
 	t.Run("the acceptance of a break", func(t *testing.T) {
 		// The record 3 is another one, so that the record 4 is a break.
@@ -2112,8 +2112,8 @@ func TestCompactLoginMaintenanceMark(t *testing.T) {
 		if err := acceptBreak(t, f, dbschema.LoginLog, 4); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff})
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
 	})
 	t.Run("the hole of a repair", func(t *testing.T) {
 		// The record 4 is lost, and its hole is recorded after the last commit of the writer, with a mark of a year from the
@@ -2124,8 +2124,8 @@ func TestCompactLoginMaintenanceMark(t *testing.T) {
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff})
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
 	})
 	t.Run("a mark that is not in the commit of one of them", func(t *testing.T) {
 		f := idle(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), chain.rec(4)})
@@ -2136,7 +2136,7 @@ func TestCompactLoginMaintenanceMark(t *testing.T) {
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 4, Cutoff: pruneNow.AddDate(-1, 0, 0)})
+		checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 4, Cutoff: pruneNow.AddDate(-1, 0, 0)})
 	})
 }
 
@@ -2176,7 +2176,7 @@ func TestCompactLoginLeftoverLostEvent(t *testing.T) {
 		t.Run(tt.name+", nothing new to delete", func(t *testing.T) {
 			f := mk(t, []time.Time{monthsAgo(40), monthsAgo(39), monthsAgo(5), monthsAgo(4)})
 			before := viewOf(t, f)
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff, LeftBefore: 3, LeftBy: startTime, LeftLast: 2})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 2, Cutoff: cutoff, LeftBefore: 3, LeftBy: startTime, LeftLast: 2})
 			after := viewOf(t, f)
 			kept(t, before, after, "L1", "L2")
 			checkStart(t, after, 3, chain.sum(2), startTime)
@@ -2184,18 +2184,18 @@ func TestCompactLoginLeftoverLostEvent(t *testing.T) {
 			if len(after.events) != len(before.events)-2 {
 				t.Errorf("the store has %d events, want %d: no deletion and no mark are added", len(after.events), len(before.events)-2)
 			}
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
 		})
 		t.Run(tt.name+", a new deletion goes on from the start", func(t *testing.T) {
 			f := mk(t, []time.Time{monthsAgo(40), monthsAgo(39), monthsAgo(38), monthsAgo(37)})
 			before := viewOf(t, f)
 			// The records 1 and 2 are what the deletion left, and its event is not there: the call says so, and that the records 3 and
 			// 4 are new.
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 4, Cutoff: cutoff, LeftBefore: 3, LeftBy: startTime, LeftLast: 2})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{First: 1, Last: 4, Cutoff: cutoff, LeftBefore: 3, LeftBy: startTime, LeftLast: 2})
 			after := viewOf(t, f)
 			kept(t, before, after, "L1", "L2", "L3", "L4")
 			checkStart(t, after, 5, chain.sum(4), pruneNow)
-			checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff})
+			checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff})
 		})
 	}
 }
@@ -2241,10 +2241,10 @@ func TestCompactLoginLeftoverStopAtK(t *testing.T) {
 	} {
 		for _, event := range []bool{true, false} {
 			name := tt.name + ", with the event of the deletion"
-			want := Deleted{First: 1, Last: 2, Cutoff: deletedCutoff, Stopped: tt.stopped}
+			want := CompactResult{First: 1, Last: 2, Cutoff: deletedCutoff, Stopped: tt.stopped}
 			if !event {
 				name = tt.name + ", without the event of the deletion"
-				want = Deleted{First: 1, Last: 2, Cutoff: cutoff, Stopped: tt.stopped, LeftBefore: 3, LeftBy: startTime, LeftLast: 2}
+				want = CompactResult{First: 1, Last: 2, Cutoff: cutoff, Stopped: tt.stopped, LeftBefore: 3, LeftBy: startTime, LeftLast: 2}
 			}
 			t.Run(name, func(t *testing.T) {
 				f := build(t, tt.records, 3, chain.sum(2), event)
@@ -2263,7 +2263,7 @@ func TestCompactLoginLeftoverStopAtK(t *testing.T) {
 				}
 				checkStart(t, after, 3, chain.sum(2), at)
 				// The next call finds the same stop, and nothing before it.
-				checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: tt.stopped})
+				checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: tt.stopped})
 				if again := viewOf(t, f); again.shape != after.shape {
 					t.Errorf("a second call made the store %q, was %q", again.shape, after.shape)
 				}
@@ -2300,7 +2300,7 @@ func TestCompactLoginLeftoverStopAtK(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				f := build(t, tt.records, tt.first, tt.prev, event, tt.steps...)
 				before := viewOf(t, f)
-				checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{Cutoff: cutoff, Stopped: tt.stopped})
+				checkDeleted(t, compactLogin(t, f, pruneNow), CompactResult{Cutoff: cutoff, Stopped: tt.stopped})
 				kept(t, before, viewOf(t, f))
 			})
 		}
@@ -2379,27 +2379,27 @@ func TestCompactLoginUnmarked(t *testing.T) {
 		name  string
 		marks []time.Time
 		tail  []func(f *fixture)
-		want  Deleted
+		want  CompactResult
 		first uint64 // the first record that remains, if one is dropped
 	}{
 		{"the next mark is old", []time.Time{monthsAgo(40), {}, monthsAgo(38), monthsAgo(37)}, nil,
-			Deleted{First: 1, Last: 4, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 5},
+			CompactResult{First: 1, Last: 4, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 5},
 		{"the next mark is young", []time.Time{monthsAgo(40), {}, monthsAgo(3), monthsAgo(2)}, nil,
-			Deleted{First: 1, Last: 1, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 2},
+			CompactResult{First: 1, Last: 1, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 2},
 		{"the mark before it is old and the next is young", []time.Time{monthsAgo(40), monthsAgo(39), {}, monthsAgo(2)}, nil,
-			Deleted{First: 1, Last: 2, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 3},
+			CompactResult{First: 1, Last: 2, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 3},
 		{"two commits in a row have none", []time.Time{monthsAgo(40), {}, {}, monthsAgo(38)}, nil,
-			Deleted{First: 1, Last: 4, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 5},
+			CompactResult{First: 1, Last: 4, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 5},
 		{"the first commits have none", []time.Time{{}, {}, monthsAgo(38)}, nil,
-			Deleted{First: 1, Last: 3, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 4},
+			CompactResult{First: 1, Last: 3, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 4},
 		{"the last commit has none, and no mark follows it", []time.Time{monthsAgo(40), monthsAgo(39), {}}, nil,
-			Deleted{First: 1, Last: 2, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 3},
+			CompactResult{First: 1, Last: 2, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 3},
 		{"the mark that follows is that of a trace", []time.Time{monthsAgo(40), {}},
 			[]func(f *fixture){func(f *fixture) {
 				f.commitAt(pruneNow, dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.LoginLog, N: 4, Hash: chain.sum(4)}))
 			}},
-			Deleted{First: 1, Last: 1, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 2},
-		{"no commit has a mark", []time.Time{{}, {}}, nil, Deleted{Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 0},
+			CompactResult{First: 1, Last: 1, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 2},
+		{"no commit has a mark", []time.Time{{}, {}}, nil, CompactResult{Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := build(t, tt.marks, tt.tail...)
