@@ -713,10 +713,10 @@ func runDiff(t *testing.T, seed uint64, updates int) {
 	r.finish()
 }
 
-// TestDifferential runs the same seeded random Updates of valid and invalid operations on the model and on the log
-// backend in each placement, with a View that reads everything after each, and checks that every result and every
-// error is that of the model: in the Updates, after the stores are opened again (with and without the checkpoints of
-// the log stores) and after crashes of the log stores, and in readers of the log stores.
+// TestDifferential runs the same seeded random Updates of valid and invalid operations on the model and on the daemon
+// backend in each placement, with a View that reads everything after each, and checks that every result and every error
+// is that of the model: in the Updates, after the stores are opened again (with and without the checkpoints of the log
+// stores) and after crashes of the log stores, and in readers of the log stores.
 func TestDifferential(t *testing.T) {
 	seeds, updates := 6, 120
 	switch {

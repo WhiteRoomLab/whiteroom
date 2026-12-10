@@ -395,8 +395,8 @@ type testBackend struct {
 
 // allBackends are the backends that the tests run on: the daemon backend in each placement of objects. With a threshold
 // of 50 bytes, hybrid puts the JSON of docJSON in files, and that of revJSON and of the settings document inline. The
-// log backend writes the checkpoints that the growth of its log starts in the Update, not in the background, so that no
-// goroutine of the engine calls the hook of the store, which the tests change.
+// daemon backend writes the checkpoints that the growth of its log starts in the Update, not in the background, so that
+// no goroutine of the engine calls the hook of the store, which the tests change.
 var allBackends = []testBackend{
 	{name: "log-inline", log: &logdb.Options{Placement: logdb.Inline, WriterWait: writerWait, SyncCheckpoints: true}},
 	{name: "log-files", log: &logdb.Options{Placement: logdb.Files, WriterWait: writerWait, SyncCheckpoints: true}},
