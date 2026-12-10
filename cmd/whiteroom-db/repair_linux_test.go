@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
@@ -139,7 +140,7 @@ func fileBytes(t testing.TB, root string) map[string]string {
 // the events of the daemon after the last record, "hole" for the event of a hole and "mark" for a mark.
 func holesOf(t *testing.T, data string) (rows []string, events []string) {
 	t.Helper()
-	err := dbserver.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
+	err := dbmaint.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
 		if err := m.View(t.Context(), func(tx *logdb.Tx) error {
 			for _, log := range []string{dbschema.LoginLog, dbschema.ActivityLog} {
 				tx.Scan(dbschema.TableChains, dbschema.ChainHolePrefix(log), func(k, v []byte) bool {
@@ -284,7 +285,7 @@ func TestRepairRaisesSchema(t *testing.T) {
 	schemaOf := func(t *testing.T, data string) uint64 {
 		t.Helper()
 		var version uint64
-		err := dbserver.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
+		err := dbmaint.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
 			return m.View(t.Context(), func(tx *logdb.Tx) error {
 				v, _ := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 				version, _ = binary.Uvarint(v)

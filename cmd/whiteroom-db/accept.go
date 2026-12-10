@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -141,9 +141,9 @@ func runAcceptBreak(ctx context.Context, args []string, e env) int {
 	case record < 1:
 		return usageError(flags, "the records are numbered from 1, not %d", record)
 	}
-	var acc dbserver.Acceptance
-	err := dbserver.Maintain(ctx, data, maintainOptions(e, command), func(m *logdb.Maintenance) (err error) {
-		acc, err = dbserver.AcceptBreak(ctx, m, log, record, time.Now())
+	var acc dbmaint.Acceptance
+	err := dbmaint.Maintain(ctx, data, maintainOptions(e, command), func(m *logdb.Maintenance) (err error) {
+		acc, err = dbmaint.AcceptBreak(ctx, m, log, record, time.Now())
 		return err
 	})
 	if err != nil {

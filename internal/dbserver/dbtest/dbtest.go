@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
@@ -78,7 +79,7 @@ func Init(dir string, o Options) error {
 // Repair repairs the data directory dir as whiteroom-db repair -apply -keep keep does, and returns the number of things that it
 // has done. No daemon may have dir open.
 func Repair(ctx context.Context, dir, keep string, o Options) (things int, err error) {
-	rep, err := dbserver.Repair(ctx, dir, o.server().Options, dbserver.RepairOptions{Apply: true, Keep: keep})
+	rep, err := dbmaint.Repair(ctx, dir, o.server().Options, dbmaint.RepairOptions{Apply: true, Keep: keep})
 	return rep.Things(), err
 }
 

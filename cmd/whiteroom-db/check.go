@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 )
 
 const checkUsage = `Usage: whiteroom-db check [flags]
@@ -63,7 +63,7 @@ func runCheck(ctx context.Context, args []string, e env) int {
 		return code
 	}
 	n := 0
-	err := dbserver.Inspect(ctx, data, maintainOptions(e, command), func(p dbserver.Problem) bool {
+	err := dbmaint.Inspect(ctx, data, maintainOptions(e, command), func(p dbmaint.Problem) bool {
 		printf(e.stdout, "%s\n", p)
 		n++
 		return n < maxCheckProblems

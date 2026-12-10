@@ -5,6 +5,9 @@
 // Its peer may be a compromised admin server: a refusal leaves the store as it was, a limit holds against a peer that
 // sends anything, and nothing of a connection (its snapshot, the objects that it staged, its goroutines) outlives it.
 // No reply text and no log line holds bytes of a key, a value, an object or an event.
+//
+// The maintenance of the data directory is in internal/dbmaint, which shares with this package the rule of the stop mark
+// (DirGuard).
 package dbserver
 
 import (
@@ -33,7 +36,8 @@ type Space struct {
 	HasInodes bool
 }
 
-// Options are the options of Create, Maintain, Inspect and Repair, which ServerOptions holds for Open.
+// Options are the options of Create, and of Maintain, Inspect and Repair of internal/dbmaint, which ServerOptions
+// holds for Open.
 type Options struct {
 	// Log are the options of the engine; Open sets its Accept.
 	Log logdb.Options
@@ -50,9 +54,9 @@ type Options struct {
 	// counted, before the next one begins), "snapshot:idle" (after a snapshot is released for being idle), "reader:idle"
 	// (before a reader's connection that holds no snapshot is ended for being idle), "reply:pulse" (after a pulse is
 	// written) and "open:checked" (in Open, after the check of the mark of a failed sync and before the engine opens); its
-	// error fails the operation at the first four, and is not used at the others. Maintain has "maintain:checked" (the same
-	// as "open:checked") and "maintain:marked" (after the mark of a maintenance that failed is written, while the engine
-	// still has its locks); their errors are not used.
+	// error fails the operation at the first four, and is not used at the others. Maintain and Repair of internal/dbmaint
+	// have "maintain:checked" (the same as "open:checked") and "maintain:marked" (after the mark of a maintenance that
+	// failed is written, while the engine still has its locks); their errors are not used.
 	Hook func(point string) error
 	// Logf receives the lines that the daemon logs; nil drops them.
 	Logf func(format string, args ...any)

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -265,7 +265,7 @@ func TestAuditBreakRule(t *testing.T) {
 		n       uint64
 		refused string // the error of AcceptBreak, "" if it accepts the break or the gap
 		// accepted is what AcceptBreak accepts if it does: the zero value is a break.
-		accepted dbserver.Acceptance
+		accepted dbmaint.Acceptance
 		// plant puts the row that the acceptance would have put, for a case that it refuses and that is not a break; nil: the row
 		// of the break at the record n.
 		plant func(t *testing.T, s *Store)
@@ -376,33 +376,33 @@ func TestAuditBreakRule(t *testing.T) {
 
 		// A gap that is accepted passes the record after it, as a hole does.
 		{name: "a number gap", log: audit.LoginLog, build: allOld, n: 4, prepare: drop(audit.LoginLog, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a number gap, in the activity log", log: audit.ActivityLog, build: allOld, n: 4, stop: none, prepare: drop(audit.ActivityLog, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a gap of two records", log: audit.LoginLog, build: allOld, n: 5, prepare: drop(audit.LoginLog, 3, 4),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 4}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 4}},
 		{name: "a gap at the start of the login history", log: audit.LoginLog, build: allOld, n: 2, from: 2, prepare: drop(audit.LoginLog, 1),
-			accepted: dbserver.Acceptance{Gap: true, First: 1, Last: 1}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 1, Last: 1}},
 		{name: "a gap at the start of the activity log", log: audit.ActivityLog, build: allOld, n: 3, stop: none,
 			prepare:  drop(audit.ActivityLog, 1, 2),
-			accepted: dbserver.Acceptance{Gap: true, First: 1, Last: 2}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 1, Last: 2}},
 		{name: "a gap at the end of the login history", log: audit.LoginLog, build: allOld, n: 6, last: 5, prepare: drop(audit.LoginLog, 6),
-			accepted: dbserver.Acceptance{Gap: true, End: true, First: 6, Last: 6, LastRead: 5}},
+			accepted: dbmaint.Acceptance{Gap: true, End: true, First: 6, Last: 6, LastRead: 5}},
 		{name: "a gap at the end of the activity log", log: audit.ActivityLog, build: allOld, n: 8, stop: none, prepare: drop(audit.ActivityLog, 8),
-			accepted: dbserver.Acceptance{Gap: true, End: true, First: 8, Last: 8, LastRead: 7}},
+			accepted: dbmaint.Acceptance{Gap: true, End: true, First: 8, Last: 8, LastRead: 7}},
 		{name: "a gap at the end of the login history, and then the writer's next record", log: audit.LoginLog, build: allOld, n: 6, last: 4,
 			prepare:  drop(audit.LoginLog, 6),
-			accepted: dbserver.Acceptance{Gap: true, End: true, First: 6, Last: 6, LastRead: 5}, after: writes},
+			accepted: dbmaint.Acceptance{Gap: true, End: true, First: 6, Last: 6, LastRead: 5}, after: writes},
 		{name: "a gap at the chain start", log: audit.LoginLog, build: threeOld, n: 5, nothing: true,
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return dropRecords(t, deleteThree(t, s, dir), dir, audit.LoginLog, 4)
 			},
-			accepted: dbserver.Acceptance{Gap: true, First: 4, Last: 4}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 4, Last: 4}},
 		{name: "a gap between the records that a deletion left and the chain start", log: audit.LoginLog, build: threeOld, n: 4,
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return dropRecords(t, leaveThree(t, s, dir), dir, audit.LoginLog, 3)
 			},
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3},
 			// whiteroom-db compact passes the gap as VerifyAudit does: the records before it are what the deletion left, and go.
 			last: 2, remains: 4},
 		{name: "a gap, and then a break", log: audit.LoginLog, build: allOld, n: 5,
@@ -414,7 +414,7 @@ func TestAuditBreakRule(t *testing.T) {
 					t.Fatal(err)
 				}
 				acc, err := acceptOf(t, dir, audit.LoginLog, 4)
-				if want := (dbserver.Acceptance{Gap: true, First: 3, Last: 3}); err != nil || acc != want {
+				if want := (dbmaint.Acceptance{Gap: true, First: 3, Last: 3}); err != nil || acc != want {
 					t.Fatalf("AcceptBreak(login, 4) = %+v, %v, want the gap of the record 3", acc, err)
 				}
 				return reopenLog(t, dir, logdb.Options{})
@@ -423,7 +423,7 @@ func TestAuditBreakRule(t *testing.T) {
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return rewriteRecord(t, lost(audit.LoginLog, 3, 3)(t, s, dir), dir, audit.LoginLog, 4, withPrev)
 			},
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3},
 			// The record 5 does not follow the record 4 that was rewritten: the gap is accepted, and the break there is not yet.
 			verify: "prev is not the hash of record 4", stop: "record 5: prev is not the hash of record 4"},
 		{name: "the cut of a deletion lands at the record after an accepted gap", log: audit.LoginLog, build: threeOld, n: 4, holed: true,
@@ -450,7 +450,7 @@ func TestAuditBreakRule(t *testing.T) {
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return dropRecords(t, lost(audit.LoginLog, 3, 3)(t, s, dir), dir, audit.LoginLog, 5)
 			},
-			accepted: dbserver.Acceptance{Gap: true, First: 5, Last: 5}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 5, Last: 5}},
 		{name: "a record whose prev is no hash", log: audit.LoginLog, build: allOld, n: 4, refused: noHashText(4, 2),
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return rewriteRecord(t, dropRecords(t, s, dir, audit.LoginLog, 3), dir, audit.LoginLog, 4, noHash)
@@ -478,22 +478,22 @@ func TestAuditBreakRule(t *testing.T) {
 			verify:  "the number does not follow that of record 2", stop: "record 4: the number does not follow that of record 2"},
 		{name: "a row of a gap that is one record narrower", log: audit.LoginLog, build: allOld, n: 5,
 			prepare:  gapOf(audit.LoginLog, audit.LoginLog, []uint64{3, 4}, 3, 3, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 4, Last: 4}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 4, Last: 4}},
 		{name: "a row of a gap that starts one record later", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  gapOf(audit.LoginLog, audit.LoginLog, []uint64{3}, 4, 4, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row of a gap with the hash of another record", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  gapOf(audit.LoginLog, audit.LoginLog, []uint64{3}, 3, 3, 2),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row of a gap with a hash that no record has", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  gapOf(audit.LoginLog, audit.LoginLog, []uint64{3}, 3, 3, 0),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row of a gap of two records with the hash of another record", log: audit.LoginLog, build: allOld, n: 5,
 			prepare:  gapOf(audit.LoginLog, audit.LoginLog, []uint64{3, 4}, 3, 4, 2),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 4}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 4}},
 		{name: "a row of a gap of the other log", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  gapOf(audit.ActivityLog, audit.LoginLog, []uint64{3}, 3, 3, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row of a gap that cannot be read", log: audit.LoginLog, build: allOld, n: 4,
 			refused: "the chain of the audit log login cannot be read, so no break of it is accepted (the table chains: a row of an " +
 				"accepted gap cannot be read)",
@@ -546,22 +546,22 @@ func TestAuditBreakRule(t *testing.T) {
 			refused: over("record 3", 4, "the hole of the records 3 to 4"), verify: "the number does not follow that of record 2"},
 		{name: "a row that is one record narrower", log: audit.LoginLog, build: allOld, n: 5,
 			prepare:  holeOf(audit.LoginLog, audit.LoginLog, []uint64{3, 4}, 3, 3, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 4, Last: 4}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 4, Last: 4}},
 		{name: "a row that starts one record later", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  holeOf(audit.LoginLog, audit.LoginLog, []uint64{3}, 4, 4, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row with the hash of another record", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  holeOf(audit.LoginLog, audit.LoginLog, []uint64{3}, 3, 3, 2),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row with a hash that no record has", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  holeOf(audit.LoginLog, audit.LoginLog, []uint64{3}, 3, 3, 0),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row of two records with the hash of another record", log: audit.LoginLog, build: allOld, n: 5,
 			prepare:  holeOf(audit.LoginLog, audit.LoginLog, []uint64{3, 4}, 3, 4, 2),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 4}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 4}},
 		{name: "a row of the other log", log: audit.LoginLog, build: allOld, n: 4,
 			prepare:  holeOf(audit.ActivityLog, audit.LoginLog, []uint64{3}, 3, 3, 3),
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}},
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}},
 		{name: "a row that cannot be read", log: audit.LoginLog, build: allOld, n: 4,
 			refused: "the chain of the audit log login cannot be read, so no break of it is accepted (the table chains: a row of a hole " +
 				"cannot be read)",
@@ -576,7 +576,7 @@ func TestAuditBreakRule(t *testing.T) {
 		// (the chain starts at the record 4, and the records 1 to 3, or 1 and 2, are left): VerifyAudit, compact and accept-break
 		// step across K by one rule, and compact drops the records that were left where VerifyAudit passes them.
 		{name: "a gap that holds K, after the records that a deletion left", log: audit.LoginLog, build: threeOld, n: 5,
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 4}, last: 2, remains: 5,
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 4}, last: 2, remains: 5,
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return dropRecords(t, leaveThree(t, s, dir), dir, audit.LoginLog, 3, 4)
 			}},
@@ -592,7 +592,7 @@ func TestAuditBreakRule(t *testing.T) {
 		{name: "a hole that ends with K-1, after the records that a deletion left", log: audit.LoginLog, build: threeOld, n: 4, holed: true,
 			refused: holeText(4, 3, 3), last: 2, remains: 4, prepare: across(false, []uint64{3}, rowSpec{3, 3, 3})},
 		{name: "a hole that ends with K-1 with another hash, after the records that a deletion left", log: audit.LoginLog, build: threeOld, n: 4,
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}, last: 2, remains: 4,
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}, last: 2, remains: 4,
 			prepare: across(false, []uint64{3}, rowSpec{3, 3, 0})},
 		{name: "a hole at K, after the record K-1 that a deletion left", log: audit.LoginLog, build: threeOld, n: 5, holed: true,
 			refused: holeText(5, 4, 4), last: 3, remains: 5, prepare: across(false, []uint64{4}, rowSpec{4, 4, 4})},
@@ -626,7 +626,7 @@ func TestAuditBreakRule(t *testing.T) {
 			stop:    "record 5: the hole of record 3 does not have the hash that the chain start has of record 3", remains: 1,
 			prepare: across(false, []uint64{3, 4}, rowSpec{3, 3, 0}, rowSpec{4, 4, 4})},
 		{name: "a gap that is the record before K, after the records that a deletion left", log: audit.LoginLog, build: threeOld, n: 4,
-			accepted: dbserver.Acceptance{Gap: true, First: 3, Last: 3}, last: 2, remains: 4,
+			accepted: dbmaint.Acceptance{Gap: true, First: 3, Last: 3}, last: 2, remains: 4,
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return dropRecords(t, leaveThree(t, s, dir), dir, audit.LoginLog, 3)
 			}},
@@ -660,7 +660,7 @@ func TestAuditBreakRule(t *testing.T) {
 		{name: "a hole at the end that holds K", log: audit.LoginLog, build: eightOld, n: 8, holed: true, gone: true, last: 5, refused: absent("login", 8),
 			prepare: across(false, []uint64{6, 7, 8}, rowSpec{6, 8, 8})},
 		{name: "a gap at the end that holds K, which accept-break accepts", log: audit.LoginLog, build: eightOld, n: 8, gone: true, last: 5,
-			accepted: dbserver.Acceptance{Gap: true, End: true, First: 6, Last: 8, LastRead: 5},
+			accepted: dbmaint.Acceptance{Gap: true, End: true, First: 6, Last: 8, LastRead: 5},
 			prepare: func(t *testing.T, s *Store, dir string) *Store {
 				return dropRecords(t, leaveThree(t, s, dir), dir, audit.LoginLog, 6, 7, 8)
 			}},

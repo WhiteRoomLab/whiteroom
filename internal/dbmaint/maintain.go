@@ -1,4 +1,8 @@
-package dbserver
+// Package dbmaint maintains the data directory of the DB daemon (concept section 3.6): whiteroom-db compact, gc,
+// accept-break, check and repair.
+// It opens the engine of a directory that no daemon or other process has open, and shares the rule of the stop mark
+// with internal/dbserver through dbserver.DirGuard.
+package dbmaint
 
 import (
 	"context"
@@ -6,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -18,16 +23,16 @@ var ErrInUse = errors.New("the data directory is in use")
 const lockWait = 2 * time.Second
 
 // Maintain calls f with the engine of the data directory dir, which no daemon or other process has open: it is
-// logdb.Maintain, with the checks of OpenDir, and with the rule of Open for the table schema. It waits for the other
-// processes for up to two seconds, and then fails with an error that wraps ErrInUse and changes nothing. f runs without
-// that limit, and has to use the context of its caller for the maintenance that it asks for.
+// logdb.Maintain, with the checks of dbserver.OpenDir, and with the rule of dbserver.Open for the table schema. It waits
+// for the other processes for up to two seconds, and then fails with an error that wraps ErrInUse and changes nothing. f
+// runs without that limit, and has to use the context of its caller for the maintenance that it asks for.
 //
-// It keeps the rule of Open for the mark of a failed sync (stopmark.go): it refuses a directory whose mark is of the boot
-// of the machine (ErrNotRestarted), and one that this process cannot write in, before the engine changes a file, and
-// removes the mark of an earlier boot. If the maintenance fails with an error that wraps logdb.ErrFailed, it leaves the
+// It keeps the rule of dbserver.Open for the mark of a failed sync (dbserver.DirGuard): it refuses a directory whose
+// mark is of the boot of the machine (dbserver.ErrNotRestarted), and one that this process cannot write in, before the
+// engine changes a file, and removes the mark of an earlier boot. If the maintenance fails with an error that wraps logdb.ErrFailed, it leaves the
 // mark: one that f returns, before the engine lets go of its locks, so that no daemon opens the directory between the
 // failure and the mark.
-func Maintain(ctx context.Context, dir string, o Options, f func(*logdb.Maintenance) error) error {
+func Maintain(ctx context.Context, dir string, o dbserver.Options, f func(*logdb.Maintenance) error) error {
 	root, opened, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
@@ -38,8 +43,8 @@ func Maintain(ctx context.Context, dir string, o Options, f func(*logdb.Maintena
 
 // maintain is Maintain on the data directory root, which stays the caller's; dir is its name in errors, and osDir is the
 // directory on the OS (empty: another file system).
-func maintain(ctx context.Context, root vfs.FS, dir, osDir string, o Options, f func(*logdb.Maintenance) error) error {
-	o.Log.Accept = AcceptSchema(fspath.Join(dir, "logdb"))
+func maintain(ctx context.Context, root vfs.FS, dir, osDir string, o dbserver.Options, f func(*logdb.Maintenance) error) error {
+	o.Log.Accept = dbserver.AcceptSchema(fspath.Join(dir, "logdb"))
 	return maintainWith(ctx, root, dir, osDir, o, false, func(ctx context.Context, fsys vfs.FS, entered func(), g func(*logdb.Maintenance) error) error {
 		return logdb.Maintain(ctx, fsys, o.Log, func(m *logdb.Maintenance) error {
 			entered()
@@ -54,9 +59,9 @@ func maintain(ctx context.Context, root vfs.FS, dir, osDir string, o Options, f 
 //
 // With readOnly it only looks: the engine's file system refuses every write, no mark is removed or left, and the directory
 // need not be writable.
-func maintainWith[E any](ctx context.Context, root vfs.FS, dir, osDir string, o Options, readOnly bool,
+func maintainWith[E any](ctx context.Context, root vfs.FS, dir, osDir string, o dbserver.Options, readOnly bool,
 	open func(ctx context.Context, fsys vfs.FS, entered func(), f func(E) error) error, f func(E) error) error {
-	g, err := GuardDir(root, dir, osDir, o, readOnly)
+	g, err := dbserver.GuardDir(root, dir, osDir, o, readOnly)
 	if err != nil {
 		return err
 	}

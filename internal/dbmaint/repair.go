@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"cmp"
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -130,7 +131,7 @@ const checkpointForeign = "not this log's"
 //
 // The report is as far as Repair got, also with an error. It waits for the processes that have the directory open for up to
 // two seconds, and then fails with an error that wraps ErrInUse.
-func Repair(ctx context.Context, dir string, o Options, r RepairOptions) (RepairReport, error) {
+func Repair(ctx context.Context, dir string, o dbserver.Options, r RepairOptions) (RepairReport, error) {
 	switch {
 	case r.Apply && r.Keep == "":
 		return RepairReport{}, errors.New("a repair that is applied needs the directory of the copy of logdb/")
@@ -153,9 +154,9 @@ func Repair(ctx context.Context, dir string, o Options, r RepairOptions) (Repair
 // repair is Repair on the data directory root, which stays the caller's; dir is its name in errors, and osDir is the
 // directory on the OS (empty: another file system). mk makes the directory of the copy, and is called once, if a repair is
 // applied.
-func repair(ctx context.Context, root vfs.FS, dir, osDir string, o Options, r RepairOptions, mk keepMaker) (RepairReport, error) {
+func repair(ctx context.Context, root vfs.FS, dir, osDir string, o dbserver.Options, r RepairOptions, mk keepMaker) (RepairReport, error) {
 	var rep RepairReport
-	o.Log.Accept = AcceptSchema(fspath.Join(dir, "logdb"))
+	o.Log.Accept = dbserver.AcceptSchema(fspath.Join(dir, "logdb"))
 	err := maintainWith(ctx, root, dir, osDir, o, !r.Apply, func(ctx context.Context, fsys vfs.FS, entered func(), f func(*logdb.Salvager) error) error {
 		// Salvage reads the store before it calls f, which is as long as a check takes: the two seconds of waiting end when it
 		// holds the last lock.
@@ -194,7 +195,7 @@ type repairRun struct {
 	s    *logdb.Salvager
 	root vfs.FS
 	dir  string
-	o    Options
+	o    dbserver.Options
 	r    RepairOptions
 	mk   keepMaker
 	rep  *RepairReport

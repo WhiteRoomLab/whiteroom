@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 )
 
 const repairUsage = `Usage: whiteroom-db repair [flags]
@@ -139,7 +139,7 @@ func runRepair(ctx context.Context, args []string, e env) int {
 	case !apply && flagGiven(flags, "keep"):
 		return usageError(flags, "-keep is for -apply: give -apply too, or leave out -keep")
 	}
-	rep, err := dbserver.Repair(ctx, data, maintainOptions(e, command), dbserver.RepairOptions{
+	rep, err := dbmaint.Repair(ctx, data, maintainOptions(e, command), dbmaint.RepairOptions{
 		Apply: apply, Truncate: truncate, DropUnreadable: dropUnreadable, Keep: keep, Now: time.Now()})
 	printRepair(e, data, rep, truncate, dropUnreadable)
 	if err != nil {
@@ -168,13 +168,13 @@ func runRepair(ctx context.Context, args []string, e env) int {
 }
 
 // printRepair prints the lines of the report rep of the repair of data on the standard output.
-func printRepair(e env, data string, rep dbserver.RepairReport, truncate, dropUnreadable bool) {
+func printRepair(e env, data string, rep dbmaint.RepairReport, truncate, dropUnreadable bool) {
 	if rep.Kept != "" {
 		printf(e.stdout, "kept the files of %s in %s\n", filepath.Join(data, "logdb"), rep.Kept)
 	}
 	plan := rep.Plan
 	for _, s := range plan.Spans {
-		line := "drop: " + dbserver.EngineProblem(s.Problem).String()
+		line := "drop: " + dbmaint.EngineProblem(s.Problem).String()
 		var what []string
 		if s.FirstSeq != 0 {
 			what = append(what, "sequence "+numbers(s.FirstSeq, s.LastSeq))
@@ -188,7 +188,7 @@ func printRepair(e env, data string, rep dbserver.RepairReport, truncate, dropUn
 		printf(e.stdout, "%s\n", line)
 	}
 	for _, o := range plan.Objects {
-		p := dbserver.EngineProblem(o.Problem)
+		p := dbmaint.EngineProblem(o.Problem)
 		p.Detail = strings.TrimPrefix(p.Detail, fmt.Sprintf("object %x: ", o.Hash))
 		p.Area = fmt.Sprintf("object %x", o.Hash)
 		printf(e.stdout, "drop: %s\n", p)
@@ -198,7 +198,7 @@ func printRepair(e env, data string, rep dbserver.RepairReport, truncate, dropUn
 		if t.FirstSeq == t.LastSeq {
 			commits = "the commit " + numbers(t.FirstSeq, t.LastSeq)
 		}
-		p := dbserver.EngineProblem(t.Damage)
+		p := dbmaint.EngineProblem(t.Damage)
 		line := fmt.Sprintf("lose: %s after %s", commits, strings.TrimPrefix(p.String(), "engine: "))
 		if !truncate {
 			line += "; only with -truncate"
@@ -206,7 +206,7 @@ func printRepair(e env, data string, rep dbserver.RepairReport, truncate, dropUn
 		printf(e.stdout, "%s\n", line)
 	}
 	for _, p := range plan.Recovery {
-		printf(e.stdout, "recover: %s\n", dbserver.EngineProblem(p))
+		printf(e.stdout, "recover: %s\n", dbmaint.EngineProblem(p))
 	}
 	for _, name := range plan.Remove {
 		printf(e.stdout, "remove: %s\n", name)

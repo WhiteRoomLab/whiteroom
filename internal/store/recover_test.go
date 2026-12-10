@@ -17,13 +17,14 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 // The tests of Recover damage the data directory of a store that has been closed, as the issue does, repair it with
-// whiteroom-db repair (dbserver.Repair), and restore what is lost from a copy of the directory that was made before.
+// whiteroom-db repair (dbmaint.Repair), and restore what is lost from a copy of the directory that was made before.
 
 // thing is an object or an original of a fixture: its hash, and what points at it.
 type thing struct {
@@ -143,7 +144,7 @@ func changeOriginal(t *testing.T, dir, hash string) {
 // repair repairs the data directory of f, which must drop wantDropped objects and nothing else.
 func (f *recoverFixture) repair(t *testing.T, wantDropped int) {
 	t.Helper()
-	rep, _, _ := repairOf(t, f.dir, dbserver.RepairOptions{})
+	rep, _, _ := repairOf(t, f.dir, dbmaint.RepairOptions{})
 	if len(rep.Plan.Objects) != wantDropped || len(rep.Plan.Spans) != 0 || len(rep.Holes) != 0 {
 		t.Fatalf("the repair = %+v, want %d objects dropped and nothing else", rep.Plan, wantDropped)
 	}
@@ -480,7 +481,7 @@ func TestRecoverUnreadable(t *testing.T) {
 	}
 
 	// After the repair, which drops the object, it restores it.
-	rep, _, _ := repairOf(t, f.dir, dbserver.RepairOptions{})
+	rep, _, _ := repairOf(t, f.dir, dbmaint.RepairOptions{})
 	if len(rep.Plan.Objects) != 1 {
 		t.Fatalf("the repair = %+v, want one object dropped", rep.Plan)
 	}
@@ -568,8 +569,8 @@ func TestRecoverInline(t *testing.T) {
 	if !found {
 		t.Fatal("no inline object")
 	}
-	rep, err := dbserver.Repair(t.Context(), dir, dbserver.Options{Log: *o.log},
-		dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep")})
+	rep, err := dbmaint.Repair(t.Context(), dir, dbserver.Options{Log: *o.log},
+		dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep")})
 	if err != nil || !rep.Applied || len(rep.Plan.Objects) == 0 {
 		t.Fatalf("Repair() = %+v, %v, want the inline object dropped", rep, err)
 	}

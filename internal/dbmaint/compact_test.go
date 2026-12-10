@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"crypto/sha256"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
@@ -1730,7 +1731,7 @@ func TestCompactLoginFailure(t *testing.T) {
 			}
 			// The directory is refused until the machine has restarted.
 			called, err := maintainCalled(t, f, f.opts.Options)
-			if called || !errors.Is(err, ErrNotRestarted) {
+			if called || !errors.Is(err, dbserver.ErrNotRestarted) {
 				t.Errorf("maintain after the failure: called %v, %v, want ErrNotRestarted", called, err)
 			}
 		})

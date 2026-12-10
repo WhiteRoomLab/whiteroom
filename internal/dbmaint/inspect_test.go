@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -37,7 +38,7 @@ type inspectStore struct {
 
 func newInspectStore(t *testing.T) *inspectStore {
 	t.Helper()
-	f := newDirFixture(t, func(o *ServerOptions) { o.Log.SegmentBytes = 400; o.Log.CheckpointBytes = -1 })
+	f := newDirFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 400; o.Log.CheckpointBytes = -1 })
 	w := f.connect(dbwire.RoleWriter)
 	seq := w.mustSnapshot()
 	if _, err := w.putObject(inspectSecret + strings.Repeat("o", 1000)); err != nil {
@@ -135,7 +136,7 @@ func notOriginals(t testing.TB, dir string) {
 }
 
 // problemLines runs Inspect on dir and returns the lines of the problems, with dir cut from them.
-func problemLines(t testing.TB, dir string, o Options) []string {
+func problemLines(t testing.TB, dir string, o dbserver.Options) []string {
 	t.Helper()
 	ps, err := inspectAll(t.Context(), dir, o)
 	if err != nil {
@@ -144,7 +145,7 @@ func problemLines(t testing.TB, dir string, o Options) []string {
 	return ps
 }
 
-func inspectAll(ctx context.Context, dir string, o Options) ([]string, error) {
+func inspectAll(ctx context.Context, dir string, o dbserver.Options) ([]string, error) {
 	var ps []string
 	err := Inspect(ctx, dir, o, func(p Problem) bool {
 		ps = append(ps, strings.ReplaceAll(p.String(), dir+"/", ""))
@@ -219,7 +220,7 @@ func TestInspectSound(t *testing.T) {
 			t.Errorf("Inspect changed the data directory:\n%v\nwas\n%v", after, before)
 		}
 		// It opens as it is: the daemon on the copy has nothing to repair.
-		srv, err := OpenDir(dir, s.f.opts)
+		srv, err := dbserver.OpenDir(dir, s.f.opts)
 		if err != nil {
 			t.Fatalf("OpenDir() of the copy = %v", err)
 		}
@@ -372,7 +373,7 @@ func TestInspectRecovery(t *testing.T) {
 		t.Errorf("Inspect changed the data directory:\n%v\nwas\n%v", after, before)
 	}
 	// A daemon repairs it, and what it leaves is sound.
-	srv, err := OpenDir(dir, s.f.opts)
+	srv, err := dbserver.OpenDir(dir, s.f.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -643,7 +644,7 @@ type inspected struct {
 }
 
 // startInspect runs Inspect on dir in a goroutine.
-func startInspect(t testing.TB, dir string, o Options) <-chan inspected {
+func startInspect(t testing.TB, dir string, o dbserver.Options) <-chan inspected {
 	t.Helper()
 	done := make(chan inspected, 1)
 	go func() {
@@ -693,14 +694,14 @@ func TestInspectHoldsLocks(t *testing.T) {
 	case <-time.After(waitLimit):
 		t.Fatal("Inspect() did not call found")
 	}
-	if _, err := OpenDir(dir, s.f.opts); err == nil || err.Error() != dir+"/logdb: maintenance is running" {
+	if _, err := dbserver.OpenDir(dir, s.f.opts); err == nil || err.Error() != dir+"/logdb: maintenance is running" {
 		t.Errorf("OpenDir() while Inspect runs = %v, want maintenance is running", err)
 	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatalf("Inspect() = %v", err)
 	}
-	srv, err := OpenDir(dir, s.f.opts)
+	srv, err := dbserver.OpenDir(dir, s.f.opts)
 	if err != nil {
 		t.Fatalf("OpenDir() after Inspect = %v", err)
 	}
@@ -748,8 +749,8 @@ func TestInspectMark(t *testing.T) {
 				if want := fmt.Sprintf(tc.error, dir); err == nil || err.Error() != want {
 					t.Errorf("Inspect() = %v, want %q", err, want)
 				}
-				if errors.Is(err, ErrNotRestarted) != strings.HasSuffix(tc.error, refusedTail) {
-					t.Errorf("Inspect() = %v, wraps ErrNotRestarted: %v", err, errors.Is(err, ErrNotRestarted))
+				if errors.Is(err, dbserver.ErrNotRestarted) != strings.HasSuffix(tc.error, refusedTail) {
+					t.Errorf("Inspect() = %v, wraps ErrNotRestarted: %v", err, errors.Is(err, dbserver.ErrNotRestarted))
 				}
 				if calls != 0 {
 					t.Errorf("Inspect() called found %d times for a directory that it refuses", calls)
@@ -802,7 +803,7 @@ func TestInspectMarkInUse(t *testing.T) {
 	}
 	start := time.Now()
 	err := Inspect(t.Context(), s.f.dir, s.f.opts.Options, func(Problem) bool { return true })
-	if !errors.Is(err, ErrNotRestarted) || errors.Is(err, ErrInUse) {
+	if !errors.Is(err, dbserver.ErrNotRestarted) || errors.Is(err, ErrInUse) {
 		t.Errorf("Inspect() = %v, want the refusal of the mark and not ErrInUse", err)
 	}
 	if elapsed := time.Since(start); elapsed > lockWait/2 {
@@ -825,7 +826,7 @@ func TestInspectMarkWhileWaiting(t *testing.T) {
 	}
 	r := <-done
 	if want := s.f.dir + ": a sync failed at 2026-11-15T09:29:00Z (sync x: input/output error)" + refusedTail; r.err == nil ||
-		r.err.Error() != want || !errors.Is(r.err, ErrNotRestarted) || len(r.lines) != 0 {
+		r.err.Error() != want || !errors.Is(r.err, dbserver.ErrNotRestarted) || len(r.lines) != 0 {
 		t.Errorf("Inspect() = %v, %v, want the refusal %q and no problem", r.lines, r.err, want)
 	}
 	if got, err := os.ReadFile(filepath.Join(s.f.dir, "stopped")); err != nil || string(got) != text {

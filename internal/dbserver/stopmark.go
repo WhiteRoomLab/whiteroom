@@ -25,8 +25,8 @@ const (
 	maxCause     = 1024
 )
 
-// ErrNotRestarted is wrapped by the error of Open and of Maintain for a data directory whose mark of a failed sync has the
-// boot ID of the machine that is running now.
+// ErrNotRestarted is wrapped by the error of Open and of dbmaint.Maintain for a data directory whose mark of a failed
+// sync has the boot ID of the machine that is running now.
 var ErrNotRestarted = errors.New("the machine has not restarted since a sync failed")
 
 type notRestartedError struct{ text string }

@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -46,10 +47,10 @@ func TestRootNotWritable(t *testing.T) {
 			checked = append(checked, point)
 			return nil
 		}
-		if srv, err := OpenDir(f.dir, o); err == nil {
+		if srv, err := dbserver.OpenDir(f.dir, o); err == nil {
 			_ = srv.Close()
 			t.Error("OpenDir of a directory that it cannot write in succeeded")
-		} else if err.Error() != want || errors.Is(err, ErrNotRestarted) {
+		} else if err.Error() != want || errors.Is(err, dbserver.ErrNotRestarted) {
 			t.Errorf("OpenDir = %v, want %q", err, want)
 		}
 		called := false
@@ -57,7 +58,7 @@ func TestRootNotWritable(t *testing.T) {
 			called = true
 			return nil
 		})
-		if err == nil || err.Error() != want || errors.Is(err, ErrNotRestarted) || called {
+		if err == nil || err.Error() != want || errors.Is(err, dbserver.ErrNotRestarted) || called {
 			t.Errorf("Maintain = %v, f called: %v, want %q and no call", err, called, want)
 		}
 		if len(checked) != 0 {
@@ -81,10 +82,10 @@ func TestRootNotWritable(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer restore()
-		if _, err := openClosing(t, f, f.opts); !errors.Is(err, ErrNotRestarted) {
+		if _, err := openClosing(t, f, f.opts); !errors.Is(err, dbserver.ErrNotRestarted) {
 			t.Errorf("OpenDir = %v, want the refusal of the mark", err)
 		}
-		if _, err := maintainOS(t, f); !errors.Is(err, ErrNotRestarted) {
+		if _, err := maintainOS(t, f); !errors.Is(err, dbserver.ErrNotRestarted) {
 			t.Errorf("Maintain = %v, want the refusal of the mark", err)
 		}
 	})

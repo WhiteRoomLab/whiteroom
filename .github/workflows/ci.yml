@@ -102,7 +102,8 @@ jobs:
     env:
       CORE_PACKAGES: >-
         ./cmd/whiteroom ./cmd/whiteroom-db ./internal/account ./internal/admin ./internal/dbclient
-        ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish ./internal/store/...
+        ./internal/dbmaint ./internal/dbserver/... ./internal/edit ./internal/logdb/... ./internal/publish
+        ./internal/store/...
     steps:
       - uses: actions/checkout@v7
 

@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -96,7 +97,7 @@ func (s *auditStore) commitWith(extra func(tx *logdb.Tx)) {
 // newAuditStore makes a store of commits commits, and closes its server, which writes the checkpoint of the last commit.
 func newAuditStore(t *testing.T, commits int) *auditStore {
 	t.Helper()
-	f := newFixture(t, func(o *ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
+	f := newFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
 	s := &auditStore{fixture: f}
 	for range commits {
 		s.commit()
@@ -670,7 +671,7 @@ func TestRepairRecovery(t *testing.T) {
 // format version of the engine, and restores it after the fixture has closed the server.
 func TestRepairPreviousVersionFile(t *testing.T) {
 	t.Cleanup(logdb.SetFormatVersion(2))
-	f := newFixture(t, func(o *ServerOptions) { o.Log.CheckpointBytes = -1 })
+	f := newFixture(t, func(o *dbserver.ServerOptions) { o.Log.CheckpointBytes = -1 })
 	data := []byte(strings.Repeat("an object that is stored in a file ", 12))
 	hash := sha256.Sum256(data)
 	f.update(func(tx *logdb.Tx) {
@@ -825,7 +826,7 @@ func TestRepairUnreadable(t *testing.T) {
 // newFixtureStore makes a store that has no commit yet, on a simulated file system.
 func newFixtureStore(t *testing.T) *auditStore {
 	t.Helper()
-	f := newFixture(t, func(o *ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
+	f := newFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
 	return &auditStore{fixture: f}
 }
 
@@ -2162,16 +2163,16 @@ func TestRepairFailedSync(t *testing.T) {
 	boom := syscall.EIO
 	for _, tc := range []struct {
 		name string
-		arm  func(t *testing.T, s *auditStore, o *ServerOptions)
+		arm  func(t *testing.T, s *auditStore, o *dbserver.ServerOptions)
 	}{
 		{name: "the first sync of the new generation",
-			arm: func(t *testing.T, s *auditStore, o *ServerOptions) {
+			arm: func(t *testing.T, s *auditStore, o *dbserver.ServerOptions) {
 				s.fs.Inject(simfs.Fault{Match: func(op simfs.Op) bool {
 					return op.Kind == simfs.OpSync && strings.HasPrefix(op.Path, "logdb/log/0000000000000002-")
 				}, Err: boom, Drop: true, Times: 1})
 			}},
 		{name: "the sync of the end of the base",
-			arm: func(t *testing.T, s *auditStore, o *ServerOptions) {
+			arm: func(t *testing.T, s *auditStore, o *dbserver.ServerOptions) {
 				var based atomic.Bool
 				o.Log.Hook = func(point string) error {
 					if point == "compact:base" {
@@ -2214,7 +2215,7 @@ func TestRepairFailedSync(t *testing.T) {
 				t.Errorf("the copy has %d files, want %d, as before the repair (kept %q)", len(got), len(before), rep.Kept)
 			}
 			// No process of this boot opens the directory again, and the others do after a restart.
-			if _, err := openClosing(t, s.fixture, s.opts); !errors.Is(err, ErrNotRestarted) {
+			if _, err := openClosing(t, s.fixture, s.opts); !errors.Is(err, dbserver.ErrNotRestarted) {
 				t.Errorf("Open in the same boot = %v, want ErrNotRestarted", err)
 			}
 		})
@@ -2258,11 +2259,11 @@ func failingRemove(s *auditStore) {
 func TestRepairRerun(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		arm  func(s *auditStore, o *ServerOptions)
+		arm  func(s *auditStore, o *dbserver.ServerOptions)
 		left int // the files that are left, at least
 	}{
-		{"the removal of the old generation", func(s *auditStore, o *ServerOptions) { failingRemove(s) }, 1},
-		{"the collection of a temporary file", func(s *auditStore, o *ServerOptions) {
+		{"the removal of the old generation", func(s *auditStore, o *dbserver.ServerOptions) { failingRemove(s) }, 1},
+		{"the collection of a temporary file", func(s *auditStore, o *dbserver.ServerOptions) {
 			if err := plantTemp(s.fs); err != nil {
 				s.t.Fatal(err)
 			}
@@ -2328,7 +2329,7 @@ func repairOf(apply bool) RepairOptions {
 }
 
 // repairWith is repair with the options o, and a copy in a new directory.
-func (s *auditStore) repairWith(o Options, r RepairOptions) (RepairReport, *simfs.FS, error) {
+func (s *auditStore) repairWith(o dbserver.Options, r RepairOptions) (RepairReport, *simfs.FS, error) {
 	s.t.Helper()
 	keep := simfs.New("keep")
 	rep, err := repair(s.t.Context(), s.fs, "data", "", o, r, keepOn(keep))
@@ -2354,7 +2355,7 @@ func TestRepairMark(t *testing.T) {
 						putMark(t, s.fs, tc.mark)
 						counted, before := s.fs.Counted(), worldFiles(s.fs)
 						rep, keep, err := s.repair(repairOf(apply))
-						if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+						if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 							t.Errorf("Repair() = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 						}
 						if rep.Plan.Generation != 0 || rep.Applied || keep.Counted() != 0 {
@@ -2422,7 +2423,7 @@ func TestRepairMark(t *testing.T) {
 						t.Fatal(err)
 					}
 					err := <-done
-					if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+					if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 						t.Errorf("Repair() = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 					}
 					after := keptFiles(s.fs)
@@ -2630,7 +2631,7 @@ func TestRepairRefusedBeforeLocks(t *testing.T) {
 // auditDir makes a store on a data directory on the OS, which has the commits that auditStore makes, and closes its server.
 func newAuditDir(t *testing.T, commits int) *auditStore {
 	t.Helper()
-	f := newDirFixture(t, func(o *ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
+	f := newDirFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
 	s := &auditStore{fixture: f}
 	for range commits {
 		s.commit()
@@ -3540,7 +3541,7 @@ func TestRepairReadOnlyFS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if readOnly != errors.Is(wrote, ErrFrozen) {
+			if readOnly != errors.Is(wrote, dbserver.ErrFrozen) {
 				t.Errorf("the engine's file system answers a write with %v, want ErrFrozen: %v", wrote, readOnly)
 			}
 			if readOnly && s.fs.Counted() != counted {

@@ -11,8 +11,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -114,9 +114,9 @@ func TestAuditCompactLoginIdle(t *testing.T) {
 		}
 		for i := range 2 {
 			d, err := compactLoginOf(t, dir, chainTime, nil)
-			want := dbserver.CompactResult{First: 1, Last: 2}
+			want := dbmaint.CompactResult{First: 1, Last: 2}
 			if i == 1 {
-				want = dbserver.CompactResult{}
+				want = dbmaint.CompactResult{}
 			}
 			if err != nil || d.First != want.First || d.Last != want.Last || !d.Cutoff.Equal(cutoff) {
 				t.Errorf("CompactLogin() number %d after the acceptance = %+v, %v, want %+v, from before %v", i+1, d, err, want, cutoff)

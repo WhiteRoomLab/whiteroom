@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -212,14 +213,14 @@ func TestMaintainErrors(t *testing.T) {
 
 	for _, name := range []string{"files", "logdb"} {
 		dir := filepath.Join(t.TempDir(), "data")
-		if err := CreateDir(dir, f.opts.Options); err != nil {
+		if err := dbserver.CreateDir(dir, f.opts.Options); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
 		before := contents(t, dir)
-		_, openErr := OpenDir(dir, f.opts)
+		_, openErr := dbserver.OpenDir(dir, f.opts)
 		called := false
 		err := Maintain(t.Context(), dir, f.opts.Options, func(*logdb.Maintenance) error {
 			called = true
@@ -255,7 +256,7 @@ func TestMaintainSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := contents(t, f.dir)
-	_, openErr := OpenDir(f.dir, f.opts)
+	_, openErr := dbserver.OpenDir(f.dir, f.opts)
 	called := false
 	err := Maintain(t.Context(), f.dir, f.opts.Options, func(*logdb.Maintenance) error {
 		called = true
@@ -293,7 +294,7 @@ func worldFiles(fsys *simfs.FS) map[string]string {
 }
 
 // maintainCalled runs maintain on the world of f, and reports whether it called its function, which does nothing.
-func maintainCalled(t *testing.T, f *fixture, o Options) (called bool, err error) {
+func maintainCalled(t *testing.T, f *fixture, o dbserver.Options) (called bool, err error) {
 	t.Helper()
 	err = maintain(t.Context(), f.fs, "data", "", o, func(*logdb.Maintenance) error {
 		called = true
@@ -322,7 +323,7 @@ func TestMaintainMark(t *testing.T) {
 				putMark(t, f.fs, tc.mark)
 				counted, before := f.fs.Counted(), worldFiles(f.fs)
 				called, err := maintainCalled(t, f, f.opts.Options)
-				if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+				if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 					t.Errorf("maintain = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 				}
 				if called {
@@ -421,7 +422,7 @@ func TestMaintainMark(t *testing.T) {
 				called = true
 				return nil
 			})
-			if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+			if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 				t.Fatalf("maintain = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 			}
 			if called {
@@ -439,10 +440,10 @@ func TestMaintainMark(t *testing.T) {
 				t.Errorf("the mark is %q, want it as it was written", got)
 			}
 			// The engine has let go of its locks.
-			if srv, err := Open(world, "data", f.opts); err == nil {
+			if srv, err := dbserver.Open(world, "data", f.opts); err == nil {
 				_ = srv.Close()
 				t.Error("Open in the same boot succeeded after the refusal")
-			} else if err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+			} else if err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 				t.Errorf("Open in the same boot = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 			}
 		})
@@ -528,7 +529,7 @@ func TestMaintainMark(t *testing.T) {
 				}
 				markedCalls++
 				// The engine has the locks, as it does until maintain returns: the mark has to refuse this.
-				if srv, err := Open(f.fs, "data", f.opts); err != nil {
+				if srv, err := dbserver.Open(f.fs, "data", f.opts); err != nil {
 					openInside = err
 				} else {
 					_ = srv.Close()
@@ -546,7 +547,7 @@ func TestMaintainMark(t *testing.T) {
 				if markedCalls != 1 {
 					t.Fatalf("the hook maintain:marked was called %d times, want once", markedCalls)
 				}
-				if !errors.Is(openInside, ErrNotRestarted) || strings.Contains(openInside.Error(), "maintenance is running") {
+				if !errors.Is(openInside, dbserver.ErrNotRestarted) || strings.Contains(openInside.Error(), "maintenance is running") {
 					t.Errorf("Open while the engine has its locks = %v, want the refusal of the mark", openInside)
 				}
 			} else if markedCalls != 0 {
@@ -570,10 +571,10 @@ func TestMaintainMark(t *testing.T) {
 			}
 
 			// No process of this boot opens the directory again.
-			if _, err := openClosing(t, f, f.opts); !errors.Is(err, ErrNotRestarted) {
+			if _, err := openClosing(t, f, f.opts); !errors.Is(err, dbserver.ErrNotRestarted) {
 				t.Errorf("Open in the same boot = %v, want ErrNotRestarted", err)
 			}
-			if called, err := maintainCalled(t, f, f.opts.Options); !errors.Is(err, ErrNotRestarted) || called {
+			if called, err := maintainCalled(t, f, f.opts.Options); !errors.Is(err, dbserver.ErrNotRestarted) || called {
 				t.Errorf("maintain in the same boot = %v, f called: %v, want ErrNotRestarted", err, called)
 			}
 			// After a restart of the machine, whatever the crash has kept, it opens, and removes the mark.
@@ -661,7 +662,7 @@ func TestMaintainMark(t *testing.T) {
 			return nil
 		}
 		want := f.dir + ": a sync failed at " + at + " (" + cause + ")" + refusedTail
-		if err := Maintain(t.Context(), f.dir, f.opts.Options, fn); !errors.Is(err, ErrNotRestarted) || err.Error() != want || called {
+		if err := Maintain(t.Context(), f.dir, f.opts.Options, fn); !errors.Is(err, dbserver.ErrNotRestarted) || err.Error() != want || called {
 			t.Errorf("Maintain in the same boot = %v, f called: %v, want %q", err, called, want)
 		}
 		if got := contents(t, f.dir); !maps.Equal(got, before) {
