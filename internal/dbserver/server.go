@@ -263,7 +263,7 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	}
 	s := &Server{name: name, db: db, logFS: logFS, files: files, root: own, boot: boot, writeTo: writeTo, pulse: o.Pulse,
 		limits: o.Limits, o: o, now: now, bucket: newBucket(o.Limits.CommitsPerSecond), sessions: map[*session]struct{}{},
-		maxOps: maxCommitOps, maxStagedCount: maxStagedObjects, spaceStep: originalSpaceStep, drained: make(chan struct{}),
+		maxOps: dbwire.MaxCommitOps, maxStagedCount: maxStagedObjects, spaceStep: originalSpaceStep, drained: make(chan struct{}),
 		started: time.Now(), turn: make(chan struct{}, 1)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.startClock()

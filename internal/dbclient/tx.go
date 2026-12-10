@@ -10,9 +10,6 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
-// maxOps is the most ops that the daemon takes in a Commit.
-const maxOps = 1 << 22
-
 // Tx is a transaction of View or Update. It is valid only inside the function that they call with it, and not for
 // concurrent use: after that function returns, its methods fail. A View reads the snapshot that its first read takes; an
 // Update has the snapshot of its start, reads its own writes, and sends them as one Commit when the function returns nil.
@@ -292,8 +289,8 @@ func (t *Tx) addOp(o dbwire.Op) error {
 	switch {
 	case size > t.commitMax:
 		return &tooLargeError{fmt.Sprintf("the transaction is too large: %d bytes (max %d)", size, t.commitMax)}
-	case len(t.ops) >= maxOps:
-		return &tooLargeError{fmt.Sprintf("the transaction has too many ops: more than %d", maxOps)}
+	case len(t.ops) >= dbwire.MaxCommitOps:
+		return &tooLargeError{fmt.Sprintf("the transaction has too many ops: more than %d", dbwire.MaxCommitOps)}
 	}
 	t.ops = append(t.ops, o)
 	t.size = size

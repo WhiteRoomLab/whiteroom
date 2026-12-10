@@ -9,8 +9,6 @@ import (
 	"hash"
 	"io"
 	"io/fs"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -104,21 +102,15 @@ func badOriginal(format string, args ...any) error {
 	return badOriginalError{fmt.Errorf(format, args...)}
 }
 
-// oversizedText is what the daemon fails with for a file of an original that is larger than its limit. It is lost only if it
-// is larger than content.MaxMediaBytes too, which no original that has its name can be: a daemon's limit may be less.
-var oversizedText = regexp.MustCompile(`^files/[0-9a-f]{2}/[0-9a-f]{64}: too large: ([0-9]+) bytes \(max [0-9]+\)$`)
-
+// oversized reports whether the daemon failed for a file of an original that is larger than its limit. It is lost only if
+// it is larger than content.MaxMediaBytes too, which no original that has its name can be: a daemon's limit may be less.
 func oversized(err error) bool {
 	re, ok := errors.AsType[*dbwire.RemoteError](err)
 	if !ok || re.Code != dbwire.CodeFailed {
 		return false
 	}
-	m := oversizedText.FindStringSubmatch(re.Msg)
-	if m == nil {
-		return false
-	}
-	size, err := strconv.ParseInt(m[1], 10, 64)
-	return err != nil || size > content.MaxMediaBytes
+	size, ok := dbwire.ParseOriginalTooLarge(re.Msg)
+	return ok && size > content.MaxMediaBytes
 }
 
 // lostOriginal reports whether err, the error of reading an original to its end, says that the original is not there, or has

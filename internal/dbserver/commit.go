@@ -37,10 +37,6 @@ type refusal struct {
 
 func (r *refusal) Error() string { return r.msg }
 
-// maxCommitOps is the most ops of a Commit: the limit of bytes counts them as they are sent, and a Commit of very many
-// tiny ops would cost the daemon many times its bytes in memory.
-const maxCommitOps = 1 << 22
-
 // maxStagedObjects is the most distinct objects that a writer stages before its Commit: the limit of bytes does not bound
 // the memory of objects of a few bytes, which cost the daemon more than their bytes.
 const maxStagedObjects = 1 << 22

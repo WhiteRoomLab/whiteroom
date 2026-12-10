@@ -31,14 +31,14 @@ func TestAddOpTooLarge(t *testing.T) {
 	})
 
 	t.Run("ops", func(t *testing.T) {
-		tx := &Tx{commitMax: 1 << 40, ops: make([]dbwire.Op, maxOps)}
+		tx := &Tx{commitMax: 1 << 40, ops: make([]dbwire.Op, dbwire.MaxCommitOps)}
 		err := tx.addOp(op)
-		want := fmt.Sprintf("the transaction has too many ops: more than %d", maxOps)
+		want := fmt.Sprintf("the transaction has too many ops: more than %d", dbwire.MaxCommitOps)
 		if err == nil || err.Error() != want || !errors.Is(err, ErrTooLarge) {
 			t.Errorf("addOp over the most ops = %v, matches ErrTooLarge: %v, want the error %q that matches", err, errors.Is(err, ErrTooLarge), want)
 		}
-		if len(tx.ops) != maxOps {
-			t.Errorf("the transaction has %d ops, want %d", len(tx.ops), maxOps)
+		if len(tx.ops) != dbwire.MaxCommitOps {
+			t.Errorf("the transaction has %d ops, want %d", len(tx.ops), dbwire.MaxCommitOps)
 		}
 	})
 
