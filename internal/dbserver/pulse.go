@@ -13,10 +13,11 @@ import (
 // defaultPulse is ServerOptions.Pulse when it is 0.
 const defaultPulse = 5 * time.Second
 
-// writeFS is the FS that the engine runs on. After each write call of the engine has returned (OpenFile, Mkdir, Remove,
-// Rename and SyncDir, and Write, WriteAt, Sync and Truncate of a file that it has opened with OpenFile), whether it failed
-// or not, it adds 1 to the count that to points at, if any: that of the Commit whose Update holds the turn. The calls of
-// the checkpoint, which the engine writes in the background, are not counted, by their names.
+// writeFS is the FS of the server's engine, inside freezeFS. After each write call of the engine has returned
+// (OpenFile, Mkdir, Remove, Rename and SyncDir, and Write, WriteAt, Sync and Truncate of a file that it has opened with
+// OpenFile), whether it failed or not, it adds 1 to the count that to points at, if any: that of the Commit whose
+// Update holds the turn. The calls of the checkpoint, which the engine writes in the background, are not counted, by
+// their names.
 type writeFS struct {
 	vfs.FS
 	to *atomic.Pointer[atomic.Uint64]

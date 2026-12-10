@@ -717,6 +717,9 @@ linters:
         - pattern: ^dbserver\.EngineOf$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
           msg: テストだけが使う（エンジンを直接触る）
+        - pattern: ^dbserver\.ErrFrozen$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
+          msg: テストだけが使う（凍結した後の書き込みのエラーを見分ける。本番のコードは、包みの中の errFrozen）
         - pattern: ^dbschema\.RecordShape$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbschema$
           msg: テストだけが使う（audit.Record の形との一致を確かめる）
