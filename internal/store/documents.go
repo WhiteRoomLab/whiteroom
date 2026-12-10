@@ -156,7 +156,7 @@ func (t *Tx) Put(kind content.RefKind, id string, data []byte, by string) (Versi
 		return Version{}, err
 	}
 	if m, ok := doc.(*content.Media); ok && m.Hash != "" {
-		if err := t.unmarkIfLost(true, m.Hash); err != nil {
+		if err := t.unmarkIfAccepted(true, m.Hash); err != nil {
 			return Version{}, err
 		}
 	}
@@ -168,7 +168,7 @@ func (t *Tx) addObject(hash string, data []byte) error {
 	if err := t.b.addObject(hash, data); err != nil {
 		return err
 	}
-	return t.unmarkIfLost(false, hash)
+	return t.unmarkIfAccepted(false, hash)
 }
 
 // Delete deletes the document of kind with id by the user by: it saves a version that marks the deletion, and returns

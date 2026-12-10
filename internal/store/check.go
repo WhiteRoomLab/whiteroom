@@ -291,7 +291,7 @@ func docLabel(kind content.RefKind, id string) string {
 
 // checkOriginals reads each original that media, the current media documents, and earlier, their other versions, refer to,
 // in the order of the hashes, to its end. mediaErr is why media is not known, if it is not.
-func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlier earlierOf, marks lostMarks) error {
+func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlier earlierOf, marks acceptedMarks) error {
 	if mediaErr != nil && !c.report(Problem{Area: AreaOriginal,
 		Detail: "the media documents cannot be read: " + mediaErr.Error()}) {
 		return nil
@@ -311,7 +311,7 @@ func (c *checker) checkOriginals(s *Store, media mediaOf, mediaErr error, earlie
 		if unchecked(err) {
 			return err
 		}
-		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash) && lostOriginal(err),
+		if err != nil && !c.report(Problem{Area: AreaOriginal, Target: hash, Accepted: marks.hasHash(true, hash) && originalGone(err),
 			Detail: fmt.Sprintf("%s (%s)", err, referrers(media[hash], earlier[hash]))}) {
 			return nil
 		}

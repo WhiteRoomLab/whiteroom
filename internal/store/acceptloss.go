@@ -369,7 +369,7 @@ func (a *acceptance) verifyOriginals() error {
 			}
 		case unchecked(err):
 			return err
-		case lostOriginal(err):
+		case originalGone(err):
 			a.lostOrig[hash] = struct{}{}
 		default:
 			a.unreadOrg = append(a.unreadOrg, unreadableOriginal{hash, err.Error()})
@@ -806,13 +806,13 @@ func (a *acceptance) applyMarks() error {
 				var err error
 				switch {
 				case op.unmark:
-					err = t.unmarkLost(op.original, op.sum)
+					err = t.unmarkAccepted(op.original, op.sum)
 					unmarked++
 				case op.original:
-					err = t.markLost(true, op.sum)
+					err = t.markAccepted(true, op.sum)
 					originals++
 				default:
-					err = t.markLost(false, op.sum)
+					err = t.markAccepted(false, op.sum)
 					objects++
 				}
 				if err != nil {

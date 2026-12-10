@@ -113,9 +113,9 @@ func oversized(err error) bool {
 	return ok && size > content.MaxMediaBytes
 }
 
-// lostOriginal reports whether err, the error of reading an original to its end, says that the original is not there, or has
+// originalGone reports whether err, the error of reading an original to its end, says that the original is not there, or has
 // other data than its name or is too large, and not that the store cannot read it.
-func lostOriginal(err error) bool {
+func originalGone(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, errBadOriginal)
 }
 

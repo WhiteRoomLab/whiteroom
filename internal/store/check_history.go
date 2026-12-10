@@ -54,46 +54,46 @@ type revisionInfo struct {
 // and returns the versions of the media documents that no row of documents names, and the marks of the lost objects and
 // originals. An error that is not the end of ctx or an unreachable daemon is one problem of the history, as in
 // checkIndex, and no versions and no marks are known then.
-func (c *checker) checkHistory(s *Store) (earlierOf, lostMarks, error) {
+func (c *checker) checkHistory(s *Store) (earlierOf, acceptedMarks, error) {
 	var earlier earlierOf
-	var marks lostMarks
+	var marks acceptedMarks
 	err := s.View(c.ctx, func(t *Tx) (err error) {
 		earlier, marks, err = c.compareHistory(t)
 		return err
 	})
 	switch {
 	case c.stopped:
-		return nil, lostMarks{}, nil
+		return nil, acceptedMarks{}, nil
 	case unchecked(err):
-		return nil, lostMarks{}, err
+		return nil, acceptedMarks{}, err
 	case err != nil:
 		c.report(Problem{Area: AreaHistory, Detail: err.Error()})
-		return nil, lostMarks{}, nil
+		return nil, acceptedMarks{}, nil
 	}
 	return earlier, marks, nil
 }
 
 // compareHistory makes the checks of the history area in t, and returns errStop if found has returned false.
-func (c *checker) compareHistory(t *Tx) (earlierOf, lostMarks, error) {
-	marks, err := t.lostMarks()
+func (c *checker) compareHistory(t *Tx) (earlierOf, acceptedMarks, error) {
+	marks, err := t.acceptedMarks()
 	if err != nil {
-		return nil, lostMarks{}, err
+		return nil, acceptedMarks{}, err
 	}
 	rows, err := c.currentRows(t)
 	if err != nil {
-		return nil, lostMarks{}, err
+		return nil, acceptedMarks{}, err
 	}
 	refs, err := c.compareVersions(t, rows)
 	if err != nil {
-		return nil, lostMarks{}, err
+		return nil, acceptedMarks{}, err
 	}
 	more, err := c.compareRevisions(t)
 	if err != nil {
-		return nil, lostMarks{}, err
+		return nil, acceptedMarks{}, err
 	}
 	earlier, err := c.readObjects(t, append(refs, more...), marks)
 	if err != nil {
-		return nil, lostMarks{}, err
+		return nil, acceptedMarks{}, err
 	}
 	return earlier, marks, nil
 }
@@ -270,7 +270,7 @@ type objectVerdict struct {
 // is missing or has other data than its hash. An object that is missing and that marks has is reported once, with the first
 // ref that has it, as Accepted. It returns the versions of the media documents that no row names, by the hash of their
 // originals.
-func (c *checker) readObjects(t *Tx, refs []objectRef, marks lostMarks) (earlierOf, error) {
+func (c *checker) readObjects(t *Tx, refs []objectRef, marks acceptedMarks) (earlierOf, error) {
 	verdicts := map[[sha256.Size]byte]objectVerdict{}
 	accepted := map[[sha256.Size]byte]struct{}{}
 	earlier := earlierOf{}
