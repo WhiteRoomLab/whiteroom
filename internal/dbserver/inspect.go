@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -63,32 +62,21 @@ func Inspect(ctx context.Context, dir string, o Options, found func(Problem) boo
 
 // inspect is Inspect on the data directory root, which stays the caller's; dir is its name in errors.
 func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func(Problem) bool) error {
-	boot, err := bootOf(o)
+	d, err := checkDataDir(root, dir, o, true)
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"logdb", "files"} {
-		if err := checkDir(root, dir, name); err != nil {
-			return err
-		}
-	}
-	if _, err := checkStopMark(root, dir, boot); err != nil {
-		return err
-	}
-	logSub, err := root.Sub("logdb")
+	logFS, err := d.engineFS(nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = logSub.Close() }()
+	defer func() { _ = logFS.Close() }()
 	filesSub, err := root.Sub("files")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = filesSub.Close() }()
-	frozen := new(atomic.Bool)
-	frozen.Store(true)
-	logFS := &freezeFS{FS: logSub, frozen: frozen}
-	files := &freezeFS{FS: filesSub, frozen: frozen}
+	files := d.freeze(filesSub)
 
 	stopped := false
 	report := func(p Problem) bool {
@@ -107,9 +95,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 	err = logdb.Inspect(waitCtx, logFS, o.Log, func(in *logdb.Inspection) error {
 		entered = true
 		timer.Stop()
-		// A process that stopped while this one waited for the locks has left its mark since the first look: what the page
-		// cache has, and the disk may not, is not what this reads.
-		if _, err := checkStopMark(root, dir, boot); err != nil {
+		if _, err := d.recheck(); err != nil {
 			refused = err
 			return err
 		}

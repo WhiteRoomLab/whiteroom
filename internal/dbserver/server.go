@@ -13,7 +13,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -194,31 +193,18 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	if o.Pulse < 0 {
 		return nil, fmt.Errorf("the pulse interval is negative (%v)", o.Pulse)
 	}
-	boot, err := bootOf(o)
+	d, err := checkDataDir(root, name, o, false)
 	if err != nil {
-		return nil, err
-	}
-	for _, dir := range []string{"logdb", "files"} {
-		if err := checkDir(root, name, dir); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := checkStopMark(root, name, boot); err != nil {
-		return nil, err
-	}
-	if err := checkWritable(name, o.osDir); err != nil {
 		return nil, err
 	}
 	if o.Hook != nil {
 		_ = o.Hook("open:checked")
 	}
-	sub, err := root.Sub("logdb")
+	writeTo := new(atomic.Pointer[atomic.Uint64])
+	logFS, err := d.engineFS(writeTo)
 	if err != nil {
 		return nil, err
 	}
-	frozen := new(atomic.Bool)
-	writeTo := new(atomic.Pointer[atomic.Uint64])
-	logFS := vfs.FS(&freezeFS{FS: &writeFS{FS: sub, to: writeTo}, frozen: frozen})
 	files, err := root.Sub("files")
 	if err != nil {
 		_ = logFS.Close()
@@ -234,10 +220,6 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 	if o.Pulse == 0 {
 		o.Pulse = defaultPulse
 	}
-	now := o.Now
-	if now == nil {
-		now = time.Now
-	}
 	o.Log.Accept = acceptSchema(fspath.Join(name, "logdb"))
 	db, err := logdb.Open(logFS, o.Log)
 	if err != nil {
@@ -245,25 +227,22 @@ func Open(root vfs.FS, name string, o Options) (*Server, error) {
 		_ = files.Close()
 		_ = own.Close()
 		if errors.Is(err, logdb.ErrFailed) {
-			if werr := writeStopMark(root, boot, now(), err); werr != nil {
-				err = fmt.Errorf("%w; %s", err, leaveText(name, werr))
-			}
+			err = d.leave(err)
 		}
 		return nil, err
 	}
 	// A daemon that stopped while the engine waited for the lock has left its mark since the check: the engine must not
 	// write what the page cache has and the disk may not (a checkpoint of the state that it has read).
-	earlier, err := checkStopMark(root, name, boot)
+	earlier, err := d.recheck()
 	if err != nil {
-		frozen.Store(true)
 		_ = db.Close()
 		_ = logFS.Close()
 		_ = files.Close()
 		_ = own.Close()
 		return nil, err
 	}
-	s := &Server{name: name, db: db, logFS: logFS, files: files, root: own, boot: boot, writeTo: writeTo, pulse: o.Pulse,
-		limits: o.Limits, o: o, now: now, bucket: newBucket(o.Limits.CommitsPerSecond), sessions: map[*session]struct{}{},
+	s := &Server{name: name, db: db, logFS: logFS, files: files, root: own, boot: d.boot, writeTo: writeTo, pulse: o.Pulse,
+		limits: o.Limits, o: o, now: d.now, bucket: newBucket(o.Limits.CommitsPerSecond), sessions: map[*session]struct{}{},
 		maxOps: dbwire.MaxCommitOps, maxStagedCount: maxStagedObjects, spaceStep: originalSpaceStep, drained: make(chan struct{}),
 		started: time.Now(), turn: make(chan struct{}, 1)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -332,25 +311,6 @@ func checkLimits(l Limits) error {
 	}
 	if l.Frame > dbwire.MaxFrame {
 		return fmt.Errorf("the limit Frame is %d, over %d", l.Frame, dbwire.MaxFrame)
-	}
-	return nil
-}
-
-func checkDir(root vfs.FS, name, dir string) error {
-	p := fspath.Join(name, dir)
-	info, err := root.Lstat(dir)
-	var pe *fs.PathError
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s: missing directory", p)
-	case errors.As(err, &pe):
-		return fmt.Errorf("%s: cannot read: %w", p, pe.Err)
-	case err != nil:
-		return err
-	case info.Mode()&fs.ModeSymlink != 0:
-		return fmt.Errorf("%s: symbolic links are not allowed", p)
-	case !info.IsDir():
-		return fmt.Errorf("%s: must be a directory", p)
 	}
 	return nil
 }

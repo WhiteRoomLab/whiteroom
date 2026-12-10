@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync/atomic"
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
@@ -57,45 +56,18 @@ func maintain(ctx context.Context, root vfs.FS, dir string, o Options, f func(*l
 // need not be writable.
 func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options, readOnly bool,
 	open func(ctx context.Context, fsys vfs.FS, entered func(), f func(E) error) error, f func(E) error) error {
-	boot, err := bootOf(o)
+	d, err := checkDataDir(root, dir, o, readOnly)
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"logdb", "files"} {
-		if err := checkDir(root, dir, name); err != nil {
-			return err
-		}
+	if !readOnly && o.Hook != nil {
+		_ = o.Hook("maintain:checked")
 	}
-	if _, err := checkStopMark(root, dir, boot); err != nil {
-		return err
-	}
-	if !readOnly {
-		if err := checkWritable(dir, o.osDir); err != nil {
-			return err
-		}
-		if o.Hook != nil {
-			_ = o.Hook("maintain:checked")
-		}
-	}
-	logFS, err := root.Sub("logdb")
+	engineFS, err := d.engineFS(nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = logFS.Close() }()
-	now := o.Now
-	if now == nil {
-		now = time.Now
-	}
-	frozen := new(atomic.Bool)
-	frozen.Store(readOnly)
-	engineFS := vfs.FS(&freezeFS{FS: logFS, frozen: frozen})
-	// leave writes the mark for the failure err, which a failed write of it is added to.
-	leave := func(err error) error {
-		if werr := writeStopMark(root, boot, now(), err); werr != nil {
-			return fmt.Errorf("%w; %s", err, leaveText(dir, werr))
-		}
-		return err
-	}
+	defer func() { _ = engineFS.Close() }()
 
 	waitCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -107,22 +79,17 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 		entered = true
 		timer.Stop()
 	}, func(e E) error {
-		// A process that stopped while this one waited for the locks has left its mark since the first look: the engine must
-		// not write what the page cache has and the disk may not when it closes.
-		earlier, err := checkStopMark(root, dir, boot)
+		earlier, err := d.recheck()
 		if err != nil {
-			frozen.Store(true)
 			refused = err
 			return err
 		}
-		if earlier != nil && !readOnly {
-			removeStopMark(root, dir, earlier, o.Logf)
-		}
+		d.removeEarlier(earlier, o.Logf)
 		err = f(e)
 		if errors.Is(err, logdb.ErrFailed) && !readOnly {
 			// Before the engine lets go of its locks: no daemon may open the directory between the failure and the mark.
 			marked = true
-			err = leave(err)
+			err = d.leave(err)
 			if o.Hook != nil {
 				_ = o.Hook("maintain:marked")
 			}
@@ -136,7 +103,7 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 		return fmt.Errorf("%s: %w", dir, ErrInUse)
 	case err != nil && !marked && !readOnly && errors.Is(err, logdb.ErrFailed):
 		// The open of the engine failed, which has let go of its locks.
-		return leave(err)
+		return d.leave(err)
 	}
 	return err
 }
