@@ -46,7 +46,6 @@ func OpenDir(dir string, o ServerOptions) (*Server, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	o.osDir = resolved
 	if o.FreeSpace == nil && spaceChecked {
 		o.FreeSpace = func() (Space, error) { return freeSpace(resolved) }
 	}
@@ -59,13 +58,14 @@ func OpenDir(dir string, o ServerOptions) (*Server, error) {
 			o.DataDir = dbwire.DirID{Dev: dev, Ino: ino}
 		}
 	}
-	return Open(root, dir, o)
+	return open(root, dir, resolved, o)
 }
 
-// dataDir is a data directory that has passed the checks that come before the engine opens, and what an opener does about
-// the mark of a failed sync (stopmark.go; concept section 3.6) before and after the engine has opened. readOnly writes
-// nothing and does not look whether the directory is writable. Its root is the caller's, and is used while it opens.
-type dataDir struct {
+// DirGuard is a data directory that has passed the checks that come before the engine opens, and what an opener does about
+// the mark of a failed sync (stopmark.go; concept section 3.6) before and after the engine has opened. The server (Open) and
+// the maintenance share it. readOnly writes nothing and does not look whether the directory is writable. Its root is the
+// caller's, and is used while it opens.
+type DirGuard struct {
 	root     vfs.FS
 	name     string
 	boot     string
@@ -74,9 +74,10 @@ type dataDir struct {
 	frozen   *atomic.Bool
 }
 
-// checkDataDir checks logdb/ and files/ and the mark of a failed sync (one of an earlier boot is dropped here), and, unless
-// readOnly, that this process can write in the directory.
-func checkDataDir(root vfs.FS, name string, o Options, readOnly bool) (*dataDir, error) {
+// GuardDir checks logdb/ and files/ and the mark of a failed sync (one of an earlier boot is dropped here), and, unless
+// readOnly, that this process can write in the directory on the OS at osDir (empty: another file system, which has no such
+// check).
+func GuardDir(root vfs.FS, name, osDir string, o Options, readOnly bool) (*DirGuard, error) {
 	boot, err := bootOf(o)
 	if err != nil {
 		return nil, err
@@ -90,7 +91,7 @@ func checkDataDir(root vfs.FS, name string, o Options, readOnly bool) (*dataDir,
 		return nil, err
 	}
 	if !readOnly {
-		if err := checkWritable(name, o.osDir); err != nil {
+		if err := checkWritable(name, osDir); err != nil {
 			return nil, err
 		}
 	}
@@ -100,7 +101,7 @@ func checkDataDir(root vfs.FS, name string, o Options, readOnly bool) (*dataDir,
 	}
 	frozen := new(atomic.Bool)
 	frozen.Store(readOnly)
-	return &dataDir{root: root, name: name, boot: boot, now: now, readOnly: readOnly, frozen: frozen}, nil
+	return &DirGuard{root: root, name: name, boot: boot, now: now, readOnly: readOnly, frozen: frozen}, nil
 }
 
 func checkDir(root vfs.FS, name, dir string) error {
@@ -122,9 +123,12 @@ func checkDir(root vfs.FS, name, dir string) error {
 	return nil
 }
 
-// engineFS returns logdb/ as the file system that the engine runs on, which the caller closes: count, if not nil, counts
-// its writes (writeFS), and it refuses every write once d is frozen.
-func (d *dataDir) engineFS(count *atomic.Pointer[atomic.Uint64]) (vfs.FS, error) {
+// EngineFS returns logdb/ as the file system that the engine runs on, which the caller closes, and which refuses every write
+// once d is frozen.
+func (d *DirGuard) EngineFS() (vfs.FS, error) { return d.engineFS(nil) }
+
+// engineFS is EngineFS, and counts the writes (writeFS) to count if it is not nil.
+func (d *DirGuard) engineFS(count *atomic.Pointer[atomic.Uint64]) (vfs.FS, error) {
 	sub, err := d.root.Sub("logdb")
 	if err != nil {
 		return nil, err
@@ -135,13 +139,23 @@ func (d *dataDir) engineFS(count *atomic.Pointer[atomic.Uint64]) (vfs.FS, error)
 	return &freezeFS{FS: sub, frozen: d.frozen}, nil
 }
 
-// freeze returns fsys as a file system that refuses every write once d is frozen.
-func (d *dataDir) freeze(fsys vfs.FS) vfs.FS { return &freezeFS{FS: fsys, frozen: d.frozen} }
+// Freeze returns fsys as a file system that refuses every write once d is frozen.
+func (d *DirGuard) Freeze(fsys vfs.FS) vfs.FS { return &freezeFS{FS: fsys, frozen: d.frozen} }
 
-// recheck looks at the mark again, once the engine holds its locks: a process that stopped while this one waited for them has
+// Recheck looks at the mark again, once the engine holds its locks: a process that stopped while this one waited for them has
 // left its mark since the check, and the engine must not write what the page cache has and the disk may not. If it refuses,
-// d is frozen.
-func (d *dataDir) recheck() (*stopMark, error) {
+// d is frozen. Unless readOnly, it removes the mark of an earlier boot, and logs a failure to do so with logf.
+func (d *DirGuard) Recheck(logf func(format string, args ...any)) error {
+	m, err := d.recheck()
+	if err != nil {
+		return err
+	}
+	d.removeEarlier(m, logf)
+	return nil
+}
+
+// recheck is Recheck that returns the mark of an earlier boot instead of removing it.
+func (d *DirGuard) recheck() (*stopMark, error) {
 	m, err := checkStopMark(d.root, d.name, d.boot)
 	if err != nil {
 		d.frozen.Store(true)
@@ -151,15 +165,15 @@ func (d *dataDir) recheck() (*stopMark, error) {
 }
 
 // removeEarlier removes the mark m of an earlier boot, unless readOnly.
-func (d *dataDir) removeEarlier(m *stopMark, logf func(format string, args ...any)) {
+func (d *DirGuard) removeEarlier(m *stopMark, logf func(format string, args ...any)) {
 	if d.readOnly || m == nil {
 		return
 	}
 	removeStopMark(d.root, d.name, m, logf)
 }
 
-// leave writes the mark for the failure err, which a failed write of it is added to.
-func (d *dataDir) leave(err error) error {
+// Leave writes the mark for the failure err, which a failed write of it is added to.
+func (d *DirGuard) Leave(err error) error {
 	if werr := writeStopMark(d.root, d.boot, d.now(), err); werr != nil {
 		return fmt.Errorf("%w; %s", err, leaveText(d.name, werr))
 	}

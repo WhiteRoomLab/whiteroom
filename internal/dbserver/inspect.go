@@ -62,11 +62,11 @@ func Inspect(ctx context.Context, dir string, o Options, found func(Problem) boo
 
 // inspect is Inspect on the data directory root, which stays the caller's; dir is its name in errors.
 func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func(Problem) bool) error {
-	d, err := checkDataDir(root, dir, o, true)
+	g, err := GuardDir(root, dir, "", o, true)
 	if err != nil {
 		return err
 	}
-	logFS, err := d.engineFS(nil)
+	logFS, err := g.EngineFS()
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 		return err
 	}
 	defer func() { _ = filesSub.Close() }()
-	files := d.freeze(filesSub)
+	files := g.Freeze(filesSub)
 
 	stopped := false
 	report := func(p Problem) bool {
@@ -95,7 +95,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 	err = logdb.Inspect(waitCtx, logFS, o.Log, func(in *logdb.Inspection) error {
 		entered = true
 		timer.Stop()
-		if _, err := d.recheck(); err != nil {
+		if err := g.Recheck(nil); err != nil {
 			refused = err
 			return err
 		}
@@ -137,7 +137,7 @@ func engineProblem(p logdb.Problem) Problem {
 func checkOriginals(ctx context.Context, files vfs.FS, report func(Problem) bool) error {
 	tops, err := files.ReadDir(".")
 	if err != nil {
-		report(Problem{Area: AreaOriginal, Target: "files", Detail: "cannot read: " + innerText(err)})
+		report(Problem{Area: AreaOriginal, Target: "files", Detail: "cannot read: " + InnerText(err)})
 		return nil
 	}
 	for _, top := range tops {
@@ -147,7 +147,7 @@ func checkOriginals(ctx context.Context, files vfs.FS, report func(Problem) bool
 		}
 		entries, err := files.ReadDir(dir)
 		if err != nil {
-			if !report(Problem{Area: AreaOriginal, Target: "files/" + dir, Detail: "cannot read: " + innerText(err)}) {
+			if !report(Problem{Area: AreaOriginal, Target: "files/" + dir, Detail: "cannot read: " + InnerText(err)}) {
 				return nil
 			}
 			continue
@@ -179,7 +179,7 @@ func checkOriginal(ctx context.Context, files vfs.FS, name, digits string) (stri
 	info, err := files.Lstat(name)
 	switch {
 	case err != nil:
-		return "cannot read: " + innerText(err), nil
+		return "cannot read: " + InnerText(err), nil
 	case info.Mode()&fs.ModeSymlink != 0:
 		return "symbolic links are not allowed", nil
 	case !info.Mode().IsRegular():
@@ -187,7 +187,7 @@ func checkOriginal(ctx context.Context, files vfs.FS, name, digits string) (stri
 	}
 	f, err := files.Open(name)
 	if err != nil {
-		return "cannot read: " + innerText(err), nil
+		return "cannot read: " + InnerText(err), nil
 	}
 	defer func() { _ = f.Close() }()
 	sum := sha256.New()
@@ -195,7 +195,7 @@ func checkOriginal(ctx context.Context, files vfs.FS, name, digits string) (stri
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return "", err
 		}
-		return "cannot read: " + innerText(err), nil
+		return "cannot read: " + InnerText(err), nil
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != digits {
 		return "the data has the hash sha256:" + got, nil

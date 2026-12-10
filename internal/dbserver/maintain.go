@@ -33,14 +33,14 @@ func Maintain(ctx context.Context, dir string, o Options, f func(*logdb.Maintena
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	o.osDir = opened
-	return maintain(ctx, root, dir, o, f)
+	return maintain(ctx, root, dir, opened, o, f)
 }
 
-// maintain is Maintain on the data directory root, which stays the caller's; dir is its name in errors.
-func maintain(ctx context.Context, root vfs.FS, dir string, o Options, f func(*logdb.Maintenance) error) error {
-	o.Log.Accept = acceptSchema(fspath.Join(dir, "logdb"))
-	return maintainWith(ctx, root, dir, o, false, func(ctx context.Context, fsys vfs.FS, entered func(), g func(*logdb.Maintenance) error) error {
+// maintain is Maintain on the data directory root, which stays the caller's; dir is its name in errors, and osDir is the
+// directory on the OS (empty: another file system).
+func maintain(ctx context.Context, root vfs.FS, dir, osDir string, o Options, f func(*logdb.Maintenance) error) error {
+	o.Log.Accept = AcceptSchema(fspath.Join(dir, "logdb"))
+	return maintainWith(ctx, root, dir, osDir, o, false, func(ctx context.Context, fsys vfs.FS, entered func(), g func(*logdb.Maintenance) error) error {
 		return logdb.Maintain(ctx, fsys, o.Log, func(m *logdb.Maintenance) error {
 			entered()
 			return g(m)
@@ -54,16 +54,16 @@ func maintain(ctx context.Context, root vfs.FS, dir string, o Options, f func(*l
 //
 // With readOnly it only looks: the engine's file system refuses every write, no mark is removed or left, and the directory
 // need not be writable.
-func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options, readOnly bool,
+func maintainWith[E any](ctx context.Context, root vfs.FS, dir, osDir string, o Options, readOnly bool,
 	open func(ctx context.Context, fsys vfs.FS, entered func(), f func(E) error) error, f func(E) error) error {
-	d, err := checkDataDir(root, dir, o, readOnly)
+	g, err := GuardDir(root, dir, osDir, o, readOnly)
 	if err != nil {
 		return err
 	}
 	if !readOnly && o.Hook != nil {
 		_ = o.Hook("maintain:checked")
 	}
-	engineFS, err := d.engineFS(nil)
+	engineFS, err := g.EngineFS()
 	if err != nil {
 		return err
 	}
@@ -79,17 +79,15 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 		entered = true
 		timer.Stop()
 	}, func(e E) error {
-		earlier, err := d.recheck()
-		if err != nil {
+		if err := g.Recheck(o.Logf); err != nil {
 			refused = err
 			return err
 		}
-		d.removeEarlier(earlier, o.Logf)
-		err = f(e)
+		err := f(e)
 		if errors.Is(err, logdb.ErrFailed) && !readOnly {
 			// Before the engine lets go of its locks: no daemon may open the directory between the failure and the mark.
 			marked = true
-			err = d.leave(err)
+			err = g.Leave(err)
 			if o.Hook != nil {
 				_ = o.Hook("maintain:marked")
 			}
@@ -103,7 +101,7 @@ func maintainWith[E any](ctx context.Context, root vfs.FS, dir string, o Options
 		return fmt.Errorf("%s: %w", dir, ErrInUse)
 	case err != nil && !marked && !readOnly && errors.Is(err, logdb.ErrFailed):
 		// The open of the engine failed, which has let go of its locks.
-		return d.leave(err)
+		return g.Leave(err)
 	}
 	return err
 }

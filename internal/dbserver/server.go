@@ -10,7 +10,6 @@ package dbserver
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -57,10 +56,6 @@ type Options struct {
 	Hook func(point string) error
 	// Logf receives the lines that the daemon logs; nil drops them.
 	Logf func(format string, args ...any)
-
-	// osDir is the data directory on the OS, which OpenDir and Maintain set: Open refuses it if this process cannot write in
-	// it. Empty: another file system, which has no such check.
-	osDir string
 }
 
 // ServerOptions are the options of Open.
@@ -193,13 +188,19 @@ func Create(root vfs.FS, name string, o Options) error {
 // in files/; if it cannot, it fails, and the store is as it was. name is the directory in errors. root stays the
 // caller's: Close does not close it.
 func Open(root vfs.FS, name string, o ServerOptions) (*Server, error) {
+	return open(root, name, "", o)
+}
+
+// open is Open that refuses the data directory on the OS at osDir if this process cannot write in it; empty: another file
+// system, which has no such check.
+func open(root vfs.FS, name, osDir string, o ServerOptions) (*Server, error) {
 	if err := checkLimits(o.Limits); err != nil {
 		return nil, err
 	}
 	if o.Pulse < 0 {
 		return nil, fmt.Errorf("the pulse interval is negative (%v)", o.Pulse)
 	}
-	d, err := checkDataDir(root, name, o.Options, false)
+	d, err := GuardDir(root, name, osDir, o.Options, false)
 	if err != nil {
 		return nil, err
 	}
@@ -226,14 +227,14 @@ func Open(root vfs.FS, name string, o ServerOptions) (*Server, error) {
 	if o.Pulse == 0 {
 		o.Pulse = defaultPulse
 	}
-	o.Log.Accept = acceptSchema(fspath.Join(name, "logdb"))
+	o.Log.Accept = AcceptSchema(fspath.Join(name, "logdb"))
 	db, err := logdb.Open(logFS, o.Log)
 	if err != nil {
 		_ = logFS.Close()
 		_ = files.Close()
 		_ = own.Close()
 		if errors.Is(err, logdb.ErrFailed) {
-			err = d.leave(err)
+			err = d.Leave(err)
 		}
 		return nil, err
 	}
@@ -321,9 +322,9 @@ func checkLimits(l Limits) error {
 	return nil
 }
 
-// acceptSchema returns the Accept of the engine of the store whose logdb/ is at name: a store that has commits needs
+// AcceptSchema returns the Accept of the engine of the store whose logdb/ is at name: a store that has commits needs
 // a valid schema row of a version that this program knows.
-func acceptSchema(name string) func(*logdb.Tx) error {
+func AcceptSchema(name string) func(*logdb.Tx) error {
 	return func(tx *logdb.Tx) error {
 		v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 		if !ok {
@@ -332,7 +333,7 @@ func acceptSchema(name string) func(*logdb.Tx) error {
 			}
 			return fmt.Errorf("%s: not a store of whiteroom (no schema version)", name)
 		}
-		switch version, valid := schemaVersion(v); {
+		switch version, valid := dbschema.ParseSchema(v); {
 		case !valid:
 			return fmt.Errorf("%s: meta %q: invalid value", name, dbschema.MetaSchema)
 		case version > dbschema.TableVersion:
@@ -341,12 +342,6 @@ func acceptSchema(name string) func(*logdb.Tx) error {
 		}
 		return nil
 	}
-}
-
-// schemaVersion reads the value of the row meta/schema: one whole uvarint that is not 0.
-func schemaVersion(v []byte) (version uint64, valid bool) {
-	version, n := binary.Uvarint(v)
-	return version, n > 0 && n == len(v) && version != 0
 }
 
 // ServeConn serves the connection conn, whose peer has the role, until it ends, and closes it.

@@ -295,7 +295,7 @@ func worldFiles(fsys *simfs.FS) map[string]string {
 // maintainCalled runs maintain on the world of f, and reports whether it called its function, which does nothing.
 func maintainCalled(t *testing.T, f *fixture, o Options) (called bool, err error) {
 	t.Helper()
-	err = maintain(t.Context(), f.fs, "data", o, func(*logdb.Maintenance) error {
+	err = maintain(t.Context(), f.fs, "data", "", o, func(*logdb.Maintenance) error {
 		called = true
 		return nil
 	})
@@ -368,7 +368,7 @@ func TestMaintainMark(t *testing.T) {
 		o.Boot = machineWith(anotherBoot)
 		sawMark := true
 		called := false
-		if err := maintain(t.Context(), f.fs, "data", o.Options, func(*logdb.Maintenance) error {
+		if err := maintain(t.Context(), f.fs, "data", "", o.Options, func(*logdb.Maintenance) error {
 			called = true
 			_, sawMark = worldFile(f.fs, "stopped")
 			return nil
@@ -417,7 +417,7 @@ func TestMaintainMark(t *testing.T) {
 				return nil
 			}
 			called := false
-			err := maintain(t.Context(), world, "data", o.Options, func(*logdb.Maintenance) error {
+			err := maintain(t.Context(), world, "data", "", o.Options, func(*logdb.Maintenance) error {
 				called = true
 				return nil
 			})
@@ -535,7 +535,7 @@ func TestMaintainMark(t *testing.T) {
 				}
 				return nil
 			}
-			err := maintain(t.Context(), f.fs, "data", o.Options, func(m *logdb.Maintenance) error { return tc.run(t, f, m) })
+			err := maintain(t.Context(), f.fs, "data", "", o.Options, func(m *logdb.Maintenance) error { return tc.run(t, f, m) })
 			if !errors.Is(err, logdb.ErrFailed) {
 				t.Fatalf("maintain = %v, want an error that wraps logdb.ErrFailed", err)
 			}
@@ -622,7 +622,7 @@ func TestMaintainMark(t *testing.T) {
 				if tc.ctx != nil {
 					ctx = tc.ctx(t)
 				}
-				if err := maintain(ctx, f.fs, "data", f.opts.Options, tc.run); !errors.Is(err, tc.want) || errors.Is(err, ErrInUse) {
+				if err := maintain(ctx, f.fs, "data", "", f.opts.Options, tc.run); !errors.Is(err, tc.want) || errors.Is(err, ErrInUse) {
 					t.Errorf("maintain = %v, want %v", err, tc.want)
 				}
 				if _, ok := worldFile(f.fs, "stopped"); ok {

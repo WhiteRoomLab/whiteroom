@@ -209,7 +209,7 @@ func readChainRows(tx *logdb.Tx, log string) chainRows {
 // or newer is refused by Maintain, and a store with no commit has none.
 func olderSchema(tx *logdb.Tx) uint64 {
 	if v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); ok {
-		if version, valid := schemaVersion(v); valid && version < dbschema.TableVersion {
+		if version, valid := dbschema.ParseSchema(v); valid && version < dbschema.TableVersion {
 			return version
 		}
 	}

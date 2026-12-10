@@ -13,7 +13,7 @@ import (
 )
 
 // TestFreezeFS: until frozen is set, every call goes through; after it, every write call of the file system and of the
-// files that it opened before fails with errFrozen and leaves the FS as it was, and the reads go on, also of a Sub.
+// files that it opened before fails with ErrFrozen and leaves the FS as it was, and the reads go on, also of a Sub.
 func TestFreezeFS(t *testing.T) {
 	var frozen atomic.Bool
 	root := &freezeFS{FS: simfs.New("data"), frozen: &frozen}
@@ -25,8 +25,8 @@ func TestFreezeFS(t *testing.T) {
 	}
 	refused := func(name string, err error) {
 		t.Helper()
-		if !errors.Is(err, errFrozen) {
-			t.Errorf("%s after the freeze: %v, want errFrozen", name, err)
+		if !errors.Is(err, ErrFrozen) {
+			t.Errorf("%s after the freeze: %v, want ErrFrozen", name, err)
 		}
 	}
 

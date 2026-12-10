@@ -1,6 +1,7 @@
 package dbschema
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"strconv"
 	"strings"
@@ -37,6 +38,12 @@ const (
 
 // MetaSchema is the key of the schema in TableMeta; its value is a uvarint.
 const MetaSchema = "schema"
+
+// ParseSchema reads the value of the row meta/schema: one whole uvarint that is not 0.
+func ParseSchema(v []byte) (version uint64, valid bool) {
+	version, n := binary.Uvarint(v)
+	return version, n > 0 && n == len(v) && version != 0
+}
 
 // MaxHeadKey bounds the key of a row of TableHeads, in bytes.
 const MaxHeadKey = 64

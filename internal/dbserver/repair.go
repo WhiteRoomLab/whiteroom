@@ -142,21 +142,21 @@ func Repair(ctx context.Context, dir string, o Options, r RepairOptions) (Repair
 		return RepairReport{}, err
 	}
 	defer func() { _ = root.Close() }()
-	o.osDir = opened
 	if r.Apply {
 		if _, err := checkKeep(opened, r.Keep); err != nil {
 			return RepairReport{}, err
 		}
 	}
-	return repair(ctx, root, dir, o, r, osKeep(root, r.Keep))
+	return repair(ctx, root, dir, opened, o, r, osKeep(root, r.Keep))
 }
 
-// repair is Repair on the data directory root, which stays the caller's; dir is its name in errors. mk makes the directory of
-// the copy, and is called once, if a repair is applied.
-func repair(ctx context.Context, root vfs.FS, dir string, o Options, r RepairOptions, mk keepMaker) (RepairReport, error) {
+// repair is Repair on the data directory root, which stays the caller's; dir is its name in errors, and osDir is the
+// directory on the OS (empty: another file system). mk makes the directory of the copy, and is called once, if a repair is
+// applied.
+func repair(ctx context.Context, root vfs.FS, dir, osDir string, o Options, r RepairOptions, mk keepMaker) (RepairReport, error) {
 	var rep RepairReport
-	o.Log.Accept = acceptSchema(fspath.Join(dir, "logdb"))
-	err := maintainWith(ctx, root, dir, o, !r.Apply, func(ctx context.Context, fsys vfs.FS, entered func(), f func(*logdb.Salvager) error) error {
+	o.Log.Accept = AcceptSchema(fspath.Join(dir, "logdb"))
+	err := maintainWith(ctx, root, dir, osDir, o, !r.Apply, func(ctx context.Context, fsys vfs.FS, entered func(), f func(*logdb.Salvager) error) error {
 		// Salvage reads the store before it calls f, which is as long as a check takes: the two seconds of waiting end when it
 		// holds the last lock.
 		return logdb.Salvage(ctx, &lockedFS{FS: fsys, locked: entered}, o.Log, func(s *logdb.Salvager) error {
@@ -216,7 +216,7 @@ func (rr *repairRun) run() error {
 			return err
 		}
 		if v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); ok {
-			schema, _ = schemaVersion(v)
+			schema, _ = dbschema.ParseSchema(v)
 		}
 		for _, name := range repairLogs {
 			logs[name] = readAuditLog(tx, name)
