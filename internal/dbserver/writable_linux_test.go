@@ -53,7 +53,7 @@ func TestRootNotWritable(t *testing.T) {
 			t.Errorf("OpenDir = %v, want %q", err, want)
 		}
 		called := false
-		err := Maintain(t.Context(), f.dir, o, func(*logdb.Maintenance) error {
+		err := Maintain(t.Context(), f.dir, o.Options, func(*logdb.Maintenance) error {
 			called = true
 			return nil
 		})
@@ -105,7 +105,7 @@ func TestRootNotWritable(t *testing.T) {
 // maintainOS runs Maintain on the data directory of f, and reports whether it called its function, which does nothing.
 func maintainOS(t *testing.T, f *fixture) (called bool, err error) {
 	t.Helper()
-	err = Maintain(t.Context(), f.dir, f.opts, func(*logdb.Maintenance) error {
+	err = Maintain(t.Context(), f.dir, f.opts.Options, func(*logdb.Maintenance) error {
 		called = true
 		return nil
 	})

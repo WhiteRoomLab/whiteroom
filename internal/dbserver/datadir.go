@@ -40,7 +40,7 @@ func CreateDir(dir string, o Options) error {
 // o.FreeSpace is given, the free space is that of the file system of dir (not checked on a system other than Linux), and
 // unless o.DataDir is, the identity of dir is its own (unknown on a system other than Linux). It refuses a dir that this
 // process cannot write in (not checked on a system other than Linux), since it could not leave the mark of a failed sync.
-func OpenDir(dir string, o Options) (*Server, error) {
+func OpenDir(dir string, o ServerOptions) (*Server, error) {
 	root, resolved, err := vfs.OpenDir(dir)
 	if err != nil {
 		return nil, err

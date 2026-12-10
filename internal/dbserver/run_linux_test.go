@@ -60,7 +60,7 @@ func startDaemon(t *testing.T, seed func(w *client), mod func(*Config)) *daemon 
 	d.dir, d.data, d.socks = newDaemonDirs(t)
 	o := testOptions()
 	o.Now, o.Logf = d.f.clock.now, logs.logf
-	if err := CreateDir(d.data, o); err != nil {
+	if err := CreateDir(d.data, o.Options); err != nil {
 		t.Fatal(err)
 	}
 	if seed != nil {
@@ -332,7 +332,7 @@ func TestRunTwice(t *testing.T) {
 	}
 
 	_, data2, _ := newDaemonDirs(t)
-	if err := CreateDir(data2, d.cfg.Options); err != nil {
+	if err := CreateDir(data2, d.cfg.Options.Options); err != nil {
 		t.Fatal(err)
 	}
 	cfg = d.cfg
@@ -357,7 +357,7 @@ func TestRunTwice(t *testing.T) {
 // TestRunStaleSocket checks that a socket file that nobody listens on is replaced.
 func TestRunStaleSocket(t *testing.T) {
 	_, data, socks := newDaemonDirs(t)
-	if err := CreateDir(data, testOptions()); err != nil {
+	if err := CreateDir(data, testOptions().Options); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{dbwire.WriterSocket, dbwire.ReaderSocket} {
@@ -661,7 +661,7 @@ func TestRunErrors(t *testing.T) {
 	})
 	t.Run("a directory of sockets that is missing", func(t *testing.T) {
 		_, data, socks := newDaemonDirs(t)
-		if err := CreateDir(data, testOptions()); err != nil {
+		if err := CreateDir(data, testOptions().Options); err != nil {
 			t.Fatal(err)
 		}
 		err := Run(t.Context(), Config{Data: data, Sockets: filepath.Join(socks, "none"), WriterGID: -1, ReaderGID: -1,
@@ -685,7 +685,7 @@ func TestRunErrors(t *testing.T) {
 			gid++
 		}
 		_, data, socks := newDaemonDirs(t)
-		if err := CreateDir(data, testOptions()); err != nil {
+		if err := CreateDir(data, testOptions().Options); err != nil {
 			t.Fatal(err)
 		}
 		err := Run(t.Context(), Config{Data: data, Sockets: socks, WriterGID: -1, ReaderGID: gid, Options: testOptions()})
@@ -705,7 +705,7 @@ func TestRunErrors(t *testing.T) {
 
 // TestServeCloseAtBound checks that closing the listener ends Serve while it waits for a slot, with its sessions still open.
 func TestServeCloseAtBound(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Readers = 1 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers = 1 })
 	dir, err := os.MkdirTemp("", "wr")
 	if err != nil {
 		t.Fatal(err)

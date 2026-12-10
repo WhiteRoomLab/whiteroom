@@ -228,7 +228,7 @@ type commitAt struct {
 // daemon whose clock was at those times has written them.
 func writeCommits(t *testing.T, data string, commits ...commitAt) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func writeCommits(t *testing.T, data string, commits ...commitAt) {
 // setSchema puts the schema row of the data directory data, which no process has open, to version.
 func setSchema(t *testing.T, data string, version uint64) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func writeDeletion(t *testing.T, data string, first uint64, prev [sha256.Size]by
 // writeStart is writeDeletion with the events that the commit has: none, for a deletion whose event is lost.
 func writeStart(t *testing.T, data string, first uint64, prev [sha256.Size]byte, at time.Time, events ...[]byte) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +583,7 @@ func TestMaintainRefused(t *testing.T) {
 	s.stop()
 
 	// A store of a table schema that this program does not know.
-	srv, err := dbserver.OpenDir(d.data, storeOptions())
+	srv, err := dbserver.OpenDir(d.data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}

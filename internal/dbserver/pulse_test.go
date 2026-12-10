@@ -161,10 +161,10 @@ type pulseFixture struct {
 
 // newPulseFixture makes a server that pulses at the interval pulse, with small segments in its log. mod changes the
 // options; its Hook, if it sets one, is called too.
-func newPulseFixture(t testing.TB, pulse time.Duration, mod func(*Options)) *pulseFixture {
+func newPulseFixture(t testing.TB, pulse time.Duration, mod func(*ServerOptions)) *pulseFixture {
 	t.Helper()
 	p := &pulseFixture{ctl: &fsControl{}, pulse: pulse}
-	p.fixture = newFixtureWith(t, func(root vfs.FS) vfs.FS { return &ctlFS{FS: root, c: p.ctl} }, func(o *Options) {
+	p.fixture = newFixtureWith(t, func(root vfs.FS) vfs.FS { return &ctlFS{FS: root, c: p.ctl} }, func(o *ServerOptions) {
 		o.Pulse = pulse
 		o.Log.SegmentBytes = 1 << 10
 		if mod != nil {
@@ -407,7 +407,7 @@ func (p *pulseFixture) checkSilent(t *testing.T, m *client) {
 }
 
 // setup makes a pulse fixture whose store is filled, and whose reads are slow.
-func setupPulse(t *testing.T, mod func(*Options)) *pulseFixture {
+func setupPulse(t *testing.T, mod func(*ServerOptions)) *pulseFixture {
 	t.Helper()
 	p := newPulseFixture(t, testPulse, mod)
 	p.fill()
@@ -419,7 +419,7 @@ func setupPulse(t *testing.T, mod func(*Options)) *pulseFixture {
 // of its result and no pulse.
 func TestPulseNotWhenFast(t *testing.T) {
 	var pulses atomic.Int64
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Hook = func(point string) error {
 			if point == "reply:pulse" {
 				pulses.Add(1)
@@ -552,7 +552,7 @@ func TestPulses(t *testing.T) {
 	t.Run("Commit behind a Verify", func(t *testing.T) {
 		var armed atomic.Bool
 		entered := make(chan struct{}, 1)
-		p := setupPulse(t, func(o *Options) {
+		p := setupPulse(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "commit:gate" && armed.Load() {
 					entered <- struct{}{}
@@ -676,7 +676,7 @@ func TestPulseNotWhenStuck(t *testing.T) {
 			release := make(chan struct{})
 			var once sync.Once
 			unblock := func() { once.Do(func() { close(release) }) }
-			p := setupPulse(t, func(o *Options) {
+			p := setupPulse(t, func(o *ServerOptions) {
 				o.Hook = func(at string) error {
 					if at == point && armed.Load() {
 						entered <- struct{}{}
@@ -753,7 +753,7 @@ func TestPulseThenRefusal(t *testing.T) {
 	t.Run("Commit that is not at the last sequence number", func(t *testing.T) {
 		var armed atomic.Bool
 		entered := make(chan struct{}, 1)
-		p := setupPulse(t, func(o *Options) {
+		p := setupPulse(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "commit:gate" && armed.Load() {
 					entered <- struct{}{}
@@ -930,7 +930,7 @@ func TestPulseWriteFails(t *testing.T) {
 	t.Run("Commit", func(t *testing.T) {
 		entered := make(chan struct{}, 1)
 		var armed atomic.Bool
-		p := setupPulse(t, func(o *Options) {
+		p := setupPulse(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "commit:gate" && armed.Load() {
 					entered <- struct{}{}
@@ -979,7 +979,7 @@ func TestPulseWriteFails(t *testing.T) {
 	})
 
 	t.Run("the pulser", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Pulse = time.Millisecond })
+		f := newFixture(t, func(o *ServerOptions) { o.Pulse = time.Millisecond })
 		server, peer := net.Pipe()
 		t.Cleanup(func() { _ = server.Close(); _ = peer.Close() })
 		c := &session{s: f.srv, wr: dbwire.NewWriter(server, 4096)}
@@ -1055,7 +1055,7 @@ func TestPulseEnds(t *testing.T) {
 
 func TestPulseOption(t *testing.T) {
 	fsys := simfs.New("data")
-	if err := Create(fsys, "data", testOptions()); err != nil {
+	if err := Create(fsys, "data", testOptions().Options); err != nil {
 		t.Fatal(err)
 	}
 	o := testOptions()
@@ -1297,7 +1297,7 @@ func TestWriteFS(t *testing.T) {
 func TestWritesOfServer(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		open func(testing.TB, func(*Options)) *fixture
+		open func(testing.TB, func(*ServerOptions)) *fixture
 	}{{"simfs", newFixture}, {"dir", newDirFixture}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := tc.open(t, nil)
@@ -1392,7 +1392,7 @@ func TestWritesOfServer(t *testing.T) {
 // TestPulserEnd: end waits for a pulse that is being written, and a pulse that waited for the lock is not written after it.
 func TestPulserEnd(t *testing.T) {
 	setup := func(t *testing.T) (*session, net.Conn, *pulser) {
-		f := newFixture(t, func(o *Options) { o.Pulse = time.Millisecond })
+		f := newFixture(t, func(o *ServerOptions) { o.Pulse = time.Millisecond })
 		server, peer := net.Pipe()
 		t.Cleanup(func() { _ = server.Close(); _ = peer.Close() })
 		c := &session{s: f.srv, wr: dbwire.NewWriter(server, 4096)}
@@ -1440,7 +1440,7 @@ func TestPulserEnd(t *testing.T) {
 	})
 
 	t.Run("stops the timer", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Pulse = time.Hour })
+		f := newFixture(t, func(o *ServerOptions) { o.Pulse = time.Hour })
 		server, peer := net.Pipe()
 		t.Cleanup(func() { _ = server.Close(); _ = peer.Close() })
 		c := &session{s: f.srv, wr: dbwire.NewWriter(server, 4096)}
@@ -1551,7 +1551,7 @@ func waiting(kinds ...string) func() bool {
 func TestPulseWhileWaiting(t *testing.T) {
 	var armed atomic.Bool
 	entered := make(chan struct{}, 1)
-	p := setupPulse(t, func(o *Options) {
+	p := setupPulse(t, func(o *ServerOptions) {
 		o.Limits.Readers = 8
 		o.Hook = func(point string) error {
 			if point == "commit:gate" && armed.Load() {
@@ -1745,7 +1745,7 @@ func TestVerifyTurn(t *testing.T) {
 func TestCommitTurn(t *testing.T) {
 	var armed atomic.Bool
 	entered := make(chan struct{}, 1)
-	p := setupPulse(t, func(o *Options) {
+	p := setupPulse(t, func(o *ServerOptions) {
 		o.Hook = func(point string) error {
 			if point == "commit:gate" && armed.Load() {
 				entered <- struct{}{}
@@ -1781,7 +1781,7 @@ func TestCommitTurn(t *testing.T) {
 // end of the chain. It writes one when the holder changes, and none while the slot has no holder, which is between two
 // requests.
 func TestPulserChain(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Pulse = time.Millisecond })
+	f := newFixture(t, func(o *ServerOptions) { o.Pulse = time.Millisecond })
 	// start makes a pulser that waits for the holder of wait on a pipe. pulse reads the pulse that the peer is sent, or fails
 	// the test if none comes, and silent fails it if one does.
 	start := func(t *testing.T, wait *atomic.Pointer[pulser]) (p *pulser, pulse, silent func()) {

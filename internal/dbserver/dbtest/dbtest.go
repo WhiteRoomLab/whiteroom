@@ -49,8 +49,8 @@ type Options struct {
 	Pulse time.Duration
 }
 
-func (o Options) server() dbserver.Options {
-	so := dbserver.Options{Now: o.Now, Boot: o.Boot, Hook: o.Hook, Logf: o.Logf, Pulse: o.Pulse}
+func (o Options) server() dbserver.ServerOptions {
+	so := dbserver.ServerOptions{Options: dbserver.Options{Now: o.Now, Boot: o.Boot, Hook: o.Hook, Logf: o.Logf}, Pulse: o.Pulse}
 	if o.Log != nil {
 		so.Log = *o.Log
 	} else {
@@ -70,15 +70,15 @@ func (o Options) server() dbserver.Options {
 // Init makes the data directory dir, which must be missing or empty.
 func Init(dir string, o Options) error {
 	if o.FS != nil {
-		return dbserver.Create(o.FS, dir, o.server())
+		return dbserver.Create(o.FS, dir, o.server().Options)
 	}
-	return dbserver.CreateDir(dir, o.server())
+	return dbserver.CreateDir(dir, o.server().Options)
 }
 
 // Repair repairs the data directory dir as whiteroom-db repair -apply -keep keep does, and returns the number of things that it
 // has done. No daemon may have dir open.
 func Repair(ctx context.Context, dir, keep string, o Options) (things int, err error) {
-	rep, err := dbserver.Repair(ctx, dir, o.server(), dbserver.RepairOptions{Apply: true, Keep: keep})
+	rep, err := dbserver.Repair(ctx, dir, o.server().Options, dbserver.RepairOptions{Apply: true, Keep: keep})
 	return rep.Things(), err
 }
 

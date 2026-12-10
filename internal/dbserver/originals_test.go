@@ -66,8 +66,8 @@ func diskPath(dir string, h [32]byte) string {
 }
 
 // withObject sets the limit of an original, for the tests that need a small one.
-func withObject(n int64) func(*Options) {
-	return func(o *Options) { o.Limits.Object = n }
+func withObject(n int64) func(*ServerOptions) {
+	return func(o *ServerOptions) { o.Limits.Object = n }
 }
 
 // mustPut puts an original, and checks that the file is there with the data.
@@ -325,7 +325,7 @@ func TestFilesGone(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var dir atomic.Value
-			f := newDirFixture(t, func(o *Options) {
+			f := newDirFixture(t, func(o *ServerOptions) {
 				o.Hook = func(point string) error {
 					if point == "original:synced" {
 						tt.gone(t, dir.Load().(string))
@@ -676,7 +676,7 @@ func TestOpenTempsErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fsys := simfs.New("data")
 			o := testOptions()
-			if err := Create(fsys, "data", o); err != nil {
+			if err := Create(fsys, "data", o.Options); err != nil {
 				t.Fatal(err)
 			}
 			filesFS, err := fsys.Sub("files")
@@ -834,7 +834,7 @@ func TestOriginalAfterFailedSync(t *testing.T) {
 		t.Run("at the same time, at "+point, func(t *testing.T) {
 			waiting, release := make(chan struct{}), make(chan struct{})
 			var once sync.Once
-			f := newFixture(t, func(o *Options) {
+			f := newFixture(t, func(o *ServerOptions) {
 				o.Hook = func(p string) error {
 					if p == point {
 						once.Do(func() { close(waiting) })
@@ -877,7 +877,7 @@ func TestOriginalAfterFailedSync(t *testing.T) {
 func TestPutOriginalSpace(t *testing.T) {
 	var free atomic.Uint64
 	var calls atomic.Int64
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.MinFree = 1000
 		o.FreeSpace = func() (Space, error) {
 			calls.Add(1)
@@ -927,7 +927,7 @@ func TestPutOriginalSpace(t *testing.T) {
 // inode that it took is not asked for again.
 func TestPutOriginalSpaceSteps(t *testing.T) {
 	var calls atomic.Int64
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.MinFree, o.Limits.MinFreeInodes = 1, 100
 		o.FreeSpace = func() (Space, error) {
 			if calls.Add(1) == 1 {
@@ -953,7 +953,7 @@ func TestPutOriginalHooks(t *testing.T) {
 	h := sha256.Sum256(data)
 	var fsys atomic.Pointer[simfs.FS]
 	var points, states []string
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Hook = func(point string) error {
 			if strings.HasPrefix(point, "original:") {
 				points = append(points, point)
@@ -982,7 +982,7 @@ func TestPutOriginalHooks(t *testing.T) {
 func TestPutOriginalHookFails(t *testing.T) {
 	var failAt atomic.Value
 	failAt.Store("")
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Hook = func(point string) error {
 			if point == failAt.Load().(string) {
 				return errors.New("boom " + secret)

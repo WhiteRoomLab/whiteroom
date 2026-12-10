@@ -34,36 +34,26 @@ type Space struct {
 	HasInodes bool
 }
 
-// Options are the options of Create and Open.
+// Options are the options of Create, Maintain, Inspect and Repair, which ServerOptions holds for Open.
 type Options struct {
 	// Log are the options of the engine; Open sets its Accept.
 	Log logdb.Options
-	// Limits are the limits of the daemon; a zero field is its default (Limits.WithDefaults).
-	Limits Limits
 	// Now is the clock of the marks; nil: time.Now.
 	Now func() time.Time
 	// Boot returns the boot ID of the machine, which changes at each start of it; nil: the content of
 	// /proc/sys/kernel/random/boot_id.
 	Boot func() (string, error)
-	// FreeSpace returns the free space of the file system of the data directory; nil: no check.
-	FreeSpace func() (Space, error)
-	// DataDir is the identity of the data directory, which the reply to a Hello tells; zero: unknown.
-	DataDir dbwire.DirID
-	// Pulse is how often a long request (Verify, Commit, Events) looks whether it has moved, and writes a pulse into its
-	// reply if it has: Verify and Events look at their own calls of the engine, and a Commit at the operations that it
-	// applies and the writes of its own Update; one that waits for the gate or the turn looks at the request that holds it;
-	// 0: 5 seconds.
-	Pulse time.Duration
-	// Hook is called at points of the server, for the tests: "commit:gate" (inside the commit gate, before the Update),
-	// "backup:sending" (in a Backup, once it knows its position, before it writes the first entry), "original:synced"
-	// (after the sync of the temporary file of a PutOriginal), "original:renamed" (after the sync of the directory of the
-	// original), "clock:tick" (by the goroutine of the clock of the deadlines, before each reading of the time),
-	// "reply:held" (when a request that has a reply in the buffer is still counted, before the next one begins),
-	// "snapshot:idle" (after a snapshot is released for being idle), "reader:idle" (before a reader's
-	// connection that holds no snapshot is ended for being idle), "reply:pulse" (after a pulse is written), "open:checked"
-	// (in Open, after the check of the mark of a failed sync and before the engine opens), "maintain:checked" (the same in
-	// Maintain) and "maintain:marked" (in Maintain, after the mark of a maintenance that failed is written, while the engine
-	// still has its locks). Its error fails the operation; that of the last eight is not used.
+	// Hook is called at points, for the tests. The points of the server, when Open gets it in ServerOptions, are
+	// "commit:gate" (inside the commit gate, before the Update), "backup:sending" (in a Backup, once it knows its position,
+	// before it writes the first entry), "original:synced" (after the sync of the temporary file of a PutOriginal),
+	// "original:renamed" (after the sync of the directory of the original), "clock:tick" (by the goroutine of the clock of
+	// the deadlines, before each reading of the time), "reply:held" (when a request that has a reply in the buffer is still
+	// counted, before the next one begins), "snapshot:idle" (after a snapshot is released for being idle), "reader:idle"
+	// (before a reader's connection that holds no snapshot is ended for being idle), "reply:pulse" (after a pulse is
+	// written) and "open:checked" (in Open, after the check of the mark of a failed sync and before the engine opens); its
+	// error fails the operation at the first four, and is not used at the others. Maintain has "maintain:checked" (the same
+	// as "open:checked") and "maintain:marked" (after the mark of a maintenance that failed is written, while the engine
+	// still has its locks); their errors are not used.
 	Hook func(point string) error
 	// Logf receives the lines that the daemon logs; nil drops them.
 	Logf func(format string, args ...any)
@@ -73,13 +63,29 @@ type Options struct {
 	osDir string
 }
 
+// ServerOptions are the options of Open.
+type ServerOptions struct {
+	Options
+	// Limits are the limits of the daemon; a zero field is its default (Limits.WithDefaults).
+	Limits Limits
+	// FreeSpace returns the free space of the file system of the data directory; nil: no check.
+	FreeSpace func() (Space, error)
+	// DataDir is the identity of the data directory, which the reply to a Hello tells; zero: unknown.
+	DataDir dbwire.DirID
+	// Pulse is how often a long request (Verify, Commit, Events) looks whether it has moved, and writes a pulse into its
+	// reply if it has: Verify and Events look at their own calls of the engine, and a Commit at the operations that it
+	// applies and the writes of its own Update; one that waits for the gate or the turn looks at the request that holds it;
+	// 0: 5 seconds.
+	Pulse time.Duration
+}
+
 type Server struct {
 	name   string
 	db     *logdb.DB
 	logFS  vfs.FS // logdb/
 	files  vfs.FS // files/
 	limits Limits
-	o      Options
+	o      ServerOptions
 	now    func() time.Time
 	bootID [16]byte // of this daemon, which Hello tells; not the boot ID of the machine (boot)
 	bucket *bucket
@@ -186,14 +192,14 @@ func Create(root vfs.FS, name string, o Options) error {
 // dbschema.TableVersion, before the engine changes a file. It removes the temporary files that a daemon that was killed left
 // in files/; if it cannot, it fails, and the store is as it was. name is the directory in errors. root stays the
 // caller's: Close does not close it.
-func Open(root vfs.FS, name string, o Options) (*Server, error) {
+func Open(root vfs.FS, name string, o ServerOptions) (*Server, error) {
 	if err := checkLimits(o.Limits); err != nil {
 		return nil, err
 	}
 	if o.Pulse < 0 {
 		return nil, fmt.Errorf("the pulse interval is negative (%v)", o.Pulse)
 	}
-	d, err := checkDataDir(root, name, o, false)
+	d, err := checkDataDir(root, name, o.Options, false)
 	if err != nil {
 		return nil, err
 	}

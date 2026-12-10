@@ -452,9 +452,9 @@ type backupHold struct {
 	freed   sync.Once
 }
 
-func newBackupHold(t *testing.T, mod func(*Options)) *backupHold {
+func newBackupHold(t *testing.T, mod func(*ServerOptions)) *backupHold {
 	h := &backupHold{entered: make(chan struct{}), release: make(chan struct{})}
-	h.f = newFixture(t, func(o *Options) {
+	h.f = newFixture(t, func(o *ServerOptions) {
 		if mod != nil {
 			mod(o)
 		}
@@ -516,7 +516,7 @@ func TestBackupHeld(t *testing.T) {
 // checkpoints and starts new segments: the copy is still the store at the position, and a Backup that is held when the
 // server is closed ends, and Close returns.
 func TestBackupHeldWhileRewriting(t *testing.T) {
-	small := func(o *Options) {
+	small := func(o *ServerOptions) {
 		o.Log.SegmentBytes = 2048
 		o.Log.CheckpointBytes = 2048
 		o.Log.SyncCheckpoints = true

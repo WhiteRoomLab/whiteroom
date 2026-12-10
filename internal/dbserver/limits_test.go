@@ -17,7 +17,7 @@ import (
 )
 
 func TestSizeRefusalTexts(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Commit, o.Limits.Object, o.Limits.Staged = 100, 600, 1000 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit, o.Limits.Object, o.Limits.Staged = 100, 600, 1000 })
 	f.srv.maxOps, f.srv.maxStagedCount = 3, 2
 	for _, tc := range []struct {
 		name string
@@ -97,7 +97,7 @@ func TestSizeRefusalTexts(t *testing.T) {
 // of a refusal and no line of the log may hold it.
 func TestNoValuesLeak(t *testing.T) {
 	var freeFail, hookFail atomic.Bool
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.Commit, o.Limits.Object, o.Limits.Staged, o.Limits.MinFree = 3000, 3000, 4000, 1
 		o.FreeSpace = func() (Space, error) {
 			if freeFail.Load() {

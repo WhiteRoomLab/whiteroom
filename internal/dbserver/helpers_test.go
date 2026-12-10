@@ -117,7 +117,7 @@ type fixture struct {
 	t     testing.TB
 	fs    *simfs.FS
 	dir   string // a data directory on the OS, if fs is nil
-	opts  Options
+	opts  ServerOptions
 	wrap  func(vfs.FS) vfs.FS // wraps the file system that Open gets; nil: it is fs
 	srv   *Server
 	logs  *logLines
@@ -144,23 +144,25 @@ func machineWith(id string) func() (string, error) {
 // testOptions are the options of the fixtures: small frames, and no limit by time or rate unless a test sets one. Every
 // fixture runs in the boot testBoot, so that a restart of the machine, which a test makes with a crash of the world, has
 // another boot ID.
-func testOptions() Options {
-	return Options{
-		Boot: machineWith(testBoot),
-		Log:  logdb.Options{Placement: logdb.Hybrid, Threshold: 256, WriterWait: 20 * time.Millisecond},
+func testOptions() ServerOptions {
+	return ServerOptions{
+		Options: Options{
+			Boot: machineWith(testBoot),
+			Log:  logdb.Options{Placement: logdb.Hybrid, Threshold: 256, WriterWait: 20 * time.Millisecond},
+		},
 		Limits: Limits{Frame: 4096, SnapshotIdle: -1, Stall: waitLimit, CommitsPerSecond: -1, MinFree: -1,
 			MinFreeInodes: -1, Readers: 4},
 	}
 }
 
 // newFixture creates and opens the data directory "data" on a simulated file system. mod changes the options first.
-func newFixture(t testing.TB, mod func(*Options)) *fixture {
+func newFixture(t testing.TB, mod func(*ServerOptions)) *fixture {
 	t.Helper()
 	return newFixtureWith(t, nil, mod)
 }
 
 // newFixtureWith is newFixture for a server that opens wrap(fs), if wrap is not nil, which Create does not.
-func newFixtureWith(t testing.TB, wrap func(vfs.FS) vfs.FS, mod func(*Options)) *fixture {
+func newFixtureWith(t testing.TB, wrap func(vfs.FS) vfs.FS, mod func(*ServerOptions)) *fixture {
 	t.Helper()
 	noLeaks(t)
 	f := &fixture{t: t, fs: simfs.New("data"), wrap: wrap, opts: testOptions(), logs: &logLines{},
@@ -170,7 +172,7 @@ func newFixtureWith(t testing.TB, wrap func(vfs.FS) vfs.FS, mod func(*Options)) 
 	}
 	f.opts.Now = f.clock.now
 	f.opts.Logf = f.logs.logf
-	if err := Create(f.fs, "data", f.opts); err != nil {
+	if err := Create(f.fs, "data", f.opts.Options); err != nil {
 		t.Fatal(err)
 	}
 	f.open()
@@ -178,7 +180,7 @@ func newFixtureWith(t testing.TB, wrap func(vfs.FS) vfs.FS, mod func(*Options)) 
 }
 
 // newDirFixture is newFixture for a data directory on the OS, for the tests that need a real file system.
-func newDirFixture(t testing.TB, mod func(*Options)) *fixture {
+func newDirFixture(t testing.TB, mod func(*ServerOptions)) *fixture {
 	t.Helper()
 	noLeaks(t)
 	f := &fixture{t: t, dir: filepath.Join(t.TempDir(), "data"), opts: testOptions(), logs: &logLines{},
@@ -188,7 +190,7 @@ func newDirFixture(t testing.TB, mod func(*Options)) *fixture {
 	}
 	f.opts.Now = f.clock.now
 	f.opts.Logf = f.logs.logf
-	if err := CreateDir(f.dir, f.opts); err != nil {
+	if err := CreateDir(f.dir, f.opts.Options); err != nil {
 		t.Fatal(err)
 	}
 	f.open()

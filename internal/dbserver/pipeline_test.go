@@ -236,7 +236,7 @@ func TestPipelineOtherKinds(t *testing.T) {
 	t.Run("a Commit that waits", func(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		var once, unblock sync.Once
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "commit:gate" {
 					once.Do(func() { close(entered) })
@@ -359,7 +359,7 @@ func TestPipelineErrors(t *testing.T) {
 // the daemon serves a new connection.
 func TestPipelineStall(t *testing.T) {
 	const stall = 150 * time.Millisecond
-	f := newFixture(t, func(o *Options) { o.Limits.Stall = stall })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall = stall })
 	seedWindow(f)
 	c := f.connect(dbwire.RoleReader)
 	c.mustSnapshot()
@@ -407,7 +407,7 @@ func TestPipelineClientCloses(t *testing.T) {
 
 // TestClockDeadlines: a request that follows another reads no clock and sets no deadline unless a tick has passed.
 func TestClockDeadlines(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Stall, o.Limits.SnapshotIdle = 30*time.Second, 5*time.Minute })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall, o.Limits.SnapshotIdle = 30*time.Second, 5*time.Minute })
 	seedWindow(f)
 	c, counted := f.connectCounted(dbwire.RoleReader)
 	c.mustSnapshot()
@@ -432,7 +432,7 @@ func TestClockDeadlineBounds(t *testing.T) {
 		t.Errorf("a deadline of %v, set a minute after the start with a tick of %v, is %v after the start, want %v", limit, still.tick, got, want)
 	}
 
-	f := newFixture(t, func(o *Options) { o.Limits.Stall = limit })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall = limit })
 	tick := f.srv.tick
 	tc := &timedConn{s: f.srv, stall: limit}
 	checked := 0
@@ -549,14 +549,14 @@ func TestClockHugeLimit(t *testing.T) {
 		}
 	})
 
-	for name, set := range map[string]func(o *Options, limit time.Duration){
-		"the idle limit of a snapshot": func(o *Options, limit time.Duration) { o.Limits.SnapshotIdle = limit },
-		"the stall limit":              func(o *Options, limit time.Duration) { o.Limits.Stall = limit },
+	for name, set := range map[string]func(o *ServerOptions, limit time.Duration){
+		"the idle limit of a snapshot": func(o *ServerOptions, limit time.Duration) { o.Limits.SnapshotIdle = limit },
+		"the stall limit":              func(o *ServerOptions, limit time.Duration) { o.Limits.Stall = limit },
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, limit := range limits {
 				t.Run(limit.String(), func(t *testing.T) {
-					f := newFixture(t, func(o *Options) { set(o, limit) })
+					f := newFixture(t, func(o *ServerOptions) { set(o, limit) })
 					seedWindow(f)
 					c := f.connect(dbwire.RoleReader)
 					c.mustSnapshot()
@@ -586,7 +586,7 @@ func TestClockTick(t *testing.T) {
 		{-1, -1, 0},
 	} {
 		t.Run(fmt.Sprintf("stall %v idle %v", tc.stall, tc.idle), func(t *testing.T) {
-			f := newFixture(t, func(o *Options) { o.Limits.Stall, o.Limits.SnapshotIdle = tc.stall, tc.idle })
+			f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall, o.Limits.SnapshotIdle = tc.stall, tc.idle })
 			if f.srv.tick != tc.tick {
 				t.Errorf("the tick is %v, want %v", f.srv.tick, tc.tick)
 			}
@@ -613,7 +613,7 @@ func TestClockTick(t *testing.T) {
 // TestSnapshotIdleTimes: a snapshot is released after the idle limit and not before, and each request puts it off.
 func TestSnapshotIdleTimes(t *testing.T) {
 	const idle = 300 * time.Millisecond
-	f := newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = idle })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = idle })
 	released := make(chan time.Time, 8)
 	f.srv.onIdle = func() { released <- time.Now() }
 	seedWindow(f)
@@ -651,7 +651,7 @@ func TestSnapshotIdleTimes(t *testing.T) {
 func TestReaderIdleTimes(t *testing.T) {
 	const idle = 300 * time.Millisecond
 	newTimed := func(t *testing.T) (f *fixture, released, ended chan time.Time) {
-		f = newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = idle })
+		f = newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = idle })
 		released, ended = make(chan time.Time, 8), make(chan time.Time, 8)
 		f.srv.onIdle = func() { released <- time.Now() }
 		f.srv.onIdleClose = func() { ended <- time.Now() }
@@ -729,7 +729,7 @@ func TestClockHeld(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
 	let := func() { once.Do(func() { close(release) }) }
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.Stall, o.Limits.SnapshotIdle = stall, idle
 		o.Hook = func(point string) error {
 			if point == "clock:tick" && held.Load() {

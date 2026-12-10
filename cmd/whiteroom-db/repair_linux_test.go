@@ -35,7 +35,7 @@ func repairStoreOf(t *testing.T, data string, n int, schema uint64) {
 	o := storeOptions()
 	o.Log.SegmentBytes = 1
 	o.Log.CheckpointBytes = -1
-	srv, err := dbserver.OpenDir(data, o)
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: o})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func repairStoreOf(t *testing.T, data string, n int, schema uint64) {
 // writeEvents commits the events, and a mark, to the data directory data, which no process has open.
 func writeEvents(t *testing.T, data string, events ...[]byte) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +636,7 @@ func TestRepairLines(t *testing.T) {
 	t.Run("an object", func(t *testing.T) {
 		d := newDirs(t)
 		repairStore(t, d.data, 3)
-		srv, err := dbserver.OpenDir(d.data, storeOptions())
+		srv, err := dbserver.OpenDir(d.data, dbserver.ServerOptions{Options: storeOptions()})
 		if err != nil {
 			t.Fatal(err)
 		}

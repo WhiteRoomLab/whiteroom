@@ -299,7 +299,7 @@ func runServe(ctx context.Context, args []string, e env) int {
 	logger := log.New(e.stderr, "", log.LstdFlags)
 	err := dbserver.Run(ctx, dbserver.Config{
 		Data: s.data, Sockets: s.db, WriterUID: s.writerUID, WriterGID: s.writerGID, ReaderGID: s.readerGID,
-		Options: dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}, Limits: s.limits, Logf: logger.Printf},
+		Options: dbserver.ServerOptions{Options: dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}, Logf: logger.Printf}, Limits: s.limits},
 		Heads:   e.stderr, Ticks: e.ticks,
 		Ready: func() {
 			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", s.data, s.db, s.writerUID, logdb.Engine())

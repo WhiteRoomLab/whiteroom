@@ -10,7 +10,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
-// defaultPulse is Options.Pulse when it is 0.
+// defaultPulse is ServerOptions.Pulse when it is 0.
 const defaultPulse = 5 * time.Second
 
 // writeFS is the FS that the engine runs on. After each write call of the engine has returned (OpenFile, Mkdir, Remove,

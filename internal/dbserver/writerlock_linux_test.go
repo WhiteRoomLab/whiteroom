@@ -125,7 +125,7 @@ func TestOpenDirIdentity(t *testing.T) {
 	})
 	t.Run("the options", func(t *testing.T) {
 		given := dbwire.DirID{Dev: 7, Ino: 9}
-		f := newDirFixture(t, func(o *Options) { o.DataDir = given })
+		f := newDirFixture(t, func(o *ServerOptions) { o.DataDir = given })
 		if got := f.connect(dbwire.RoleReader).hello.DataDir; got != given {
 			t.Errorf("the reader is told %+v, want %+v of the options", got, given)
 		}
