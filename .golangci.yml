@@ -652,7 +652,6 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
         cmd/whiteroom-db-test:
           list-mode: strict

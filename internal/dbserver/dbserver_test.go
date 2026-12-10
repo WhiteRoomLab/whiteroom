@@ -232,10 +232,10 @@ func TestCreateOpen(t *testing.T) {
 	})
 
 	t.Run("negative limits", func(t *testing.T) {
-		for _, set := range []func(*dbwire.Limits){
-			func(l *dbwire.Limits) { l.Frame = -1 }, func(l *dbwire.Limits) { l.Commit = -1 },
-			func(l *dbwire.Limits) { l.Object = -1 }, func(l *dbwire.Limits) { l.Staged = -1 },
-			func(l *dbwire.Limits) { l.Readers = -1 }, func(l *dbwire.Limits) { l.Frame = dbwire.MaxFrame + 1 },
+		for _, set := range []func(*Limits){
+			func(l *Limits) { l.Frame = -1 }, func(l *Limits) { l.Commit = -1 },
+			func(l *Limits) { l.Object = -1 }, func(l *Limits) { l.Staged = -1 },
+			func(l *Limits) { l.Readers = -1 }, func(l *Limits) { l.Frame = dbwire.MaxFrame + 1 },
 		} {
 			fsys := simfs.New("data")
 			if err := Create(fsys, "data", testOptions()); err != nil {

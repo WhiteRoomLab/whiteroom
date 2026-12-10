@@ -37,7 +37,7 @@ type options struct {
 	log    *logdb.Options
 	fs     vfs.FS
 	now    func() time.Time
-	limits *dbwire.Limits
+	limits *dbserver.Limits
 	wait   time.Duration // how long the store tries to connect as the writer while another is connected; 0: 2 seconds
 	// boot is the boot ID of the machine that the daemon sees; nil: the real one.
 	boot func() (string, error)

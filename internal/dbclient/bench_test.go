@@ -147,12 +147,12 @@ type benchDaemon struct {
 	t       *testing.T
 	data    string
 	sockets string
-	limits  *dbwire.Limits
+	limits  *dbtest.Limits
 	h       *dbtest.Daemon
 	w, r    *dbclient.Client
 }
 
-func newBenchDaemon(t *testing.T, data string, limits *dbwire.Limits) *benchDaemon {
+func newBenchDaemon(t *testing.T, data string, limits *dbtest.Limits) *benchDaemon {
 	t.Helper()
 	d := &benchDaemon{t: t, data: data, sockets: benchSocketDir(t), limits: limits}
 	must(t, dbtest.Init(data, dbtest.Options{Limits: limits}))
@@ -468,7 +468,7 @@ func (b *bench) markdown(work string, started time.Time, elapsed time.Duration, 
 		"timed with time.Now before it and time.Since after it, so the time of a call includes one such read of the clock "+
 		"(its cost is in the list below). The daemon has the limits of dbtest (%+v), except in the "+
 		"measurement that says that it has the defaults. Started %s; %.0f s.\n\n",
-		dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}.WithDefaults(), started.Format(time.RFC3339), elapsed.Seconds())
+		dbtest.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}.WithDefaults(), started.Format(time.RFC3339), elapsed.Seconds())
 	h.WriteString(benchtest.ReadMachine(work, logdb.Engine()).Markdown())
 	source, now := b.clock.source, "unknown (not measured)"
 	if source == "" {
@@ -743,7 +743,7 @@ func (b *bench) updates() {
 func (b *bench) defaultLimits() {
 	t := b.t
 	t.Helper()
-	d := newBenchDaemon(t, filepath.Join(b.work, "defaults"), &dbwire.Limits{})
+	d := newBenchDaemon(t, filepath.Join(b.work, "defaults"), &dbtest.Limits{})
 	d.start()
 	refused := ""
 	err := d.w.Update(bg, func(tx *dbclient.Tx) error {
@@ -756,7 +756,7 @@ func (b *bench) defaultLimits() {
 	if errors.As(err, &re) && re.Code == dbwire.CodeNoSpace {
 		refused = "The check of the free space (the defaults: 1 GiB and 65536 inodes) refused the first commit: " + re.Msg + ". "
 		d.stop()
-		d.limits = &dbwire.Limits{MinFree: -1, MinFreeInodes: -1}
+		d.limits = &dbtest.Limits{MinFree: -1, MinFreeInodes: -1}
 		d.start()
 		err = nil
 		d.seed()

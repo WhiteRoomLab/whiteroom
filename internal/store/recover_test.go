@@ -855,7 +855,7 @@ func TestRecoverStagedLimit(t *testing.T) {
 	loseObject(t, f.dir, f.revision.hash)
 	f.repair(t, 2)
 	o := repairOptions()
-	o.limits = &dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1, Staged: 20}
+	o.limits = &dbserver.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1, Staged: 20}
 	s, err := open(f.dir, o)
 	if err != nil {
 		t.Fatal(err)

@@ -39,8 +39,8 @@ type Space struct {
 type Options struct {
 	// Log are the options of the engine; Open sets its Accept.
 	Log logdb.Options
-	// Limits are the limits of the daemon; a zero field is its default (dbwire.Limits.WithDefaults).
-	Limits dbwire.Limits
+	// Limits are the limits of the daemon; a zero field is its default (Limits.WithDefaults).
+	Limits Limits
 	// Now is the clock of the marks; nil: time.Now.
 	Now func() time.Time
 	// Boot returns the boot ID of the machine, which changes at each start of it; nil: the content of
@@ -79,7 +79,7 @@ type Server struct {
 	db     *logdb.DB
 	logFS  vfs.FS // logdb/
 	files  vfs.FS // files/
-	limits dbwire.Limits
+	limits Limits
 	o      Options
 	now    func() time.Time
 	bootID [16]byte // of this daemon, which Hello tells; not the boot ID of the machine (boot)
@@ -321,7 +321,7 @@ func (s *Server) startClock() {
 	}()
 }
 
-func checkLimits(l dbwire.Limits) error {
+func checkLimits(l Limits) error {
 	for _, f := range []struct {
 		name string
 		v    int64

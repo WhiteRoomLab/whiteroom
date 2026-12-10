@@ -148,7 +148,7 @@ func testOptions() Options {
 	return Options{
 		Boot: machineWith(testBoot),
 		Log:  logdb.Options{Placement: logdb.Hybrid, Threshold: 256, WriterWait: 20 * time.Millisecond},
-		Limits: dbwire.Limits{Frame: 4096, SnapshotIdle: -1, Stall: waitLimit, CommitsPerSecond: -1, MinFree: -1,
+		Limits: Limits{Frame: 4096, SnapshotIdle: -1, Stall: waitLimit, CommitsPerSecond: -1, MinFree: -1,
 			MinFreeInodes: -1, Readers: 4},
 	}
 }
