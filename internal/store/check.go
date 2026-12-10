@@ -187,8 +187,10 @@ func (c *checker) compareIndex(t *Tx) error {
 		c.report(Problem{Area: AreaIndex, Detail: err.Error()})
 		return nil
 	}
-	tables := []rowTable{rowSummaries, rowReferences}
-	want := map[rowTable]map[string]struct{}{rowSummaries: {}, rowReferences: {}}
+	want := map[rowTable]map[string]struct{}{}
+	for _, table := range indexTables {
+		want[table] = map[string]struct{}{}
+	}
 	largest, err := t.computeIndexRows(func(rows []indexRow) error {
 		if err := c.ctx.Err(); err != nil {
 			return err
@@ -222,7 +224,7 @@ func (c *checker) compareIndex(t *Tx) error {
 		}
 		return fmt.Errorf("the rows that the documents give cannot be computed: %w", err)
 	}
-	for _, table := range tables {
+	for _, table := range indexTables {
 		var serr error
 		if err := t.b.rowScan(table, nil, func(key, _ []byte) bool {
 			if _, ok := want[table][string(key)]; !ok {

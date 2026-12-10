@@ -33,7 +33,7 @@ type indexRows map[rowTable]map[string]string
 // storedIndex returns the rows of summaries and references that tx has.
 func storedIndex(tx *Tx) (indexRows, error) {
 	rows := indexRows{}
-	for _, table := range []rowTable{rowSummaries, rowReferences} {
+	for _, table := range indexTables {
 		rows[table] = map[string]string{}
 		if err := tx.b.rowScan(table, nil, func(key, value []byte) bool {
 			rows[table][string(key)] = string(value)
@@ -63,7 +63,7 @@ func computedIndex(tx *Tx) (indexRows, int64, error) {
 func diffIndex(got, want indexRows) string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	for _, table := range []rowTable{rowSummaries, rowReferences} {
+	for _, table := range indexTables {
 		name := rowTableNames[table]
 		for _, key := range slices.Sorted(maps.Keys(want[table])) {
 			g, ok := got[table][key]

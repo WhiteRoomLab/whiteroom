@@ -55,7 +55,7 @@ type modelState struct {
 	heads     map[audit.Log]audit.Head        // of the audit logs that have records
 	lines     map[audit.Log]string            // the lines of the heads for the export
 	chains    map[string][]byte               // the rows of the table chains, which nothing of the model writes
-	index     [numRowTables]map[string][]byte // the rows of the index tables
+	index     [numRowTables]map[string][]byte // the rows of the row tables
 	number    int64                           // the last number
 }
 

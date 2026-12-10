@@ -110,7 +110,7 @@ var tableNames = map[uint32]string{
 	tableChains: "chains", tableLost: "lost",
 }
 
-// rowTableIDs are the tables of the engine that keep the index tables.
+// rowTableIDs are the tables of the engine that keep the row tables.
 var rowTableIDs = [numRowTables]uint32{
 	rowSummaries: tableSummaries, rowReferences: tableReferences, rowOperations: tableOperations,
 	rowAccounts: tableAccounts, rowSessions: tableSessions, rowLost: tableLost,

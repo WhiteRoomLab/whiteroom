@@ -19,9 +19,9 @@ type backend interface {
 	close() error
 }
 
-// rowTable is a table that the store keeps beside those of the documents (index.go): the summaries of the current
-// documents and the references between them, which are derived from the documents, and the operations, the accounts, the
-// sessions and the marks of the lost objects and originals, which are records.
+// rowTable is a table of rows by key that the store keeps beside those of the documents (index.go). Only summaries and
+// references (indexTables) are the index, derived from the documents; the operations, the accounts, the sessions and
+// the marks of the lost objects and originals are records.
 type rowTable int
 
 const (
@@ -86,7 +86,7 @@ type backendTx interface {
 	chainRows(prefix []byte, fn func(key, value []byte) bool) error
 	changed() bool // whether the transaction has written anything but audit events and heads
 
-	// The rows of the index tables, by key. rowScan calls fn with the keys that start with prefix, and their values,
+	// The rows of the row tables, by key. rowScan calls fn with the keys that start with prefix, and their values,
 	// in ascending order of the keys, until fn returns false; it scans the table as it is when it begins, also if fn
 	// writes. A value that rowGet or rowScan returns must not be changed.
 	rowGet(table rowTable, key []byte) ([]byte, bool, error)

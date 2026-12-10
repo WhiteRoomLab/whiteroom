@@ -97,6 +97,10 @@ var indexKinds = []content.RefKind{
 	content.RefRedirect, SettingsKind,
 }
 
+// indexTables are the row tables of the index (3.4), derived from the documents, which RebuildIndex and Check rebuild
+// and compare.
+var indexTables = []rowTable{rowSummaries, rowReferences}
+
 var rowTableNames = [numRowTables]string{
 	rowSummaries: "summaries", rowReferences: "references", rowOperations: "operations", rowAccounts: "accounts",
 	rowSessions: "sessions", rowLost: "lost",
@@ -816,17 +820,16 @@ func (t *Tx) chunkRows(kind content.RefKind, docs []Document, largest *int64) ([
 // references become those that Put, Delete and AddRevision would have made, and the last number is raised to the
 // largest of the current entries. It writes only what differs: the rows that are missing or have another value, and
 // the deletion of the rows that nothing gives, so that an index that is right gets no write. A document that does not
-// decode has no summary. It leaves the operations, the accounts, the sessions and the marks of the lost objects and
-// originals, which are records, and not derived from anything.
+// decode has no summary. It writes only the tables of indexTables: the other row tables are records, derived from
+// nothing.
 func (t *Tx) RebuildIndex() error {
 	if err := t.check(true); err != nil {
 		return err
 	}
-	tables := []rowTable{rowSummaries, rowReferences}
 	// Of each table that has rows, the keys of the rows that the index must have, to find those that it has too much.
 	// A table without rows needs neither: its rows are all to put.
 	want := map[rowTable]map[string]struct{}{}
-	for _, table := range tables {
+	for _, table := range indexTables {
 		empty := true
 		if err := t.b.rowScan(table, nil, func(_, _ []byte) bool {
 			empty = false
@@ -868,7 +871,7 @@ func (t *Tx) RebuildIndex() error {
 	if err != nil {
 		return err
 	}
-	for _, table := range tables {
+	for _, table := range indexTables {
 		keys, ok := want[table]
 		if !ok {
 			continue
@@ -887,80 +890,4 @@ func (t *Tx) RebuildIndex() error {
 		}
 	}
 	return t.raiseNumber(largest)
-}
-
-// maxOperationID is the largest ID of an operation, in bytes.
-const maxOperationID = 256
-
-func checkOperationID(id string) error {
-	switch {
-	case id == "":
-		return errors.New("invalid operation ID: it is empty")
-	case len(id) > maxOperationID:
-		return fmt.Errorf("invalid operation ID: it has %d bytes (max %d)", len(id), maxOperationID)
-	}
-	return nil
-}
-
-// Operation returns the data that PutOperation has saved for the operation id, and whether there are any. The store
-// keeps them for the save operations, which record what they have done to answer a retry; their ID and data are theirs.
-func (t *Tx) Operation(id string) ([]byte, bool, error) {
-	if err := t.check(false); err != nil {
-		return nil, false, err
-	}
-	if err := checkOperationID(id); err != nil {
-		return nil, false, err
-	}
-	data, ok, err := t.b.rowGet(rowOperations, []byte(id))
-	if err != nil || !ok {
-		return nil, false, err
-	}
-	return append([]byte{}, data...), true, nil
-}
-
-// PutOperation saves data for the operation id, in place of what it had.
-func (t *Tx) PutOperation(id string, data []byte) error {
-	if err := t.check(true); err != nil {
-		return err
-	}
-	if err := checkOperationID(id); err != nil {
-		return err
-	}
-	return t.b.rowPut(rowOperations, []byte(id), data)
-}
-
-// Operations calls fn with the ID and the data of each operation that PutOperation has saved, in the order of the IDs,
-// until fn returns false. It works in a View too. The data are a copy that fn may keep, and fn may call DeleteOperation:
-// the scan sees the operations as they were when it began. A key that is not an operation ID fails it. The store does not
-// read the data: the caller that wrote them decides which operations to delete.
-func (t *Tx) Operations(fn func(id string, data []byte) bool) error {
-	if err := t.check(false); err != nil {
-		return err
-	}
-	var rerr error
-	if err := t.b.rowScan(rowOperations, nil, func(key, value []byte) bool {
-		id := string(key)
-		if checkOperationID(id) != nil {
-			rerr = invalidKey(rowOperations, key)
-			return false
-		}
-		return fn(id, append([]byte{}, value...))
-	}); err != nil {
-		return err
-	}
-	return rerr
-}
-
-// DeleteOperation deletes the data of the operation id. If there are none, it does nothing.
-func (t *Tx) DeleteOperation(id string) error {
-	if err := t.check(true); err != nil {
-		return err
-	}
-	if err := checkOperationID(id); err != nil {
-		return err
-	}
-	if _, ok, err := t.b.rowGet(rowOperations, []byte(id)); err != nil || !ok {
-		return err
-	}
-	return t.b.rowDelete(rowOperations, []byte(id))
 }
