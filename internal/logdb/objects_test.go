@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // objData returns n bytes, which differ for each i.

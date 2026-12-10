@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // maxMissingSegments bounds the segments that Salvage lists as missing, so that a name or a checkpoint that points far

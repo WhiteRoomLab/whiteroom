@@ -13,7 +13,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // compareStates returns how the state of a daemon differs from that of an engine that has had the same commits: the

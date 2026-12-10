@@ -15,7 +15,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // modelBackend is the model of a backend, in Go maps and slices alone, that the differential tests, TestLogRoundTrip

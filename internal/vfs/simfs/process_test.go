@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 func mustLock(t *testing.T, fsys vfs.FS, name string, mode vfs.LockMode) func() error {

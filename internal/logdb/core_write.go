@@ -13,7 +13,7 @@ import (
 	"path"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // coreDriver is the write driver of a DB that runs on the core. It keeps the writer of the core, which holds the context that

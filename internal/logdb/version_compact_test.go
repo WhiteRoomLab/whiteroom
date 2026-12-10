@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // atVersion runs f with v as the version of the program. f closes every store that it opens.

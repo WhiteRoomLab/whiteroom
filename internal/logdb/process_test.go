@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The environment of the helper process: its mode, the directory of the store, and its options as JSON.

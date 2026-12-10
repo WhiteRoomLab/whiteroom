@@ -434,12 +434,32 @@ func (w *world) denyFindings() []finding {
 	for _, r := range w.rules {
 		for _, d := range r.denyPkg {
 			at := fmt.Sprintf("rule %s (%s:%d): deny %q", r.name, configFile, w.line(fmt.Sprintf("%s/deny/%d/pkg", r.ptr, d.idx)), d.pkg)
-			rest, ok := strings.CutPrefix(strings.TrimSuffix(d.pkg, "$"), w.module+"/")
+			key := r.name + "\x00" + d.pkg
 			switch {
-			case !strings.HasSuffix(d.pkg, "$") || !ok:
-				out = append(out, finding{r.name + "\x00" + d.pkg, at + " must be a package of this module that ends with $"})
-			case !w.prodDirs[rest]:
-				out = append(out, finding{r.name + "\x00" + d.pkg, at + " names a directory without a non-test Go file"})
+			case strings.HasSuffix(d.pkg, "/"):
+				dir, ok := strings.CutPrefix(d.pkg, w.module+"/")
+				if !ok {
+					out = append(out, finding{key, at + " must be a package of this module that ends with $, or a directory of it that ends with /"})
+					break
+				}
+				found := false
+				for k := range w.prodDirs {
+					if strings.HasPrefix(k, dir) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					out = append(out, finding{key, at + " names a directory without a package below it"})
+				}
+			default:
+				rest, ok := strings.CutPrefix(strings.TrimSuffix(d.pkg, "$"), w.module+"/")
+				switch {
+				case !strings.HasSuffix(d.pkg, "$") || !ok:
+					out = append(out, finding{key, at + " must be a package of this module that ends with $, or a directory of it that ends with /"})
+				case !w.prodDirs[rest]:
+					out = append(out, finding{key, at + " names a directory without a non-test Go file"})
+				}
 			}
 		}
 	}

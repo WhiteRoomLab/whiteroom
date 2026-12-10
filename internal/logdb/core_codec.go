@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // coreCodec reads and writes the shapes of the files with the core. What it returns, and the errors, are those of

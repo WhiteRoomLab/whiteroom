@@ -18,9 +18,9 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/sitedir"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // longTests reports whether WHITEROOM_LONG_TESTS asks for the long versions of the tests.
@@ -52,8 +52,8 @@ var errAbort = errors.New("abort")
 var (
 	externalPackages = []string{
 		"os", "io/fs", "syscall", "internal/poll", "github.com/WhiteRoomLab/whiteroom/internal/logdb",
-		"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs",
-		"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs",
+		"github.com/WhiteRoomLab/whiteroom/internal/vfs",
+		"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs",
 	}
 	externalSentinels = []error{
 		logdb.ErrFailed, logdb.ErrReadOnly, vfs.ErrLocked, simfs.ErrCrashed, context.Canceled, context.DeadlineExceeded,

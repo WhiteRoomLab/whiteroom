@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // pointText describes the point after the operation k of ops, the counted operations of a run without a crash.

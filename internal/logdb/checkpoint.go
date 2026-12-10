@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // ckpMark names the state of a checkpoint: its generation and the sequence number of its record.

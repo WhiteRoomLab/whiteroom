@@ -12,7 +12,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // errCoreEnded is what the code of a compaction gets back from the sink of a frame, once the core has ended the compaction:

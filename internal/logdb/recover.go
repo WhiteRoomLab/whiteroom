@@ -10,7 +10,7 @@ import (
 	"os"
 	"path"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // layout is what the directory of a store has, besides the segments in log/.

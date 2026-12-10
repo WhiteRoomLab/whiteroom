@@ -23,8 +23,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/sitedir"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // indexRows are the rows of the tables summaries and references, with their keys and values as text, by table.

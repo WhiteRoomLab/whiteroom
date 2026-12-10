@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/cryptotest"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // checkRefusal checks that err, of a parser of a file of the engine, is a CorruptError of the whole file at path, or a

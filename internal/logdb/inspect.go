@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Inspection is the store while Inspect runs, which no other process has open.

@@ -219,9 +219,14 @@ func TestLock(t *testing.T) {
 	switch runtime.GOOS {
 	case "darwin", "dragonfly", "freebsd", "illumos", "linux", "netbsd", "openbsd":
 	default:
+		const want = "file locks need flock(2), which " + runtime.GOOS + " does not have"
 		_, err := a.Lock("lock", Exclusive)
-		if err == nil || !strings.Contains(err.Error(), "logdb needs flock(2), which "+runtime.GOOS+" does not have") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Lock: %v", err)
+		}
+		_, err = LockPath(filepath.Join(dir, "lock"), Exclusive)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("LockPath: %v", err)
 		}
 		return
 	}
@@ -268,6 +273,56 @@ func TestLock(t *testing.T) {
 	}
 	if _, err := a.Lock("lock", LockMode(2)); !errors.Is(err, syscall.EINVAL) {
 		t.Errorf("Lock with a bad mode: %v", err)
+	}
+}
+
+func TestLockPath(t *testing.T) {
+	switch runtime.GOOS {
+	case "darwin", "dragonfly", "freebsd", "illumos", "linux", "netbsd", "openbsd":
+	default:
+		return
+	}
+	dir := t.TempDir()
+	fsys := openRoot(t, dir)
+	writeFile(t, fsys, "lock", "")
+	path := filepath.Join(dir, "lock")
+	unlockFS, err := fsys.Lock("lock", Shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = LockPath(path, Exclusive)
+	var pe *fs.PathError
+	if !errors.Is(err, ErrLocked) || !errors.As(err, &pe) || err.Error() != "flock "+path+": locked by another process" {
+		t.Errorf("LockPath against a lock of an FS: %v, want ErrLocked", err)
+	}
+	if err := unlockFS(); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := LockPath(path, Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsys.Lock("lock", Shared); !errors.Is(err, ErrLocked) {
+		t.Errorf("Lock against a LockPath lock: %v, want ErrLocked", err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := func() error {
+		unlock, err := LockPath(path, Shared)
+		if err != nil {
+			return err
+		}
+		return unlock()
+	}(); err != nil {
+		t.Errorf("LockPath after unlock: %v", err)
+	}
+	missing := filepath.Join(dir, "missing")
+	if _, err := LockPath(missing, LockMode(2)); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("LockPath with a bad mode of a missing file: %v", err)
+	}
+	if _, err := LockPath(missing, Shared); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("LockPath of a missing file: %v", err)
 	}
 }
 

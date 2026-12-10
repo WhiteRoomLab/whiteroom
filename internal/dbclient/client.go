@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 var (
@@ -86,7 +86,7 @@ func (s SocketDir) String() string { return string(s) }
 // ended in a request. It opens the file by its path, which needs only the search permission of the directory, as the
 // sockets do.
 func (s SocketDir) LockWriter() (unlock func() error, err error) {
-	return lockFile(filepath.Join(string(s), dbwire.WriterLock))
+	return vfs.LockPath(filepath.Join(string(s), dbwire.WriterLock), vfs.Exclusive)
 }
 
 // Options are the options of Open; a zero field is its default.

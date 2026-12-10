@@ -1,4 +1,4 @@
-// Package simfs is a simulated vfs.FS for the tests of internal/logdb and internal/store; nothing else imports it. It
+// Package simfs is a simulated vfs.FS for tests; only tests import it. It
 // promises after a crash only what POSIX does, not what ext4 adds: the data of a file is durable after a Sync of it,
 // and a name after a SyncDir of its directory. Crash builds what a crash can leave from the durable state and a model
 // of the changes that are not durable yet; Inject makes operations fail, and CrashAt stops every operation after a
@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // ErrCrashed is the error, in an *fs.PathError or an *os.LinkError, of every operation after the point of CrashAt.
