@@ -3,7 +3,11 @@ package dbschema
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -345,5 +349,205 @@ func TestChainHoleFollows(t *testing.T) {
 	}
 	if !(ChainHole{First: 1, Last: 1, Hash: other}).Follows(2, "sha256:02"+strings.Repeat("00", 31)) {
 		t.Error("the record 2 does not follow the hole of the record 1")
+	}
+}
+
+// fakeChains is TableChains for ReadChainRows: the rows by key, the error that get or the scan of a prefix returns, and the reads.
+type fakeChains struct {
+	rows    map[string][]byte
+	getErr  error
+	scanErr map[string]error // by prefix; returned after fn has been called with the rows
+	reads   []string
+}
+
+func (f *fakeChains) get(key []byte) ([]byte, bool, error) {
+	f.reads = append(f.reads, fmt.Sprintf("get %q", key))
+	if f.getErr != nil {
+		return nil, false, f.getErr
+	}
+	v, ok := f.rows[string(key)]
+	return v, ok, nil
+}
+
+func (f *fakeChains) scan(prefix []byte, fn func(key, value []byte) bool) error {
+	f.reads = append(f.reads, fmt.Sprintf("scan %q", prefix))
+	for _, k := range slices.Sorted(maps.Keys(f.rows)) {
+		if strings.HasPrefix(k, string(prefix)) && !fn([]byte(k), f.rows[k]) {
+			break
+		}
+	}
+	return f.scanErr[string(prefix)]
+}
+
+func TestReadChainRows(t *testing.T) {
+	const log = "login"
+	at := time.Date(2026, 12, 10, 1, 2, 3, 4, time.UTC)
+	h := func(n byte) (sum [32]byte) { sum[0] = n; return sum }
+	startVal := AppendChainStart(nil, ChainStart{First: 5, Prev: h(4), At: at})
+	breakVal := func(n byte) []byte { return AppendChainBreak(nil, ChainBreak{Hash: h(n), At: at}) }
+	rangeVal := func(last uint64, n byte) []byte {
+		return AppendChainHole(nil, ChainHole{Last: last, Hash: h(n), At: at})
+	}
+	key := func(k []byte) string { return string(k) }
+	// The rows of another log are in the table, and are never read.
+	other := map[string][]byte{
+		key(ChainStartKey("activity")):    startVal,
+		key(ChainBreakKey("activity", 1)): breakVal(9),
+		key(ChainHoleKey("activity", 1)):  rangeVal(1, 9),
+		key(ChainGapKey("activity", 1)):   rangeVal(1, 9),
+	}
+	rowsOf := func(kv ...any) map[string][]byte {
+		m := maps.Clone(other)
+		for i := 0; i < len(kv); i += 2 {
+			m[key(kv[i].([]byte))] = kv[i+1].([]byte)
+		}
+		return m
+	}
+	reads := func(n int) []string {
+		all := []string{
+			fmt.Sprintf("get %q", ChainStartKey(log)),
+			fmt.Sprintf("scan %q", ChainBreakPrefix(log)),
+			fmt.Sprintf("scan %q", ChainHolePrefix(log)),
+			fmt.Sprintf("scan %q", ChainGapPrefix(log)),
+		}
+		return all[:n]
+	}
+	errGet, errBreaks, errHoles, errGaps := errors.New("get"), errors.New("breaks"), errors.New("holes"), errors.New("gaps")
+	goodStart := []any{ChainStartKey(log), startVal}
+	goodBreaks := []any{ChainBreakKey(log, 2), breakVal(2), ChainBreakKey(log, 7), breakVal(7)}
+	goodHoles := []any{ChainHoleKey(log, 3), rangeVal(4, 4), ChainHoleKey(log, 9), rangeVal(9, 9)}
+	goodGaps := []any{ChainGapKey(log, 11), rangeVal(12, 12)}
+	cat := func(parts ...[]any) []any {
+		var all []any
+		for _, p := range parts {
+			all = append(all, p...)
+		}
+		return all
+	}
+
+	type want struct {
+		start               bool
+		breaks, holes, gaps []uint64
+	}
+	for _, tt := range []struct {
+		name    string
+		rows    map[string][]byte
+		getErr  error
+		scanErr map[string]error
+		want    want
+		kind    ChainRowKind
+		err     error
+		reads   int
+	}{
+		{name: "no rows", rows: rowsOf(), reads: 4},
+		{name: "every kind", rows: rowsOf(cat(goodStart, goodBreaks, goodHoles, goodGaps)...),
+			want: want{true, []uint64{2, 7}, []uint64{3, 9}, []uint64{11}}, reads: 4},
+		{name: "only a start", rows: rowsOf(goodStart...), want: want{start: true}, reads: 4},
+		{name: "only gaps", rows: rowsOf(goodGaps...), want: want{gaps: []uint64{11}}, reads: 4},
+
+		{name: "a start that is too short", rows: rowsOf(append(cat(goodBreaks, goodHoles), ChainStartKey(log), startVal[1:])...), kind: ChainRowStart, reads: 1},
+		{name: "a start of a first under 2", rows: rowsOf(append(cat(goodBreaks, goodGaps), ChainStartKey(log), AppendChainStart(nil, ChainStart{First: 1, At: at}))...),
+			kind: ChainRowStart, reads: 1},
+
+		{name: "a break of a value that is too short", rows: rowsOf(append(cat(goodStart, goodBreaks, goodHoles, goodGaps), ChainBreakKey(log, 8), breakVal(8)[1:])...),
+			want: want{start: true, breaks: []uint64{2, 7}}, kind: ChainRowBreak, reads: 2},
+		{name: "a break of a time that is not valid", rows: rowsOf(append(cat(goodStart, goodHoles), ChainBreakKey(log, 3),
+			append(breakVal(3)[:ChainBreakSize-4], 0x3B, 0x9A, 0xCA, 0x00))...),
+			want: want{start: true}, kind: ChainRowBreak, reads: 2},
+		{name: "a break of a key that is too short", rows: rowsOf(append(cat(goodStart, goodBreaks, goodHoles), append(ChainBreakPrefix(log), 0, 0, 0), breakVal(1))...),
+			want: want{start: true}, kind: ChainRowBreak, reads: 2},
+		{name: "a break of a number 0", rows: rowsOf(append(cat(goodStart, goodBreaks, goodHoles), ChainBreakKey(log, 0), breakVal(1))...),
+			want: want{start: true}, kind: ChainRowBreak, reads: 2},
+		{name: "a break of another name", rows: rowsOf(append(cat(goodStart, goodHoles), ChainBreakKey(log+"\x00", 1), breakVal(1))...),
+			want: want{start: true}, kind: ChainRowBreak, reads: 2},
+		{name: "a break after a row that is read, and a break after the bad row", rows: rowsOf(append(cat(goodStart, goodBreaks), ChainBreakKey(log, 3), breakVal(3)[1:])...),
+			want: want{start: true, breaks: []uint64{2}}, kind: ChainRowBreak, reads: 2},
+
+		{name: "a hole of a value that is too short", rows: rowsOf(append(cat(goodStart, goodBreaks, goodHoles, goodGaps), ChainHoleKey(log, 10), rangeVal(10, 10)[1:])...),
+			want: want{start: true, breaks: []uint64{2, 7}, holes: []uint64{3, 9}}, kind: ChainRowHole, reads: 3},
+		{name: "a hole of a last under its first", rows: rowsOf(append(cat(goodStart, goodBreaks, goodGaps), ChainHoleKey(log, 3), rangeVal(2, 2))...),
+			want: want{start: true, breaks: []uint64{2, 7}}, kind: ChainRowHole, reads: 3},
+		{name: "a hole of a first 0", rows: rowsOf(append(cat(goodStart, goodBreaks, goodGaps), ChainHoleKey(log, 0), rangeVal(2, 2))...),
+			want: want{start: true, breaks: []uint64{2, 7}}, kind: ChainRowHole, reads: 3},
+		{name: "a hole of another name", rows: rowsOf(append(cat(goodBreaks, goodHoles, goodGaps), ChainHoleKey(log+"\x01", 12), rangeVal(12, 12))...),
+			want: want{breaks: []uint64{2, 7}, holes: []uint64{3, 9}}, kind: ChainRowHole, reads: 3},
+
+		{name: "a gap of a value that is too short", rows: rowsOf(append(cat(goodStart, goodBreaks, goodHoles, goodGaps), ChainGapKey(log, 13), rangeVal(13, 13)[1:])...),
+			want: want{start: true, breaks: []uint64{2, 7}, holes: []uint64{3, 9}, gaps: []uint64{11}}, kind: ChainRowGap, reads: 4},
+		{name: "a gap of a last under its first", rows: rowsOf(append(cat(goodStart, goodBreaks, goodHoles), ChainGapKey(log, 3), rangeVal(2, 2))...),
+			want: want{start: true, breaks: []uint64{2, 7}, holes: []uint64{3, 9}}, kind: ChainRowGap, reads: 4},
+		{name: "a gap of a first 0", rows: rowsOf(append(cat(goodHoles), ChainGapKey(log, 0), rangeVal(2, 2))...),
+			want: want{holes: []uint64{3, 9}}, kind: ChainRowGap, reads: 4},
+		{name: "a gap of another name", rows: rowsOf(append(cat(goodGaps), ChainGapKey(log+"\x02", 14), rangeVal(14, 14))...),
+			want: want{gaps: []uint64{11}}, kind: ChainRowGap, reads: 4},
+
+		{name: "an error of get", rows: rowsOf(cat(goodStart, goodBreaks)...), getErr: errGet, err: errGet, reads: 1},
+		{name: "an error of the scan of the breaks", rows: rowsOf(cat(goodStart, goodBreaks, goodHoles)...),
+			scanErr: map[string]error{string(ChainBreakPrefix(log)): errBreaks}, want: want{start: true, breaks: []uint64{2, 7}}, err: errBreaks, reads: 2},
+		{name: "an error of the scan of the holes", rows: rowsOf(cat(goodStart, goodBreaks, goodHoles, goodGaps)...),
+			scanErr: map[string]error{string(ChainHolePrefix(log)): errHoles}, want: want{start: true, breaks: []uint64{2, 7}, holes: []uint64{3, 9}}, err: errHoles, reads: 3},
+		{name: "an error of the scan of the gaps", rows: rowsOf(cat(goodStart, goodGaps)...),
+			scanErr: map[string]error{string(ChainGapPrefix(log)): errGaps}, want: want{start: true, gaps: []uint64{11}}, err: errGaps, reads: 4},
+		{name: "an error of a scan that has met a bad row, which wins", rows: rowsOf(append(cat(goodStart, goodBreaks), ChainBreakKey(log, 8), breakVal(8)[1:])...),
+			scanErr: map[string]error{string(ChainBreakPrefix(log)): errBreaks}, want: want{start: true, breaks: []uint64{2, 7}}, err: errBreaks, reads: 2},
+		{name: "an error of the scan of the holes that has met a bad row", rows: rowsOf(append(cat(goodStart), ChainHoleKey(log, 0), rangeVal(1, 1))...),
+			scanErr: map[string]error{string(ChainHolePrefix(log)): errHoles}, want: want{start: true}, err: errHoles, reads: 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeChains{rows: tt.rows, getErr: tt.getErr, scanErr: tt.scanErr}
+			rows, kind, err := ReadChainRows(log, f.get, f.scan)
+			if kind != tt.kind || !errors.Is(err, tt.err) {
+				t.Errorf("kind, err = %d, %v, want %d, %v", kind, err, tt.kind, tt.err)
+			}
+			if (rows.Start != nil) != tt.want.start || rows.Start != nil && rows.Start.First != 5 {
+				t.Errorf("Start = %+v, want a start: %v", rows.Start, tt.want.start)
+			}
+			for _, c := range []struct {
+				name  string
+				got   []uint64
+				isNil bool
+				want  []uint64
+			}{
+				{"Breaks", slices.Sorted(maps.Keys(rows.Breaks)), rows.Breaks == nil, tt.want.breaks},
+				{"Holes", slices.Sorted(maps.Keys(rows.Holes)), rows.Holes == nil, tt.want.holes},
+				{"Gaps", slices.Sorted(maps.Keys(rows.Gaps)), rows.Gaps == nil, tt.want.gaps},
+			} {
+				if !slices.Equal(c.got, c.want) || c.isNil != (c.want == nil) {
+					t.Errorf("%s = %v (nil %v), want %v", c.name, c.got, c.isNil, c.want)
+				}
+			}
+			if want := reads(tt.reads); !slices.Equal(f.reads, want) {
+				t.Errorf("reads = %q, want %q", f.reads, want)
+			}
+		})
+	}
+}
+
+func TestReadChainRowsValues(t *testing.T) {
+	const log = "login"
+	at := time.Date(2026, 12, 10, 1, 2, 3, 4, time.UTC)
+	var hash [32]byte
+	hash[0] = 7
+	f := &fakeChains{rows: map[string][]byte{
+		string(ChainStartKey(log)):    AppendChainStart(nil, ChainStart{First: 5, Prev: hash, At: at}),
+		string(ChainBreakKey(log, 6)): AppendChainBreak(nil, ChainBreak{Hash: hash, At: at}),
+		string(ChainHoleKey(log, 2)):  AppendChainHole(nil, ChainHole{Last: 3, Hash: hash, At: at}),
+		string(ChainGapKey(log, 8)):   AppendChainHole(nil, ChainHole{Last: 9, Hash: hash, At: at}),
+	}}
+	rows, kind, err := ReadChainRows(log, f.get, f.scan)
+	if kind != 0 || err != nil {
+		t.Fatalf("kind, err = %d, %v", kind, err)
+	}
+	if want := (ChainStart{First: 5, Prev: hash, At: at}); rows.Start == nil || *rows.Start != want {
+		t.Errorf("Start = %+v, want %+v", rows.Start, want)
+	}
+	if want := (ChainBreak{Hash: hash, At: at}); rows.Breaks[6] != want || len(rows.Breaks) != 1 {
+		t.Errorf("Breaks = %+v, want {6: %+v}", rows.Breaks, want)
+	}
+	if want := (ChainHole{First: 2, Last: 3, Hash: hash, At: at}); rows.Holes[2] != want || len(rows.Holes) != 1 {
+		t.Errorf("Holes = %+v, want {2: %+v}", rows.Holes, want)
+	}
+	if want := (ChainHole{First: 8, Last: 9, Hash: hash, At: at}); rows.Gaps[8] != want || len(rows.Gaps) != 1 {
+		t.Errorf("Gaps = %+v, want {8: %+v}", rows.Gaps, want)
 	}
 }

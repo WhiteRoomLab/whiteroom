@@ -2317,7 +2317,7 @@ func TestCompactLoginLeftoverPassSameLast(t *testing.T) {
 		name    string
 		holes   map[uint64]dbschema.ChainHole
 		gaps    map[uint64]dbschema.ChainHole
-		breaks  map[uint64][sha256.Size]byte
+		breaks  map[uint64]dbschema.ChainBreak
 		left    []leftover
 		recs    []loginRecord
 		last    uint64
@@ -2325,9 +2325,9 @@ func TestCompactLoginLeftoverPassSameLast(t *testing.T) {
 		allowed bool // the break at the record 3 is honored
 		ends    string
 	}{
-		{"a hole after the records before the start", map[uint64]dbschema.ChainHole{3: hole}, nil, map[uint64][sha256.Size]byte{3: chain.sum(3)},
+		{"a hole after the records before the start", map[uint64]dbschema.ChainHole{3: hole}, nil, map[uint64]dbschema.ChainBreak{3: {Hash: chain.sum(3)}},
 			[]leftover{{n: 1}, {n: 2}}, nil, 2, true, true, ""},
-		{"a gap after the records before the start", nil, map[uint64]dbschema.ChainHole{3: hole}, map[uint64][sha256.Size]byte{3: chain.sum(3)},
+		{"a gap after the records before the start", nil, map[uint64]dbschema.ChainHole{3: hole}, map[uint64]dbschema.ChainBreak{3: {Hash: chain.sum(3)}},
 			[]leftover{{n: 1}, {n: 2}}, nil, 2, true, true, ""},
 		{"a hole that the records before the start do not end at", map[uint64]dbschema.ChainHole{2: {First: 2, Last: 4, Hash: chain.sum(4)}}, nil, nil,
 			[]leftover{{n: 1}, {n: 2}}, nil, 2, false, false, "record 5: the number does not follow that of record 2"},

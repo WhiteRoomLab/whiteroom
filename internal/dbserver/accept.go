@@ -95,17 +95,17 @@ func AcceptBreak(ctx context.Context, m *logdb.Maintenance, log string, n uint64
 	}); err != nil {
 		return Acceptance{}, err
 	}
-	if rows.bad == "" && log != dbschema.LogLogin && rows.start != nil {
+	if rows.bad == "" && log != dbschema.LogLogin && rows.Start != nil {
 		rows.bad = "the table chains: a chain start for a log of which only the login records are ever deleted"
 	}
 	switch {
 	case rows.bad != "":
 		return Acceptance{}, fmt.Errorf("the chain of the audit log %s cannot be read, so no break of it is accepted (%s)", log, rows.bad)
-	case rows.start != nil && n < rows.start.First:
+	case rows.Start != nil && n < rows.Start.First:
 		return Acceptance{}, fmt.Errorf("record %d of the audit log %s is not in the store: the records before record %d were deleted", n, log,
-			rows.start.First)
+			rows.Start.First)
 	}
-	p := &breakPass{log: log, n: n, start: rows.start, holes: rows.holes, gaps: rows.gaps}
+	p := &breakPass{log: log, n: n, start: rows.Start, holes: rows.Holes, gaps: rows.Gaps}
 	if err := m.Events(ctx, p.event); err != nil {
 		return Acceptance{}, err
 	}
@@ -235,8 +235,8 @@ func overlapping(holes, gaps map[uint64]dbschema.ChainHole, first, last uint64, 
 
 // accepted reports whether the break at record n is accepted for the record whose stored bytes have the SHA-256 sum.
 func (r chainRows) accepted(n uint64, sum [sha256.Size]byte) bool {
-	h, ok := r.breaks[n]
-	return ok && h == sum
+	h, ok := r.Breaks[n]
+	return ok && h.Hash == sum
 }
 
 // breakPass is the pass of AcceptBreak over the events: the walk of the records of one log in the order of their events,
@@ -336,7 +336,7 @@ func (p *breakPass) decide(rows chainRows, head *auditHead, schema uint64) (Acce
 		switch {
 		case plan.why == gapOverlaps:
 			return Acceptance{}, [sha256.Size]byte{}, fmt.Errorf("the gap of %s before record %d would lie over %s: no gap is accepted over a row "+
-				"that is there", recordsWords(gap.First, gap.Last), n, rowWords(*plan.row))
+				"that is there", recordsWords(gap.First, gap.Last), n, plan.row.Words())
 		case plan.why == gapCrosses && plan.row == nil:
 			return Acceptance{}, [sha256.Size]byte{}, fmt.Errorf("record %d comes after records before it that an earlier deletion left, the last "+
 				"of which, record %d, does not have the hash that the chain start has of it: the gap before record %d is not accepted", n, p.before, n)
@@ -345,7 +345,7 @@ func (p *breakPass) decide(rows chainRows, head *auditHead, schema uint64) (Acce
 				"prev the hash that the chain start has of record %d", recordsWords(gap.First, gap.Last), n, n, gap.Last)
 		case plan.why == gapCrosses:
 			return Acceptance{}, [sha256.Size]byte{}, fmt.Errorf("the gap of %s before record %d is not accepted: %s does not have the hash that the "+
-				"chain start has of record %d", recordsWords(gap.First, gap.Last), n, rowWords(*plan.row), plan.row.Last)
+				"chain start has of record %d", recordsWords(gap.First, gap.Last), n, plan.row.Words(), plan.row.Last)
 		case schema != 0:
 			return Acceptance{}, [sha256.Size]byte{}, olderSchemaRefusal(schema, "gap")
 		}
@@ -373,8 +373,8 @@ func (p *breakPass) absent(rows chainRows, head *auditHead, schema uint64) (Acce
 	expected := dbschema.ChainExpected(p.start, p.reach)
 	notThere := fmt.Errorf("record %d of the audit log %s is not in the store", n, log)
 	if head != nil && head.n == n && n >= expected {
-		passedRows := dbschema.ChainEndPass(rows.holes, rows.gaps, p.start, p.reach, head.n, head.hash)
-		plan := planGap(rows.holes, rows.gaps, p.start, p.reach, p.reachSum, n, head.hash, true)
+		passedRows := dbschema.ChainEndPass(rows.Holes, rows.Gaps, p.start, p.reach, head.n, head.hash)
+		plan := planGap(rows.Holes, rows.Gaps, p.start, p.reach, p.reachSum, n, head.hash, true)
 		gap := plan.gap
 		switch {
 		case passedRows != nil && passedRows[len(passedRows)-1].Gap:
@@ -384,7 +384,7 @@ func (p *breakPass) absent(rows chainRows, head *auditHead, schema uint64) (Acce
 			return Acceptance{}, [sha256.Size]byte{}, notThere
 		case plan.why == gapOverlaps:
 			return Acceptance{}, [sha256.Size]byte{}, fmt.Errorf("the gap of %s at the end of the audit log %s would lie over %s: no gap is accepted "+
-				"over a row that is there", recordsWords(gap.First, gap.Last), log, rowWords(*plan.row))
+				"over a row that is there", recordsWords(gap.First, gap.Last), log, plan.row.Words())
 		case plan.why == gapCrosses && plan.row == nil:
 			// The head n is at or after the chain start (a record before it is refused first), so the gap does not end with K-1: only the
 			// record that was read before it can have the hash that is not the chain start's.
@@ -393,7 +393,7 @@ func (p *breakPass) absent(rows chainRows, head *auditHead, schema uint64) (Acce
 				log, p.reach)
 		case plan.why == gapCrosses:
 			return Acceptance{}, [sha256.Size]byte{}, fmt.Errorf("the gap at the end of the audit log %s is not accepted: %s does not have the hash "+
-				"that the chain start has of record %d", log, rowWords(*plan.row), plan.row.Last)
+				"that the chain start has of record %d", log, plan.row.Words(), plan.row.Last)
 		case schema != 0:
 			return Acceptance{}, [sha256.Size]byte{}, olderSchemaRefusal(schema, "gap")
 		}
@@ -450,18 +450,6 @@ func joinWords(words []string) string {
 		return words[0]
 	}
 	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
-}
-
-// rowWords tells the row that passes a record or the head: "the hole of the records A to B", or "the accepted gap of ...".
-func rowWords(row dbschema.PassedRow) string {
-	kind := "hole"
-	if row.Gap {
-		kind = "accepted gap"
-	}
-	if row.First == row.Last {
-		return fmt.Sprintf("the %s of record %d", kind, row.First)
-	}
-	return fmt.Sprintf("the %s of the records %d to %d", kind, row.First, row.Last)
 }
 
 // lostWords returns "the records A to B", or "the record A" if they are one, for the records of h.

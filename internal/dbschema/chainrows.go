@@ -174,6 +174,100 @@ func (c ChainHole) Follows(n uint64, prev string) bool {
 	return n > c.Last && n-1 == c.Last && prev == "sha256:"+hex.EncodeToString(c.Hash[:])
 }
 
+// ChainRows is what TableChains has of one log: its chain start, the accepted breaks by the number of their records, and the
+// holes and the accepted gaps by their first records. A map is nil until its first row.
+type ChainRows struct {
+	Start       *ChainStart
+	Breaks      map[uint64]ChainBreak
+	Holes, Gaps map[uint64]ChainHole
+}
+
+// ChainRowKind is the kind of a row of TableChains. The zero value is none.
+type ChainRowKind uint8
+
+const (
+	ChainRowStart ChainRowKind = iota + 1
+	ChainRowBreak
+	ChainRowHole
+	ChainRowGap
+)
+
+// ReadChainRows reads the rows of TableChains of the log named log, through get (the value of a key, and whether it is there)
+// and scan (the rows whose keys start with prefix, in the order of the keys, until fn returns false): the chain start, then the
+// breaks, the holes and the gaps. VerifyAudit of the store and the maintenance of the daemon both read them, and each words the
+// errors itself.
+//
+// It stops at the first row that cannot be read and returns its kind, or at the first error of get or scan and returns it; the
+// kind is 0 when err is not nil. The rows read before the stop are returned.
+func ReadChainRows(log string, get func(key []byte) ([]byte, bool, error),
+	scan func(prefix []byte, fn func(key, value []byte) bool) error) (ChainRows, ChainRowKind, error) {
+	var rows ChainRows
+	v, ok, err := get(ChainStartKey(log))
+	if err != nil {
+		return rows, 0, err
+	}
+	if ok {
+		start, valid := ParseChainStart(v)
+		if !valid {
+			return rows, ChainRowStart, nil
+		}
+		rows.Start = &start
+	}
+	var bad ChainRowKind
+	if err := scan(ChainBreakPrefix(log), func(key, value []byte) bool {
+		name, n, keyOK := ParseChainBreakKey(key)
+		b, valueOK := ParseChainBreak(value)
+		if !keyOK || !valueOK || name != log || n == 0 {
+			bad = ChainRowBreak
+			return false
+		}
+		if rows.Breaks == nil {
+			rows.Breaks = map[uint64]ChainBreak{}
+		}
+		rows.Breaks[n] = b
+		return true
+	}); err != nil {
+		return rows, 0, err
+	}
+	if bad != 0 {
+		return rows, bad, nil
+	}
+	if err := scan(ChainHolePrefix(log), func(key, value []byte) bool {
+		name, first, keyOK := ParseChainHoleKey(key)
+		h, valueOK := ParseChainHole(first, value)
+		if !keyOK || !valueOK || name != log {
+			bad = ChainRowHole
+			return false
+		}
+		if rows.Holes == nil {
+			rows.Holes = map[uint64]ChainHole{}
+		}
+		rows.Holes[first] = h
+		return true
+	}); err != nil {
+		return rows, 0, err
+	}
+	if bad != 0 {
+		return rows, bad, nil
+	}
+	if err := scan(ChainGapPrefix(log), func(key, value []byte) bool {
+		name, first, keyOK := ParseChainGapKey(key)
+		g, valueOK := ParseChainHole(first, value)
+		if !keyOK || !valueOK || name != log {
+			bad = ChainRowGap
+			return false
+		}
+		if rows.Gaps == nil {
+			rows.Gaps = map[uint64]ChainHole{}
+		}
+		rows.Gaps[first] = g
+		return true
+	}); err != nil {
+		return rows, 0, err
+	}
+	return rows, bad, nil
+}
+
 // appendTime appends the seconds of t as an int64 and its nanoseconds as a uint32, big-endian.
 func appendTime(dst []byte, t time.Time) []byte {
 	sec, nsec := dbwire.TimeFields(t)

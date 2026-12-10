@@ -518,3 +518,19 @@ func TestChainReachNoRowsIsNoCost(t *testing.T) {
 		t.Errorf("ChainReach() from a record that no row starts at = %v, want none", got)
 	}
 }
+
+func TestPassedRowWords(t *testing.T) {
+	for _, tt := range []struct {
+		row  PassedRow
+		want string
+	}{
+		{PassedRow{ChainHole: ChainHole{First: 4, Last: 4}}, "the hole of record 4"},
+		{PassedRow{ChainHole: ChainHole{First: 4, Last: 9}}, "the hole of the records 4 to 9"},
+		{PassedRow{ChainHole: ChainHole{First: 4, Last: 4}, Gap: true}, "the accepted gap of record 4"},
+		{PassedRow{ChainHole: ChainHole{First: 4, Last: 9}, Gap: true}, "the accepted gap of the records 4 to 9"},
+	} {
+		if got := tt.row.Words(); got != tt.want {
+			t.Errorf("%+v.Words() = %q, want %q", tt.row, got, tt.want)
+		}
+	}
+}

@@ -669,7 +669,7 @@ type auditHead struct {
 func readAuditLog(tx *logdb.Tx, name string) *auditLog {
 	l := &auditLog{name: name}
 	rows := readChainRows(tx, name)
-	l.start, l.holes, l.gaps, l.bad = rows.start, rows.holes, rows.gaps, rows.bad
+	l.start, l.holes, l.gaps, l.bad = rows.Start, rows.Holes, rows.Gaps, rows.bad
 	l.head = readHead(tx, name)
 	return l
 }

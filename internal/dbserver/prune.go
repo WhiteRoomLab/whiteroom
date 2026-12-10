@@ -135,11 +135,11 @@ type loginRecord struct {
 type loginPass struct {
 	upper  time.Time // a record that is not older than this is never dropped, so the walk does not keep any after it
 	start  *dbschema.ChainStart
-	breaks map[uint64][sha256.Size]byte  // by record: the hash that the accepted break at it is for
-	holes  map[uint64]dbschema.ChainHole // by their first record
-	gaps   map[uint64]dbschema.ChainHole // the accepted gaps, by their first record
-	schema uint64                        // the table schema of the store if it is older than dbschema.TableVersion, else 0
-	head   *auditHead                    // the head of the login history in the table heads, nil if it has none that can be read
+	breaks map[uint64]dbschema.ChainBreak // by record: the accepted break at it, which is for the hash that it has
+	holes  map[uint64]dbschema.ChainHole  // by their first record
+	gaps   map[uint64]dbschema.ChainHole  // the accepted gaps, by their first record
+	schema uint64                         // the table schema of the store if it is older than dbschema.TableVersion, else 0
+	head   *auditHead                     // the head of the login history in the table heads, nil if it has none that can be read
 
 	recs    []loginRecord // the walked records, in the order of their events
 	group   int           // recs[group:] are the records of the commits whose mark has not been read: the next mark gives them its time
@@ -169,78 +169,40 @@ type leftover struct {
 func (p *loginPass) readChains(tx *logdb.Tx) error {
 	p.schema = olderSchema(tx)
 	rows := readChainRows(tx, dbschema.LogLogin)
-	p.start, p.breaks, p.holes, p.gaps, p.stop = rows.start, rows.breaks, rows.holes, rows.gaps, rows.bad
+	p.start, p.breaks, p.holes, p.gaps, p.stop = rows.Start, rows.Breaks, rows.Holes, rows.Gaps, rows.bad
 	p.head = readHead(tx, dbschema.LogLogin)
 	return nil
 }
 
-// chainRows is what the table chains has of one log: its chain start, the hash that each accepted break is for, by the number
-// of its record, and its holes and its accepted gaps, by their first records.
+// chainRows is what the table chains has of one log.
 type chainRows struct {
-	start  *dbschema.ChainStart
-	breaks map[uint64][sha256.Size]byte
-	holes  map[uint64]dbschema.ChainHole
-	gaps   map[uint64]dbschema.ChainHole
-	bad    string // why a row cannot be read, "" if every row can
+	dbschema.ChainRows
+	bad string // why a row cannot be read, "" if every row can
 }
 
 // readChainRows reads the rows of the table chains of the log named log. A row that cannot be read stops the read.
 func readChainRows(tx *logdb.Tx, log string) chainRows {
-	var rows chainRows
-	if v, ok := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(log)); ok {
-		start, valid := dbschema.ParseChainStart(v)
-		if !valid {
-			rows.bad = "the table chains: the chain start cannot be read"
-			return rows
-		}
-		rows.start = &start
+	rows, kind, _ := dbschema.ReadChainRows(log,
+		func(key []byte) ([]byte, bool, error) {
+			v, ok := tx.Get(dbschema.TableChains, key)
+			return v, ok, nil
+		},
+		func(prefix []byte, fn func(key, value []byte) bool) error {
+			tx.Scan(dbschema.TableChains, prefix, fn)
+			return nil
+		})
+	r := chainRows{ChainRows: rows}
+	switch kind {
+	case dbschema.ChainRowStart:
+		r.bad = "the table chains: the chain start cannot be read"
+	case dbschema.ChainRowBreak:
+		r.bad = "the table chains: a row of an accepted break cannot be read"
+	case dbschema.ChainRowHole:
+		r.bad = "the table chains: a row of a hole cannot be read"
+	case dbschema.ChainRowGap:
+		r.bad = "the table chains: a row of an accepted gap cannot be read"
 	}
-	tx.Scan(dbschema.TableChains, dbschema.ChainBreakPrefix(log), func(k, v []byte) bool {
-		name, n, keyOK := dbschema.ParseChainBreakKey(k)
-		b, valueOK := dbschema.ParseChainBreak(v)
-		if !keyOK || !valueOK || name != log || n == 0 {
-			rows.bad = "the table chains: a row of an accepted break cannot be read"
-			return false
-		}
-		if rows.breaks == nil {
-			rows.breaks = map[uint64][sha256.Size]byte{}
-		}
-		rows.breaks[n] = b.Hash
-		return true
-	})
-	if rows.bad != "" {
-		return rows
-	}
-	tx.Scan(dbschema.TableChains, dbschema.ChainHolePrefix(log), func(k, v []byte) bool {
-		name, first, keyOK := dbschema.ParseChainHoleKey(k)
-		h, valueOK := dbschema.ParseChainHole(first, v)
-		if !keyOK || !valueOK || name != log {
-			rows.bad = "the table chains: a row of a hole cannot be read"
-			return false
-		}
-		if rows.holes == nil {
-			rows.holes = map[uint64]dbschema.ChainHole{}
-		}
-		rows.holes[first] = h
-		return true
-	})
-	if rows.bad != "" {
-		return rows
-	}
-	tx.Scan(dbschema.TableChains, dbschema.ChainGapPrefix(log), func(k, v []byte) bool {
-		name, first, keyOK := dbschema.ParseChainGapKey(k)
-		g, valueOK := dbschema.ParseChainHole(first, v)
-		if !keyOK || !valueOK || name != log {
-			rows.bad = "the table chains: a row of an accepted gap cannot be read"
-			return false
-		}
-		if rows.gaps == nil {
-			rows.gaps = map[uint64]dbschema.ChainHole{}
-		}
-		rows.gaps[first] = g
-		return true
-	})
-	return rows
+	return r
 }
 
 // olderSchema returns the table schema of the store if it is older than dbschema.TableVersion, else 0. A row that is invalid
@@ -442,9 +404,9 @@ func (p *loginPass) leftEnd(next uint64, prev string) string {
 		// the row has as its prev, not the chain start's.
 		return fmt.Sprintf("record %d: the number does not follow that of record %d", next, last.n)
 	case next != 0:
-		return fmt.Sprintf("record %d: %s does not have the hash that the chain start has of record %d", next, rowWords(*bad), k-1)
+		return fmt.Sprintf("record %d: %s does not have the hash that the chain start has of record %d", next, bad.Words(), k-1)
 	}
-	return fmt.Sprintf("record %d: %s does not have the hash that the chain start has of record %d", last.n, rowWords(*bad), k-1)
+	return fmt.Sprintf("record %d: %s does not have the hash that the chain start has of record %d", last.n, bad.Words(), k-1)
 }
 
 // follow returns why the record n with prev does not follow the walked records, "" if it does.
@@ -499,7 +461,7 @@ func (p *loginPass) accepted(n uint64, sum [sha256.Size]byte) bool {
 // breakFor reports whether a break is accepted for the record n whose stored bytes have the hash sum.
 func (p *loginPass) breakFor(n uint64, sum [sha256.Size]byte) bool {
 	h, ok := p.breaks[n]
-	return ok && h == sum
+	return ok && h.Hash == sum
 }
 
 func hashText(sum [sha256.Size]byte) string {

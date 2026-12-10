@@ -2,6 +2,7 @@ package dbschema
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 )
 
@@ -31,6 +32,18 @@ func BreakHonored(start *ChainStart, last, n uint64) bool {
 type PassedRow struct {
 	ChainHole
 	Gap bool
+}
+
+// Words tells the row that passes a record or the head: "the hole of the records A to B", or "the accepted gap of ...".
+func (r PassedRow) Words() string {
+	kind := "hole"
+	if r.Gap {
+		kind = "accepted gap"
+	}
+	if r.First == r.Last {
+		return fmt.Sprintf("the %s of record %d", kind, r.First)
+	}
+	return fmt.Sprintf("the %s of the records %d to %d", kind, r.First, r.Last)
 }
 
 // passQuery is what ChainPass and ChainEndPass look for.

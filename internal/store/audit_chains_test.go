@@ -650,7 +650,7 @@ func TestCheckEndsAnchors(t *testing.T) {
 		{"a record before the chain start, which the read has met", &dbschema.ChainStart{First: 4, Prev: last}, met, "", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			chains := map[audit.Log]chainInfo{audit.LoginLog: {start: tt.start}}
+			chains := map[audit.Log]dbschema.ChainRows{audit.LoginLog: {Start: tt.start}}
 			counted, err := checkEnds(ends(), chains, heads, []audit.Head{login2}, tt.matched, func(string) {})
 			switch {
 			case tt.want == "" && err != nil:
