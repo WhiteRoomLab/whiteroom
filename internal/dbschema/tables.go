@@ -8,7 +8,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 )
 
-// TableVersion is the table schema that this protocol version works with.
+// TableVersion is the version of the table schema of the store that the daemon and the store work with. It changes apart
+// from dbwire.Version.
 const TableVersion = 11
 
 // The tables of internal/store that the daemon acts on without reading rows.

@@ -1028,7 +1028,7 @@ func dataDirWithoutLog(t *testing.T) string {
 func TestTablesAreThoseOfDbwire(t *testing.T) {
 	if tableMeta != dbschema.TableMeta || tableHistory != dbschema.TableHistory || tableRevisions != dbschema.TableRevisions ||
 		tableEntryRevisions != dbschema.TableEntryRevisions || tableHeads != dbschema.TableHeads {
-		t.Errorf("the tables meta, history, revisions, entryRevisions and heads are %d, %d, %d, %d and %d; dbwire has "+
+		t.Errorf("the tables meta, history, revisions, entryRevisions and heads are %d, %d, %d, %d and %d; dbschema has "+
 			"%d, %d, %d, %d and %d", tableMeta, tableHistory, tableRevisions, tableEntryRevisions, tableHeads,
 			dbschema.TableMeta, dbschema.TableHistory, dbschema.TableRevisions, dbschema.TableEntryRevisions, dbschema.TableHeads)
 	}
@@ -1036,7 +1036,7 @@ func TestTablesAreThoseOfDbwire(t *testing.T) {
 		t.Errorf("the table heads is %d, want 11", tableHeads)
 	}
 	if metaSchema != dbschema.MetaSchema || logSchemaVersion != dbschema.TableVersion {
-		t.Errorf("the schema is %q at %d, dbwire has %q at %d", metaSchema, logSchemaVersion, dbschema.MetaSchema,
+		t.Errorf("the schema is %q at %d, dbschema has %q at %d", metaSchema, logSchemaVersion, dbschema.MetaSchema,
 			dbschema.TableVersion)
 	}
 	if tableNames[tableHeads] != "heads" {

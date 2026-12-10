@@ -15,7 +15,7 @@ import (
 )
 
 // dbschema.ParseRecordID reads exactly what audit.Decode reads, so that whiteroom-db compact and accept-break take for a record
-// what VerifyAudit does. dbwire cannot import audit, and has its own type of the shape of audit.Record: these tests pin them
+// what VerifyAudit does. dbschema cannot import audit, and has its own type of the shape of audit.Record: these tests pin them
 // together.
 
 // jsonShape describes the JSON that Go type t reads: the names of its members and the kinds of their values, to any depth.
@@ -41,12 +41,12 @@ func jsonShape(t reflect.Type) string {
 	return t.Kind().String()
 }
 
-// TestAuditRecordShape checks that the type that dbwire reads a record into has the members of audit.Record and the same
+// TestAuditRecordShape checks that the type that dbschema reads a record into has the members of audit.Record and the same
 // kinds of values, in the structs inside it too.
 func TestAuditRecordShape(t *testing.T) {
 	want, got := jsonShape(reflect.TypeFor[audit.Record]()), jsonShape(reflect.TypeOf(dbschema.RecordShape()))
 	if want != got {
-		t.Errorf("dbwire reads a record as\n%s\nand audit.Decode as\n%s", got, want)
+		t.Errorf("dbschema reads a record as\n%s\nand audit.Decode as\n%s", got, want)
 	}
 	if !strings.Contains(want, "target:{id:string,kind:string}") || !strings.Contains(want, "detail:map[string]string") {
 		t.Errorf("the shape of audit.Record is %s, which has no nested struct or no map: the check does not look deep enough", want)
