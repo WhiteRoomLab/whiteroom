@@ -34,7 +34,7 @@ const (
 	Exclusive
 )
 
-// ErrLocked is the error of FS.Lock, in an *fs.PathError, when a lock that conflicts is held.
+// ErrLocked is the error of FS.Lock and LockPath, in an *fs.PathError, when a lock that conflicts is held.
 var ErrLocked = errors.New("locked by another process")
 
 // FS is a directory tree in which names are relative to its directory and cannot leave it, as in an *os.Root.
