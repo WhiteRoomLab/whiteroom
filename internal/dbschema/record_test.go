@@ -38,7 +38,7 @@ func TestReadRecordID(t *testing.T) {
 		{"a member of another type that Decode reads", `{"log":"login","n":3` + minimal + `,"changed":true,"before":{"seq":-1},"detail":{}}`, "login", 3, "", true},
 
 		{"nil", "", "", 0, "", false},
-		{"a mark", string(AppendMark(nil, markTestTime)), "", 0, "", false},
+		{"a mark", string(AppendCommitMark(nil, markTestTime)), "", 0, "", false},
 		{"an event of the daemon that has the text of a record", "\x00" + loginRecord, "", 0, "", false},
 		{"garbage", "junk", "", 0, "", false},
 		{"null", "null", "", 0, "", false},
@@ -76,9 +76,9 @@ func TestReadRecordID(t *testing.T) {
 		{"cut short", `{"log":"login","n":3`, "", 0, "", false},
 		{"cut at a string", `{"log":"log`, "", 0, "", false},
 	} {
-		log, n, prev, ok := ReadRecordID([]byte(c.data))
+		log, n, prev, ok := ParseRecordID([]byte(c.data))
 		if log != c.log || n != c.n || prev != c.prev || ok != c.ok {
-			t.Errorf("%s: ReadRecordID = %q, %d, %q, %v; want %q, %d, %q, %v", c.name, log, n, prev, ok, c.log, c.n, c.prev, c.ok)
+			t.Errorf("%s: ParseRecordID = %q, %d, %q, %v; want %q, %d, %q, %v", c.name, log, n, prev, ok, c.log, c.n, c.prev, c.ok)
 		}
 	}
 }
@@ -86,12 +86,12 @@ func TestReadRecordID(t *testing.T) {
 // TestReadRecordIDDoesNotReadInside checks that a member of another member is not the log, the number or the prev.
 func TestReadRecordIDDoesNotReadInside(t *testing.T) {
 	data := `{"log":"login","n":9` + minimal + `,"detail":{"log":"activity","n":"1","prev":"x"}}`
-	if log, n, prev, ok := ReadRecordID([]byte(data)); !ok || log != "login" || n != 9 || prev != "" {
-		t.Errorf("ReadRecordID = %q, %d, %q, %v", log, n, prev, ok)
+	if log, n, prev, ok := ParseRecordID([]byte(data)); !ok || log != "login" || n != 9 || prev != "" {
+		t.Errorf("ParseRecordID = %q, %d, %q, %v", log, n, prev, ok)
 	}
 	long := `{"log":"login","n":4` + minimal + `,"detail":{"x":"` + strings.Repeat("y", 1<<16) + `"}}`
-	if log, n, _, ok := ReadRecordID([]byte(long)); !ok || log != "login" || n != 4 {
-		t.Errorf("ReadRecordID of a long record = %q, %d, %v", log, n, ok)
+	if log, n, _, ok := ParseRecordID([]byte(long)); !ok || log != "login" || n != 4 {
+		t.Errorf("ParseRecordID of a long record = %q, %d, %v", log, n, ok)
 	}
 }
 
@@ -100,14 +100,14 @@ func FuzzReadRecordID(f *testing.F) {
 		activityRecord, loginRecord, firstRecord, suppressedLogin, "", "{}", "null", "[]", `{"log":"login","n":1` + minimal + `}`,
 		`{"log":"login","n":0` + minimal + `}`, `{"log":"login","n":"1"` + minimal + `}`, `{"log":null,"n":1,"prev":null}`,
 		`{"log":"login","n":1,"n":2` + minimal + `}`, `{"log":"login","n":1,"prev":"a"` + minimal + `}x`, "\x00", "\x00\x01",
-		string(AppendMark(nil, markTestTime)), `{"log":"a\ud800","n":1` + minimal + `}`, "{\"log\":\"\xff\",\"n\":1" + minimal + "}",
+		string(AppendCommitMark(nil, markTestTime)), `{"log":"a\ud800","n":1` + minimal + `}`, "{\"log\":\"\xff\",\"n\":1" + minimal + "}",
 		`{"log":"login","n":18446744073709551616` + minimal + `}`, `{"log":"login","n":-0` + minimal + `}`,
 		`{"log":"login","n":1e2` + minimal + `}`, `{"log":"login","n":1,"at":"x","action":"x"}`, `{"log":"login","n":1,"extra":1` + minimal + `}`,
 	} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		log, n, prev, ok := ReadRecordID(data)
+		log, n, prev, ok := ParseRecordID(data)
 		if !ok && (log != "" || n != 0 || prev != "") {
 			t.Fatalf("not ok, and %q, %d, %q", log, n, prev)
 		}

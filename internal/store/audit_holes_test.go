@@ -22,12 +22,12 @@ func holeRow(log string, first, last uint64, hash [sha256.Size]byte) chainRow {
 
 // holeEvents returns the events that the repair adds to the log for the hole.
 func holeEvents(log string, first, last uint64, hash [sha256.Size]byte) [][]byte {
-	return [][]byte{dbschema.AppendHole(nil, dbschema.Hole{Log: log, First: first, Last: last, Hash: hash}), dbschema.AppendMark(nil, chainTime)}
+	return [][]byte{dbschema.AppendHole(nil, dbschema.HoleEvent{Log: log, First: first, Last: last, Hash: hash}), dbschema.AppendCommitMark(nil, chainTime)}
 }
 
 // gapEvents are the events that whiteroom-db accept-break adds for a gap: the event of the acceptance and a mark.
 func gapEvents(log string, first, last uint64, hash [sha256.Size]byte) [][]byte {
-	return [][]byte{dbschema.AppendGap(nil, dbschema.Hole{Log: log, First: first, Last: last, Hash: hash}), dbschema.AppendMark(nil, chainTime)}
+	return [][]byte{dbschema.AppendGap(nil, dbschema.HoleEvent{Log: log, First: first, Last: last, Hash: hash}), dbschema.AppendCommitMark(nil, chainTime)}
 }
 
 // lostNote is the note of a hole of the records first to last of log, which says after it what follows.
@@ -481,7 +481,7 @@ func TestVerifyAuditHoleThenWriter(t *testing.T) {
 // TestHoleEventsAreSkipped checks that ReadAudit and VerifyAudit skip the event of the daemon for a hole when it is valid,
 // and find the ones that are not: as for the other events of the daemon, one that starts as it does and is not one is broken.
 func TestHoleEventsAreSkipped(t *testing.T) {
-	good := holeEvents(dbschema.LogLogin, 2, 2, wrong)
+	good := holeEvents(dbschema.LoginLog, 2, 2, wrong)
 	f := newChainFixture(t)
 	want := recordLines(allRecords(t, f.s))
 	appendRawEvents(t, f.s, good...)
@@ -523,7 +523,7 @@ func TestHoleEventsAreSkipped(t *testing.T) {
 // TestGapEventsAreSkipped checks that ReadAudit and VerifyAudit skip the event of the daemon for an accepted gap when it is
 // valid, as they skip that of a hole, and find the ones that are not.
 func TestGapEventsAreSkipped(t *testing.T) {
-	for _, log := range []string{dbschema.LogLogin, dbschema.LogActivity} {
+	for _, log := range []string{dbschema.LoginLog, dbschema.ActivityLog} {
 		good := gapEvents(log, 2, 2, wrong)
 		f := newChainFixture(t)
 		want := recordLines(allRecords(t, f.s))
@@ -536,7 +536,7 @@ func TestGapEventsAreSkipped(t *testing.T) {
 		checkVerify(t, f.s, f.dir, f.events, nil, "")
 	}
 
-	gap := gapEvents(dbschema.LogLogin, 2, 2, wrong)[0]
+	gap := gapEvents(dbschema.LoginLog, 2, 2, wrong)[0]
 	for _, tt := range []struct {
 		name string
 		data []byte
@@ -547,7 +547,7 @@ func TestGapEventsAreSkipped(t *testing.T) {
 		{"a gap of a log that does not exist", append([]byte{0, 5, 9}, gap[3:]...)},
 		{"a gap that has no first record", append(append([]byte{0, 5, 1}, make([]byte, 8)...), gap[11:]...)},
 		{"a gap that ends before it starts", append(append(slices.Clone(gap[:11]), make([]byte, 8)...), gap[19:]...)},
-		{"the kind 5 of the size of a mark", append([]byte{0, 5}, make([]byte, dbschema.MarkSize-2)...)},
+		{"the kind 5 of the size of a mark", append([]byte{0, 5}, make([]byte, dbschema.CommitMarkSize-2)...)},
 		{"the kind 6 of the size of a gap", append([]byte{0, 6}, gap[2:]...)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

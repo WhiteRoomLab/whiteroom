@@ -43,7 +43,7 @@ type chainRec struct {
 
 func (s *auditStore) next(log string) *chainRec {
 	list := &s.act
-	if log == dbschema.LogLogin {
+	if log == dbschema.LoginLog {
 		list = &s.login
 	}
 	prev := ""
@@ -68,9 +68,9 @@ func (s *auditStore) commit() { s.commitWith(nil) }
 func (s *auditStore) commitWith(extra func(tx *logdb.Tx)) {
 	s.t.Helper()
 	i := len(s.act) + 1
-	recs := []*chainRec{s.next(dbschema.LogActivity)}
+	recs := []*chainRec{s.next(dbschema.ActivityLog)}
 	if i%2 == 0 {
-		recs = append(recs, s.next(dbschema.LogLogin))
+		recs = append(recs, s.next(dbschema.LoginLog))
 	}
 	s.update(func(tx *logdb.Tx) {
 		for _, r := range recs {
@@ -81,7 +81,7 @@ func (s *auditStore) commitWith(extra func(tx *logdb.Tx)) {
 				s.t.Error(err)
 			}
 		}
-		if err := tx.AppendEvent(dbschema.AppendMark(nil, testBase)); err != nil {
+		if err := tx.AppendEvent(dbschema.AppendCommitMark(nil, testBase)); err != nil {
 			s.t.Error(err)
 		}
 		if err := tx.Put(2, []byte(fmt.Sprintf("row%d", i)), []byte(strings.Repeat("v", 20)+s.salt)); err != nil {
@@ -261,7 +261,7 @@ func (a auditView) checkChains(t testing.TB) map[string][]string {
 			if dbschema.IsDaemonEvent(e.Data) {
 				continue
 			}
-			l, n, prev, ok := dbschema.ReadRecordID(e.Data)
+			l, n, prev, ok := dbschema.ParseRecordID(e.Data)
 			if !ok || l != log {
 				continue
 			}
@@ -375,7 +375,7 @@ func TestRepairHoles(t *testing.T) {
 			}
 			a := s.auditView()
 			passed := a.checkChains(t)
-			if len(a.holes[dbschema.LogLogin])+len(a.holes[dbschema.LogActivity]) != len(tt.want) {
+			if len(a.holes[dbschema.LoginLog])+len(a.holes[dbschema.ActivityLog]) != len(tt.want) {
 				t.Errorf("the rows of the holes are %v, want %d of them", a.holes, len(tt.want))
 			}
 			for _, w := range tt.want {
@@ -390,7 +390,7 @@ func TestRepairHoles(t *testing.T) {
 					continue
 				}
 				list := s.act
-				if log == dbschema.LogLogin {
+				if log == dbschema.LoginLog {
 					list = s.login
 				}
 				if h.Hash != list[last-1].sum || h.At.IsZero() {
@@ -740,11 +740,11 @@ func TestRepairPreviousVersionFile(t *testing.T) {
 	}
 }
 
-// forged makes the next commit with an activity record that dbschema.ReadRecordID refuses but that chains: the record that comes
+// forged makes the next commit with an activity record that dbschema.ParseRecordID refuses but that chains: the record that comes
 // after it names its hash. It is what a writer that sends what the store never sends makes.
 func (s *auditStore) forged() {
 	s.t.Helper()
-	s.forgedOf(dbschema.LogActivity)
+	s.forgedOf(dbschema.ActivityLog)
 }
 
 // lose makes the next commit as commit does, but the record of log, which the head names, is not in the log: a record that was
@@ -753,7 +753,7 @@ func (s *auditStore) lose(log string) {
 	s.t.Helper()
 	r := s.next(log)
 	s.update(func(tx *logdb.Tx) {
-		if err := errors.Join(tx.AppendEvent(dbschema.AppendMark(nil, testBase)), tx.Put(dbschema.TableHeads, []byte(r.log), []byte(r.head()))); err != nil {
+		if err := errors.Join(tx.AppendEvent(dbschema.AppendCommitMark(nil, testBase)), tx.Put(dbschema.TableHeads, []byte(r.log), []byte(r.head()))); err != nil {
 			s.t.Error(err)
 		}
 	})
@@ -810,7 +810,7 @@ func TestRepairUnreadable(t *testing.T) {
 				t.Errorf("the event %d is unreadable still", e.Number)
 			}
 		}
-		if h := a.holes[dbschema.LogActivity][4]; h.Last != 4 || h.Hash != s.act[3].sum {
+		if h := a.holes[dbschema.ActivityLog][4]; h.Last != 4 || h.Hash != s.act[3].sum {
 			t.Errorf("the hole is %+v, want the hash of the forged record", h)
 		}
 		if len(numbers) != 2 {
@@ -834,7 +834,7 @@ func TestRepairGaps(t *testing.T) {
 		s := newFixtureStore(t)
 		s.commit()
 		s.commit()
-		s.lose(dbschema.LogActivity) // the record 3, in the commit 3
+		s.lose(dbschema.ActivityLog) // the record 3, in the commit 3
 		for range 5 {
 			s.commit()
 		}
@@ -853,7 +853,7 @@ func TestRepairGaps(t *testing.T) {
 				rep.Gaps[0].End, want)
 		}
 		a := s.auditView()
-		if len(a.holes[dbschema.LogActivity]) != 1 || a.holes[dbschema.LogActivity][6].Last != 6 {
+		if len(a.holes[dbschema.ActivityLog]) != 1 || a.holes[dbschema.ActivityLog][6].Last != 6 {
 			t.Errorf("the rows of the holes are %v, want only the record 6: the gap has no row", a.holes)
 		}
 		// The gap stays as it was, and is shown again.
@@ -867,7 +867,7 @@ func TestRepairGaps(t *testing.T) {
 		for range 3 {
 			s.commit()
 		}
-		s.lose(dbschema.LogActivity) // the record 4, the last
+		s.lose(dbschema.ActivityLog) // the record 4, the last
 		if err := s.srv.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -902,7 +902,7 @@ func TestRepairAcceptedGap(t *testing.T) {
 		s := newFixtureStore(t)
 		s.commit()
 		s.commit()
-		s.lose(dbschema.LogActivity) // the record 3
+		s.lose(dbschema.ActivityLog) // the record 3
 		for range 5 {
 			s.commit()
 		}
@@ -921,7 +921,7 @@ func TestRepairAcceptedGap(t *testing.T) {
 			if hashOf != 0 {
 				hash = s.act[hashOf-1].sum
 			}
-			return dbschema.ChainGapKey(dbschema.LogActivity, first), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: last, Hash: hash, At: testBase})
+			return dbschema.ChainGapKey(dbschema.ActivityLog, first), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: last, Hash: hash, At: testBase})
 		}
 	}
 	t.Run("in the middle", func(t *testing.T) {
@@ -934,7 +934,7 @@ func TestRepairAcceptedGap(t *testing.T) {
 			t.Errorf("the gaps are %q, want none: the gap of the record 3 is accepted", gapWords(rep))
 		}
 		a := s.auditView()
-		if len(a.holes[dbschema.LogActivity]) != 1 || a.holes[dbschema.LogActivity][6].Last != 6 {
+		if len(a.holes[dbschema.ActivityLog]) != 1 || a.holes[dbschema.ActivityLog][6].Last != 6 {
 			t.Errorf("the rows of the holes are %v, want only the record 6: the gap has its own row", a.holes)
 		}
 		// There are no events of a hole for it either: only the two holes of the repair, and a mark.
@@ -950,8 +950,8 @@ func TestRepairAcceptedGap(t *testing.T) {
 		for range 3 {
 			s.commit()
 		}
-		s.lose(dbschema.LogActivity) // the record 4, the last
-		s.putChainRow(dbschema.ChainGapKey(dbschema.LogActivity, 4), dbschema.AppendChainHole(nil,
+		s.lose(dbschema.ActivityLog) // the record 4, the last
+		s.putChainRow(dbschema.ChainGapKey(dbschema.ActivityLog, 4), dbschema.AppendChainHole(nil,
 			dbschema.ChainHole{Last: 4, Hash: s.act[3].sum, At: testBase}))
 		if err := s.srv.Close(); err != nil {
 			t.Fatal(err)
@@ -978,7 +978,7 @@ func TestRepairAcceptedGap(t *testing.T) {
 	})
 	t.Run("a row of the other log", func(t *testing.T) {
 		s := middle(t, func(s *auditStore) (key, value []byte) {
-			return dbschema.ChainGapKey(dbschema.LogLogin, 3), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 3, Hash: s.act[2].sum, At: testBase})
+			return dbschema.ChainGapKey(dbschema.LoginLog, 3), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 3, Hash: s.act[2].sum, At: testBase})
 		})
 		// The row is of the login history, where the damaged commit 6 loses the record 3 too: the row, with the hash of another
 		// record, reaches the record before the login record 4 without passing it, so that the repair makes no hole there (and
@@ -990,7 +990,7 @@ func TestRepairAcceptedGap(t *testing.T) {
 	t.Run("a row of a hole at the same place", func(t *testing.T) {
 		// The row of a hole of the record 3 with the hash of the record 3 records the loss too: it is the rule of the holes.
 		s := middle(t, func(s *auditStore) (key, value []byte) {
-			return dbschema.ChainHoleKey(dbschema.LogActivity, 3), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 3, Hash: s.act[2].sum, At: testBase})
+			return dbschema.ChainHoleKey(dbschema.ActivityLog, 3), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 3, Hash: s.act[2].sum, At: testBase})
 		})
 		if rep, _ := s.apply(RepairOptions{}); len(rep.Gaps) != 0 {
 			t.Errorf("the gaps are %q, want none", gapWords(rep))
@@ -1001,8 +1001,8 @@ func TestRepairAcceptedGap(t *testing.T) {
 		key  []byte
 		why  string
 	}{
-		{"a gap", dbschema.ChainGapKey(dbschema.LogActivity, 2), "the table chains: a row of an accepted gap cannot be read"},
-		{"a hole", dbschema.ChainHoleKey(dbschema.LogActivity, 2), "the table chains: a row of a hole cannot be read"},
+		{"a gap", dbschema.ChainGapKey(dbschema.ActivityLog, 2), "the table chains: a row of an accepted gap cannot be read"},
+		{"a hole", dbschema.ChainHoleKey(dbschema.ActivityLog, 2), "the table chains: a row of a hole cannot be read"},
 	} {
 		t.Run("a row of "+kind.name+" that cannot be read", func(t *testing.T) {
 			// It is refused when the repair has to know which of the holes are recorded, and not otherwise.
@@ -1057,13 +1057,13 @@ func TestRepairRecorded(t *testing.T) {
 	}
 	a := s.auditView()
 	passed := a.checkChains(t)
-	if want := []string{"2-2", "5-5"}; !slices.Equal(passed[dbschema.LogLogin], want) {
-		t.Errorf("the holes of the login history that are passed are %q, want %q", passed[dbschema.LogLogin], want)
+	if want := []string{"2-2", "5-5"}; !slices.Equal(passed[dbschema.LoginLog], want) {
+		t.Errorf("the holes of the login history that are passed are %q, want %q", passed[dbschema.LoginLog], want)
 	}
-	if want := []string{"4-4", "10-10"}; !slices.Equal(passed[dbschema.LogActivity], want) {
-		t.Errorf("the holes of the activity log that are passed are %q, want %q", passed[dbschema.LogActivity], want)
+	if want := []string{"4-4", "10-10"}; !slices.Equal(passed[dbschema.ActivityLog], want) {
+		t.Errorf("the holes of the activity log that are passed are %q, want %q", passed[dbschema.ActivityLog], want)
 	}
-	if n := len(a.holes[dbschema.LogLogin]) + len(a.holes[dbschema.LogActivity]); n != 4 {
+	if n := len(a.holes[dbschema.LoginLog]) + len(a.holes[dbschema.ActivityLog]); n != 4 {
 		t.Errorf("the table chains has %d rows of holes, want 4", n)
 	}
 	if again, _, err := s.repair(RepairOptions{}); err != nil || again.Things() != 0 || len(again.Holes) != 0 || len(again.Gaps) != 0 {
@@ -1090,15 +1090,15 @@ func TestRepairFollowsHole(t *testing.T) {
 		}
 		a := s.auditView()
 		passed := a.checkChains(t)
-		h := a.holes[dbschema.LogActivity]
+		h := a.holes[dbschema.ActivityLog]
 		if len(h) != 2 || h[8].Last != 8 || h[8].Hash != s.act[7].sum || h[9].Last != 9 || h[9].Hash != s.act[8].sum {
 			t.Errorf("the rows of the holes of the activity log are %v, want the one that was there, for the record 8, and one for the record 9", h)
 		}
-		if want := []string{"8-8", "9-9"}; !slices.Equal(passed[dbschema.LogActivity], want) {
-			t.Errorf("the holes that are passed are %q, want %q", passed[dbschema.LogActivity], want)
+		if want := []string{"8-8", "9-9"}; !slices.Equal(passed[dbschema.ActivityLog], want) {
+			t.Errorf("the holes that are passed are %q, want %q", passed[dbschema.ActivityLog], want)
 		}
-		if want := []string{"4-4"}; !slices.Equal(passed[dbschema.LogLogin], want) {
-			t.Errorf("the holes of the login history that are passed are %q, want %q", passed[dbschema.LogLogin], want)
+		if want := []string{"4-4"}; !slices.Equal(passed[dbschema.LoginLog], want) {
+			t.Errorf("the holes of the login history that are passed are %q, want %q", passed[dbschema.LoginLog], want)
 		}
 		if again, _, err := s.repair(RepairOptions{}); err != nil || again.Things() != 0 || len(again.Holes) != 0 || len(again.Gaps) != 0 {
 			t.Errorf("the second repair = %+v, %v", again, err)
@@ -1138,12 +1138,12 @@ func (s *auditStore) forgedOf(log string) {
 	r := s.next(log)
 	r.data = append([]byte(`{"extra":"1",`), r.data[1:]...)
 	r.sum = sha256.Sum256(r.data)
-	if _, _, _, ok := dbschema.ReadRecordID(r.data); ok {
-		s.t.Fatal("dbwire.ReadRecordID reads the forged record")
+	if _, _, _, ok := dbschema.ParseRecordID(r.data); ok {
+		s.t.Fatal("dbschema.ParseRecordID reads the forged record")
 	}
 	s.update(func(tx *logdb.Tx) {
 		if err := errors.Join(tx.AppendEvent(r.data), tx.AppendEvent([]byte("neither a record nor an event of the daemon")),
-			tx.AppendEvent(dbschema.AppendMark(nil, testBase)), tx.Put(dbschema.TableHeads, []byte(r.log), []byte(r.head()))); err != nil {
+			tx.AppendEvent(dbschema.AppendCommitMark(nil, testBase)), tx.Put(dbschema.TableHeads, []byte(r.log), []byte(r.head()))); err != nil {
 			s.t.Error(err)
 		}
 	})
@@ -1159,7 +1159,7 @@ func (s *auditStore) write(log, prev string) *chainRec {
 		r.sum = sha256.Sum256(r.data)
 	}
 	s.update(func(tx *logdb.Tx) {
-		if err := errors.Join(tx.AppendEvent(r.data), tx.AppendEvent(dbschema.AppendMark(nil, testBase)),
+		if err := errors.Join(tx.AppendEvent(r.data), tx.AppendEvent(dbschema.AppendCommitMark(nil, testBase)),
 			tx.Put(dbschema.TableHeads, []byte(r.log), []byte(r.head()))); err != nil {
 			s.t.Error(err)
 		}
@@ -1171,7 +1171,7 @@ func (s *auditStore) write(log, prev string) *chainRec {
 func (s *auditStore) junk() {
 	s.t.Helper()
 	s.update(func(tx *logdb.Tx) {
-		if err := errors.Join(tx.AppendEvent([]byte("neither a record nor an event of the daemon")), tx.AppendEvent(dbschema.AppendMark(nil, testBase))); err != nil {
+		if err := errors.Join(tx.AppendEvent([]byte("neither a record nor an event of the daemon")), tx.AppendEvent(dbschema.AppendCommitMark(nil, testBase))); err != nil {
 			s.t.Error(err)
 		}
 	})
@@ -1192,7 +1192,7 @@ func (s *auditStore) rowFor(log string, gap bool, first, last uint64, sum [sha25
 // prev.
 func (s *auditStore) startFor(first uint64, prev [sha256.Size]byte) {
 	s.t.Helper()
-	s.putChainRow(dbschema.ChainStartKey(dbschema.LogLogin), dbschema.AppendChainStart(nil, dbschema.ChainStart{First: first, Prev: prev, At: testBase}))
+	s.putChainRow(dbschema.ChainStartKey(dbschema.LoginLog), dbschema.AppendChainStart(nil, dbschema.ChainStart{First: first, Prev: prev, At: testBase}))
 }
 
 // gapOf is a gap of the report as a string, "log first-last", with " end" and " acceptable" if it is.
@@ -1239,342 +1239,342 @@ func TestRepairAfterRows(t *testing.T) {
 	}{
 		{"a hole, and the record after it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity) // the record 3
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog) // the record 3
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
 			s.forged() // the record 4
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
 		{"a gap, and the record after it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 3, 3, s.act[2].sum)
 			s.forged()
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
 		{"two rows, and the record after them dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 4, 4, s.act[3].sum)
 			s.forged() // the record 5
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 5-5"}, nil, []string{"3-3", "4-4", "5-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 5-5"}, nil, []string{"3-3", "4-4", "5-5"}}},
 		{"a wide hole, and two records after it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 4, s.act[3].sum)
 			s.forged() // the record 5
 			s.forged() // the record 6
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 5-6"}, nil, []string{"3-4", "5-6"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 5-6"}, nil, []string{"3-4", "5-6"}}},
 		{"a hole, and a gap that the repair does not make after it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity) // the record 4, which never reached the log
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog) // the record 4, which never reached the log
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-4 acceptable"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-4 acceptable"}, nil}},
 		{"a gap, and a gap that the repair does not make after it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.lose(dbschema.ActivityLog)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-5 acceptable"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-5 acceptable"}, nil}},
 		{"rows that reach the record before the one that follows, with another hash", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[1].sum) // the hash of the record 2
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[1].sum) // the hash of the record 2
 			s.junk()                                                  // an event that the repair drops, as many as the records that are missing
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 3-3 acceptable"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 3-3 acceptable"}, nil}},
 		{"two rows that reach the record before the one that follows, the second with another hash", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 4, 4, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 4, 4, s.act[2].sum)
 			s.junk()
 			s.junk()
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-4 acceptable"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-4 acceptable"}, nil}},
 		{"rows that end after the record that follows", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 4, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 4, s.act[2].sum)
 			s.commit() // the record 4, which the row says is lost
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 3-3"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 3-3"}, nil}},
 		{"a hole at the end, and the next record lost with the commit after it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity) // the record 3, the last: the head names it
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog) // the record 3, the last: the head names it
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
 			s.forged() // the record 4, the last
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
 		{"a gap at the end, and the next record lost with the commit after it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 3, 3, s.act[2].sum)
 			s.forged()
 			s.forged() // the records 4 and 5, the last
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-5"}, nil, []string{"3-3", "4-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-5"}, nil, []string{"3-3", "4-5"}}},
 		{"a hole at the end, and the next record lost before the repair", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity) // the record 4, the last
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog) // the record 4, the last
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-4 end acceptable"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-4 end acceptable"}, nil}},
 		{"rows that reach the head with the hash of another record", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[2].sum) // the head has the hash of the record 4
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[2].sum) // the head has the hash of the record 4
 			s.junk()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-4"}, nil, []string{"3-3", "4-4"}}},
 
 		// A record that the repair drops before a row, which the walk reaches only through it: the row is credited if the record after
 		// it follows it, and the hole of the repair goes over it.
 		{"a hole, and the record before it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()                   // the record 3
-			s.lose(dbschema.LogActivity) // the record 4, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 4, which the repair drops
 			s.junk()
-			s.lose(dbschema.LogActivity) // the record 5
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[4].sum)
+			s.lose(dbschema.ActivityLog) // the record 5
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[4].sum)
 			s.commit() // the record 6
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-5"}, nil, []string{"4-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-5"}, nil, []string{"4-5"}}},
 		{"a gap, and the record before it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 5, 5, s.act[4].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 5, 5, s.act[4].sum)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-5"}, nil, []string{"4-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-5"}, nil, []string{"4-5"}}},
 		{"two rows that follow one another, and the record before them dropped", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity) // the record 4, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 4, which the repair drops
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[4].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 6, 6, s.act[5].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[4].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 6, 6, s.act[5].sum)
 			s.commit() // the record 7
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-6"}, nil, []string{"4-6"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-6"}, nil, []string{"4-6"}}},
 		{"a hole at the end, and the record before it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity) // the record 5, the last: the head names it
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[4].sum)
+			s.lose(dbschema.ActivityLog) // the record 5, the last: the head names it
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[4].sum)
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-5"}, nil, []string{"4-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-5"}, nil, []string{"4-5"}}},
 		{"a hole with another hash, and the record before it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[3].sum) // the hash of the record 4, not that of the record 5
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[3].sum) // the hash of the record 4, not that of the record 5
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-5"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-5"}, nil}},
 		{"a hole with another hash at the end, and the record before it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[3].sum)
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-5 end"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-5 end"}, nil}},
 		{"a row with no hash, and a record after it that has no hash as its prev", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, [sha256.Size]byte{}) // the hash that a prev that is no hash has here
-			s.write(dbschema.LogActivity, "nonsense")
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, [sha256.Size]byte{}) // the hash that a prev that is no hash has here
+			s.write(dbschema.ActivityLog, "nonsense")
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-5"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-5"}, nil}},
 		{"a hole, and the record before it lost before the repair", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity) // the record 4, which the repair does not drop
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[4].sum)
+			s.lose(dbschema.ActivityLog) // the record 4, which the repair does not drop
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[4].sum)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-5"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-5"}, nil}},
 		{"a hole, and a record before it dropped and one lost before the repair", func(t *testing.T) *auditStore {
 			s := two(t)
 			s.commit()
-			s.lose(dbschema.LogActivity) // the record 4, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 4, which the repair drops
 			s.junk()
-			s.lose(dbschema.LogActivity) // the record 5, which the repair does not
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 6, 6, s.act[5].sum)
+			s.lose(dbschema.ActivityLog) // the record 5, which the repair does not
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 6, 6, s.act[5].sum)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 4-6"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 4-6"}, nil}},
 
 		// Records that the repair drops on both sides of a row, or between two rows: the hole goes from the first of them to the end of
 		// the range, over every row inside it.
 		{"a hole, and a record before it and one after it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity) // the record 3, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 3, which the repair drops
 			s.junk()
-			s.lose(dbschema.LogActivity) // the record 4
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity) // the record 5, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 4
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog) // the record 5, which the repair drops
 			s.junk()
 			s.commit() // the record 6
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
 		{"a gap, and a record before it and one after it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
 		{"a hole, and a record before it dropped and one after it lost before the repair", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity) // the record 5, which the repair does not drop
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog) // the record 5, which the repair does not drop
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 3-5"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 3-5"}, nil}},
 		{"two rows with a record dropped between them and one after them", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity) // the record 3
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity) // the record 4, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 3
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog) // the record 4, which the repair drops
 			s.junk()
-			s.lose(dbschema.LogActivity) // the record 5
-			s.rowFor(dbschema.LogActivity, true, 5, 5, s.act[4].sum)
-			s.lose(dbschema.LogActivity) // the record 6, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 5
+			s.rowFor(dbschema.ActivityLog, true, 5, 5, s.act[4].sum)
+			s.lose(dbschema.ActivityLog) // the record 6, which the repair drops
 			s.junk()
 			s.commit() // the record 7
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 4-6"}, nil, []string{"3-3", "4-6"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 4-6"}, nil, []string{"3-3", "4-6"}}},
 		{"a hole at the end, and a record before it and one after it dropped", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity) // the record 3, which the repair drops
+			s.lose(dbschema.ActivityLog) // the record 3, which the repair drops
 			s.junk()
-			s.lose(dbschema.LogActivity) // the record 4
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity) // the record 5, the last: the head names it
+			s.lose(dbschema.ActivityLog) // the record 4
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog) // the record 5, the last: the head names it
 			s.junk()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
 		{"a hole at the end, and a record before it dropped and the last lost before the repair", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 3-5 end"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 3-5 end"}, nil}},
 		{"a row in the middle, and one that ends the range with another hash", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[3].sum) // the hash of the record 4: it does not pass the record 6
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[3].sum) // the hash of the record 4: it does not pass the record 6
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{nil, []string{"activity 3-5"}, nil}},
+		}, dbschema.ActivityLog, result{nil, []string{"activity 3-5"}, nil}},
 		{"a row in the middle, one that ends the range with another hash, and a record dropped for each", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.junk()
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 5, 5, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 5, 5, s.act[3].sum)
 			s.junk()
 			s.commit()
 			return s
-		}, dbschema.LogActivity, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
+		}, dbschema.ActivityLog, result{[]string{"activity 3-5"}, nil, []string{"3-5"}}},
 
 		// The login history after a deletion, whose first record that remains is K.
 		{"rows at the chain start, and the record after them dropped", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			for range 3 {
-				s.lose(dbschema.LogLogin) // the records 1 to 3, the third being K
+				s.lose(dbschema.LoginLog) // the records 1 to 3, the third being K
 			}
 			s.startFor(3, s.login[1].sum)
-			s.rowFor(dbschema.LogLogin, false, 3, 3, s.login[2].sum)
-			s.forgedOf(dbschema.LogLogin) // the record 4
-			s.write(dbschema.LogLogin, "")
+			s.rowFor(dbschema.LoginLog, false, 3, 3, s.login[2].sum)
+			s.forgedOf(dbschema.LoginLog) // the record 4
+			s.write(dbschema.LoginLog, "")
 			return s
-		}, dbschema.LogLogin, result{[]string{"login 4-4"}, nil, []string{"3-3", "4-4"}}},
+		}, dbschema.LoginLog, result{[]string{"login 4-4"}, nil, []string{"3-3", "4-4"}}},
 		{"a row that holds the chain start, and the record after it dropped", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			for range 5 {
-				s.lose(dbschema.LogLogin) // the records 1 to 5
+				s.lose(dbschema.LoginLog) // the records 1 to 5
 			}
 			s.startFor(4, s.login[2].sum)
-			s.rowFor(dbschema.LogLogin, false, 3, 5, s.login[4].sum) // holds K = 4
-			s.forgedOf(dbschema.LogLogin)                            // the record 6
-			s.write(dbschema.LogLogin, "")
+			s.rowFor(dbschema.LoginLog, false, 3, 5, s.login[4].sum) // holds K = 4
+			s.forgedOf(dbschema.LoginLog)                            // the record 6
+			s.write(dbschema.LoginLog, "")
 			return s
-		}, dbschema.LogLogin, result{[]string{"login 6-6"}, nil, []string{"3-5", "6-6"}}},
+		}, dbschema.LoginLog, result{[]string{"login 6-6"}, nil, []string{"3-5", "6-6"}}},
 		{"a gap that holds the chain start, and the record after it dropped", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			for range 5 {
-				s.lose(dbschema.LogLogin)
+				s.lose(dbschema.LoginLog)
 			}
 			s.startFor(4, s.login[2].sum)
-			s.rowFor(dbschema.LogLogin, true, 3, 5, s.login[4].sum)
-			s.forgedOf(dbschema.LogLogin)
-			s.write(dbschema.LogLogin, "")
+			s.rowFor(dbschema.LoginLog, true, 3, 5, s.login[4].sum)
+			s.forgedOf(dbschema.LoginLog)
+			s.write(dbschema.LoginLog, "")
 			return s
-		}, dbschema.LogLogin, result{[]string{"login 6-6"}, nil, []string{"3-5", "6-6"}}},
+		}, dbschema.LoginLog, result{[]string{"login 6-6"}, nil, []string{"3-5", "6-6"}}},
 		{"a row that holds the chain start, and too few events dropped", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			for range 6 {
-				s.lose(dbschema.LogLogin) // the records 1 to 6
+				s.lose(dbschema.LoginLog) // the records 1 to 6
 			}
 			s.startFor(4, s.login[2].sum)
-			s.rowFor(dbschema.LogLogin, false, 3, 5, s.login[4].sum)
-			s.write(dbschema.LogLogin, "")
+			s.rowFor(dbschema.LoginLog, false, 3, 5, s.login[4].sum)
+			s.write(dbschema.LoginLog, "")
 			return s
-		}, dbschema.LogLogin, result{nil, []string{"login 6-6 acceptable"}, nil}},
+		}, dbschema.LoginLog, result{nil, []string{"login 6-6 acceptable"}, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := tc.build(t)
@@ -1670,98 +1670,98 @@ func TestRepairAcceptable(t *testing.T) {
 		{"in the middle of the activity log", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.commit()
 			return s
 		}, []string{"activity 2-2 acceptable"}},
 		{"a record whose prev is no hash", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
-			s.write(dbschema.LogActivity, "nonsense")
+			s.lose(dbschema.ActivityLog)
+			s.write(dbschema.ActivityLog, "nonsense")
 			return s
 		}, []string{"activity 2-2"}},
 		{"at the end of the activity log", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			s.commit()
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			return s
 		}, []string{"activity 2-2 end acceptable"}},
 		{"at the end of an activity log that has no record", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.lose(dbschema.LogActivity)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.lose(dbschema.ActivityLog)
 			return s
 		}, []string{"activity 1-2 end"}},
 		{"at the end of a login history that has no record", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.lose(dbschema.LogLogin)
+			s.lose(dbschema.LoginLog)
 			return s
 		}, []string{"login 1-1 end acceptable"}},
 		{"among the records that a deletion left", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "") // 1
-			s.lose(dbschema.LogLogin)      // 2
-			s.write(dbschema.LogLogin, "") // 3
-			s.write(dbschema.LogLogin, "") // 4
+			s.write(dbschema.LoginLog, "") // 1
+			s.lose(dbschema.LoginLog)      // 2
+			s.write(dbschema.LoginLog, "") // 3
+			s.write(dbschema.LoginLog, "") // 4
 			s.startFor(5, s.login[3].sum)
 			return s
 		}, []string{"login 2-2"}},
 		{"at the end, among the records that a deletion left", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "") // 1
-			s.write(dbschema.LogLogin, "") // 2
-			s.lose(dbschema.LogLogin)      // 3, the head
+			s.write(dbschema.LoginLog, "") // 1
+			s.write(dbschema.LoginLog, "") // 2
+			s.lose(dbschema.LoginLog)      // 3, the head
 			s.startFor(5, s.login[2].sum)
 			return s
 		}, []string{"login 3-3 end"}},
 		{"across the chain start, from the record before it that has the hash of the chain start", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "")
-			s.write(dbschema.LogLogin, "") // 2, K-1
-			s.lose(dbschema.LogLogin)      // 3, K
-			s.write(dbschema.LogLogin, "") // 4
+			s.write(dbschema.LoginLog, "")
+			s.write(dbschema.LoginLog, "") // 2, K-1
+			s.lose(dbschema.LoginLog)      // 3, K
+			s.write(dbschema.LoginLog, "") // 4
 			s.startFor(3, s.login[1].sum)
 			return s
 		}, []string{"login 3-3 acceptable"}},
 		{"across the chain start, from the record before it that has another hash", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "")
-			s.write(dbschema.LogLogin, "")
-			s.lose(dbschema.LogLogin)
-			s.write(dbschema.LogLogin, "")
+			s.write(dbschema.LoginLog, "")
+			s.write(dbschema.LoginLog, "")
+			s.lose(dbschema.LoginLog)
+			s.write(dbschema.LoginLog, "")
 			s.startFor(3, wrong32)
 			return s
 		}, []string{"login 3-3"}},
 		{"to the record before the chain start, which the record after the gap names with the hash of the chain start", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "")
-			s.lose(dbschema.LogLogin)      // 2, K-1
-			s.write(dbschema.LogLogin, "") // 3, K
+			s.write(dbschema.LoginLog, "")
+			s.lose(dbschema.LoginLog)      // 2, K-1
+			s.write(dbschema.LoginLog, "") // 3, K
 			s.startFor(3, s.login[1].sum)
 			return s
 		}, []string{"login 2-2 acceptable"}},
 		{"to the record before the chain start, which the record after the gap names with another hash", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "")
-			s.lose(dbschema.LogLogin)
-			s.write(dbschema.LogLogin, "")
+			s.write(dbschema.LoginLog, "")
+			s.lose(dbschema.LoginLog)
+			s.write(dbschema.LoginLog, "")
 			s.startFor(3, wrong32)
 			return s
 		}, []string{"login 2-2"}},
 		{"at the end, across the chain start", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "")
-			s.write(dbschema.LogLogin, "")
-			s.lose(dbschema.LogLogin) // 3, K, the head
+			s.write(dbschema.LoginLog, "")
+			s.write(dbschema.LoginLog, "")
+			s.lose(dbschema.LoginLog) // 3, K, the head
 			s.startFor(3, s.login[1].sum)
 			return s
 		}, []string{"login 3-3 end acceptable"}},
 		{"at the end, across the chain start, from the record before it that has another hash", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
-			s.write(dbschema.LogLogin, "")
-			s.write(dbschema.LogLogin, "")
-			s.lose(dbschema.LogLogin)
+			s.write(dbschema.LoginLog, "")
+			s.write(dbschema.LoginLog, "")
+			s.lose(dbschema.LoginLog)
 			s.startFor(3, wrong32)
 			return s
 		}, []string{"login 3-3 end"}},
@@ -1799,93 +1799,93 @@ func TestRepairGapIsWhatAcceptBreakWrites(t *testing.T) {
 	}{
 		{"no row before it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, "activity 3-3 acceptable"},
+		}, dbschema.ActivityLog, "activity 3-3 acceptable"},
 		{"a hole before it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, "activity 4-4 acceptable"},
+		}, dbschema.ActivityLog, "activity 4-4 acceptable"},
 		{"a gap before it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, "activity 4-4 acceptable"},
+		}, dbschema.ActivityLog, "activity 4-4 acceptable"},
 		{"two rows before it", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.lose(dbschema.ActivityLog)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, "activity 5-6 acceptable"},
+		}, dbschema.ActivityLog, "activity 5-6 acceptable"},
 		{"a hole before it, at the end of the log", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
 			return s
-		}, dbschema.LogActivity, "activity 4-4 end acceptable"},
+		}, dbschema.ActivityLog, "activity 4-4 end acceptable"},
 		{"two rows before it, at the end of the log", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[3].sum)
-			s.lose(dbschema.LogActivity)
-			s.lose(dbschema.LogActivity)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[3].sum)
+			s.lose(dbschema.ActivityLog)
+			s.lose(dbschema.ActivityLog)
 			return s
-		}, dbschema.LogActivity, "activity 5-6 end acceptable"},
+		}, dbschema.ActivityLog, "activity 5-6 end acceptable"},
 		{"a gap that reaches the record before it with another hash", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, true, 4, 4, s.act[1].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, true, 4, 4, s.act[1].sum)
 			s.commit()
 			return s
-		}, dbschema.LogActivity, "activity 4-4 acceptable"},
+		}, dbschema.ActivityLog, "activity 4-4 acceptable"},
 		{"a hole that ends with the head, with another hash", func(t *testing.T) *auditStore {
 			s := two(t)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 3, 3, s.act[2].sum)
-			s.lose(dbschema.LogActivity)
-			s.rowFor(dbschema.LogActivity, false, 4, 4, s.act[1].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 3, 3, s.act[2].sum)
+			s.lose(dbschema.ActivityLog)
+			s.rowFor(dbschema.ActivityLog, false, 4, 4, s.act[1].sum)
 			return s
-		}, dbschema.LogActivity, "activity 4-4 end acceptable"},
+		}, dbschema.ActivityLog, "activity 4-4 end acceptable"},
 		{"a hole at the chain start before it", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			for range 3 {
-				s.lose(dbschema.LogLogin) // the records 1 to 3, the third being K
+				s.lose(dbschema.LoginLog) // the records 1 to 3, the third being K
 			}
 			s.startFor(3, s.login[1].sum)
-			s.rowFor(dbschema.LogLogin, false, 3, 3, s.login[2].sum)
-			s.lose(dbschema.LogLogin)
-			s.write(dbschema.LogLogin, "")
+			s.rowFor(dbschema.LoginLog, false, 3, 3, s.login[2].sum)
+			s.lose(dbschema.LoginLog)
+			s.write(dbschema.LoginLog, "")
 			return s
-		}, dbschema.LogLogin, "login 4-4 acceptable"},
+		}, dbschema.LoginLog, "login 4-4 acceptable"},
 		{"a hole that holds the chain start before it", func(t *testing.T) *auditStore {
 			s := newFixtureStore(t)
 			for range 5 {
-				s.lose(dbschema.LogLogin)
+				s.lose(dbschema.LoginLog)
 			}
 			s.startFor(4, s.login[2].sum)
-			s.rowFor(dbschema.LogLogin, false, 3, 5, s.login[4].sum)
-			s.lose(dbschema.LogLogin)
-			s.write(dbschema.LogLogin, "")
+			s.rowFor(dbschema.LoginLog, false, 3, 5, s.login[4].sum)
+			s.lose(dbschema.LoginLog)
+			s.write(dbschema.LoginLog, "")
 			return s
-		}, dbschema.LogLogin, "login 6-6 acceptable"},
+		}, dbschema.LoginLog, "login 6-6 acceptable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := tc.build(t)
@@ -1964,7 +1964,7 @@ func TestRepairOldGap(t *testing.T) {
 			s.commit() // the segment 1: activity 1
 			s.commit() // the segment 2: activity 2, login 1
 			for range tc.lost {
-				s.lose(dbschema.LogLogin)
+				s.lose(dbschema.LoginLog)
 			}
 			s.commit() // the activity record 3, with a mark
 			s.commit() // activity 4, login tc.lost+2
@@ -1983,7 +1983,7 @@ func TestRepairOldGap(t *testing.T) {
 				t.Errorf("the holes are %q and the gaps %q, want %q and %q", holeWords(rep), gapWords(rep), tc.holes, tc.gaps)
 			}
 			a := s.auditView()
-			if rows := len(a.holes[dbschema.LogLogin]); rows != tc.loginRows {
+			if rows := len(a.holes[dbschema.LoginLog]); rows != tc.loginRows {
 				t.Errorf("the table chains has %d rows of holes of the login history, want %d", rows, tc.loginRows)
 			}
 			if tc.loginRows > 0 {
@@ -2023,7 +2023,7 @@ func TestRepairOldGapAtTheEnd(t *testing.T) {
 				s.commit()
 			}
 			for range tc.lost {
-				s.lose(dbschema.LogActivity)
+				s.lose(dbschema.ActivityLog)
 			}
 			s.commit() // the last commit
 			if err := s.srv.Close(); err != nil {
@@ -2081,7 +2081,7 @@ func TestRepairOldGapAtTheEndTruncated(t *testing.T) {
 			s.commit()
 		}
 		for range 3 {
-			s.lose(dbschema.LogLogin)
+			s.lose(dbschema.LoginLog)
 		}
 		s.commit()
 		s.commit()
@@ -2135,7 +2135,7 @@ func TestRepairOldGapAtTheEndTruncated(t *testing.T) {
 		s.commit() // 3: activity 3
 		s.commit() // 4: activity 4, login 2
 		for range 3 {
-			s.lose(dbschema.LogLogin) // 5 to 7: the head of the login history names 3, 4 and 5
+			s.lose(dbschema.LoginLog) // 5 to 7: the head of the login history names 3, 4 and 5
 		}
 		for range 4 {
 			s.commit() // 8 to 11: the commit 8 is damaged, and the commits after it are dropped
@@ -2152,8 +2152,8 @@ func TestRepairOldGapAtTheEndTruncated(t *testing.T) {
 		if len(rep.Holes) != 0 || !slices.Equal(gapWords(rep), []string{"login 3-5"}) {
 			t.Errorf("the holes are %q and the gaps %q, want only the gap that was there before", holeWords(rep), gapWords(rep))
 		}
-		if a := s.auditView(); len(a.holes[dbschema.LogLogin]) != 0 {
-			t.Errorf("the rows of the holes of the login history are %v, want none", a.holes[dbschema.LogLogin])
+		if a := s.auditView(); len(a.holes[dbschema.LoginLog]) != 0 {
+			t.Errorf("the rows of the holes of the login history are %v, want none", a.holes[dbschema.LoginLog])
 		}
 	})
 }
@@ -2291,7 +2291,7 @@ func TestRepairRerun(t *testing.T) {
 			a := s.auditView()
 			a.checkChains(t)
 			shape := shapeOf(a)
-			rows := len(a.holes[dbschema.LogLogin]) + len(a.holes[dbschema.LogActivity])
+			rows := len(a.holes[dbschema.LoginLog]) + len(a.holes[dbschema.ActivityLog])
 			if rows != 2 {
 				t.Fatalf("the rows of the holes are %d, want 2", rows)
 			}
@@ -2309,7 +2309,7 @@ func TestRepairRerun(t *testing.T) {
 			if got := shapeOf(b); got != shape {
 				t.Errorf("the events are %q after the second repair, were %q", got, shape)
 			}
-			if n := len(b.holes[dbschema.LogLogin]) + len(b.holes[dbschema.LogActivity]); n != 2 {
+			if n := len(b.holes[dbschema.LoginLog]) + len(b.holes[dbschema.ActivityLog]); n != 2 {
 				t.Errorf("the rows of the holes are %d after the second repair, want 2", n)
 			}
 			if third, _, err := s.repair(RepairOptions{}); err != nil || third.Things() != 0 {
@@ -3404,10 +3404,10 @@ func TestRepairUnrecordable(t *testing.T) {
 	s.commit() // act2, login1
 	s.commit() // act3
 	// The activity record 4 has a prev that is no hash.
-	bad := auditRecord(dbschema.LogActivity, 4, "sha256:not-a-hash")
+	bad := auditRecord(dbschema.ActivityLog, 4, "sha256:not-a-hash")
 	s.update(func(tx *logdb.Tx) {
-		if err := errors.Join(tx.AppendEvent(bad), tx.AppendEvent(dbschema.AppendMark(nil, testBase)),
-			tx.Put(dbschema.TableHeads, []byte(dbschema.LogActivity), []byte(fmt.Sprintf("audit head activity 4 sha256:%x", sha256.Sum256(bad))))); err != nil {
+		if err := errors.Join(tx.AppendEvent(bad), tx.AppendEvent(dbschema.AppendCommitMark(nil, testBase)),
+			tx.Put(dbschema.TableHeads, []byte(dbschema.ActivityLog), []byte(fmt.Sprintf("audit head activity 4 sha256:%x", sha256.Sum256(bad))))); err != nil {
 			s.t.Error(err)
 		}
 	})
@@ -3420,7 +3420,7 @@ func TestRepairUnrecordable(t *testing.T) {
 		t.Fatalf("the holes are %q (schema from %d), want the hole of the record 3 that no row records", got, rep.SchemaFrom)
 	}
 	a := s.auditView()
-	if len(a.holes[dbschema.LogActivity]) != 0 {
+	if len(a.holes[dbschema.ActivityLog]) != 0 {
 		t.Errorf("the rows of the holes are %v, want none", a.holes)
 	}
 	for _, e := range a.events {
@@ -3593,7 +3593,7 @@ func TestRepairRandom(t *testing.T) {
 		}
 		// The writer goes on from the state that was kept: its next record follows the head of each log, which is the last record
 		// that is kept, or the end of a hole at the end of the log.
-		s.act, s.login = s.act[:a.headN(dbschema.LogActivity)], s.login[:a.headN(dbschema.LogLogin)]
+		s.act, s.login = s.act[:a.headN(dbschema.ActivityLog)], s.login[:a.headN(dbschema.LoginLog)]
 		s.reopen()
 		s.commit()
 		if err := s.srv.Close(); err != nil {
@@ -3633,7 +3633,7 @@ func TestRepairWrongRowIsReplaced(t *testing.T) {
 	// The commit 8 has a row for the hole of the record 8 of the activity log with the hash of the record 7.
 	s.commitWith(func(tx *logdb.Tx) {
 		wrong := dbschema.ChainHole{Last: 8, Hash: s.act[6].sum, At: testBase}
-		if err := tx.Put(dbschema.TableChains, dbschema.ChainHoleKey(dbschema.LogActivity, 8), dbschema.AppendChainHole(nil, wrong)); err != nil {
+		if err := tx.Put(dbschema.TableChains, dbschema.ChainHoleKey(dbschema.ActivityLog, 8), dbschema.AppendChainHole(nil, wrong)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -3647,7 +3647,7 @@ func TestRepairWrongRowIsReplaced(t *testing.T) {
 	}
 	a := s.auditView()
 	a.checkChains(t)
-	if h := a.holes[dbschema.LogActivity][8]; h.Last != 8 || h.Hash != s.act[7].sum {
+	if h := a.holes[dbschema.ActivityLog][8]; h.Last != 8 || h.Hash != s.act[7].sum {
 		t.Errorf("the row of the hole is %+v, want the hash of the record 8", h)
 	}
 }

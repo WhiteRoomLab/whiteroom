@@ -28,7 +28,7 @@ import (
 const maxUnreadableListed = 1000
 
 // repairLogs are the audit logs, in the order in which a report lists their holes.
-var repairLogs = [...]string{dbschema.LogLogin, dbschema.LogActivity}
+var repairLogs = [...]string{dbschema.LoginLog, dbschema.ActivityLog}
 
 // RepairOptions says what Repair does.
 type RepairOptions struct {
@@ -37,7 +37,7 @@ type RepairOptions struct {
 	// Truncate lets a repair drop the commits that can be read but come after the first damage, which cannot be read. A
 	// repair that needs it fails without it, and changes nothing.
 	Truncate bool
-	// DropUnreadable drops the events that are neither an event of the daemon nor a record that dbschema.ReadRecordID reads.
+	// DropUnreadable drops the events that are neither an event of the daemon nor a record that dbschema.ParseRecordID reads.
 	// Without it they are kept, and listed.
 	DropUnreadable bool
 	// Keep is the directory that gets a copy of logdb/, as it is, before anything is changed: it must be missing (its parent
@@ -250,10 +250,10 @@ func (rr *repairRun) run() error {
 		hole := dbschema.ChainHole{Last: h.Last, Hash: h.Hash, At: now}
 		puts = append(puts, logdb.RepairPut{Table: dbschema.TableChains, Key: dbschema.ChainHoleKey(h.Log, h.First),
 			Value: dbschema.AppendChainHole(nil, hole)})
-		events = append(events, dbschema.AppendHole(nil, dbschema.Hole{Log: h.Log, First: h.First, Last: h.Last, Hash: h.Hash}))
+		events = append(events, dbschema.AppendHole(nil, dbschema.HoleEvent{Log: h.Log, First: h.First, Last: h.Last, Hash: h.Hash}))
 	}
 	if len(events) > 0 {
-		events = append(events, dbschema.AppendMark(nil, now))
+		events = append(events, dbschema.AppendCommitMark(nil, now))
 		switch {
 		case schema < 8:
 			return fmt.Errorf("%s: the repair drops audit records, and the store has the table schema %d, which has no table chains "+
@@ -739,9 +739,9 @@ type classified struct {
 // unreadable events both use.
 func classify(data []byte) classified {
 	if dbschema.IsDaemonEvent(data) {
-		return classified{unreadable: !dbschema.ValidEvent(data)}
+		return classified{unreadable: !dbschema.ValidDaemonEvent(data)}
 	}
-	log, n, prev, ok := dbschema.ReadRecordID(data)
+	log, n, prev, ok := dbschema.ParseRecordID(data)
 	return classified{record: ok, log: log, n: n, prev: prev, unreadable: !ok}
 }
 
@@ -892,7 +892,7 @@ func (w *auditWalk) finish() error {
 		}
 		gap := RepairGap{Log: name, First: first, Last: l.head.n, End: true}
 		// An activity log that has no record left is not whole with the gap: the log always has a record.
-		gap.Acceptable = (name != dbschema.LogActivity || l.last != 0) && w.acceptable(l, l.head.n, l.head.hash, true)
+		gap.Acceptable = (name != dbschema.ActivityLog || l.last != 0) && w.acceptable(l, l.head.n, l.head.hash, true)
 		w.rep.Gaps = append(w.rep.Gaps, gap)
 	}
 	order := func(a, b string) int {

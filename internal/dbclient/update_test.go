@@ -511,7 +511,7 @@ func TestLostCommitReply(t *testing.T) {
 		wantRows(t, rows(t, w, 2, ""), want...)
 		marks := 0
 		for _, ev := range f.state().Events {
-			if _, ok := dbschema.ParseMark(ev.Data); ok {
+			if _, ok := dbschema.ParseCommitMark(ev.Data); ok {
 				marks++
 			}
 		}

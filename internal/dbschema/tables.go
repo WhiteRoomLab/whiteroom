@@ -30,8 +30,8 @@ const (
 
 // The names of the audit logs in the keys of TableChains.
 const (
-	LogLogin    = "login"
-	LogActivity = "activity"
+	LoginLog    = "login"
+	ActivityLog = "activity"
 )
 
 // MetaSchema is the key of the schema in TableMeta; its value is a uvarint.
@@ -69,7 +69,7 @@ func ParseHeadLine(line []byte) (log string, n uint64, hash [32]byte, ok bool) {
 		return "", 0, hash, false
 	}
 	fields := strings.Split(rest, " ")
-	if len(fields) != 3 || fields[0] != LogLogin && fields[0] != LogActivity {
+	if len(fields) != 3 || fields[0] != LoginLog && fields[0] != ActivityLog {
 		return "", 0, hash, false
 	}
 	n, err := strconv.ParseUint(fields[1], 10, 64)

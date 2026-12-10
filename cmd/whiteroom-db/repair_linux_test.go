@@ -59,26 +59,26 @@ func repairStoreOf(t *testing.T, data string, n int, schema uint64) {
 					return err
 				}
 			}
-			rec, head := next(dbschema.LogActivity, &act)
+			rec, head := next(dbschema.ActivityLog, &act)
 			if err := tx.AppendEvent(rec); err != nil {
 				return err
 			}
-			if err := tx.Put(dbschema.TableHeads, []byte(dbschema.LogActivity), []byte(head)); err != nil {
+			if err := tx.Put(dbschema.TableHeads, []byte(dbschema.ActivityLog), []byte(head)); err != nil {
 				return err
 			}
 			if i%2 == 0 {
-				rec, head := next(dbschema.LogLogin, &login)
+				rec, head := next(dbschema.LoginLog, &login)
 				if err := tx.AppendEvent(rec); err != nil {
 					return err
 				}
-				if err := tx.Put(dbschema.TableHeads, []byte(dbschema.LogLogin), []byte(head)); err != nil {
+				if err := tx.Put(dbschema.TableHeads, []byte(dbschema.LoginLog), []byte(head)); err != nil {
 					return err
 				}
 			}
 			if err := tx.Put(2, []byte(fmt.Sprintf("row%d", i)), []byte("v")); err != nil {
 				return err
 			}
-			return tx.AppendEvent(dbschema.AppendMark(nil, time.Now().UTC().Truncate(time.Second)))
+			return tx.AppendEvent(dbschema.AppendCommitMark(nil, time.Now().UTC().Truncate(time.Second)))
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func writeEvents(t *testing.T, data string, events ...[]byte) {
 				return err
 			}
 		}
-		return tx.AppendEvent(dbschema.AppendMark(nil, time.Now().UTC().Truncate(time.Second)))
+		return tx.AppendEvent(dbschema.AppendCommitMark(nil, time.Now().UTC().Truncate(time.Second)))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func holesOf(t *testing.T, data string) (rows []string, events []string) {
 	t.Helper()
 	err := dbserver.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
 		if err := m.View(t.Context(), func(tx *logdb.Tx) error {
-			for _, log := range []string{dbschema.LogLogin, dbschema.LogActivity} {
+			for _, log := range []string{dbschema.LoginLog, dbschema.ActivityLog} {
 				tx.Scan(dbschema.TableChains, dbschema.ChainHolePrefix(log), func(k, v []byte) bool {
 					name, first, ok := dbschema.ParseChainHoleKey(k)
 					if h, valid := dbschema.ParseChainHole(first, v); ok && valid {

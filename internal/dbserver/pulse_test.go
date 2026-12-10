@@ -1903,7 +1903,7 @@ func TestApplySteps(t *testing.T) {
 	ops := []dbwire.Op{put(2, "b", "v"), put(2, "c", "v"), event("e")}
 	var steps atomic.Uint64
 	if err := f.db().Update(context.Background(), func(tx *logdb.Tx) error {
-		return c.apply(tx, ops, &steps, func() []byte { return dbschema.AppendMark(nil, testBase) })
+		return c.apply(tx, ops, &steps, func() []byte { return dbschema.AppendCommitMark(nil, testBase) })
 	}); err != nil {
 		t.Fatal(err)
 	}

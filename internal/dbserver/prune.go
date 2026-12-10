@@ -92,14 +92,14 @@ func CompactLogin(ctx context.Context, m *logdb.Maintenance, now time.Time) (Del
 		last := p.recs[d.cut-1]
 		err := m.Update(ctx, func(tx *logdb.Tx) error {
 			start := dbschema.ChainStart{First: d.first, Prev: last.sum, At: now}
-			if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin), dbschema.AppendChainStart(nil, start)); err != nil {
+			if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LoginLog), dbschema.AppendChainStart(nil, start)); err != nil {
 				return err
 			}
-			deleted := dbschema.Deleted{Log: dbschema.LogLogin, First: d.first, Prev: last.sum, Cutoff: d.cutoff}
+			deleted := dbschema.DeletedEvent{Log: dbschema.LoginLog, First: d.first, Prev: last.sum, Cutoff: d.cutoff}
 			if err := tx.AppendEvent(dbschema.AppendDeleted(nil, deleted)); err != nil {
 				return err
 			}
-			return tx.AppendEvent(dbschema.AppendMark(nil, now))
+			return tx.AppendEvent(dbschema.AppendCommitMark(nil, now))
 		})
 		if err != nil {
 			return Deleted{}, err
@@ -109,7 +109,7 @@ func CompactLogin(ctx context.Context, m *logdb.Maintenance, now time.Time) (Del
 	if d.limit > 0 {
 		r.Event = func(e logdb.Event) ([]byte, bool) {
 			if e.Number <= d.limit && !dbschema.IsDaemonEvent(e.Data) {
-				if log, n, _, ok := dbschema.ReadRecordID(e.Data); ok && log == dbschema.LogLogin && n < d.first {
+				if log, n, _, ok := dbschema.ParseRecordID(e.Data); ok && log == dbschema.LoginLog && n < d.first {
 					return nil, false
 				}
 			}
@@ -151,7 +151,7 @@ type loginPass struct {
 	// leftEnded is whether the first walked record has shown that the records before the chain start (if there are any) end where
 	// a deletion leaves them: a walk that stops at that record no longer keeps them.
 	leftEnded bool
-	deleted   *dbschema.Deleted
+	deleted   *dbschema.DeletedEvent
 	newest    time.Time
 	haveMark  bool
 	// trace is whether the commit of the sequence number traceSeq has a deletion or an acceptance of a break: its mark is
@@ -168,9 +168,9 @@ type leftover struct {
 
 func (p *loginPass) readChains(tx *logdb.Tx) error {
 	p.schema = olderSchema(tx)
-	rows := readChainRows(tx, dbschema.LogLogin)
+	rows := readChainRows(tx, dbschema.LoginLog)
 	p.start, p.breaks, p.holes, p.gaps, p.stop = rows.Start, rows.Breaks, rows.Holes, rows.Gaps, rows.bad
-	p.head = readHead(tx, dbschema.LogLogin)
+	p.head = readHead(tx, dbschema.LoginLog)
 	return nil
 }
 
@@ -218,7 +218,7 @@ func olderSchema(tx *logdb.Tx) uint64 {
 
 func (p *loginPass) event(e logdb.Event) bool {
 	if dbschema.IsDaemonEvent(e.Data) {
-		switch t, ok := dbschema.ParseMark(e.Data); {
+		switch t, ok := dbschema.ParseCommitMark(e.Data); {
 		case ok:
 			if (!p.haveMark || t.After(p.newest)) && (!p.trace || e.Seq != p.traceSeq) {
 				p.newest, p.haveMark = t, true
@@ -226,11 +226,11 @@ func (p *loginPass) event(e logdb.Event) bool {
 			if p.group < len(p.recs) {
 				p.settle(t)
 			}
-		case !dbschema.ValidEvent(e.Data):
+		case !dbschema.ValidDaemonEvent(e.Data):
 			p.fail(fmt.Sprintf("event %d: it is an event of the daemon that cannot be read", e.Number))
 		default:
 			p.trace, p.traceSeq = true, e.Seq
-			if d, valid := dbschema.ParseDeleted(e.Data); valid && d.Log == dbschema.LogLogin && p.start != nil && d.First == p.start.First &&
+			if d, valid := dbschema.ParseDeleted(e.Data); valid && d.Log == dbschema.LoginLog && p.start != nil && d.First == p.start.First &&
 				d.Prev == p.start.Prev && p.deleted == nil {
 				p.deleted = &d
 			}
@@ -240,10 +240,10 @@ func (p *loginPass) event(e logdb.Event) bool {
 	if p.blocked {
 		return true // the age has ended the walk: only the marks matter now
 	}
-	switch log, n, prev, ok := dbschema.ReadRecordID(e.Data); {
+	switch log, n, prev, ok := dbschema.ParseRecordID(e.Data); {
 	case !ok:
 		p.fail(fmt.Sprintf("event %d: it is not an audit record", e.Number))
-	case log == dbschema.LogLogin:
+	case log == dbschema.LoginLog:
 		p.login(e, n, prev)
 	}
 	return true

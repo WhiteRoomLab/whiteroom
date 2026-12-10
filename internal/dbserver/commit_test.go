@@ -214,7 +214,7 @@ func TestCommit(t *testing.T) {
 		t.Errorf("objects %v, want the staged one", d.Objects)
 	}
 	wantEvents := []string{
-		`1@1:"first"`, `2@1:"second"`, fmt.Sprintf("3@1:%q", dbschema.AppendMark(nil, testBase)),
+		`1@1:"first"`, `2@1:"second"`, fmt.Sprintf("3@1:%q", dbschema.AppendCommitMark(nil, testBase)),
 	}
 	if !slices.Equal(d.Events, wantEvents) {
 		t.Errorf("events %v, want %v", d.Events, wantEvents)
@@ -244,7 +244,7 @@ func TestCommit(t *testing.T) {
 			t.Errorf("objects only: %d %v", got, err)
 		}
 		last := f.dump().Events
-		if want := fmt.Sprintf("6@3:%q", dbschema.AppendMark(nil, testBase.Add(2*time.Second))); last[len(last)-1] != want {
+		if want := fmt.Sprintf("6@3:%q", dbschema.AppendCommitMark(nil, testBase.Add(2*time.Second))); last[len(last)-1] != want {
 			t.Errorf("the last event is %s, want %s", last[len(last)-1], want)
 		}
 	})
@@ -254,7 +254,7 @@ func TestCommit(t *testing.T) {
 		f.clock.set(back)
 		w.mustCommit(put(2, "k", "v"))
 		last := f.dump().Events
-		if want := fmt.Sprintf("%q", dbschema.AppendMark(nil, back)); !strings.HasSuffix(last[len(last)-1], want) {
+		if want := fmt.Sprintf("%q", dbschema.AppendCommitMark(nil, back)); !strings.HasSuffix(last[len(last)-1], want) {
 			t.Errorf("the mark is %s, want the time %v as it is", last[len(last)-1], back)
 		}
 	})
@@ -273,7 +273,7 @@ func TestCommit(t *testing.T) {
 			if e.Number != uint64(i+1) {
 				t.Errorf("event %d has the number %d", i+1, e.Number)
 			}
-			if _, ok := dbschema.ParseMark(e.Data); ok {
+			if _, ok := dbschema.ParseCommitMark(e.Data); ok {
 				marks++
 				if i+1 < len(events) && events[i+1].Seq == e.Seq {
 					t.Errorf("the mark of commit %d is not its last event", e.Seq)
@@ -312,9 +312,9 @@ func TestCommitRules(t *testing.T) {
 		{name: "a delete of a key that is not there, and no event", code: dbwire.CodeRule, ops: []dbwire.Op{del(2, "none")}, text: "needs an audit event"},
 		{name: "an empty event", code: dbwire.CodeRule, ops: []dbwire.Op{put(2, "x", "y"), event("e"), event("")}, text: "is empty"},
 		{name: "an event that is the byte of the daemon", code: dbwire.CodeRule, ops: []dbwire.Op{event("\x00")}, text: "daemon's"},
-		{name: "an event that is a mark", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendMark(nil, testBase)))}, text: "daemon's"},
-		{name: "an event that is a hole", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendHole(nil, dbschema.Hole{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
-		{name: "an event that is a gap", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendGap(nil, dbschema.Hole{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
+		{name: "an event that is a mark", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendCommitMark(nil, testBase)))}, text: "daemon's"},
+		{name: "an event that is a hole", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendHole(nil, dbschema.HoleEvent{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
+		{name: "an event that is a gap", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendGap(nil, dbschema.HoleEvent{Log: "login", First: 3, Last: 4})))}, text: "daemon's"},
 		{name: "an event of the daemon after other ops", code: dbwire.CodeRule, ops: []dbwire.Op{put(2, "x", "y"), event("e"), event("\x00text")}, text: "daemon's"},
 		{name: "a put in history of a key that is there", code: dbwire.CodeRule, ops: []dbwire.Op{put(3, "h1", "new"), event("e")}, text: "append-only"},
 		{name: "a put in revisions of a key that is there", code: dbwire.CodeRule, ops: []dbwire.Op{put(4, "r1", "new"), event("e")}, text: "append-only"},
@@ -346,8 +346,8 @@ func TestCommitRules(t *testing.T) {
 		{name: "a put in chains of a valid gap", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, string(dbschema.ChainGapKey("login", 3)), string(dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 4}))), event("e")}, text: "table 12 is written only by"},
 		{name: "a put in chains of the key of a gap", code: dbwire.CodeRule, ops: []dbwire.Op{put(12, "activity\x02\x00\x00\x00\x00\x00\x00\x00\x02", "x"), event("e")}, text: "table 12 is written only by"},
 		{name: "a delete in chains of the key of a gap", code: dbwire.CodeRule, ops: []dbwire.Op{del(12, string(dbschema.ChainGapKey("login", 3))), event("e")}, text: "table 12 is written only by"},
-		{name: "an event that is a deletion", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: 2})))}, text: "daemon's"},
-		{name: "an event that is an acceptance", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendAccepted(nil, dbschema.Accepted{Log: dbschema.LogLogin, N: 2})))}, text: "daemon's"},
+		{name: "an event that is a deletion", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: 2})))}, text: "daemon's"},
+		{name: "an event that is an acceptance", code: dbwire.CodeRule, ops: []dbwire.Op{event(string(dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.LoginLog, N: 2})))}, text: "daemon's"},
 		{name: "no op and nothing staged", code: dbwire.CodeRule, unstaged: true, text: "no op and no staged object"},
 		{name: "table 0", code: dbwire.CodeLimit, ops: []dbwire.Op{put(0, "k", "v"), event("e")}, text: "invalid table 0"},
 		{name: "a delete in table 0", code: dbwire.CodeLimit, ops: []dbwire.Op{del(0, "k"), event("e")}, text: "invalid table 0"},

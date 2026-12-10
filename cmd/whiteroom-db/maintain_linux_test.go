@@ -244,7 +244,7 @@ func writeCommits(t *testing.T, data string, commits ...commitAt) {
 					return err
 				}
 			}
-			return tx.AppendEvent(dbschema.AppendMark(nil, c.at))
+			return tx.AppendEvent(dbschema.AppendCommitMark(nil, c.at))
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +299,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 		var logins []int
 		var activities, deletions, marks int
 		if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
-			v, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin))
+			v, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LoginLog))
 			if err != nil {
 				return err
 			}
@@ -311,11 +311,11 @@ func TestCompactDeletesLogin(t *testing.T) {
 				return errors.New("the chain start cannot be read")
 			}
 			return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
-				log, n, _, isRecord := dbschema.ReadRecordID(data)
-				_, isMark := dbschema.ParseMark(data)
+				log, n, _, isRecord := dbschema.ParseRecordID(data)
+				_, isMark := dbschema.ParseCommitMark(data)
 				_, isDeletion := dbschema.ParseDeleted(data)
 				switch {
-				case isRecord && log == dbschema.LogLogin:
+				case isRecord && log == dbschema.LoginLog:
 					logins = append(logins, int(n))
 				case isRecord:
 					activities++
@@ -372,7 +372,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 		r := openClient(t, d.socks, dbwire.RoleReader, dbclient.Options{})
 		var logins []int
 		if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
-			_, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin))
+			_, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LoginLog))
 			if err == nil && found {
 				err = errors.New("the table chains of the store of the older schema has a chain start")
 			}
@@ -380,7 +380,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 				return err
 			}
 			return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
-				if log, n, _, ok := dbschema.ReadRecordID(data); ok && log == dbschema.LogLogin {
+				if log, n, _, ok := dbschema.ParseRecordID(data); ok && log == dbschema.LoginLog {
 					logins = append(logins, int(n))
 				}
 				return true
@@ -406,7 +406,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 		s := d.startServe(t, d.args()...)
 		r := openClient(t, d.socks, dbwire.RoleReader, dbclient.Options{})
 		if err := r.View(t.Context(), func(tx *dbclient.Tx) error {
-			_, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin))
+			_, found, err := tx.Get(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LoginLog))
 			if err == nil && found {
 				err = errors.New("the table chains has a chain start")
 			}
@@ -442,7 +442,7 @@ func TestCompactDeletesLogin(t *testing.T) {
 // event of the deletion that made it, which has cutoff, and a mark of at, as a deletion that has not compacted leaves them.
 func writeDeletion(t *testing.T, data string, first uint64, prev [sha256.Size]byte, cutoff, at time.Time) {
 	t.Helper()
-	writeStart(t, data, first, prev, at, dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: first, Prev: prev, Cutoff: cutoff}))
+	writeStart(t, data, first, prev, at, dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: first, Prev: prev, Cutoff: cutoff}))
 }
 
 // writeStart is writeDeletion with the events that the commit has: none, for a deletion whose event is lost.
@@ -454,7 +454,7 @@ func writeStart(t *testing.T, data string, first uint64, prev [sha256.Size]byte,
 	}
 	if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
 		start := dbschema.ChainStart{First: first, Prev: prev, At: at}
-		if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin), dbschema.AppendChainStart(nil, start)); err != nil {
+		if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LoginLog), dbschema.AppendChainStart(nil, start)); err != nil {
 			return err
 		}
 		for _, e := range events {
@@ -462,7 +462,7 @@ func writeStart(t *testing.T, data string, first uint64, prev [sha256.Size]byte,
 				return err
 			}
 		}
-		return tx.AppendEvent(dbschema.AppendMark(nil, at))
+		return tx.AppendEvent(dbschema.AppendCommitMark(nil, at))
 	}); err != nil {
 		t.Fatal(err)
 	}

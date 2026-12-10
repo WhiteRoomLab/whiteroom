@@ -64,10 +64,10 @@ import (
 // store of an older schema has no rows of. The schema 6 adds the audit log: the heads in meta, and the audit events that
 // hold its records. The schema 7 adds the table heads, and lets the daemon add its marks to the events, which the reads
 // of the audit log skip (audit.go). The schema 8 adds the table chains, and the events of the daemon for the deletion
-// of records and the acceptance of a break (dbschema.DeletedKind, dbschema.AcceptedKind), which the reads skip too. The
-// schema 9 adds the holes of the table chains and the event of the daemon for a hole (dbschema.HoleKind), which the reads
+// of records and the acceptance of a break (dbschema.EventDeleted, dbschema.EventAccepted), which the reads skip too. The
+// schema 9 adds the holes of the table chains and the event of the daemon for a hole (dbschema.EventHole), which the reads
 // skip as well. The schema 10 adds the accepted gaps of the table chains and the event of the daemon for one
-// (dbschema.GapKind), which the reads skip too; no data moves. The schema 11 adds the table lost; no data moves. Open sets
+// (dbschema.EventGap), which the reads skip too; no data moves. The schema 11 adds the table lost; no data moves. Open sets
 // the schema 11 in a store of the schema 1 to 10 together with the record store.upgrade (the first of the activity log,
 // with its head, for one of the schema 1 to 5) and the rows of heads of the logs that have a head; one of the schema 2 to
 // 10 gets nothing else and has no document read, and the index of one of the schema 1 is built as before.

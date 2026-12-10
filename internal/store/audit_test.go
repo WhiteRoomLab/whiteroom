@@ -1004,7 +1004,7 @@ func appendRawEvents(t *testing.T, s *Store, events ...[]byte) {
 
 // testMark is the mark of the second after testTime.
 func testMark(second int) []byte {
-	return dbschema.AppendMark(nil, testTime.Add(time.Duration(second)*time.Second))
+	return dbschema.AppendCommitMark(nil, testTime.Add(time.Duration(second)*time.Second))
 }
 
 // markedStore makes a store whose events are 1 a mark, 2 store.create (activity 1), 3 a mark, 4 activity 2, 5 login 1,
@@ -1041,7 +1041,7 @@ func markedStore(t *testing.T) (s *Store, dir string, heads []audit.Head) {
 	return s, dir, heads
 }
 
-// TestMarksAreSkipped checks that the marks that the daemon adds to the events (dbschema.AppendMark) are no records of
+// TestMarksAreSkipped checks that the marks that the daemon adds to the events (dbschema.AppendCommitMark) are no records of
 // the audit log: ReadAudit passes none of them to its function, VerifyAudit goes past them, and the numbers of the
 // events in its errors are those of the engine, which count them. An event of the daemon that is not a mark is broken.
 func TestMarksAreSkipped(t *testing.T) {
@@ -1156,7 +1156,7 @@ func TestMarksAreSkipped(t *testing.T) {
 		// store.create, a, login x, b and the record of the Put, and a mark at the end of each of the four commits.
 		var records, marks []uint64
 		for i, e := range events {
-			if _, ok := dbschema.ParseMark(e.Data); ok {
+			if _, ok := dbschema.ParseCommitMark(e.Data); ok {
 				marks = append(marks, e.Seq)
 				if i == 0 || events[i-1].Seq != e.Seq || dbschema.IsDaemonEvent(events[i-1].Data) {
 					t.Errorf("the mark %d is not after a record of its commit: %+v", i+1, events)
@@ -1189,8 +1189,8 @@ func TestMarksAreSkipped(t *testing.T) {
 	// A mark of any time is a mark: the seconds are not looked at.
 	t.Run("marks of any time", func(t *testing.T) {
 		s, dir := newLogStore(t, logdb.Options{})
-		appendRawEvents(t, s, dbschema.AppendMark(nil, time.Unix(0, 0)), dbschema.AppendMark(nil, time.Unix(1<<40, 999999999)),
-			dbschema.AppendMark(nil, time.Unix(-5, 1)))
+		appendRawEvents(t, s, dbschema.AppendCommitMark(nil, time.Unix(0, 0)), dbschema.AppendCommitMark(nil, time.Unix(1<<40, 999999999)),
+			dbschema.AppendCommitMark(nil, time.Unix(-5, 1)))
 		for who, st := range map[string]*Store{"the writer": s, "a reader": openReaderOf(t, dir)} {
 			if got := recordLines(allRecords(t, st)); !slices.Equal(got, []string{"activity 1 store.create "}) {
 				t.Errorf("ReadAudit() of %s = %q, want store.create", who, got)
@@ -2309,7 +2309,7 @@ func TestAuditAcceptBreakThenCompact(t *testing.T) {
 	}
 	accepted, rows := 0, 0
 	for _, e := range allEvents(t, s) {
-		if a, ok := dbschema.ParseAccepted(e.Data); ok && a.Log == dbschema.LogLogin && a.N == 3 {
+		if a, ok := dbschema.ParseAccepted(e.Data); ok && a.Log == dbschema.LoginLog && a.N == 3 {
 			accepted++
 		}
 	}
@@ -2459,7 +2459,7 @@ func TestAuditCompactLoginLostMark(t *testing.T) {
 				if e.Number == ev {
 					seq = e.Seq
 				}
-				if _, ok := dbschema.ParseMark(e.Data); ok && seq != 0 && e.Seq == seq && e.Number > ev {
+				if _, ok := dbschema.ParseCommitMark(e.Data); ok && seq != 0 && e.Seq == seq && e.Number > ev {
 					drop = append(drop, e.Number)
 				}
 			}

@@ -43,19 +43,19 @@ type auditVersion struct {
 	Hash string `json:"hash"`
 }
 
-// RecordShape returns the zero value of the type that ReadRecordID reads, for the test that pins it to audit.Record.
+// RecordShape returns the zero value of the type that ParseRecordID reads, for the test that pins it to audit.Record.
 func RecordShape() any { return auditRecord{} }
 
-// ReadRecordID returns the log, the number and the prev of the audit record that data is, and ok is true if audit.Decode
+// ParseRecordID returns the log, the number and the prev of the audit record that data is, and ok is true if audit.Decode
 // reads data: the same members and types, no member that the record has not, no name twice, and a log that is login or
 // activity, a number from 1, a time and an action. It is for the maintenance of the daemon, which does not check the
 // values or the chain: VerifyAudit does. prev is "" if the record has none.
-func ReadRecordID(data []byte) (log string, n uint64, prev string, ok bool) {
+func ParseRecordID(data []byte) (log string, n uint64, prev string, ok bool) {
 	var r auditRecord
 	if err := json.Unmarshal(data, &r, json.RejectUnknownMembers(true)); err != nil {
 		return "", 0, "", false
 	}
-	if r.Log != LogLogin && r.Log != LogActivity || r.N < 1 || r.At.IsZero() || r.Action == "" {
+	if r.Log != LoginLog && r.Log != ActivityLog || r.N < 1 || r.At.IsZero() || r.Action == "" {
 		return "", 0, "", false
 	}
 	return r.Log, r.N, r.Prev, true

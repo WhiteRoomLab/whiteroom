@@ -30,11 +30,11 @@ type Acceptance struct {
 	LastRead uint64
 }
 
-// AcceptBreak accepts the break at record n of the audit log named log (dbschema.LogLogin or dbschema.LogActivity), or the gap
+// AcceptBreak accepts the break at record n of the audit log named log (dbschema.LoginLog or dbschema.ActivityLog), or the gap
 // before it, which are the two places where VerifyAudit of the store fails at a record that is there. In one Update it puts the
 // row of the table chains that ties the acceptance to what it is for, appends the event of the acceptance and a mark of now. From
 // then on VerifyAudit checks the log again from that record, or, for a gap at the end of the log, tells that it ends there. It
-// reads the records as audit.Decode does (dbschema.ReadRecordID), uses only their log, number and prev, and changes and drops
+// reads the records as audit.Decode does (dbschema.ParseRecordID), uses only their log, number and prev, and changes and drops
 // none.
 //
 // A break is a record whose number is that of the one before it plus one and whose prev is not its hash. The first record that the
@@ -77,8 +77,8 @@ type Acceptance struct {
 // whose rows cannot be read, and a store of an older table schema than dbschema.TableVersion, for the reason of CompactLogin. An event that is no record has no number to be named by, and is not
 // looked at. The row of a gap is checked to read back (gapValue) before anything is written.
 func AcceptBreak(ctx context.Context, m *logdb.Maintenance, log string, n uint64, now time.Time) (Acceptance, error) {
-	if log != dbschema.LogLogin && log != dbschema.LogActivity {
-		return Acceptance{}, fmt.Errorf("the audit log %q is neither %s nor %s", log, dbschema.LogLogin, dbschema.LogActivity)
+	if log != dbschema.LoginLog && log != dbschema.ActivityLog {
+		return Acceptance{}, fmt.Errorf("the audit log %q is neither %s nor %s", log, dbschema.LoginLog, dbschema.ActivityLog)
 	}
 	if n == 0 {
 		return Acceptance{}, errors.New("the records of an audit log are numbered from 1")
@@ -95,7 +95,7 @@ func AcceptBreak(ctx context.Context, m *logdb.Maintenance, log string, n uint64
 	}); err != nil {
 		return Acceptance{}, err
 	}
-	if rows.bad == "" && log != dbschema.LogLogin && rows.Start != nil {
+	if rows.bad == "" && log != dbschema.LoginLog && rows.Start != nil {
 		rows.bad = "the table chains: a chain start for a log of which only the login records are ever deleted"
 	}
 	switch {
@@ -124,20 +124,20 @@ func AcceptBreak(ctx context.Context, m *logdb.Maintenance, log string, n uint64
 			if err := tx.Put(dbschema.TableChains, dbschema.ChainGapKey(log, acc.First), value); err != nil {
 				return err
 			}
-			gap := dbschema.Hole{Log: log, First: acc.First, Last: acc.Last, Hash: hash}
+			gap := dbschema.HoleEvent{Log: log, First: acc.First, Last: acc.Last, Hash: hash}
 			if err := tx.AppendEvent(dbschema.AppendGap(nil, gap)); err != nil {
 				return err
 			}
-			return tx.AppendEvent(dbschema.AppendMark(nil, now))
+			return tx.AppendEvent(dbschema.AppendCommitMark(nil, now))
 		}
 		accepted := dbschema.ChainBreak{Hash: p.sum, At: now}
 		if err := tx.Put(dbschema.TableChains, dbschema.ChainBreakKey(log, n), dbschema.AppendChainBreak(nil, accepted)); err != nil {
 			return err
 		}
-		if err := tx.AppendEvent(dbschema.AppendAccepted(nil, dbschema.Accepted{Log: log, N: n, Hash: p.sum})); err != nil {
+		if err := tx.AppendEvent(dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: log, N: n, Hash: p.sum})); err != nil {
 			return err
 		}
-		return tx.AppendEvent(dbschema.AppendMark(nil, now))
+		return tx.AppendEvent(dbschema.AppendCommitMark(nil, now))
 	})
 	if err != nil {
 		return Acceptance{}, err
@@ -277,7 +277,7 @@ func (p *breakPass) event(e logdb.Event) bool {
 	if dbschema.IsDaemonEvent(e.Data) {
 		return true
 	}
-	log, n, prev, ok := dbschema.ReadRecordID(e.Data)
+	log, n, prev, ok := dbschema.ParseRecordID(e.Data)
 	if !ok || log != p.log {
 		return true
 	}

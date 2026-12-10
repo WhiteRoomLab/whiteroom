@@ -177,7 +177,7 @@ func TestChainRows(t *testing.T) {
 		t.Error("the value of a hole is read as a break")
 	}
 	// The value of an accepted gap is that of a hole, with the first record of the key of the gap.
-	gapKey := ChainGapKey(LogActivity, 4)
+	gapKey := ChainGapKey(ActivityLog, 4)
 	if _, first, ok := ParseChainGapKey(gapKey); !ok || first != 4 {
 		t.Fatalf("ParseChainGapKey(%q) = %d, %v", gapKey, first, ok)
 	}
@@ -188,19 +188,19 @@ func TestChainRows(t *testing.T) {
 }
 
 func TestChainKeys(t *testing.T) {
-	if got := ChainStartKey(LogLogin); string(got) != "login" {
+	if got := ChainStartKey(LoginLog); string(got) != "login" {
 		t.Errorf("ChainStartKey = %q", got)
 	}
-	if got, want := ChainBreakKey(LogActivity, 0x0102030405060708), []byte("activity\x00\x01\x02\x03\x04\x05\x06\x07\x08"); !bytes.Equal(got, want) {
+	if got, want := ChainBreakKey(ActivityLog, 0x0102030405060708), []byte("activity\x00\x01\x02\x03\x04\x05\x06\x07\x08"); !bytes.Equal(got, want) {
 		t.Errorf("ChainBreakKey = %q, want %q", got, want)
 	}
-	if got := ChainBreakPrefix(LogLogin); string(got) != "login\x00" {
+	if got := ChainBreakPrefix(LoginLog); string(got) != "login\x00" {
 		t.Errorf("ChainBreakPrefix = %q", got)
 	}
 	for _, c := range []struct {
 		log string
 		n   uint64
-	}{{LogLogin, 1}, {LogActivity, math.MaxUint64}, {LogLogin, 0}, {"x", 7}} {
+	}{{LoginLog, 1}, {ActivityLog, math.MaxUint64}, {LoginLog, 0}, {"x", 7}} {
 		key := ChainBreakKey(c.log, c.n)
 		// The key of a start is no prefix of the keys of the breaks, and the prefix of the breaks no key of a start.
 		if !bytes.HasPrefix(key, ChainBreakPrefix(c.log)) || bytes.HasPrefix(ChainStartKey(c.log), ChainBreakPrefix(c.log)) {
@@ -210,16 +210,16 @@ func TestChainKeys(t *testing.T) {
 			t.Errorf("ParseChainBreakKey(%q) = %q, %d, %v", key, log, n, ok)
 		}
 	}
-	if got, want := ChainHoleKey(LogActivity, 0x0102030405060708), []byte("activity\x01\x01\x02\x03\x04\x05\x06\x07\x08"); !bytes.Equal(got, want) {
+	if got, want := ChainHoleKey(ActivityLog, 0x0102030405060708), []byte("activity\x01\x01\x02\x03\x04\x05\x06\x07\x08"); !bytes.Equal(got, want) {
 		t.Errorf("ChainHoleKey = %q, want %q", got, want)
 	}
-	if got := ChainHolePrefix(LogLogin); string(got) != "login\x01" {
+	if got := ChainHolePrefix(LoginLog); string(got) != "login\x01" {
 		t.Errorf("ChainHolePrefix = %q", got)
 	}
 	for _, c := range []struct {
 		log   string
 		first uint64
-	}{{LogLogin, 1}, {LogActivity, math.MaxUint64}, {"x", 7}} {
+	}{{LoginLog, 1}, {ActivityLog, math.MaxUint64}, {"x", 7}} {
 		key := ChainHoleKey(c.log, c.first)
 		// The prefixes of the holes and of the breaks, and the key of a start, are none a prefix of the keys of another.
 		if !bytes.HasPrefix(key, ChainHolePrefix(c.log)) || bytes.HasPrefix(key, ChainBreakPrefix(c.log)) ||
@@ -237,19 +237,19 @@ func TestChainKeys(t *testing.T) {
 			t.Errorf("ParseChainHoleKey(a break) = %q, %d", log, first)
 		}
 	}
-	if got, want := ChainGapKey(LogActivity, 0x0102030405060708), []byte("activity\x02\x01\x02\x03\x04\x05\x06\x07\x08"); !bytes.Equal(got, want) {
+	if got, want := ChainGapKey(ActivityLog, 0x0102030405060708), []byte("activity\x02\x01\x02\x03\x04\x05\x06\x07\x08"); !bytes.Equal(got, want) {
 		t.Errorf("ChainGapKey = %q, want %q", got, want)
 	}
-	if got, want := ChainGapKey(LogLogin, 3), []byte("login\x02\x00\x00\x00\x00\x00\x00\x00\x03"); !bytes.Equal(got, want) {
+	if got, want := ChainGapKey(LoginLog, 3), []byte("login\x02\x00\x00\x00\x00\x00\x00\x00\x03"); !bytes.Equal(got, want) {
 		t.Errorf("ChainGapKey = %q, want %q", got, want)
 	}
-	if got := ChainGapPrefix(LogLogin); string(got) != "login\x02" {
+	if got := ChainGapPrefix(LoginLog); string(got) != "login\x02" {
 		t.Errorf("ChainGapPrefix = %q", got)
 	}
 	for _, c := range []struct {
 		log   string
 		first uint64
-	}{{LogLogin, 1}, {LogActivity, math.MaxUint64}, {"x", 7}} {
+	}{{LoginLog, 1}, {ActivityLog, math.MaxUint64}, {"x", 7}} {
 		key := ChainGapKey(c.log, c.first)
 		// The prefix of the gaps is none of those of the holes and of the breaks, and the key of a start is no prefix of it.
 		if !bytes.HasPrefix(key, ChainGapPrefix(c.log)) || bytes.HasPrefix(key, ChainHolePrefix(c.log)) || bytes.HasPrefix(key, ChainBreakPrefix(c.log)) ||

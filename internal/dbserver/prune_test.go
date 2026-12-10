@@ -17,7 +17,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
-// The records of these tests are the smallest that dbschema.ReadRecordID reads; an event of the log of events is as the store
+// The records of these tests are the smallest that dbschema.ParseRecordID reads; an event of the log of events is as the store
 // writes it: the records of a commit, then its mark.
 
 var pruneNow = time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -65,7 +65,7 @@ func (f *fixture) commitAt(at time.Time, events ...[]byte) {
 			}
 		}
 		if !at.IsZero() {
-			if err := tx.AppendEvent(dbschema.AppendMark(nil, at)); err != nil {
+			if err := tx.AppendEvent(dbschema.AppendCommitMark(nil, at)); err != nil {
 				f.t.Error(err)
 			}
 		}
@@ -122,7 +122,7 @@ func compactLogin(t *testing.T, f *fixture, now time.Time) Deleted {
 // the acceptance of the gap that starts at the record n, and ? for another event.
 func word(data []byte) string {
 	if dbschema.IsDaemonEvent(data) {
-		if _, ok := dbschema.ParseMark(data); ok {
+		if _, ok := dbschema.ParseCommitMark(data); ok {
 			return "M"
 		}
 		if d, ok := dbschema.ParseDeleted(data); ok {
@@ -139,11 +139,11 @@ func word(data []byte) string {
 		}
 		return "?"
 	}
-	log, n, _, ok := dbschema.ReadRecordID(data)
+	log, n, _, ok := dbschema.ParseRecordID(data)
 	switch {
-	case ok && log == dbschema.LogLogin:
+	case ok && log == dbschema.LoginLog:
 		return fmt.Sprintf("L%d", n)
-	case ok && log == dbschema.LogActivity:
+	case ok && log == dbschema.ActivityLog:
 		return fmt.Sprintf("A%d", n)
 	}
 	return "?"
@@ -179,7 +179,7 @@ func viewOf(t *testing.T, f *fixture) view {
 			for table := uint32(1); table <= 16; table++ {
 				tx.Scan(table, nil, func(k, val []byte) bool {
 					switch {
-					case table == dbschema.TableChains && string(k) == dbschema.LogLogin:
+					case table == dbschema.TableChains && string(k) == dbschema.LoginLog:
 						start, ok := dbschema.ParseChainStart(val)
 						if ok {
 							v.start = &start
@@ -288,11 +288,11 @@ func TestCompactLoginDeletes(t *testing.T) {
 	checkRows(t, before, after)
 	checkStart(t, after, 4, chain.sum(3), pruneNow)
 	last := after.events[len(after.events)-1]
-	if at, ok := dbschema.ParseMark(last.Data); !ok || !at.Equal(pruneNow) {
+	if at, ok := dbschema.ParseCommitMark(last.Data); !ok || !at.Equal(pruneNow) {
 		t.Errorf("the last event is %q, want the mark of now", last.Data)
 	}
 	deleted, ok := dbschema.ParseDeleted(after.events[len(after.events)-2].Data)
-	if !ok || deleted.Log != dbschema.LogLogin || deleted.First != 4 || deleted.Prev != chain.sum(3) || !deleted.Cutoff.Equal(cutoff) {
+	if !ok || deleted.Log != dbschema.LoginLog || deleted.First != 4 || deleted.Prev != chain.sum(3) || !deleted.Cutoff.Equal(cutoff) {
 		t.Errorf("the event of the deletion is %+v (%v), want record 4 after %x, with the cutoff %v", deleted, ok, chain.sum(3), cutoff)
 	}
 	if after.events[len(after.events)-2].Seq != last.Seq {
@@ -816,14 +816,14 @@ func TestCompactLoginBreaks(t *testing.T) {
 			f.commitAt(marks[i], auditRecord("activity", uint64(i+1), ""), rec)
 		}
 		f.update(func(tx *logdb.Tx) {
-			if err := tx.Put(dbschema.TableChains, dbschema.ChainBreakKey(dbschema.LogLogin, breakAt),
+			if err := tx.Put(dbschema.TableChains, dbschema.ChainBreakKey(dbschema.LoginLog, breakAt),
 				dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: breakHash, At: monthsAgo(1)})); err != nil {
 				t.Error(err)
 			}
-			if err := tx.AppendEvent(dbschema.AppendAccepted(nil, dbschema.Accepted{Log: dbschema.LogLogin, N: breakAt, Hash: breakHash})); err != nil {
+			if err := tx.AppendEvent(dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.LoginLog, N: breakAt, Hash: breakHash})); err != nil {
 				t.Error(err)
 			}
-			if err := tx.AppendEvent(dbschema.AppendMark(nil, monthsAgo(1))); err != nil {
+			if err := tx.AppendEvent(dbschema.AppendCommitMark(nil, monthsAgo(1))); err != nil {
 				t.Error(err)
 			}
 		})
@@ -942,7 +942,7 @@ func TestCompactLoginBreaks(t *testing.T) {
 		// remains, as VerifyAudit does not honor a break at the chain start.
 		broken5 := auditRecord("login", 5, hashText(chain.sum(1)))
 		six := auditRecord("login", 6, hashText(sha256.Sum256(broken5)))
-		breakAt5 := putRow(dbschema.TableChains, dbschema.ChainBreakKey(dbschema.LogLogin, 5),
+		breakAt5 := putRow(dbschema.TableChains, dbschema.ChainBreakKey(dbschema.LoginLog, 5),
 			dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: sha256.Sum256(broken5), At: monthsAgo(1)}))
 		for _, tt := range []struct {
 			name    string
@@ -1001,14 +1001,14 @@ func putHole(first, last uint64, hash [sha256.Size]byte) func(t *testing.T, f *f
 		t.Helper()
 		f.update(func(tx *logdb.Tx) {
 			row := dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: last, Hash: hash, At: monthsAgo(1)})
-			if err := tx.Put(dbschema.TableChains, dbschema.ChainHoleKey(dbschema.LogLogin, first), row); err != nil {
+			if err := tx.Put(dbschema.TableChains, dbschema.ChainHoleKey(dbschema.LoginLog, first), row); err != nil {
 				t.Error(err)
 			}
-			event := dbschema.AppendHole(nil, dbschema.Hole{Log: dbschema.LogLogin, First: first, Last: last, Hash: hash})
+			event := dbschema.AppendHole(nil, dbschema.HoleEvent{Log: dbschema.LoginLog, First: first, Last: last, Hash: hash})
 			if err := tx.AppendEvent(event); err != nil {
 				t.Error(err)
 			}
-			if err := tx.AppendEvent(dbschema.AppendMark(nil, monthsAgo(1))); err != nil {
+			if err := tx.AppendEvent(dbschema.AppendCommitMark(nil, monthsAgo(1))); err != nil {
 				t.Error(err)
 			}
 		})
@@ -1022,14 +1022,14 @@ func putGap(first, last uint64, hash [sha256.Size]byte) func(t *testing.T, f *fi
 		t.Helper()
 		f.update(func(tx *logdb.Tx) {
 			row := dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: last, Hash: hash, At: monthsAgo(1)})
-			if err := tx.Put(dbschema.TableChains, dbschema.ChainGapKey(dbschema.LogLogin, first), row); err != nil {
+			if err := tx.Put(dbschema.TableChains, dbschema.ChainGapKey(dbschema.LoginLog, first), row); err != nil {
 				t.Error(err)
 			}
-			event := dbschema.AppendGap(nil, dbschema.Hole{Log: dbschema.LogLogin, First: first, Last: last, Hash: hash})
+			event := dbschema.AppendGap(nil, dbschema.HoleEvent{Log: dbschema.LoginLog, First: first, Last: last, Hash: hash})
 			if err := tx.AppendEvent(event); err != nil {
 				t.Error(err)
 			}
-			if err := tx.AppendEvent(dbschema.AppendMark(nil, monthsAgo(1))); err != nil {
+			if err := tx.AppendEvent(dbschema.AppendCommitMark(nil, monthsAgo(1))); err != nil {
 				t.Error(err)
 			}
 		})
@@ -1432,27 +1432,27 @@ func checkCompactLoginLeftover(t *testing.T, r ranges) {
 
 		// The head of the log, when no record comes after them.
 		{"the head is the end of a row that ends with the record 4", []int{1, 2}, nil,
-			two(3, 4, chain.sum(4), headAt(dbschema.LogLogin, 4, chain.sum(4))), 2, ""},
+			two(3, 4, chain.sum(4), headAt(dbschema.LoginLog, 4, chain.sum(4))), 2, ""},
 		{"the head is the end of a row that ends with the record 4 and has another hash", []int{1, 2}, nil,
-			two(3, 4, wrong32, headAt(dbschema.LogLogin, 4, wrong32)), 0,
+			two(3, 4, wrong32, headAt(dbschema.LoginLog, 4, wrong32)), 0,
 			"record 2: the " + kind + " of the records 3 to 4 does not have the hash that the chain start has of record 4"},
 		{"the head is the end of a row that holds the chain start", []int{1, 2}, nil,
-			two(3, 6, chain.sum(6), headAt(dbschema.LogLogin, 6, chain.sum(6))), 2, ""},
+			two(3, 6, chain.sum(6), headAt(dbschema.LoginLog, 6, chain.sum(6))), 2, ""},
 		{"the head is the end of rows that follow one another", []int{1, 2}, nil,
-			two(3, 3, chain.sum(3), r.put(4, 4, chain.sum(4)), headAt(dbschema.LogLogin, 4, chain.sum(4))), 2, ""},
+			two(3, 3, chain.sum(3), r.put(4, 4, chain.sum(4)), headAt(dbschema.LoginLog, 4, chain.sum(4))), 2, ""},
 		{"the head is the end of a row that ends before the record 4", []int{1, 2}, nil,
-			two(3, 3, chain.sum(3), headAt(dbschema.LogLogin, 3, chain.sum(3))), 0,
+			two(3, 3, chain.sum(3), headAt(dbschema.LoginLog, 3, chain.sum(3))), 0,
 			"record 2: the chain starts at record 5, so the records before it end with record 4"},
-		{"the head is not the end of the row", []int{1, 2}, nil, two(3, 4, chain.sum(4), headAt(dbschema.LogLogin, 5, chain.sum(5))), 0,
+		{"the head is not the end of the row", []int{1, 2}, nil, two(3, 4, chain.sum(4), headAt(dbschema.LoginLog, 5, chain.sum(5))), 0,
 			"record 2: the chain starts at record 5, so the records before it end with record 4"},
-		{"the head is the end of the row, with another hash", []int{1, 2}, nil, two(3, 4, chain.sum(4), headAt(dbschema.LogLogin, 4, wrong32)), 0,
+		{"the head is the end of the row, with another hash", []int{1, 2}, nil, two(3, 4, chain.sum(4), headAt(dbschema.LoginLog, 4, wrong32)), 0,
 			"record 2: the chain starts at record 5, so the records before it end with record 4"},
 		{"no head, and a row that ends with the record 4", []int{1, 2}, nil, r.put(3, 4, chain.sum(4)), 0,
 			"record 2: the chain starts at record 5, so the records before it end with record 4"},
 		{"the records end with the record 4, and the head is the end of a row after it", []int{1, 2, 3, 4}, nil,
-			two(5, 6, chain.sum(6), headAt(dbschema.LogLogin, 6, chain.sum(6))), 4, ""},
+			two(5, 6, chain.sum(6), headAt(dbschema.LoginLog, 6, chain.sum(6))), 4, ""},
 		{"the records end with the record 4 that has another hash, and the head is the end of a row after it", []int{1, 2, 3, 0}, [][]byte{changed4},
-			two(5, 6, chain.sum(6), headAt(dbschema.LogLogin, 6, chain.sum(6))), 0,
+			two(5, 6, chain.sum(6), headAt(dbschema.LoginLog, 6, chain.sum(6))), 0,
 			"record 4: its hash is not the hash that the chain start has of it"},
 	} {
 		t.Run(tt.name+", between them and the chain start", func(t *testing.T) {
@@ -1503,34 +1503,34 @@ func TestCompactLoginUnreadableRows(t *testing.T) {
 		key, value []byte
 		stopped    string
 	}{
-		{"a chain start", dbschema.ChainStartKey(dbschema.LogLogin), []byte("short"), "the table chains: the chain start cannot be read"},
-		{"a break", dbschema.ChainBreakKey(dbschema.LogLogin, 2), []byte("short"),
+		{"a chain start", dbschema.ChainStartKey(dbschema.LoginLog), []byte("short"), "the table chains: the chain start cannot be read"},
+		{"a break", dbschema.ChainBreakKey(dbschema.LoginLog, 2), []byte("short"),
 			"the table chains: a row of an accepted break cannot be read"},
-		{"a break of record 0", dbschema.ChainBreakKey(dbschema.LogLogin, 0), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}),
+		{"a break of record 0", dbschema.ChainBreakKey(dbschema.LoginLog, 0), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}),
 			"the table chains: a row of an accepted break cannot be read"},
-		{"a break with a key that is too long", append(dbschema.ChainBreakKey(dbschema.LogLogin, 2), 0),
+		{"a break with a key that is too long", append(dbschema.ChainBreakKey(dbschema.LoginLog, 2), 0),
 			dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}), "the table chains: a row of an accepted break cannot be read"},
-		{"a hole", dbschema.ChainHoleKey(dbschema.LogLogin, 2), []byte("short"), "the table chains: a row of a hole cannot be read"},
-		{"a hole of record 0", dbschema.ChainHoleKey(dbschema.LogLogin, 0), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}),
+		{"a hole", dbschema.ChainHoleKey(dbschema.LoginLog, 2), []byte("short"), "the table chains: a row of a hole cannot be read"},
+		{"a hole of record 0", dbschema.ChainHoleKey(dbschema.LoginLog, 0), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}),
 			"the table chains: a row of a hole cannot be read"},
-		{"a hole that ends before it starts", dbschema.ChainHoleKey(dbschema.LogLogin, 3), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}),
+		{"a hole that ends before it starts", dbschema.ChainHoleKey(dbschema.LoginLog, 3), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}),
 			"the table chains: a row of a hole cannot be read"},
-		{"a hole with a key that is too long", append(dbschema.ChainHoleKey(dbschema.LogLogin, 2), 0),
+		{"a hole with a key that is too long", append(dbschema.ChainHoleKey(dbschema.LoginLog, 2), 0),
 			dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}), "the table chains: a row of a hole cannot be read"},
-		{"a hole with the value of a break", dbschema.ChainHoleKey(dbschema.LogLogin, 2), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}),
+		{"a hole with the value of a break", dbschema.ChainHoleKey(dbschema.LoginLog, 2), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}),
 			"the table chains: a row of a hole cannot be read"},
-		{"a hole of a log with a longer name", append([]byte("login\x01\x01"), dbschema.ChainHoleKey(dbschema.LogLogin, 2)[6:]...),
+		{"a hole of a log with a longer name", append([]byte("login\x01\x01"), dbschema.ChainHoleKey(dbschema.LoginLog, 2)[6:]...),
 			dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}), "the table chains: a row of a hole cannot be read"},
-		{"a gap", dbschema.ChainGapKey(dbschema.LogLogin, 2), []byte("short"), "the table chains: a row of an accepted gap cannot be read"},
-		{"a gap of record 0", dbschema.ChainGapKey(dbschema.LogLogin, 0), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}),
+		{"a gap", dbschema.ChainGapKey(dbschema.LoginLog, 2), []byte("short"), "the table chains: a row of an accepted gap cannot be read"},
+		{"a gap of record 0", dbschema.ChainGapKey(dbschema.LoginLog, 0), dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}),
 			"the table chains: a row of an accepted gap cannot be read"},
-		{"a gap that ends before it starts", dbschema.ChainGapKey(dbschema.LogLogin, 3),
+		{"a gap that ends before it starts", dbschema.ChainGapKey(dbschema.LoginLog, 3),
 			dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}), "the table chains: a row of an accepted gap cannot be read"},
-		{"a gap with a key that is too long", append(dbschema.ChainGapKey(dbschema.LogLogin, 2), 0),
+		{"a gap with a key that is too long", append(dbschema.ChainGapKey(dbschema.LoginLog, 2), 0),
 			dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}), "the table chains: a row of an accepted gap cannot be read"},
-		{"a gap with the value of a break", dbschema.ChainGapKey(dbschema.LogLogin, 2), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}),
+		{"a gap with the value of a break", dbschema.ChainGapKey(dbschema.LoginLog, 2), dbschema.AppendChainBreak(nil, dbschema.ChainBreak{At: pruneNow}),
 			"the table chains: a row of an accepted gap cannot be read"},
-		{"a gap of a log with a longer name", append([]byte("login\x02\x02"), dbschema.ChainGapKey(dbschema.LogLogin, 2)[6:]...),
+		{"a gap of a log with a longer name", append([]byte("login\x02\x02"), dbschema.ChainGapKey(dbschema.LoginLog, 2)[6:]...),
 			dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 2, At: pruneNow}), "the table chains: a row of an accepted gap cannot be read"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1563,7 +1563,7 @@ func TestCompactLoginUnreadableRowsTogether(t *testing.T) {
 		f.commitAt(monthsAgo(40), chain.rec(i))
 	}
 	f.update(func(tx *logdb.Tx) {
-		for _, key := range [][]byte{dbschema.ChainHoleKey(dbschema.LogLogin, 2), dbschema.ChainBreakKey(dbschema.LogLogin, 2)} {
+		for _, key := range [][]byte{dbschema.ChainHoleKey(dbschema.LoginLog, 2), dbschema.ChainBreakKey(dbschema.LoginLog, 2)} {
 			if err := tx.Put(dbschema.TableChains, key, []byte("short")); err != nil {
 				t.Error(err)
 			}
@@ -1582,7 +1582,7 @@ func TestCompactLoginUnreadableRowsTogether(t *testing.T) {
 		g.commitAt(monthsAgo(40), chain.rec(i))
 	}
 	g.update(func(tx *logdb.Tx) {
-		for _, key := range [][]byte{dbschema.ChainGapKey(dbschema.LogLogin, 2), dbschema.ChainHoleKey(dbschema.LogLogin, 2)} {
+		for _, key := range [][]byte{dbschema.ChainGapKey(dbschema.LoginLog, 2), dbschema.ChainHoleKey(dbschema.LoginLog, 2)} {
 			if err := tx.Put(dbschema.TableChains, key, []byte("short")); err != nil {
 				t.Error(err)
 			}
@@ -1779,10 +1779,10 @@ func (f *fixture) commitChainAt(at time.Time, first uint64, prev [sha256.Size]by
 	f.t.Helper()
 	f.update(func(tx *logdb.Tx) {
 		start := dbschema.ChainStart{First: first, Prev: prev, At: at}
-		if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LogLogin), dbschema.AppendChainStart(nil, start)); err != nil {
+		if err := tx.Put(dbschema.TableChains, dbschema.ChainStartKey(dbschema.LoginLog), dbschema.AppendChainStart(nil, start)); err != nil {
 			f.t.Error(err)
 		}
-		for _, e := range append(events, dbschema.AppendMark(nil, pruneNow)) {
+		for _, e := range append(events, dbschema.AppendCommitMark(nil, pruneNow)) {
 			if err := tx.AppendEvent(e); err != nil {
 				f.t.Error(err)
 			}
@@ -1793,7 +1793,7 @@ func (f *fixture) commitChainAt(at time.Time, first uint64, prev [sha256.Size]by
 // commitStart is commitChain with the event of the deletion that made the start, which has cutoff, as CompactLogin commits it.
 func (f *fixture) commitStart(first uint64, prev [sha256.Size]byte, cutoff time.Time) {
 	f.t.Helper()
-	f.commitChain(first, prev, dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: first, Prev: prev, Cutoff: cutoff}))
+	f.commitChain(first, prev, dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: first, Prev: prev, Cutoff: cutoff}))
 }
 
 // TestCompactLoginLeftover checks the login records before the chain start, which a deletion that stopped before the end of
@@ -1886,12 +1886,12 @@ func TestCompactLoginLeftover(t *testing.T) {
 	t.Run("a break that is accepted among them", func(t *testing.T) {
 		// The deletion went across the break at the record 4, as the walk of a call does, and stopped before its compaction.
 		f := newFixture(t, nil)
-		for i, rec := range [][]byte{chain.rec(1), chain.rec(2), changedRecord(dbschema.LogLogin, 3, chain), chain.rec(4), chain.rec(5)} {
+		for i, rec := range [][]byte{chain.rec(1), chain.rec(2), changedRecord(dbschema.LoginLog, 3, chain), chain.rec(4), chain.rec(5)} {
 			f.commitAt(append(slices.Clone(old[:4]), monthsAgo(1))[i], auditRecord("activity", uint64(i+1), ""), rec)
 		}
 		f.update(func(tx *logdb.Tx) {
 			row := dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: chain.sum(4), At: monthsAgo(1)})
-			if err := tx.Put(dbschema.TableChains, dbschema.ChainBreakKey(dbschema.LogLogin, 4), row); err != nil {
+			if err := tx.Put(dbschema.TableChains, dbschema.ChainBreakKey(dbschema.LoginLog, 4), row); err != nil {
 				t.Error(err)
 			}
 		})
@@ -1934,7 +1934,7 @@ func TestCompactLoginLeftoverEvidence(t *testing.T) {
 		records [][]byte
 		first   uint64 // the chain start is before this record, and has the hash that chain has of the one before it
 		// The events that the commit of the chain start has: the event of the deletion that made it, unless this says otherwise.
-		other   *dbschema.Deleted
+		other   *dbschema.DeletedEvent
 		none    bool // no event
 		stopped string
 	}{
@@ -1993,7 +1993,7 @@ func TestCompactLoginLeftoverEvidence(t *testing.T) {
 			name:    "the event is of a deletion that has another hash, and a record before the start is changed",
 			records: [][]byte{chain.rec(1), changed(2), chain.rec(3), chain.rec(4)},
 			first:   3,
-			other:   &dbschema.Deleted{Log: dbschema.LogLogin, First: 3, Prev: wrong32, Cutoff: cutoff},
+			other:   &dbschema.DeletedEvent{Log: dbschema.LoginLog, First: 3, Prev: wrong32, Cutoff: cutoff},
 			stopped: "record 2: its hash is not the hash that the chain start has of it",
 		},
 		{
@@ -2109,7 +2109,7 @@ func TestCompactLoginMaintenanceMark(t *testing.T) {
 	t.Run("the acceptance of a break", func(t *testing.T) {
 		// The record 3 is another one, so that the record 4 is a break.
 		f := idle(t, [][]byte{chain.rec(1), chain.rec(2), changedRecord("login", 3, chain), chain.rec(4)})
-		if err := acceptBreak(t, f, dbschema.LogLogin, 4); err != nil {
+		if err := acceptBreak(t, f, dbschema.LoginLog, 4); err != nil {
 			t.Fatal(err)
 		}
 		checkDeleted(t, compactLogin(t, f, pruneNow), Deleted{First: 1, Last: 2, Cutoff: cutoff})
@@ -2131,7 +2131,7 @@ func TestCompactLoginMaintenanceMark(t *testing.T) {
 		f := idle(t, [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), chain.rec(4)})
 		// The mark of a commit of its own is a mark like any other, whatever the event before it.
 		f.open()
-		f.commitAt(time.Time{}, dbschema.AppendAccepted(nil, dbschema.Accepted{Log: dbschema.LogLogin, N: 2, Hash: chain.sum(2)}))
+		f.commitAt(time.Time{}, dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.LoginLog, N: 2, Hash: chain.sum(2)}))
 		f.commitAt(pruneNow)
 		if err := f.srv.Close(); err != nil {
 			t.Fatal(err)
@@ -2155,11 +2155,11 @@ func TestCompactLoginLeftoverLostEvent(t *testing.T) {
 	}{
 		{"no event", nil},
 		{"an event of a deletion that has another hash",
-			[][]byte{dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: 3, Prev: wrong32, Cutoff: cutoff})}},
+			[][]byte{dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: 3, Prev: wrong32, Cutoff: cutoff})}},
 		{"an event of a deletion before another record",
-			[][]byte{dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: 4, Prev: chain.sum(2), Cutoff: cutoff})}},
+			[][]byte{dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: 4, Prev: chain.sum(2), Cutoff: cutoff})}},
 		{"an event of the other log",
-			[][]byte{dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogActivity, First: 3, Prev: chain.sum(2), Cutoff: cutoff})}},
+			[][]byte{dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.ActivityLog, First: 3, Prev: chain.sum(2), Cutoff: cutoff})}},
 	} {
 		mk := func(t *testing.T, marks []time.Time) *fixture {
 			f := newFixture(t, nil)
@@ -2396,7 +2396,7 @@ func TestCompactLoginUnmarked(t *testing.T) {
 			Deleted{First: 1, Last: 2, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 3},
 		{"the mark that follows is that of a trace", []time.Time{monthsAgo(40), {}},
 			[]func(f *fixture){func(f *fixture) {
-				f.commitAt(pruneNow, dbschema.AppendAccepted(nil, dbschema.Accepted{Log: dbschema.LogLogin, N: 4, Hash: chain.sum(4)}))
+				f.commitAt(pruneNow, dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.LoginLog, N: 4, Hash: chain.sum(4)}))
 			}},
 			Deleted{First: 1, Last: 1, Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 2},
 		{"no commit has a mark", []time.Time{{}, {}}, nil, Deleted{Cutoff: monthsAgo(1).AddDate(-1, 0, 0)}, 0},

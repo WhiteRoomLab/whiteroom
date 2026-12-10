@@ -625,7 +625,7 @@ func TestEvents(t *testing.T) {
 			if e.n != uint64(i+1) {
 				t.Errorf("event %d has the number %d", i+1, e.n)
 			}
-			if _, ok := dbschema.ParseMark([]byte(e.data)); ok {
+			if _, ok := dbschema.ParseCommitMark([]byte(e.data)); ok {
 				marks++
 			}
 		}

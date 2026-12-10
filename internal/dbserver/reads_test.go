@@ -726,7 +726,7 @@ func TestEvents(t *testing.T) {
 	var got []ev
 	for _, e := range events {
 		data := string(e.Data)
-		if mark, ok := dbschema.ParseMark(e.Data); ok {
+		if mark, ok := dbschema.ParseCommitMark(e.Data); ok {
 			data = "mark " + mark.Format(time.RFC3339Nano)
 		}
 		got = append(got, ev{e.Number, e.Seq, data})
@@ -739,7 +739,7 @@ func TestEvents(t *testing.T) {
 		t.Errorf("events\n got %v\nwant %v", got, want)
 	}
 	for _, e := range events {
-		if _, ok := dbschema.ParseMark(e.Data); ok != dbschema.IsDaemonEvent(e.Data) {
+		if _, ok := dbschema.ParseCommitMark(e.Data); ok != dbschema.IsDaemonEvent(e.Data) {
 			t.Errorf("event %d: a mark is not the only event of the daemon", e.Number)
 		}
 	}
@@ -809,7 +809,7 @@ func TestEventsPeerGone(t *testing.T) {
 			w := f.connect(dbwire.RoleWriter)
 			seq := w.mustSnapshot()
 			// The body is an event of the writer, the mark of its commit, and the byte that ends the events.
-			n := frames*frame - 21 - (21 + dbschema.MarkSize) - 1 // an event has 21 bytes besides its data
+			n := frames*frame - 21 - (21 + dbschema.CommitMarkSize) - 1 // an event has 21 bytes besides its data
 			if _, _, err := w.commitExactly(seq, schemaOp(), event(strings.Repeat("e", n))); err != nil {
 				t.Fatal(err)
 			}

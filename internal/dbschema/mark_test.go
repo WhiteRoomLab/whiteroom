@@ -31,34 +31,34 @@ func TestMark(t *testing.T) {
 		{"the largest nanoseconds", time.Unix(1, 999999999)},
 		{"a second before the epoch", time.Unix(-1, 999999999)},
 	} {
-		b := AppendMark(nil, c.t)
-		if len(b) != MarkSize || b[0] != DaemonEvent || b[1] != MarkKind {
+		b := AppendCommitMark(nil, c.t)
+		if len(b) != CommitMarkSize || b[0] != DaemonEvent || EventKind(b[1]) != EventCommitMark {
 			t.Errorf("%s: the mark is %x", c.name, b)
 		}
-		got, ok := ParseMark(b)
+		got, ok := ParseCommitMark(b)
 		if !ok || !got.Equal(c.t) || got.Location() != time.UTC || got.Nanosecond() != c.t.Nanosecond() {
-			t.Errorf("%s: ParseMark = %v, %v, want %v in UTC", c.name, got, ok, c.t)
+			t.Errorf("%s: ParseCommitMark = %v, %v, want %v in UTC", c.name, got, ok, c.t)
 		}
 		if !IsDaemonEvent(b) {
 			t.Errorf("%s: the mark is not an event of the daemon", c.name)
 		}
-		if again := AppendMark(nil, got); !bytes.Equal(again, b) {
+		if again := AppendCommitMark(nil, got); !bytes.Equal(again, b) {
 			t.Errorf("%s: the mark is %x when written again, was %x", c.name, again, b)
 		}
 	}
 
-	if got, want := AppendMark(nil, time.Unix(0x0102030405, 0x0A0B0C0D)), []byte{0, 1, 0, 0, 0, 1, 2, 3, 4, 5, 0x0A, 0x0B, 0x0C, 0x0D}; !bytes.Equal(got, want) {
+	if got, want := AppendCommitMark(nil, time.Unix(0x0102030405, 0x0A0B0C0D)), []byte{0, 1, 0, 0, 0, 1, 2, 3, 4, 5, 0x0A, 0x0B, 0x0C, 0x0D}; !bytes.Equal(got, want) {
 		t.Errorf("the layout: %x, want %x", got, want)
 	}
-	if got, want := AppendMark(nil, time.Unix(-2, 3)), []byte{0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 3}; !bytes.Equal(got, want) {
+	if got, want := AppendCommitMark(nil, time.Unix(-2, 3)), []byte{0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 3}; !bytes.Equal(got, want) {
 		t.Errorf("a time before 1970: %x, want %x", got, want)
 	}
-	if got := AppendMark([]byte("xy"), time.Unix(1, 2)); string(got[:2]) != "xy" || len(got) != 2+MarkSize || !IsDaemonEvent(got[2:]) {
-		t.Errorf("AppendMark does not keep dst: %x", got)
+	if got := AppendCommitMark([]byte("xy"), time.Unix(1, 2)); string(got[:2]) != "xy" || len(got) != 2+CommitMarkSize || !IsDaemonEvent(got[2:]) {
+		t.Errorf("AppendCommitMark does not keep dst: %x", got)
 	}
 
-	good := AppendMark(nil, time.Unix(1, 2))
-	if _, ok := ParseMark(good); !ok {
+	good := AppendCommitMark(nil, time.Unix(1, 2))
+	if _, ok := ParseCommitMark(good); !ok {
 		t.Fatal("the mark of a test is not read")
 	}
 	badNanos := func(n uint32) []byte {
@@ -82,20 +82,20 @@ func TestMark(t *testing.T) {
 		"a mark and a record":     append(bytes.Clone(good), `{"n":1}`...),
 		"two marks":               append(bytes.Clone(good), good...),
 		"a mark with a prefix":    append([]byte{'x'}, good...),
-		"the size of a mark of x": bytes.Repeat([]byte{'x'}, MarkSize),
+		"the size of a mark of x": bytes.Repeat([]byte{'x'}, CommitMarkSize),
 	} {
-		if got, ok := ParseMark(b); ok {
-			t.Errorf("%s: ParseMark = %v", name, got)
+		if got, ok := ParseCommitMark(b); ok {
+			t.Errorf("%s: ParseCommitMark = %v", name, got)
 		}
 	}
-	if _, ok := ParseMark(badNanos(999999999)); !ok {
+	if _, ok := ParseCommitMark(badNanos(999999999)); !ok {
 		t.Error("999999999 nanoseconds are refused")
 	}
 
 	// A mark of any seconds is read, and written as it was.
 	for _, sec := range []int64{math.MaxInt64, math.MinInt64, 1 << 40, -1 << 40} {
-		b := AppendMark(nil, time.Unix(sec, 5))
-		if got, ok := ParseMark(b); !ok || !bytes.Equal(AppendMark(nil, got), b) {
+		b := AppendCommitMark(nil, time.Unix(sec, 5))
+		if got, ok := ParseCommitMark(b); !ok || !bytes.Equal(AppendCommitMark(nil, got), b) {
 			t.Errorf("%d seconds: %v, %v", sec, got, ok)
 		}
 	}
@@ -120,22 +120,22 @@ func TestDaemonEvents(t *testing.T) {
 	}
 	cutoff := time.Date(2025, 11, 23, 10, 20, 30, 123456789, time.UTC)
 
-	if DeletedSize != 55 || AcceptedSize != 43 || HoleSize != 51 || GapSize != 51 || DeletedKind != 2 || AcceptedKind != 3 ||
-		HoleKind != 4 || GapKind != 5 {
-		t.Errorf("the sizes are %d, %d, %d and %d, the kinds %d, %d, %d and %d", DeletedSize, AcceptedSize, HoleSize, GapSize,
-			DeletedKind, AcceptedKind, HoleKind, GapKind)
+	if DeletedEventSize != 55 || AcceptedEventSize != 43 || HoleEventSize != 51 || GapEventSize != 51 || EventDeleted != 2 || EventAccepted != 3 ||
+		EventHole != 4 || EventGap != 5 {
+		t.Errorf("the sizes are %d, %d, %d and %d, the kinds %d, %d, %d and %d", DeletedEventSize, AcceptedEventSize, HoleEventSize, GapEventSize,
+			EventDeleted, EventAccepted, EventHole, EventGap)
 	}
-	for log, code := range map[string]byte{LogLogin: 1, LogActivity: 2} {
-		d := Deleted{Log: log, First: 0x0102030405060708, Prev: prev, Cutoff: cutoff}
+	for log, code := range map[string]byte{LoginLog: 1, ActivityLog: 2} {
+		d := DeletedEvent{Log: log, First: 0x0102030405060708, Prev: prev, Cutoff: cutoff}
 		b := AppendDeleted(nil, d)
 		want := append(append([]byte{0, 2, code, 1, 2, 3, 4, 5, 6, 7, 8}, prev[:]...), appendTime(nil, cutoff)...)
-		if !bytes.Equal(b, want) || len(b) != DeletedSize || !IsDaemonEvent(b) || !ValidEvent(b) {
+		if !bytes.Equal(b, want) || len(b) != DeletedEventSize || !IsDaemonEvent(b) || !ValidDaemonEvent(b) {
 			t.Errorf("the deletion event of %s is %x, want %x", log, b, want)
 		}
 		if got, ok := ParseDeleted(b); !ok || got.Log != log || got.First != d.First || got.Prev != prev || !got.Cutoff.Equal(cutoff) || got.Cutoff.Location() != time.UTC {
 			t.Errorf("ParseDeleted = %+v, %v, want %+v", got, ok, d)
 		}
-		if _, ok := ParseMark(b); ok {
+		if _, ok := ParseCommitMark(b); ok {
 			t.Error("a deletion event is read as a mark")
 		}
 		if _, ok := ParseAccepted(b); ok {
@@ -145,16 +145,16 @@ func TestDaemonEvents(t *testing.T) {
 			t.Errorf("AppendDeleted does not keep dst: %x", got)
 		}
 
-		a := Accepted{Log: log, N: 0x0102030405060708, Hash: hash}
+		a := AcceptedEvent{Log: log, N: 0x0102030405060708, Hash: hash}
 		b = AppendAccepted(nil, a)
 		want = append([]byte{0, 3, code, 1, 2, 3, 4, 5, 6, 7, 8}, hash[:]...)
-		if !bytes.Equal(b, want) || len(b) != AcceptedSize || !IsDaemonEvent(b) || !ValidEvent(b) {
+		if !bytes.Equal(b, want) || len(b) != AcceptedEventSize || !IsDaemonEvent(b) || !ValidDaemonEvent(b) {
 			t.Errorf("the acceptance event of %s is %x, want %x", log, b, want)
 		}
 		if got, ok := ParseAccepted(b); !ok || got != a {
 			t.Errorf("ParseAccepted = %+v, %v, want %+v", got, ok, a)
 		}
-		if _, ok := ParseMark(b); ok {
+		if _, ok := ParseCommitMark(b); ok {
 			t.Error("an acceptance event is read as a mark")
 		}
 		if _, ok := ParseDeleted(b); ok {
@@ -164,16 +164,16 @@ func TestDaemonEvents(t *testing.T) {
 			t.Errorf("AppendAccepted does not keep dst: %x", got)
 		}
 
-		h := Hole{Log: log, First: 0x0102030405060708, Last: 0x1112131415161718, Hash: hash}
+		h := HoleEvent{Log: log, First: 0x0102030405060708, Last: 0x1112131415161718, Hash: hash}
 		b = AppendHole(nil, h)
 		want = append([]byte{0, 4, code, 1, 2, 3, 4, 5, 6, 7, 8, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18}, hash[:]...)
-		if !bytes.Equal(b, want) || len(b) != HoleSize || !IsDaemonEvent(b) || !ValidEvent(b) {
+		if !bytes.Equal(b, want) || len(b) != HoleEventSize || !IsDaemonEvent(b) || !ValidDaemonEvent(b) {
 			t.Errorf("the hole event of %s is %x, want %x", log, b, want)
 		}
 		if got, ok := ParseHole(b); !ok || got != h {
 			t.Errorf("ParseHole = %+v, %v, want %+v", got, ok, h)
 		}
-		if _, ok := ParseMark(b); ok {
+		if _, ok := ParseCommitMark(b); ok {
 			t.Error("a hole event is read as a mark")
 		}
 		if _, ok := ParseDeleted(b); ok {
@@ -186,17 +186,17 @@ func TestDaemonEvents(t *testing.T) {
 			t.Errorf("AppendHole does not keep dst: %x", got)
 		}
 
-		g := Hole{Log: log, First: 0x0102030405060708, Last: 0x1112131415161718, Hash: hash}
+		g := HoleEvent{Log: log, First: 0x0102030405060708, Last: 0x1112131415161718, Hash: hash}
 		gb := AppendGap(nil, g)
 		want = append([]byte{0, 5, code, 1, 2, 3, 4, 5, 6, 7, 8, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18}, hash[:]...)
-		if !bytes.Equal(gb, want) || len(gb) != GapSize || !IsDaemonEvent(gb) || !ValidEvent(gb) {
+		if !bytes.Equal(gb, want) || len(gb) != GapEventSize || !IsDaemonEvent(gb) || !ValidDaemonEvent(gb) {
 			t.Errorf("the gap event of %s is %x, want %x", log, gb, want)
 		}
 		if got, ok := ParseGap(gb); !ok || got != g {
 			t.Errorf("ParseGap = %+v, %v, want %+v", got, ok, g)
 		}
 		// A gap and a hole of the same fields differ in the kind alone, and no parser reads the other's.
-		if !bytes.Equal(gb[2:], b[2:]) || gb[1] != GapKind || b[1] != HoleKind {
+		if !bytes.Equal(gb[2:], b[2:]) || EventKind(gb[1]) != EventGap || EventKind(b[1]) != EventHole {
 			t.Errorf("the gap event %x and the hole event %x differ in more than the kind", gb, b)
 		}
 		if got, ok := ParseHole(gb); ok {
@@ -205,7 +205,7 @@ func TestDaemonEvents(t *testing.T) {
 		if got, ok := ParseGap(b); ok {
 			t.Errorf("ParseGap(a hole event) = %+v", got)
 		}
-		if _, ok := ParseMark(gb); ok {
+		if _, ok := ParseCommitMark(gb); ok {
 			t.Error("a gap event is read as a mark")
 		}
 		if _, ok := ParseDeleted(gb); ok {
@@ -220,20 +220,20 @@ func TestDaemonEvents(t *testing.T) {
 	}
 	const goldenGapEvent = "0005" + "01" + "0000000000000002" + "0000000000000009" +
 		"f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1"
-	if got := AppendGap(nil, Hole{Log: LogLogin, First: 2, Last: 9, Hash: hash}); hex.EncodeToString(got) != goldenGapEvent {
+	if got := AppendGap(nil, HoleEvent{Log: LoginLog, First: 2, Last: 9, Hash: hash}); hex.EncodeToString(got) != goldenGapEvent {
 		t.Errorf("the gap event is %x, want %s", got, goldenGapEvent)
 	}
 	const goldenHoleEvent = "0004" + "02" + "0000000000000003" + "0000000000000004" +
 		"f0efeeedecebeae9e8e7e6e5e4e3e2e1e0dfdedddcdbdad9d8d7d6d5d4d3d2d1"
-	if got := AppendHole(nil, Hole{Log: LogActivity, First: 3, Last: 4, Hash: hash}); hex.EncodeToString(got) != goldenHoleEvent {
+	if got := AppendHole(nil, HoleEvent{Log: ActivityLog, First: 3, Last: 4, Hash: hash}); hex.EncodeToString(got) != goldenHoleEvent {
 		t.Errorf("the hole event is %x, want %s", got, goldenHoleEvent)
 	}
 
-	goodDeleted := AppendDeleted(nil, Deleted{Log: LogLogin, First: 2, Prev: prev, Cutoff: cutoff})
-	goodAccepted := AppendAccepted(nil, Accepted{Log: LogLogin, N: 1, Hash: hash})
-	goodHole := AppendHole(nil, Hole{Log: LogLogin, First: 2, Last: 2, Hash: hash})
-	goodGap := AppendGap(nil, Hole{Log: LogLogin, First: 2, Last: 2, Hash: hash})
-	goodMark := AppendMark(nil, cutoff)
+	goodDeleted := AppendDeleted(nil, DeletedEvent{Log: LoginLog, First: 2, Prev: prev, Cutoff: cutoff})
+	goodAccepted := AppendAccepted(nil, AcceptedEvent{Log: LoginLog, N: 1, Hash: hash})
+	goodHole := AppendHole(nil, HoleEvent{Log: LoginLog, First: 2, Last: 2, Hash: hash})
+	goodGap := AppendGap(nil, HoleEvent{Log: LoginLog, First: 2, Last: 2, Hash: hash})
+	goodMark := AppendCommitMark(nil, cutoff)
 	with := func(b []byte, i int, v byte) []byte {
 		b = bytes.Clone(b)
 		b[i] = v
@@ -254,14 +254,14 @@ func TestDaemonEvents(t *testing.T) {
 		return b
 	}
 	for _, b := range [][]byte{goodMark, goodDeleted, goodAccepted, goodHole, goodGap, nanos(goodDeleted, 999999999), number(goodDeleted, 2),
-		number(goodAccepted, math.MaxUint64), AppendHole(nil, Hole{Log: LogActivity, First: 1, Last: math.MaxUint64}),
-		AppendGap(nil, Hole{Log: LogActivity, First: 1, Last: math.MaxUint64})} {
-		if !ValidEvent(b) {
-			t.Errorf("ValidEvent(%x) is false", b)
+		number(goodAccepted, math.MaxUint64), AppendHole(nil, HoleEvent{Log: ActivityLog, First: 1, Last: math.MaxUint64}),
+		AppendGap(nil, HoleEvent{Log: ActivityLog, First: 1, Last: math.MaxUint64})} {
+		if !ValidDaemonEvent(b) {
+			t.Errorf("ValidDaemonEvent(%x) is false", b)
 		}
 	}
 
-	// What none of the four parsers reads, and ValidEvent refuses.
+	// What none of the four parsers reads, and ValidDaemonEvent refuses.
 	for name, b := range map[string][]byte{
 		"nil":                     nil,
 		"the byte of the daemon":  {0},
@@ -287,8 +287,8 @@ func TestDaemonEvents(t *testing.T) {
 		"a mark with the kind 5":  with(goodMark, 1, 5),
 		"a mark with the kind 6":  with(goodMark, 1, 6),
 	} {
-		if ValidEvent(b) {
-			t.Errorf("%s: ValidEvent is true for %x", name, b)
+		if ValidDaemonEvent(b) {
+			t.Errorf("%s: ValidDaemonEvent is true for %x", name, b)
 		}
 	}
 	for name, b := range map[string][]byte{
@@ -304,19 +304,19 @@ func TestDaemonEvents(t *testing.T) {
 		"all nanoseconds":            nanos(goodDeleted, math.MaxUint32),
 		"the first record 0":         number(goodDeleted, 0),
 		"the first record 1":         number(goodDeleted, 1),
-		"the kind of a mark":         with(goodDeleted, 1, MarkKind),
-		"the kind of an acceptance":  with(goodDeleted, 1, AcceptedKind),
-		"the kind of a hole":         with(goodDeleted, 1, HoleKind),
-		"the kind of a gap":          with(goodDeleted, 1, GapKind),
+		"the kind of a mark":         with(goodDeleted, 1, byte(EventCommitMark)),
+		"the kind of an acceptance":  with(goodDeleted, 1, byte(EventAccepted)),
+		"the kind of a hole":         with(goodDeleted, 1, byte(EventHole)),
+		"the kind of a gap":          with(goodDeleted, 1, byte(EventGap)),
 		"the first byte 1":           with(goodDeleted, 0, 1),
-		"a mark of the size of one":  bytes.Repeat([]byte{'x'}, DeletedSize),
-		"an acceptance of this size": append(bytes.Clone(goodAccepted), make([]byte, DeletedSize-AcceptedSize)...),
+		"a mark of the size of one":  bytes.Repeat([]byte{'x'}, DeletedEventSize),
+		"an acceptance of this size": append(bytes.Clone(goodAccepted), make([]byte, DeletedEventSize-AcceptedEventSize)...),
 	} {
 		if got, ok := ParseDeleted(b); ok {
 			t.Errorf("%s: ParseDeleted = %+v", name, got)
 		}
-		if ValidEvent(b) && !bytes.Equal(b, goodMark) {
-			t.Errorf("%s: ValidEvent is true", name)
+		if ValidDaemonEvent(b) && !bytes.Equal(b, goodMark) {
+			t.Errorf("%s: ValidDaemonEvent is true", name)
 		}
 	}
 	for name, b := range map[string][]byte{
@@ -327,13 +327,13 @@ func TestDaemonEvents(t *testing.T) {
 		"the log 0":                 with(goodAccepted, 2, 0),
 		"the log 3":                 with(goodAccepted, 2, 3),
 		"record 0":                  number(goodAccepted, 0),
-		"the kind of a deletion":    with(goodAccepted, 1, DeletedKind),
-		"the kind of a hole":        with(goodAccepted, 1, HoleKind),
-		"the kind of a gap":         with(goodAccepted, 1, GapKind),
-		"the kind of a mark":        with(goodAccepted, 1, MarkKind),
+		"the kind of a deletion":    with(goodAccepted, 1, byte(EventDeleted)),
+		"the kind of a hole":        with(goodAccepted, 1, byte(EventHole)),
+		"the kind of a gap":         with(goodAccepted, 1, byte(EventGap)),
+		"the kind of a mark":        with(goodAccepted, 1, byte(EventCommitMark)),
 		"the first byte 1":          with(goodAccepted, 0, 1),
-		"a deletion of this size":   goodDeleted[:AcceptedSize],
-		"a string of x of its size": bytes.Repeat([]byte{'x'}, AcceptedSize),
+		"a deletion of this size":   goodDeleted[:AcceptedEventSize],
+		"a string of x of its size": bytes.Repeat([]byte{'x'}, AcceptedEventSize),
 	} {
 		if got, ok := ParseAccepted(b); ok {
 			t.Errorf("%s: ParseAccepted = %+v", name, got)
@@ -364,21 +364,21 @@ func TestDaemonEvents(t *testing.T) {
 		"the first record 0":          holeFirst(goodHole, 0),
 		"the last record under first": holeLast(goodHole, 1),
 		"the last record 0":           holeLast(goodHole, 0),
-		"the kind of a deletion":      with(goodHole, 1, DeletedKind),
-		"the kind of an acceptance":   with(goodHole, 1, AcceptedKind),
-		"the kind of a mark":          with(goodHole, 1, MarkKind),
-		"the kind of a gap":           with(goodHole, 1, GapKind),
+		"the kind of a deletion":      with(goodHole, 1, byte(EventDeleted)),
+		"the kind of an acceptance":   with(goodHole, 1, byte(EventAccepted)),
+		"the kind of a mark":          with(goodHole, 1, byte(EventCommitMark)),
+		"the kind of a gap":           with(goodHole, 1, byte(EventGap)),
 		"the first byte 1":            with(goodHole, 0, 1),
-		"an acceptance of this size":  append(bytes.Clone(goodAccepted), make([]byte, HoleSize-AcceptedSize)...),
-		"a deletion of this size":     goodDeleted[:HoleSize],
-		"a string of x of its size":   bytes.Repeat([]byte{'x'}, HoleSize),
+		"an acceptance of this size":  append(bytes.Clone(goodAccepted), make([]byte, HoleEventSize-AcceptedEventSize)...),
+		"a deletion of this size":     goodDeleted[:HoleEventSize],
+		"a string of x of its size":   bytes.Repeat([]byte{'x'}, HoleEventSize),
 	} {
 		if got, ok := ParseHole(b); ok {
 			t.Errorf("%s: ParseHole = %+v", name, got)
 		}
 	}
 	// A hole is no deletion or acceptance, however it is padded or cut to their sizes.
-	for _, b := range [][]byte{goodHole, append(bytes.Clone(goodHole), make([]byte, DeletedSize-HoleSize)...), goodHole[:AcceptedSize]} {
+	for _, b := range [][]byte{goodHole, append(bytes.Clone(goodHole), make([]byte, DeletedEventSize-HoleEventSize)...), goodHole[:AcceptedEventSize]} {
 		if got, ok := ParseDeleted(b); ok {
 			t.Errorf("ParseDeleted(a hole of %d bytes) = %+v", len(b), got)
 		}
@@ -389,13 +389,13 @@ func TestDaemonEvents(t *testing.T) {
 	if got, ok := ParseHole(holeLast(holeFirst(goodHole, 7), 7)); !ok || got.First != 7 || got.Last != 7 {
 		t.Errorf("a hole of the record 7: %+v, %v", got, ok)
 	}
-	if got := AppendHole(nil, Hole{Log: "other", First: 2, Last: 2}); got[2] != 0 || ValidEvent(got) {
+	if got := AppendHole(nil, HoleEvent{Log: "other", First: 2, Last: 2}); got[2] != 0 || ValidDaemonEvent(got) {
 		t.Errorf("a hole of a log that does not exist: %x", got)
 	}
-	if got := AppendDeleted(nil, Deleted{Log: "other", First: 2}); got[2] != 0 || ValidEvent(got) {
+	if got := AppendDeleted(nil, DeletedEvent{Log: "other", First: 2}); got[2] != 0 || ValidDaemonEvent(got) {
 		t.Errorf("a deletion of a log that does not exist: %x", got)
 	}
-	if got := AppendAccepted(nil, Accepted{N: 1}); got[2] != 0 || ValidEvent(got) {
+	if got := AppendAccepted(nil, AcceptedEvent{N: 1}); got[2] != 0 || ValidDaemonEvent(got) {
 		t.Errorf("an acceptance of no log: %x", got)
 	}
 }
@@ -407,10 +407,10 @@ func TestGoldenMark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := AppendMark(nil, mark); !bytes.Equal(got, want) {
+	if got := AppendCommitMark(nil, mark); !bytes.Equal(got, want) {
 		t.Errorf("the mark is %x, want %x", got, want)
 	}
-	if got, ok := ParseMark(want); !ok || !got.Equal(mark) {
-		t.Errorf("ParseMark = %v, %v, want %v", got, ok, mark)
+	if got, ok := ParseCommitMark(want); !ok || !got.Equal(mark) {
+		t.Errorf("ParseCommitMark = %v, %v, want %v", got, ok, mark)
 	}
 }

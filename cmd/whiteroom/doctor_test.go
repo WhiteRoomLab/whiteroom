@@ -1131,13 +1131,13 @@ func TestDoctorNotes(t *testing.T) {
 		// The deletion of both records has set its start, and has not been compacted; the break of the last record of the
 		// activity log is accepted.
 		injectChains(t, s.data, []dbtest.Row{
-			{Table: dbschema.TableChains, Key: dbschema.ChainStartKey(dbschema.LogLogin), Value: dbschema.AppendChainStart(nil,
+			{Table: dbschema.TableChains, Key: dbschema.ChainStartKey(dbschema.LoginLog), Value: dbschema.AppendChainStart(nil,
 				dbschema.ChainStart{First: 3, Prev: hashOfHead(last), At: injectedTime})},
-			{Table: dbschema.TableChains, Key: dbschema.ChainBreakKey(dbschema.LogActivity, activity.N), Value: dbschema.AppendChainBreak(nil,
+			{Table: dbschema.TableChains, Key: dbschema.ChainBreakKey(dbschema.ActivityLog, activity.N), Value: dbschema.AppendChainBreak(nil,
 				dbschema.ChainBreak{Hash: activity.Hash, At: injectedTime})},
-		}, dbschema.AppendDeleted(nil, dbschema.Deleted{Log: dbschema.LogLogin, First: 3, Prev: last.Hash, Cutoff: injectedTime.AddDate(-1, 0, 0)}),
-			dbschema.AppendAccepted(nil, dbschema.Accepted{Log: dbschema.LogActivity, N: activity.N, Hash: activity.Hash}),
-			dbschema.AppendMark(nil, injectedTime))
+		}, dbschema.AppendDeleted(nil, dbschema.DeletedEvent{Log: dbschema.LoginLog, First: 3, Prev: last.Hash, Cutoff: injectedTime.AddDate(-1, 0, 0)}),
+			dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.ActivityLog, N: activity.N, Hash: activity.Hash}),
+			dbschema.AppendCommitMark(nil, injectedTime))
 
 		file := writeHeads(t, strings.Join([]string{last.String(), activity.String()}, "\n")+"\n")
 		for _, args := range [][]string{{s.site}, {"-heads", file, s.site}} {
@@ -1175,11 +1175,11 @@ func TestDoctorNotes(t *testing.T) {
 		sum := sha256.Sum256(data)
 		head := audit.Head{Log: audit.LoginLog, N: 3, Hash: sum}
 		injectChains(t, s.data, []dbtest.Row{
-			{Table: dbschema.TableChains, Key: dbschema.ChainStartKey(dbschema.LogLogin), Value: dbschema.AppendChainStart(nil,
+			{Table: dbschema.TableChains, Key: dbschema.ChainStartKey(dbschema.LoginLog), Value: dbschema.AppendChainStart(nil,
 				dbschema.ChainStart{First: 3, Prev: before, At: injectedTime})},
 			{Table: dbschema.TableMeta, Key: []byte("loginLog"), Value: append(binary.AppendUvarint(nil, 3), sum[:]...)},
 			{Table: dbschema.TableHeads, Key: []byte(audit.LoginLog), Value: []byte(head.String())},
-		}, data, dbschema.AppendMark(nil, injectedTime))
+		}, data, dbschema.AppendCommitMark(nil, injectedTime))
 
 		old := func(n uint64, hash [32]byte) string {
 			return audit.Head{Log: audit.LoginLog, N: n, Hash: hash}.String() + "\n"
@@ -1220,15 +1220,15 @@ func TestDoctorNotes(t *testing.T) {
 			{Table: dbschema.TableHeads, Key: []byte(audit.ActivityLog), Value: []byte(head.String())},
 		}
 		// Without the row of the gap the head is a problem.
-		injectChains(t, s.data, rows, dbschema.AppendMark(nil, injectedTime))
+		injectChains(t, s.data, rows, dbschema.AppendCommitMark(nil, injectedTime))
 		code, stdout, stderr := doctorOn(t, s.database(), "", s.site)
 		problems := checkProblems(t, "a head that names a record that is missing", s.db, code, stdout, stderr, false, "audit")
 		if len(problems) == 1 && !strings.Contains(problems[0], "the head in the table is record") {
 			t.Errorf("the problem %q does not tell that the head names a record that the log does not have", problems[0])
 		}
-		injectChains(t, s.data, []dbtest.Row{{Table: dbschema.TableChains, Key: dbschema.ChainGapKey(dbschema.LogActivity, head.N),
+		injectChains(t, s.data, []dbtest.Row{{Table: dbschema.TableChains, Key: dbschema.ChainGapKey(dbschema.ActivityLog, head.N),
 			Value: dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: head.N, Hash: lost, At: injectedTime})}},
-			dbschema.AppendGap(nil, dbschema.Hole{Log: dbschema.LogActivity, First: head.N, Last: head.N, Hash: lost}), dbschema.AppendMark(nil, injectedTime))
+			dbschema.AppendGap(nil, dbschema.HoleEvent{Log: dbschema.ActivityLog, First: head.N, Last: head.N, Hash: lost}), dbschema.AppendCommitMark(nil, injectedTime))
 		code, stdout, stderr = doctorOn(t, s.database(), "", s.site)
 		checkClean(t, "a gap that was accepted", s.db, code, stdout, "", false)
 		want := []string{fmt.Sprintf(`audit log "activity": record %d is missing, and the gap was accepted at %s; the log ends with record %d`,
@@ -1304,9 +1304,9 @@ func TestDoctorAcceptedLoss(t *testing.T) {
 			activity = h
 		}
 	}
-	injectChains(t, s.data, []dbtest.Row{{Table: dbschema.TableChains, Key: dbschema.ChainBreakKey(dbschema.LogActivity, activity.N),
+	injectChains(t, s.data, []dbtest.Row{{Table: dbschema.TableChains, Key: dbschema.ChainBreakKey(dbschema.ActivityLog, activity.N),
 		Value: dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: activity.Hash, At: injectedTime})}},
-		dbschema.AppendAccepted(nil, dbschema.Accepted{Log: dbschema.LogActivity, N: activity.N, Hash: activity.Hash}), dbschema.AppendMark(nil, injectedTime))
+		dbschema.AppendAccepted(nil, dbschema.AcceptedEvent{Log: dbschema.ActivityLog, N: activity.N, Hash: activity.Hash}), dbschema.AppendCommitMark(nil, injectedTime))
 	_, _, stderr = doctorOn(t, s.database(), "", s.site)
 	want := []string{
 		fmt.Sprintf(`audit log "activity": the break at record %d was accepted at %s; the log is checked again from that record`,

@@ -16,7 +16,7 @@ import (
 // The head of each log, the number and the hash of its last record, is in meta, and its line for the export is in heads
 // (the schema 7), which VerifyAudit checks. A record is added in the Update of the change that it tells of (an Update
 // that changes anything and adds none fails with ErrUnrecorded), and the store has no way to change or remove one. The
-// daemon adds events of its own, its marks (dbschema.AppendMark) and, in its maintenance, those of the deletion of the
+// daemon adds events of its own, its marks (dbschema.AppendCommitMark) and, in its maintenance, those of the deletion of the
 // oldest records of the login history, of the acceptance of a break, of a hole that a repair has made and of the acceptance
 // of a gap (dbschema.AppendDeleted, dbschema.AppendAccepted, dbschema.AppendHole, dbschema.AppendGap), between the records: the reads
 // skip them, and an event that starts as one of them does and is not one is broken, as is one that is not a record. That
@@ -51,7 +51,7 @@ func skipEvent(number uint64, data []byte) (skip bool, err error) {
 	if !dbschema.IsDaemonEvent(data) {
 		return false, nil
 	}
-	if !dbschema.ValidEvent(data) {
+	if !dbschema.ValidDaemonEvent(data) {
 		return false, brokenEvent(number)
 	}
 	return true, nil

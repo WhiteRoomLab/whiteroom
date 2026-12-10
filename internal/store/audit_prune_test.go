@@ -20,7 +20,7 @@ import (
 func loginEventOf(t *testing.T, s *Store, n uint64) logdb.Event {
 	t.Helper()
 	for _, e := range rawEvents(t, s) {
-		if log, got, _, ok := dbschema.ReadRecordID(e.Data); ok && log == dbschema.LogLogin && got == n {
+		if log, got, _, ok := dbschema.ParseRecordID(e.Data); ok && log == dbschema.LoginLog && got == n {
 			return e
 		}
 	}

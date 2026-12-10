@@ -229,7 +229,7 @@ func (c *session) update(expected uint64, ops []dbwire.Op, p *pulser) bool {
 			}
 			return c.apply(tx, ops, &p.own, func() []byte {
 				mark = s.now().UTC()
-				return dbschema.AppendMark(nil, mark)
+				return dbschema.AppendCommitMark(nil, mark)
 			})
 		})
 	}()

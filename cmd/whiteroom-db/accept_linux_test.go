@@ -142,7 +142,7 @@ func TestAcceptBreak(t *testing.T) {
 			case isAccepted:
 				tail = append(tail, fmt.Sprintf("%s %d %x", a.Log, a.N, a.Hash[:4]))
 			default:
-				if at, isMark := dbschema.ParseMark(data); isMark && marks[at] {
+				if at, isMark := dbschema.ParseCommitMark(data); isMark && marks[at] {
 					tail = append(tail, "mark")
 				}
 			}
@@ -368,7 +368,7 @@ func TestAcceptGap(t *testing.T) {
 		return tx.Events(t.Context(), func(_ uint64, data []byte) bool {
 			if g, isGap := dbschema.ParseGap(data); isGap {
 				tail = append(tail, fmt.Sprintf("%s %d-%d %x", g.Log, g.First, g.Last, g.Hash[:4]))
-			} else if _, isMark := dbschema.ParseMark(data); isMark && len(tail) > 0 {
+			} else if _, isMark := dbschema.ParseCommitMark(data); isMark && len(tail) > 0 {
 				tail = append(tail, "mark")
 			}
 			return true

@@ -14,7 +14,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
-// dbschema.ReadRecordID reads exactly what audit.Decode reads, so that whiteroom-db compact and accept-break take for a record
+// dbschema.ParseRecordID reads exactly what audit.Decode reads, so that whiteroom-db compact and accept-break take for a record
 // what VerifyAudit does. dbwire cannot import audit, and has its own type of the shape of audit.Record: these tests pin them
 // together.
 
@@ -154,21 +154,21 @@ func mutations(t testing.TB, data []byte) [][]byte {
 	return out
 }
 
-// checkSameRecord checks that ReadRecordID reads data if and only if audit.Decode does, and reads the same.
+// checkSameRecord checks that ParseRecordID reads data if and only if audit.Decode does, and reads the same.
 func checkSameRecord(t testing.TB, data []byte) {
 	t.Helper()
-	log, n, prev, ok := dbschema.ReadRecordID(data)
+	log, n, prev, ok := dbschema.ParseRecordID(data)
 	r, err := audit.Decode(data)
 	switch {
 	case ok != (err == nil):
-		t.Fatalf("dbwire.ReadRecordID of %q reads it: %v, and audit.Decode = %v", data, ok, err)
+		t.Fatalf("dbschema.ParseRecordID of %q reads it: %v, and audit.Decode = %v", data, ok, err)
 	case ok && (log != string(r.Log) || n != r.N || prev != r.Prev):
-		t.Fatalf("dbwire.ReadRecordID of %q = %q, %d, %q; audit.Decode has %q, %d, %q", data, log, n, prev, r.Log, r.N, r.Prev)
+		t.Fatalf("dbschema.ParseRecordID of %q = %q, %d, %q; audit.Decode has %q, %d, %q", data, log, n, prev, r.Log, r.N, r.Prev)
 	}
 }
 
 // TestAuditReadRecordIDDifferential checks, over the records that the store writes and the many records that they become
-// when a member is taken away, changed, added or doubled, that dbschema.ReadRecordID reads what audit.Decode reads and nothing
+// when a member is taken away, changed, added or doubled, that dbschema.ParseRecordID reads what audit.Decode reads and nothing
 // else.
 func TestAuditReadRecordIDDifferential(t *testing.T) {
 	s, _, _ := auditFixture(t)
@@ -189,7 +189,7 @@ func TestAuditReadRecordIDDifferential(t *testing.T) {
 		checkSameRecord(t, data)
 		for _, m := range mutations(t, data) {
 			checkSameRecord(t, m)
-			if _, _, _, ok := dbschema.ReadRecordID(m); ok {
+			if _, _, _, ok := dbschema.ParseRecordID(m); ok {
 				readable++
 			}
 			total++

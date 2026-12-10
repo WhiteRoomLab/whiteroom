@@ -44,7 +44,7 @@ func compareStates(daemon, direct state) error {
 		if len(got) != len(want)+1 {
 			return fmt.Errorf("the commit %d has %d events in the daemon and %d in the engine, which should be one fewer", seq, len(got), len(want))
 		}
-		mark, ok := dbschema.ParseMark(got[len(got)-1].Data)
+		mark, ok := dbschema.ParseCommitMark(got[len(got)-1].Data)
 		if !ok {
 			return fmt.Errorf("the last event of the commit %d is not a mark", seq)
 		}
