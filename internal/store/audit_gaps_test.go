@@ -12,8 +12,8 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -124,7 +124,7 @@ func TestAuditGapIsAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 	acc, err := acceptOf(t, dir, audit.LoginLog, 3)
-	if want := (dbserver.Acceptance{Gap: true, First: 2, Last: 2}); err != nil || acc != want {
+	if want := (dbmaint.Acceptance{Gap: true, First: 2, Last: 2}); err != nil || acc != want {
 		t.Fatalf("AcceptBreak(login, 3) = %+v, %v, want %+v", acc, err, want)
 	}
 	s = reopenLog(t, dir, logdb.Options{})

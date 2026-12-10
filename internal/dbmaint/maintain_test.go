@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -88,7 +89,7 @@ func TestMaintain(t *testing.T) {
 	}
 
 	var res logdb.GCResult
-	err := Maintain(t.Context(), f.dir, f.opts, func(m *logdb.Maintenance) error {
+	err := Maintain(t.Context(), f.dir, f.opts.Options, func(m *logdb.Maintenance) error {
 		if err := m.Compact(t.Context(), logdb.Rewrite{}); err != nil {
 			return err
 		}
@@ -135,7 +136,7 @@ func TestMaintainInUse(t *testing.T) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	err := Maintain(ctx, f.dir, f.opts, func(*logdb.Maintenance) error {
+	err := Maintain(ctx, f.dir, f.opts.Options, func(*logdb.Maintenance) error {
 		called = true
 		return nil
 	})
@@ -166,7 +167,7 @@ func TestMaintainInUse(t *testing.T) {
 		want error
 	}{{"canceled", canceled, context.Canceled}, {"timed out", timed, context.DeadlineExceeded}} {
 		start = time.Now()
-		err = Maintain(tt.ctx, f.dir, f.opts, func(*logdb.Maintenance) error { return nil })
+		err = Maintain(tt.ctx, f.dir, f.opts.Options, func(*logdb.Maintenance) error { return nil })
 		if !errors.Is(err, tt.want) || errors.Is(err, ErrInUse) {
 			t.Errorf("Maintain() with a context that is %s = %v, want %v and not ErrInUse", tt.name, err, tt.want)
 		}
@@ -179,7 +180,7 @@ func TestMaintainInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	called = false
-	if err := Maintain(t.Context(), f.dir, f.opts, func(*logdb.Maintenance) error {
+	if err := Maintain(t.Context(), f.dir, f.opts.Options, func(*logdb.Maintenance) error {
 		called = true
 		return nil
 	}); err != nil || !called {
@@ -201,10 +202,10 @@ func TestMaintainErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	boom := errors.New("boom")
-	if err := Maintain(t.Context(), f.dir, f.opts, func(*logdb.Maintenance) error { return boom }); err == nil || err.Error() != "boom" || !errors.Is(err, boom) {
+	if err := Maintain(t.Context(), f.dir, f.opts.Options, func(*logdb.Maintenance) error { return boom }); err == nil || err.Error() != "boom" || !errors.Is(err, boom) {
 		t.Errorf("Maintain() with an error of f = %v, want it as it is", err)
 	}
-	if err := Maintain(t.Context(), f.dir, f.opts, func(*logdb.Maintenance) error {
+	if err := Maintain(t.Context(), f.dir, f.opts.Options, func(*logdb.Maintenance) error {
 		return fmt.Errorf("the compaction: %w", context.Canceled)
 	}); errors.Is(err, ErrInUse) || !errors.Is(err, context.Canceled) {
 		t.Errorf("Maintain() with an error of f that wraps context.Canceled = %v, want it and not ErrInUse", err)
@@ -212,16 +213,16 @@ func TestMaintainErrors(t *testing.T) {
 
 	for _, name := range []string{"files", "logdb"} {
 		dir := filepath.Join(t.TempDir(), "data")
-		if err := CreateDir(dir, f.opts); err != nil {
+		if err := dbserver.CreateDir(dir, f.opts.Options); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
 		before := contents(t, dir)
-		_, openErr := OpenDir(dir, f.opts)
+		_, openErr := dbserver.OpenDir(dir, f.opts)
 		called := false
-		err := Maintain(t.Context(), dir, f.opts, func(*logdb.Maintenance) error {
+		err := Maintain(t.Context(), dir, f.opts.Options, func(*logdb.Maintenance) error {
 			called = true
 			return nil
 		})
@@ -233,7 +234,7 @@ func TestMaintainErrors(t *testing.T) {
 		}
 	}
 	missing := filepath.Join(t.TempDir(), "missing")
-	if err := Maintain(t.Context(), missing, f.opts, func(*logdb.Maintenance) error { return nil }); !errors.Is(err, fs.ErrNotExist) {
+	if err := Maintain(t.Context(), missing, f.opts.Options, func(*logdb.Maintenance) error { return nil }); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Maintain() of a missing directory = %v, want an error that wraps fs.ErrNotExist", err)
 	}
 	if _, err := os.Lstat(missing); !errors.Is(err, fs.ErrNotExist) {
@@ -255,9 +256,9 @@ func TestMaintainSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := contents(t, f.dir)
-	_, openErr := OpenDir(f.dir, f.opts)
+	_, openErr := dbserver.OpenDir(f.dir, f.opts)
 	called := false
-	err := Maintain(t.Context(), f.dir, f.opts, func(*logdb.Maintenance) error {
+	err := Maintain(t.Context(), f.dir, f.opts.Options, func(*logdb.Maintenance) error {
 		called = true
 		return nil
 	})
@@ -293,9 +294,9 @@ func worldFiles(fsys *simfs.FS) map[string]string {
 }
 
 // maintainCalled runs maintain on the world of f, and reports whether it called its function, which does nothing.
-func maintainCalled(t *testing.T, f *fixture, o Options) (called bool, err error) {
+func maintainCalled(t *testing.T, f *fixture, o dbserver.Options) (called bool, err error) {
 	t.Helper()
-	err = maintain(t.Context(), f.fs, "data", o, func(*logdb.Maintenance) error {
+	err = maintain(t.Context(), f.fs, "data", "", o, func(*logdb.Maintenance) error {
 		called = true
 		return nil
 	})
@@ -321,8 +322,8 @@ func TestMaintainMark(t *testing.T) {
 				f := committedFixture(t)
 				putMark(t, f.fs, tc.mark)
 				counted, before := f.fs.Counted(), worldFiles(f.fs)
-				called, err := maintainCalled(t, f, f.opts)
-				if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+				called, err := maintainCalled(t, f, f.opts.Options)
+				if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 					t.Errorf("maintain = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 				}
 				if called {
@@ -342,13 +343,13 @@ func TestMaintainMark(t *testing.T) {
 				o := f.opts
 				o.Boot = machineWith(anotherBoot)
 				if !tc.notRestarted {
-					if _, err := maintainCalled(t, f, o); err == nil || err.Error() != tc.want {
+					if _, err := maintainCalled(t, f, o.Options); err == nil || err.Error() != tc.want {
 						t.Errorf("maintain in another boot = %v, want the refusal as it was", err)
 					}
 					return
 				}
 				start := time.Now()
-				if called, err := maintainCalled(t, f, o); err != nil || !called {
+				if called, err := maintainCalled(t, f, o.Options); err != nil || !called {
 					t.Fatalf("maintain in another boot = %v, f called: %v", err, called)
 				}
 				if took := time.Since(start); took > lockWait/2 {
@@ -368,7 +369,7 @@ func TestMaintainMark(t *testing.T) {
 		o.Boot = machineWith(anotherBoot)
 		sawMark := true
 		called := false
-		if err := maintain(t.Context(), f.fs, "data", o, func(*logdb.Maintenance) error {
+		if err := maintain(t.Context(), f.fs, "data", "", o.Options, func(*logdb.Maintenance) error {
 			called = true
 			_, sawMark = worldFile(f.fs, "stopped")
 			return nil
@@ -417,11 +418,11 @@ func TestMaintainMark(t *testing.T) {
 				return nil
 			}
 			called := false
-			err := maintain(t.Context(), world, "data", o, func(*logdb.Maintenance) error {
+			err := maintain(t.Context(), world, "data", "", o.Options, func(*logdb.Maintenance) error {
 				called = true
 				return nil
 			})
-			if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+			if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 				t.Fatalf("maintain = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 			}
 			if called {
@@ -439,10 +440,10 @@ func TestMaintainMark(t *testing.T) {
 				t.Errorf("the mark is %q, want it as it was written", got)
 			}
 			// The engine has let go of its locks.
-			if srv, err := Open(world, "data", f.opts); err == nil {
+			if srv, err := dbserver.Open(world, "data", f.opts); err == nil {
 				_ = srv.Close()
 				t.Error("Open in the same boot succeeded after the refusal")
-			} else if err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+			} else if err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 				t.Errorf("Open in the same boot = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 			}
 		})
@@ -528,14 +529,14 @@ func TestMaintainMark(t *testing.T) {
 				}
 				markedCalls++
 				// The engine has the locks, as it does until maintain returns: the mark has to refuse this.
-				if srv, err := Open(f.fs, "data", f.opts); err != nil {
+				if srv, err := dbserver.Open(f.fs, "data", f.opts); err != nil {
 					openInside = err
 				} else {
 					_ = srv.Close()
 				}
 				return nil
 			}
-			err := maintain(t.Context(), f.fs, "data", o, func(m *logdb.Maintenance) error { return tc.run(t, f, m) })
+			err := maintain(t.Context(), f.fs, "data", "", o.Options, func(m *logdb.Maintenance) error { return tc.run(t, f, m) })
 			if !errors.Is(err, logdb.ErrFailed) {
 				t.Fatalf("maintain = %v, want an error that wraps logdb.ErrFailed", err)
 			}
@@ -546,7 +547,7 @@ func TestMaintainMark(t *testing.T) {
 				if markedCalls != 1 {
 					t.Fatalf("the hook maintain:marked was called %d times, want once", markedCalls)
 				}
-				if !errors.Is(openInside, ErrNotRestarted) || strings.Contains(openInside.Error(), "maintenance is running") {
+				if !errors.Is(openInside, dbserver.ErrNotRestarted) || strings.Contains(openInside.Error(), "maintenance is running") {
 					t.Errorf("Open while the engine has its locks = %v, want the refusal of the mark", openInside)
 				}
 			} else if markedCalls != 0 {
@@ -570,10 +571,10 @@ func TestMaintainMark(t *testing.T) {
 			}
 
 			// No process of this boot opens the directory again.
-			if _, err := openClosing(t, f, f.opts); !errors.Is(err, ErrNotRestarted) {
+			if _, err := openClosing(t, f, f.opts); !errors.Is(err, dbserver.ErrNotRestarted) {
 				t.Errorf("Open in the same boot = %v, want ErrNotRestarted", err)
 			}
-			if called, err := maintainCalled(t, f, f.opts); !errors.Is(err, ErrNotRestarted) || called {
+			if called, err := maintainCalled(t, f, f.opts.Options); !errors.Is(err, dbserver.ErrNotRestarted) || called {
 				t.Errorf("maintain in the same boot = %v, f called: %v, want ErrNotRestarted", err, called)
 			}
 			// After a restart of the machine, whatever the crash has kept, it opens, and removes the mark.
@@ -622,7 +623,7 @@ func TestMaintainMark(t *testing.T) {
 				if tc.ctx != nil {
 					ctx = tc.ctx(t)
 				}
-				if err := maintain(ctx, f.fs, "data", f.opts, tc.run); !errors.Is(err, tc.want) || errors.Is(err, ErrInUse) {
+				if err := maintain(ctx, f.fs, "data", "", f.opts.Options, tc.run); !errors.Is(err, tc.want) || errors.Is(err, ErrInUse) {
 					t.Errorf("maintain = %v, want %v", err, tc.want)
 				}
 				if _, ok := worldFile(f.fs, "stopped"); ok {
@@ -634,7 +635,7 @@ func TestMaintainMark(t *testing.T) {
 		t.Run("a directory in use", func(t *testing.T) {
 			f := newFixture(t, nil)
 			f.connect(dbwire.RoleWriter).mustCommit(schemaOp(), put(2, "a", "1"))
-			called, err := maintainCalled(t, f, f.opts)
+			called, err := maintainCalled(t, f, f.opts.Options)
 			if !errors.Is(err, ErrInUse) || called {
 				t.Errorf("maintain of a directory in use = %v, f called: %v, want ErrInUse", err, called)
 			}
@@ -661,7 +662,7 @@ func TestMaintainMark(t *testing.T) {
 			return nil
 		}
 		want := f.dir + ": a sync failed at " + at + " (" + cause + ")" + refusedTail
-		if err := Maintain(t.Context(), f.dir, f.opts, fn); !errors.Is(err, ErrNotRestarted) || err.Error() != want || called {
+		if err := Maintain(t.Context(), f.dir, f.opts.Options, fn); !errors.Is(err, dbserver.ErrNotRestarted) || err.Error() != want || called {
 			t.Errorf("Maintain in the same boot = %v, f called: %v, want %q", err, called, want)
 		}
 		if got := contents(t, f.dir); !maps.Equal(got, before) {
@@ -669,7 +670,7 @@ func TestMaintainMark(t *testing.T) {
 		}
 		o := f.opts
 		o.Boot = machineWith(anotherBoot)
-		if err := Maintain(t.Context(), f.dir, o, fn); err != nil || !called {
+		if err := Maintain(t.Context(), f.dir, o.Options, fn); err != nil || !called {
 			t.Fatalf("Maintain in another boot = %v, f called: %v", err, called)
 		}
 		if _, err := os.Lstat(mark); !errors.Is(err, fs.ErrNotExist) {
@@ -679,4 +680,56 @@ func TestMaintainMark(t *testing.T) {
 			t.Errorf("log lines %q, want the one of the removal", lines)
 		}
 	})
+}
+
+// TestMaintenanceDirs checks the maintenances that take the data directory: they are Maintain with the engine's call, and
+// they read the time after the locks are taken.
+func TestMaintenanceDirs(t *testing.T) {
+	f := newDirFixture(t, nil)
+	f.connect(dbwire.RoleWriter).mustCommit(put(2, "a", "1"))
+
+	// A daemon that has the directory open: the wait ends with ErrInUse.
+	if _, err := CollectGarbage(t.Context(), f.dir, f.opts.Options); !errors.Is(err, ErrInUse) {
+		t.Errorf("CollectGarbage() of a directory in use = %v, want ErrInUse", err)
+	}
+	if err := f.srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var order []string
+	o := f.opts.Options
+	o.Hook = func(point string) error {
+		order = append(order, point)
+		return nil
+	}
+	o.Now = func() time.Time {
+		order = append(order, "now")
+		return testBase
+	}
+	if _, err := CollectGarbage(t.Context(), f.dir, o); err != nil {
+		t.Errorf("CollectGarbage() = %v", err)
+	}
+	if len(order) != 1 || order[0] != "maintain:checked" {
+		t.Errorf("CollectGarbage() read the time or hooked %v, want only maintain:checked", order)
+	}
+	order = nil
+	if _, err := CompactLoginDir(t.Context(), f.dir, o); err != nil {
+		t.Errorf("CompactLoginDir() = %v", err)
+	}
+	if len(order) != 2 || order[0] != "maintain:checked" || order[1] != "now" {
+		t.Errorf("CompactLoginDir() hooked and read the time in the order %v, want maintain:checked, now", order)
+	}
+
+	order = nil
+	var want error
+	if err := Maintain(t.Context(), f.dir, o, func(m *logdb.Maintenance) error {
+		_, want = AcceptBreak(t.Context(), m, "no such log", 1, testBase)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := AcceptBreakDir(t.Context(), f.dir, o, "no such log", 1)
+	if want == nil || err == nil || err.Error() != want.Error() {
+		t.Errorf("AcceptBreakDir() of an unknown log = %v, want the error of AcceptBreak(), %v", err, want)
+	}
 }

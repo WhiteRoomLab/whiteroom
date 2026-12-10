@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
@@ -31,6 +32,24 @@ type CompactResult struct {
 	LeftBefore uint64
 	LeftBy     time.Time
 	LeftLast   uint64
+}
+
+// CompactLoginDir is Maintain on the data directory dir with CompactLogin; the time is o.Now (time.Now if nil), read after
+// Maintain has taken the locks.
+func CompactLoginDir(ctx context.Context, dir string, o dbserver.Options) (res CompactResult, err error) {
+	err = Maintain(ctx, dir, o, func(m *logdb.Maintenance) (err error) {
+		res, err = CompactLogin(ctx, m, nowOf(o))
+		return err
+	})
+	return res, err
+}
+
+// nowOf is the time of o.Now, time.Now if it is nil.
+func nowOf(o dbserver.Options) time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
 }
 
 // CompactLogin is m.Compact that also drops the oldest records of the login history: those whose commit the daemon marked
@@ -209,7 +228,7 @@ func readChainRows(tx *logdb.Tx, log string) chainRows {
 // or newer is refused by Maintain, and a store with no commit has none.
 func olderSchema(tx *logdb.Tx) uint64 {
 	if v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); ok {
-		if version, valid := schemaVersion(v); valid && version < dbschema.TableVersion {
+		if version, valid := dbschema.ParseSchema(v); valid && version < dbschema.TableVersion {
 			return version
 		}
 	}

@@ -25,8 +25,8 @@ const (
 	maxCause     = 1024
 )
 
-// ErrNotRestarted is wrapped by the error of Open and of Maintain for a data directory whose mark of a failed sync has the
-// boot ID of the machine that is running now.
+// ErrNotRestarted is wrapped by the error of Open and of dbmaint.Maintain for a data directory whose mark of a failed
+// sync has the boot ID of the machine that is running now.
 var ErrNotRestarted = errors.New("the machine has not restarted since a sync failed")
 
 type notRestartedError struct{ text string }
@@ -190,7 +190,7 @@ func removeStopMark(root vfs.FS, name string, m *stopMark, logf func(format stri
 		logf = func(string, ...any) {}
 	}
 	if err := root.Remove(stopMarkName); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logf("cannot remove the mark %s: %s", fspath.Join(name, stopMarkName), innerText(err))
+		logf("cannot remove the mark %s: %s", fspath.Join(name, stopMarkName), InnerText(err))
 		return
 	}
 	logf("%s: %s before the machine restarted; the mark %s is removed: check the store with whiteroom doctor", name, m.what(),
@@ -220,7 +220,7 @@ func checkWritable(name, osDir string) error {
 	}
 	if err := writable(osDir); err != nil {
 		return fmt.Errorf("%s: whiteroom-db cannot write in the data directory (%s); it must be able to leave the mark of a "+
-			"failed sync there: give the directory to the user of the daemon", name, innerText(err))
+			"failed sync there: give the directory to the user of the daemon", name, InnerText(err))
 	}
 	return nil
 }
@@ -228,16 +228,16 @@ func checkWritable(name, osDir string) error {
 // leaveText is the sentence for a mark that could not be written.
 func leaveText(name string, err error) string {
 	return fmt.Sprintf("cannot leave the mark %s (%s); do not start the daemon on %s again before the machine restarts",
-		fspath.Join(name, stopMarkName), innerText(err), name)
+		fspath.Join(name, stopMarkName), InnerText(err), name)
 }
 
-// innerText is the text of err without the operation and the path of an *fs.PathError, so that it reads the same on the
+// InnerText is the text of err without the operation and the path of an *fs.PathError, so that it reads the same on the
 // OS and on a simulated file system; the errors of an errors.Join are joined with "; ".
-func innerText(err error) string {
+func InnerText(err error) string {
 	if j, ok := err.(interface{ Unwrap() []error }); ok {
 		var parts []string
 		for _, e := range j.Unwrap() {
-			parts = append(parts, innerText(e))
+			parts = append(parts, InnerText(e))
 		}
 		return strings.Join(parts, "; ")
 	}

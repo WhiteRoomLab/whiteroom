@@ -122,15 +122,18 @@ linters:
           files:
             - "!$test"
             - "!**/internal/logdb/**"
+            - "!**/internal/dbmaint/**"
             - "!**/internal/dbserver/**"
             - "!**/cmd/whiteroom-db/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb$
-              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/
-              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
         stdlib-only:
           list-mode: strict
           # Every package with a rule of its own is excluded here; other files may import only the standard library.
@@ -146,6 +149,7 @@ linters:
             - "!**/internal/configfile/*.go"
             - "!**/internal/content/*.go"
             - "!**/internal/dbclient/*.go"
+            - "!**/internal/dbmaint/*.go"
             - "!**/internal/dbschema/*.go"
             - "!**/internal/dbserver/*.go"
             - "!**/internal/dbserver/dbtest/*.go"
@@ -402,6 +406,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
@@ -419,6 +424,30 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
+        dbmaint:
+          list-mode: strict
+          files:
+            - "**/internal/dbmaint/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
+            - github.com/WhiteRoomLab/whiteroom/internal/logdb$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+        dbmaint-test:
+          list-mode: strict
+          files:
+            - "**/internal/dbmaint/*_test.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
+            - github.com/WhiteRoomLab/whiteroom/internal/logdb$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbserver:
           list-mode: strict
           files:
@@ -475,6 +504,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
@@ -650,9 +680,9 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb$
         cmd/whiteroom-db-test:
           list-mode: strict
           files:
@@ -661,6 +691,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
@@ -686,6 +717,9 @@ linters:
         - pattern: ^dbserver\.EngineOf$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
           msg: テストだけが使う（エンジンを直接触る）
+        - pattern: ^dbserver\.ErrFrozen$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
+          msg: テストだけが使う（凍結した後の書き込みのエラーを見分ける。本番のコードは、包みの中の errFrozen）
         - pattern: ^dbschema\.RecordShape$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbschema$
           msg: テストだけが使う（audit.Record の形との一致を確かめる）

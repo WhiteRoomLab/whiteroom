@@ -145,7 +145,7 @@ func FuzzSession(f *testing.F) {
 	f.Add(byte(1), []byte{byte(dbwire.KindCommit), 0, 0, 0, 0, 0, 0, 1, 0, byte(dbwire.KindCommit), 1, 0, 0, 0, 0, 0, 0})
 
 	f.Fuzz(func(t *testing.T, role byte, data []byte) {
-		fx := newFixture(t, func(o *Options) {
+		fx := newFixture(t, func(o *ServerOptions) {
 			o.Limits = Limits{Frame: 64, Commit: 512, Object: 256, Staged: 512, Readers: 2, SnapshotIdle: -1,
 				Stall: 2 * time.Second, CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}
 		})

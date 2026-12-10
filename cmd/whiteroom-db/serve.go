@@ -15,7 +15,6 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 const serveUsage = `Usage: whiteroom-db serve [flags]
@@ -297,12 +296,14 @@ func runServe(ctx context.Context, args []string, e env) int {
 	}
 
 	logger := log.New(e.stderr, "", log.LstdFlags)
+	o := storeOptions()
+	o.Logf = logger.Printf
 	err := dbserver.Run(ctx, dbserver.Config{
 		Data: s.data, Sockets: s.db, WriterUID: s.writerUID, WriterGID: s.writerGID, ReaderGID: s.readerGID,
-		Options: dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}, Limits: s.limits, Logf: logger.Printf},
+		Options: dbserver.ServerOptions{Options: o, Limits: s.limits},
 		Heads:   e.stderr, Ticks: e.ticks,
 		Ready: func() {
-			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", s.data, s.db, s.writerUID, logdb.Engine())
+			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", s.data, s.db, s.writerUID, dbserver.Engine())
 		},
 	})
 	if err != nil {

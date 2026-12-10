@@ -65,7 +65,7 @@ func stopKinds() []stopKind {
 
 // openClosing is Open, and OpenDir if fsys is nil, for a test that expects it to fail: a server that opens is closed at the
 // end of the test, so that the refusal that does not happen fails the test and leaves nothing running.
-func openClosing(t testing.TB, f *fixture, o Options) (*Server, error) {
+func openClosing(t testing.TB, f *fixture, o ServerOptions) (*Server, error) {
 	t.Helper()
 	var srv *Server
 	var err error
@@ -453,7 +453,7 @@ func TestMachineBoot(t *testing.T) {
 		}
 
 		// Without Options.Boot, the mark has it.
-		f := newFixture(t, func(o *Options) { o.Boot = nil })
+		f := newFixture(t, func(o *ServerOptions) { o.Boot = nil })
 		f.srv.stop(logdb.ErrFailed)
 		mark, _ := worldFile(f.fs, "stopped")
 		if markLine(mark, "boot") != want {

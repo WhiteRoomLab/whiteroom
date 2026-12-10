@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"context"
@@ -10,9 +10,9 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
@@ -49,10 +49,10 @@ func (p Problem) String() string {
 //
 // It waits for the processes that have the directory open for up to two seconds, and then fails with an error that wraps
 // ErrInUse. It refuses, as Maintain does, a directory whose mark of a failed sync is of the boot of the machine
-// (ErrNotRestarted) and one whose mark cannot be read; a mark of an earlier boot is left where it is. Unlike Maintain,
+// (dbserver.ErrNotRestarted) and one whose mark cannot be read; a mark of an earlier boot is left where it is. Unlike Maintain,
 // it does not need to write in the directory, and does not call o.Log.Accept. It returns an error for the end of ctx, and
 // for what stops it from looking.
-func Inspect(ctx context.Context, dir string, o Options, found func(Problem) bool) error {
+func Inspect(ctx context.Context, dir string, o dbserver.Options, found func(Problem) bool) error {
 	root, _, err := vfs.OpenDir(dir)
 	if err != nil {
 		return err
@@ -62,33 +62,22 @@ func Inspect(ctx context.Context, dir string, o Options, found func(Problem) boo
 }
 
 // inspect is Inspect on the data directory root, which stays the caller's; dir is its name in errors.
-func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func(Problem) bool) error {
-	boot, err := bootOf(o)
+func inspect(ctx context.Context, root vfs.FS, dir string, o dbserver.Options, found func(Problem) bool) error {
+	g, err := dbserver.GuardDir(root, dir, "", o, true)
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"logdb", "files"} {
-		if err := checkDir(root, dir, name); err != nil {
-			return err
-		}
-	}
-	if _, err := checkStopMark(root, dir, boot); err != nil {
-		return err
-	}
-	logSub, err := root.Sub("logdb")
+	logFS, err := g.EngineFS()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = logSub.Close() }()
+	defer func() { _ = logFS.Close() }()
 	filesSub, err := root.Sub("files")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = filesSub.Close() }()
-	frozen := new(atomic.Bool)
-	frozen.Store(true)
-	logFS := &writeFS{FS: logSub, to: new(atomic.Pointer[atomic.Uint64]), frozen: frozen}
-	files := &writeFS{FS: filesSub, to: new(atomic.Pointer[atomic.Uint64]), frozen: frozen}
+	files := g.Freeze(filesSub)
 
 	stopped := false
 	report := func(p Problem) bool {
@@ -107,9 +96,7 @@ func inspect(ctx context.Context, root vfs.FS, dir string, o Options, found func
 	err = logdb.Inspect(waitCtx, logFS, o.Log, func(in *logdb.Inspection) error {
 		entered = true
 		timer.Stop()
-		// A process that stopped while this one waited for the locks has left its mark since the first look: what the page
-		// cache has, and the disk may not, is not what this reads.
-		if _, err := checkStopMark(root, dir, boot); err != nil {
+		if err := g.Recheck(nil); err != nil {
 			refused = err
 			return err
 		}
@@ -151,7 +138,7 @@ func engineProblem(p logdb.Problem) Problem {
 func checkOriginals(ctx context.Context, files vfs.FS, report func(Problem) bool) error {
 	tops, err := files.ReadDir(".")
 	if err != nil {
-		report(Problem{Area: AreaOriginal, Target: "files", Detail: "cannot read: " + innerText(err)})
+		report(Problem{Area: AreaOriginal, Target: "files", Detail: "cannot read: " + dbserver.InnerText(err)})
 		return nil
 	}
 	for _, top := range tops {
@@ -161,7 +148,7 @@ func checkOriginals(ctx context.Context, files vfs.FS, report func(Problem) bool
 		}
 		entries, err := files.ReadDir(dir)
 		if err != nil {
-			if !report(Problem{Area: AreaOriginal, Target: "files/" + dir, Detail: "cannot read: " + innerText(err)}) {
+			if !report(Problem{Area: AreaOriginal, Target: "files/" + dir, Detail: "cannot read: " + dbserver.InnerText(err)}) {
 				return nil
 			}
 			continue
@@ -193,7 +180,7 @@ func checkOriginal(ctx context.Context, files vfs.FS, name, digits string) (stri
 	info, err := files.Lstat(name)
 	switch {
 	case err != nil:
-		return "cannot read: " + innerText(err), nil
+		return "cannot read: " + dbserver.InnerText(err), nil
 	case info.Mode()&fs.ModeSymlink != 0:
 		return "symbolic links are not allowed", nil
 	case !info.Mode().IsRegular():
@@ -201,7 +188,7 @@ func checkOriginal(ctx context.Context, files vfs.FS, name, digits string) (stri
 	}
 	f, err := files.Open(name)
 	if err != nil {
-		return "cannot read: " + innerText(err), nil
+		return "cannot read: " + dbserver.InnerText(err), nil
 	}
 	defer func() { _ = f.Close() }()
 	sum := sha256.New()
@@ -209,7 +196,7 @@ func checkOriginal(ctx context.Context, files vfs.FS, name, digits string) (stri
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return "", err
 		}
-		return "cannot read: " + innerText(err), nil
+		return "cannot read: " + dbserver.InnerText(err), nil
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != digits {
 		return "the data has the hash sha256:" + got, nil

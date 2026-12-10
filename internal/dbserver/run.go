@@ -28,7 +28,7 @@ type Config struct {
 	WriterUID uint32
 	// WriterGID and ReaderGID are the groups of the two socket files; -1 leaves the group that the file has.
 	WriterGID, ReaderGID int
-	Options              Options
+	Options              ServerOptions
 	// Heads is where the lines of the heads go: at the start, at each tick and at the stop. Nil: they are not written.
 	Heads io.Writer
 	// Ticks returns the ticks of the export of the heads, and the function that stops them; nil: one a minute.

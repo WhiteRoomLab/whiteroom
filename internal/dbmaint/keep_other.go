@@ -1,6 +1,6 @@
 //go:build !linux
 
-package dbserver
+package dbmaint
 
 import (
 	"io/fs"

@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"crypto/sha256"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
@@ -108,7 +109,7 @@ func (f *fixture) commitLater(at time.Time, events ...[]byte) {
 func compactLogin(t *testing.T, f *fixture, now time.Time) CompactResult {
 	t.Helper()
 	var d CompactResult
-	if err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) (err error) {
+	if err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) (err error) {
 		d, err = CompactLogin(t.Context(), m, now)
 		return err
 	}); err != nil {
@@ -164,7 +165,7 @@ type view struct {
 func viewOf(t *testing.T, f *fixture) view {
 	t.Helper()
 	var v view
-	if err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+	if err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 		var words []string
 		if err := m.Events(t.Context(), func(e logdb.Event) bool {
 			v.events = append(v.events, e)
@@ -1638,7 +1639,7 @@ func TestCompactLoginInterrupted(t *testing.T) {
 			}
 			return nil
 		}
-		err := maintain(t.Context(), f.fs, "data", o, func(m *logdb.Maintenance) error {
+		err := maintain(t.Context(), f.fs, "data", "", o.Options, func(m *logdb.Maintenance) error {
 			_, err := CompactLogin(t.Context(), m, pruneNow)
 			return err
 		})
@@ -1669,7 +1670,7 @@ func TestCompactLoginInterrupted(t *testing.T) {
 			}
 			return nil
 		}
-		if err := maintain(t.Context(), f.fs, "data", o, func(m *logdb.Maintenance) error {
+		if err := maintain(t.Context(), f.fs, "data", "", o.Options, func(m *logdb.Maintenance) error {
 			_, err := CompactLogin(t.Context(), m, pruneNow)
 			return err
 		}); err != nil {
@@ -1713,7 +1714,7 @@ func TestCompactLoginFailure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := loginFixture(t, chain, marks...)
 			var after map[string]string
-			err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+			err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 				f.fs.Inject(simfs.Fault{Match: inGen(tt.gen), Err: syscall.EIO, Times: 1})
 				_, err := CompactLogin(t.Context(), m, pruneNow)
 				after = filesOf(f.fs, "logdb")
@@ -1729,8 +1730,8 @@ func TestCompactLoginFailure(t *testing.T) {
 				t.Errorf("the engine wrote after the failure:\n%v\nwas\n%v", slicesOf(got), slicesOf(after))
 			}
 			// The directory is refused until the machine has restarted.
-			called, err := maintainCalled(t, f, f.opts)
-			if called || !errors.Is(err, ErrNotRestarted) {
+			called, err := maintainCalled(t, f, f.opts.Options)
+			if called || !errors.Is(err, dbserver.ErrNotRestarted) {
 				t.Errorf("maintain after the failure: called %v, %v, want ErrNotRestarted", called, err)
 			}
 		})
@@ -1747,7 +1748,7 @@ func TestCompactLoginFailure(t *testing.T) {
 			}
 			return nil
 		}
-		err := maintain(t.Context(), f.fs, "data", o, func(m *logdb.Maintenance) error {
+		err := maintain(t.Context(), f.fs, "data", "", o.Options, func(m *logdb.Maintenance) error {
 			_, err := CompactLogin(t.Context(), m, pruneNow)
 			return err
 		})

@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
@@ -96,7 +97,7 @@ func (s *auditStore) commitWith(extra func(tx *logdb.Tx)) {
 // newAuditStore makes a store of commits commits, and closes its server, which writes the checkpoint of the last commit.
 func newAuditStore(t *testing.T, commits int) *auditStore {
 	t.Helper()
-	f := newFixture(t, func(o *Options) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
+	f := newFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
 	s := &auditStore{fixture: f}
 	for range commits {
 		s.commit()
@@ -149,7 +150,7 @@ func keepOn(fsys *simfs.FS) keepMaker {
 func (s *auditStore) repair(r RepairOptions) (RepairReport, *simfs.FS, error) {
 	s.t.Helper()
 	keep := simfs.New("keep")
-	rep, err := repair(s.t.Context(), s.fs, "data", s.opts, r, keepOn(keep))
+	rep, err := repair(s.t.Context(), s.fs, "data", "", s.opts.Options, r, keepOn(keep))
 	return rep, keep, err
 }
 
@@ -193,7 +194,7 @@ func (f *fixture) auditView() auditView {
 	f.t.Helper()
 	a := auditView{holes: map[string]map[uint64]dbschema.ChainHole{}, gaps: map[string]map[uint64]dbschema.ChainHole{}, heads: map[string]string{},
 		start: map[string]dbschema.ChainStart{}}
-	if err := maintain(f.t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+	if err := maintain(f.t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 		if err := m.Events(f.t.Context(), func(e logdb.Event) bool {
 			a.events = append(a.events, e)
 			return true
@@ -574,10 +575,10 @@ func TestRepairRefusals(t *testing.T) {
 					}
 					a := s.auditView()
 					got := uint64(0)
-					if err := maintain(t.Context(), s.fs, "data", s.opts, func(m *logdb.Maintenance) error {
+					if err := maintain(t.Context(), s.fs, "data", "", s.opts.Options, func(m *logdb.Maintenance) error {
 						return m.View(t.Context(), func(tx *logdb.Tx) error {
 							v, _ := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
-							got, _ = schemaVersion(v)
+							got, _ = dbschema.ParseSchema(v)
 							return nil
 						})
 					}); err != nil {
@@ -670,7 +671,7 @@ func TestRepairRecovery(t *testing.T) {
 // format version of the engine, and restores it after the fixture has closed the server.
 func TestRepairPreviousVersionFile(t *testing.T) {
 	t.Cleanup(logdb.SetFormatVersion(2))
-	f := newFixture(t, func(o *Options) { o.Log.CheckpointBytes = -1 })
+	f := newFixture(t, func(o *dbserver.ServerOptions) { o.Log.CheckpointBytes = -1 })
 	data := []byte(strings.Repeat("an object that is stored in a file ", 12))
 	hash := sha256.Sum256(data)
 	f.update(func(tx *logdb.Tx) {
@@ -825,7 +826,7 @@ func TestRepairUnreadable(t *testing.T) {
 // newFixtureStore makes a store that has no commit yet, on a simulated file system.
 func newFixtureStore(t *testing.T) *auditStore {
 	t.Helper()
-	f := newFixture(t, func(o *Options) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
+	f := newFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
 	return &auditStore{fixture: f}
 }
 
@@ -2162,16 +2163,16 @@ func TestRepairFailedSync(t *testing.T) {
 	boom := syscall.EIO
 	for _, tc := range []struct {
 		name string
-		arm  func(t *testing.T, s *auditStore, o *Options)
+		arm  func(t *testing.T, s *auditStore, o *dbserver.ServerOptions)
 	}{
 		{name: "the first sync of the new generation",
-			arm: func(t *testing.T, s *auditStore, o *Options) {
+			arm: func(t *testing.T, s *auditStore, o *dbserver.ServerOptions) {
 				s.fs.Inject(simfs.Fault{Match: func(op simfs.Op) bool {
 					return op.Kind == simfs.OpSync && strings.HasPrefix(op.Path, "logdb/log/0000000000000002-")
 				}, Err: boom, Drop: true, Times: 1})
 			}},
 		{name: "the sync of the end of the base",
-			arm: func(t *testing.T, s *auditStore, o *Options) {
+			arm: func(t *testing.T, s *auditStore, o *dbserver.ServerOptions) {
 				var based atomic.Bool
 				o.Log.Hook = func(point string) error {
 					if point == "compact:base" {
@@ -2202,7 +2203,7 @@ func TestRepairFailedSync(t *testing.T) {
 				return nil
 			}
 			keep := simfs.New("keep")
-			rep, err := repair(t.Context(), s.fs, "data", o, RepairOptions{Apply: true, Keep: "keep"}, keepOn(keep))
+			rep, err := repair(t.Context(), s.fs, "data", "", o.Options, RepairOptions{Apply: true, Keep: "keep"}, keepOn(keep))
 			if !errors.Is(err, logdb.ErrFailed) || rep.Applied || marked != 1 {
 				t.Fatalf("Repair() = %+v, %v after %d marks, want an error that wraps logdb.ErrFailed and one mark", rep, err, marked)
 			}
@@ -2214,7 +2215,7 @@ func TestRepairFailedSync(t *testing.T) {
 				t.Errorf("the copy has %d files, want %d, as before the repair (kept %q)", len(got), len(before), rep.Kept)
 			}
 			// No process of this boot opens the directory again, and the others do after a restart.
-			if _, err := openClosing(t, s.fixture, s.opts); !errors.Is(err, ErrNotRestarted) {
+			if _, err := openClosing(t, s.fixture, s.opts); !errors.Is(err, dbserver.ErrNotRestarted) {
 				t.Errorf("Open in the same boot = %v, want ErrNotRestarted", err)
 			}
 		})
@@ -2229,7 +2230,7 @@ func TestRepairFailedSync(t *testing.T) {
 		keep := simfs.New("keep")
 		keep.Inject(simfs.Fault{Match: func(op simfs.Op) bool { return op.Kind == simfs.OpSync && strings.HasPrefix(op.Path, "logdb/log/") },
 			Err: boom, Times: 1})
-		rep, err := repair(t.Context(), s.fs, "data", s.opts, RepairOptions{Apply: true, Keep: "keep"}, keepOn(keep))
+		rep, err := repair(t.Context(), s.fs, "data", "", s.opts.Options, RepairOptions{Apply: true, Keep: "keep"}, keepOn(keep))
 		if err == nil || errors.Is(err, logdb.ErrFailed) || rep.Applied || rep.Kept != "" {
 			t.Fatalf("Repair() = %+v, %v, want a plain error and no copy", rep, err)
 		}
@@ -2258,11 +2259,11 @@ func failingRemove(s *auditStore) {
 func TestRepairRerun(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		arm  func(s *auditStore, o *Options)
+		arm  func(s *auditStore, o *dbserver.ServerOptions)
 		left int // the files that are left, at least
 	}{
-		{"the removal of the old generation", func(s *auditStore, o *Options) { failingRemove(s) }, 1},
-		{"the collection of a temporary file", func(s *auditStore, o *Options) {
+		{"the removal of the old generation", func(s *auditStore, o *dbserver.ServerOptions) { failingRemove(s) }, 1},
+		{"the collection of a temporary file", func(s *auditStore, o *dbserver.ServerOptions) {
 			if err := plantTemp(s.fs); err != nil {
 				s.t.Fatal(err)
 			}
@@ -2281,7 +2282,7 @@ func TestRepairRerun(t *testing.T) {
 			s.damage(4)
 			o := s.opts
 			tc.arm(s, &o)
-			rep, err := repair(t.Context(), s.fs, "data", o, RepairOptions{Apply: true, Keep: "keep"}, keepOn(simfs.New("keep")))
+			rep, err := repair(t.Context(), s.fs, "data", "", o.Options, RepairOptions{Apply: true, Keep: "keep"}, keepOn(simfs.New("keep")))
 			if err == nil || errors.Is(err, logdb.ErrFailed) || rep.Applied || rep.Result.Generation != 2 || len(rep.Holes) != 2 {
 				t.Fatalf("Repair() = %+v, %v, want a plain error after the base of the generation 2", rep, err)
 			}
@@ -2328,10 +2329,10 @@ func repairOf(apply bool) RepairOptions {
 }
 
 // repairWith is repair with the options o, and a copy in a new directory.
-func (s *auditStore) repairWith(o Options, r RepairOptions) (RepairReport, *simfs.FS, error) {
+func (s *auditStore) repairWith(o dbserver.Options, r RepairOptions) (RepairReport, *simfs.FS, error) {
 	s.t.Helper()
 	keep := simfs.New("keep")
-	rep, err := repair(s.t.Context(), s.fs, "data", o, r, keepOn(keep))
+	rep, err := repair(s.t.Context(), s.fs, "data", "", o, r, keepOn(keep))
 	return rep, keep, err
 }
 
@@ -2354,7 +2355,7 @@ func TestRepairMark(t *testing.T) {
 						putMark(t, s.fs, tc.mark)
 						counted, before := s.fs.Counted(), worldFiles(s.fs)
 						rep, keep, err := s.repair(repairOf(apply))
-						if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+						if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 							t.Errorf("Repair() = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 						}
 						if rep.Plan.Generation != 0 || rep.Applied || keep.Counted() != 0 {
@@ -2368,7 +2369,7 @@ func TestRepairMark(t *testing.T) {
 						o.Boot = machineWith(anotherBoot)
 						if tc.notRestarted {
 							start := time.Now()
-							if _, _, err := s.repairWith(o, RepairOptions{}); err != nil || time.Since(start) > lockWait/2 {
+							if _, _, err := s.repairWith(o.Options, RepairOptions{}); err != nil || time.Since(start) > lockWait/2 {
 								t.Errorf("Repair() in another boot = %v after %v, want it at once", err, time.Since(start))
 							}
 						}
@@ -2382,7 +2383,7 @@ func TestRepairMark(t *testing.T) {
 				putMark(t, s.fs, valid)
 				o := s.opts
 				o.Boot = machineWith(anotherBoot)
-				rep, _, err := s.repairWith(o, repairOf(apply))
+				rep, _, err := s.repairWith(o.Options, repairOf(apply))
 				if err != nil || rep.Applied != apply || len(rep.Holes) != 1 {
 					t.Fatalf("Repair() = %+v, %v", rep, err)
 				}
@@ -2412,7 +2413,7 @@ func TestRepairMark(t *testing.T) {
 					done := make(chan error, 1)
 					keep := simfs.New("keep")
 					go func() {
-						_, err := repair(t.Context(), s.fs, "data", s.opts, repairOf(apply), keepOn(keep))
+						_, err := repair(t.Context(), s.fs, "data", "", s.opts.Options, repairOf(apply), keepOn(keep))
 						done <- err
 					}()
 					waitsForWorld(t, s.fs)
@@ -2422,7 +2423,7 @@ func TestRepairMark(t *testing.T) {
 						t.Fatal(err)
 					}
 					err := <-done
-					if err == nil || err.Error() != tc.want || errors.Is(err, ErrNotRestarted) != tc.notRestarted {
+					if err == nil || err.Error() != tc.want || errors.Is(err, dbserver.ErrNotRestarted) != tc.notRestarted {
 						t.Errorf("Repair() = %v, want %q, wrapping ErrNotRestarted: %v", err, tc.want, tc.notRestarted)
 					}
 					after := keptFiles(s.fs)
@@ -2473,7 +2474,7 @@ func TestRepairInUse(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			keep := simfs.New("keep")
-			rep, err := repair(ctx, s.fs, "data", s.opts, repairOf(apply), keepOn(keep))
+			rep, err := repair(ctx, s.fs, "data", "", s.opts.Options, repairOf(apply), keepOn(keep))
 			if elapsed := time.Since(start); elapsed < lockWait-100*time.Millisecond || elapsed > lockWait+3*time.Second {
 				t.Errorf("Repair() of a directory in use took %v, want about %v", elapsed, lockWait)
 			}
@@ -2499,7 +2500,7 @@ func TestRepairInUse(t *testing.T) {
 				want error
 			}{{"canceled", canceled, context.Canceled}, {"timed out", timed, context.DeadlineExceeded}} {
 				start = time.Now()
-				_, err = repair(tt.ctx, s.fs, "data", s.opts, repairOf(apply), keepOn(simfs.New("keep")))
+				_, err = repair(tt.ctx, s.fs, "data", "", s.opts.Options, repairOf(apply), keepOn(simfs.New("keep")))
 				if !errors.Is(err, tt.want) || errors.Is(err, ErrInUse) {
 					t.Errorf("Repair() with a context that is %s = %v, want %v and not ErrInUse", tt.name, err, tt.want)
 				}
@@ -2520,7 +2521,7 @@ func TestRepairWaits(t *testing.T) {
 	var rep RepairReport
 	go func() {
 		var err error
-		rep, err = repair(t.Context(), s.fs, "data", s.opts, repairOf(true), keepOn(simfs.New("keep")))
+		rep, err = repair(t.Context(), s.fs, "data", "", s.opts.Options, repairOf(true), keepOn(simfs.New("keep")))
 		done <- err
 	}()
 	waitsForWorld(t, s.fs)
@@ -2590,7 +2591,7 @@ func TestRepairSlowRead(t *testing.T) {
 			s.damage(3)
 			root := &slowFS{FS: s.fs, st: &slowState{delay: lockWait + 300*time.Millisecond}}
 			start := time.Now()
-			rep, err := repair(t.Context(), root, "data", s.opts, repairOf(apply), keepOn(simfs.New("keep")))
+			rep, err := repair(t.Context(), root, "data", "", s.opts.Options, repairOf(apply), keepOn(simfs.New("keep")))
 			if err != nil || rep.Applied != apply || len(rep.Holes) != 1 {
 				t.Fatalf("Repair() = %+v, %v, want the repair that is not stopped by the time that it takes", rep, err)
 			}
@@ -2630,7 +2631,7 @@ func TestRepairRefusedBeforeLocks(t *testing.T) {
 // auditDir makes a store on a data directory on the OS, which has the commits that auditStore makes, and closes its server.
 func newAuditDir(t *testing.T, commits int) *auditStore {
 	t.Helper()
-	f := newDirFixture(t, func(o *Options) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
+	f := newDirFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 1; o.Log.CheckpointBytes = -1 })
 	s := &auditStore{fixture: f}
 	for range commits {
 		s.commit()
@@ -2693,7 +2694,7 @@ func TestRepairShowReadOnly(t *testing.T) {
 		}
 	})
 	before := contents(t, s.dir)
-	rep, err := Repair(t.Context(), s.dir, s.opts, RepairOptions{})
+	rep, err := Repair(t.Context(), s.dir, s.opts.Options, RepairOptions{})
 	if err != nil || rep.Applied || !slices.Equal(holeWords(rep), []string{"activity 3-3"}) || rep.Things() == 0 {
 		t.Fatalf("Repair() of a directory that it cannot write in = %+v, %v", rep, err)
 	}
@@ -2703,7 +2704,7 @@ func TestRepairShowReadOnly(t *testing.T) {
 
 	// With Apply it refuses the root that it cannot write in, as Maintain does, and changes nothing.
 	keep := filepath.Join(t.TempDir(), "keep")
-	_, err = Repair(t.Context(), s.dir, s.opts, RepairOptions{Apply: true, Keep: keep})
+	_, err = Repair(t.Context(), s.dir, s.opts.Options, RepairOptions{Apply: true, Keep: keep})
 	want := s.dir + ": whiteroom-db cannot write in the data directory (permission denied); it must be able to leave the " +
 		"mark of a failed sync there: give the directory to the user of the daemon"
 	if err == nil || err.Error() != want {
@@ -2744,7 +2745,7 @@ func TestRepairKeepDir(t *testing.T) {
 			s := newAuditDir(t, 8)
 			putOriginalFile(t, s.dir, "an original")
 			s.damageDir(4, 8)
-			if problems := problemLines(t, s.dir, s.opts); len(problems) == 0 {
+			if problems := problemLines(t, s.dir, s.opts.Options); len(problems) == 0 {
 				t.Fatal("whiteroom-db check finds nothing in the damaged directory")
 			}
 			keep := filepath.Join(t.TempDir(), "keep")
@@ -2752,7 +2753,7 @@ func TestRepairKeepDir(t *testing.T) {
 				mkdir(t, keep)
 			}
 			logdbBefore, filesBefore := fileBytes(t, filepath.Join(s.dir, "logdb")), contents(t, filepath.Join(s.dir, "files"))
-			rep, err := Repair(t.Context(), s.dir, s.opts, RepairOptions{Apply: true, Keep: keep})
+			rep, err := Repair(t.Context(), s.dir, s.opts.Options, RepairOptions{Apply: true, Keep: keep})
 			if err != nil || !rep.Applied || rep.Kept != keep+"/logdb" || len(rep.Holes) != 4 {
 				t.Fatalf("Repair() = %+v, %v", rep, err)
 			}
@@ -2765,7 +2766,7 @@ func TestRepairKeepDir(t *testing.T) {
 			if after := contents(t, filepath.Join(s.dir, "files")); !maps.Equal(after, filesBefore) {
 				t.Errorf("the repair changed files/:\n%v\nwas\n%v", after, filesBefore)
 			}
-			if after := problemLines(t, s.dir, s.opts); len(after) != 0 {
+			if after := problemLines(t, s.dir, s.opts.Options); len(after) != 0 {
 				t.Errorf("whiteroom-db check of the repaired directory finds %q, want nothing", after)
 			}
 			// The copy, with files/, is a data directory that shows the damage again.
@@ -2775,7 +2776,7 @@ func TestRepairKeepDir(t *testing.T) {
 				t.Fatal(err)
 			}
 			mkdir(t, filepath.Join(kd, "files"))
-			if problems := problemLines(t, kd, s.opts); len(problems) == 0 {
+			if problems := problemLines(t, kd, s.opts.Options); len(problems) == 0 {
 				t.Error("whiteroom-db check of the copy finds nothing, want the damage again")
 			}
 			// The repaired directory is a store that opens.
@@ -2817,7 +2818,7 @@ func TestRepairKeepRefused(t *testing.T) {
 		{"without a parent", noParent, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rep, err := Repair(t.Context(), s.dir, s.opts, RepairOptions{Apply: true, Keep: tc.keep})
+			rep, err := Repair(t.Context(), s.dir, s.opts.Options, RepairOptions{Apply: true, Keep: tc.keep})
 			switch {
 			case tc.notExist && !errors.Is(err, fs.ErrNotExist):
 				t.Errorf("Repair() = %v, want an error that wraps fs.ErrNotExist", err)
@@ -2844,7 +2845,7 @@ func TestRepairKeepRefused(t *testing.T) {
 	// The directory of the copy is refused before the repair looks at the store, so that it is refused for a store that has nothing
 	// to repair too.
 	sound := newAuditDir(t, 4)
-	if _, err := Repair(t.Context(), sound.dir, sound.opts, RepairOptions{Apply: true, Keep: notEmpty}); err == nil ||
+	if _, err := Repair(t.Context(), sound.dir, sound.opts.Options, RepairOptions{Apply: true, Keep: notEmpty}); err == nil ||
 		err.Error() != notEmpty+": not empty; -keep needs a missing or empty directory" {
 		t.Errorf("Repair() of a store that has nothing to repair, with a directory that is not empty = %v", err)
 	}
@@ -2871,7 +2872,7 @@ func TestRepairKeepRefused(t *testing.T) {
 			keep := filepath.Join(t.TempDir(), "keep")
 			tc.r.Apply, tc.r.Keep = true, keep
 			before := contents(t, s.dir)
-			rep, err := Repair(t.Context(), s.dir, s.opts, tc.r)
+			rep, err := Repair(t.Context(), s.dir, s.opts.Options, tc.r)
 			if (err != nil) != tc.isErr || rep.Applied {
 				t.Errorf("Repair() = %+v, %v", rep, err)
 			}
@@ -2913,7 +2914,7 @@ func TestRepairKeepFails(t *testing.T) {
 		if existing {
 			mkdir(t, keep)
 		}
-		rep, err := Repair(t.Context(), s.dir, s.opts, RepairOptions{Apply: true, Keep: keep})
+		rep, err := Repair(t.Context(), s.dir, s.opts.Options, RepairOptions{Apply: true, Keep: keep})
 		if err == nil || !errors.Is(err, fs.ErrPermission) || errors.Is(err, logdb.ErrFailed) || rep.Applied || rep.Kept != "" {
 			t.Errorf("Repair() = %+v, %v, want a plain error of the copy", rep, err)
 		}
@@ -2958,7 +2959,7 @@ func TestRepairKeepFailsKeepsOthers(t *testing.T) {
 	}
 	before := worldFiles(keep)
 	dataBefore := keptFiles(s.fs)
-	rep, err := repair(t.Context(), s.fs, "data", s.opts, RepairOptions{Apply: true, Keep: "keep"}, keepOn(keep))
+	rep, err := repair(t.Context(), s.fs, "data", "", s.opts.Options, RepairOptions{Apply: true, Keep: "keep"}, keepOn(keep))
 	if err == nil || rep.Applied || rep.Kept != "" {
 		t.Fatalf("Repair() = %+v, %v, want the error of the copy in a logdb/ that is there", rep, err)
 	}
@@ -3047,7 +3048,7 @@ func TestRepairKeepIsData(t *testing.T) {
 	s.damage(4)
 	before := keptFiles(s.fs)
 	data := func() (*keepDir, error) { return &keepDir{fs: s.fs, name: "keep"}, nil }
-	rep, err := repair(t.Context(), s.fs, "data", s.opts, RepairOptions{Apply: true, Keep: "keep"}, data)
+	rep, err := repair(t.Context(), s.fs, "data", "", s.opts.Options, RepairOptions{Apply: true, Keep: "keep"}, data)
 	if err == nil || rep.Applied {
 		t.Fatalf("Repair() = %+v, %v, want the error of the copy", rep, err)
 	}
@@ -3521,7 +3522,7 @@ func TestRepairReadOnlyFS(t *testing.T) {
 			s := newAuditStore(t, 2)
 			counted := s.fs.Counted()
 			var wrote error
-			err := maintainWith(t.Context(), s.fs, "data", s.opts, readOnly, func(ctx context.Context, fsys vfs.FS, entered func(),
+			err := maintainWith(t.Context(), s.fs, "data", "", s.opts.Options, readOnly, func(ctx context.Context, fsys vfs.FS, entered func(),
 				f func(struct{}) error) error {
 				entered()
 				file, err := fsys.OpenFile("probe", os.O_WRONLY|os.O_CREATE, 0o600)
@@ -3540,8 +3541,8 @@ func TestRepairReadOnlyFS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if readOnly != errors.Is(wrote, errFrozen) {
-				t.Errorf("the engine's file system answers a write with %v, want errFrozen: %v", wrote, readOnly)
+			if readOnly != errors.Is(wrote, dbserver.ErrFrozen) {
+				t.Errorf("the engine's file system answers a write with %v, want ErrFrozen: %v", wrote, readOnly)
 			}
 			if readOnly && s.fs.Counted() != counted {
 				t.Errorf("the maintenance that only looks changed the world: %d operations", s.fs.Counted()-counted)
@@ -3569,7 +3570,7 @@ func TestRepairRandom(t *testing.T) {
 		}
 		s.damage(damaged...)
 		keep := simfs.New("keep")
-		rep, err := repair(t.Context(), s.fs, "data", s.opts, RepairOptions{Apply: true, Keep: "keep", Truncate: true, DropUnreadable: true}, keepOn(keep))
+		rep, err := repair(t.Context(), s.fs, "data", "", s.opts.Options, RepairOptions{Apply: true, Keep: "keep", Truncate: true, DropUnreadable: true}, keepOn(keep))
 		if err != nil {
 			if strings.Contains(err.Error(), "no commit can be kept") {
 				refused++

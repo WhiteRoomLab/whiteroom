@@ -18,6 +18,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -1918,12 +1919,12 @@ func TestVerifyAuditWhileWriting(t *testing.T) {
 
 // compactLoginOf runs CompactLogin at now in a maintenance of the data directory dir, which no process has open, whose
 // engine calls hook at its points; the harness's daemon of dir must have been released.
-func compactLoginOf(t *testing.T, dir string, now time.Time, hook func(point string) error) (dbserver.CompactResult, error) {
+func compactLoginOf(t *testing.T, dir string, now time.Time, hook func(point string) error) (dbmaint.CompactResult, error) {
 	t.Helper()
-	var d dbserver.CompactResult
-	err := dbserver.Maintain(t.Context(), dir, dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid, Hook: hook}},
+	var d dbmaint.CompactResult
+	err := dbmaint.Maintain(t.Context(), dir, dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid, Hook: hook}},
 		func(m *logdb.Maintenance) (err error) {
-			d, err = dbserver.CompactLogin(t.Context(), m, now)
+			d, err = dbmaint.CompactLogin(t.Context(), m, now)
 			return err
 		})
 	return d, err
@@ -2004,7 +2005,7 @@ func TestAuditCompactLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompactLogin() = %v", err)
 	}
-	if want := (dbserver.CompactResult{First: 1, Last: 4, Cutoff: chainTime.AddDate(-1, 0, 0)}); d.First != want.First || d.Last != want.Last ||
+	if want := (dbmaint.CompactResult{First: 1, Last: 4, Cutoff: chainTime.AddDate(-1, 0, 0)}); d.First != want.First || d.Last != want.Last ||
 		!d.Cutoff.Equal(want.Cutoff) || d.Stopped != "" {
 		t.Fatalf("CompactLogin() = %+v, want %+v", d, want)
 	}
@@ -2172,11 +2173,11 @@ func acceptBreakOf(t *testing.T, dir string, log audit.Log, n uint64) error {
 }
 
 // acceptOf is acceptBreakOf that also returns what it accepted.
-func acceptOf(t *testing.T, dir string, log audit.Log, n uint64) (acc dbserver.Acceptance, err error) {
+func acceptOf(t *testing.T, dir string, log audit.Log, n uint64) (acc dbmaint.Acceptance, err error) {
 	t.Helper()
-	err = dbserver.Maintain(t.Context(), dir, dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}},
+	err = dbmaint.Maintain(t.Context(), dir, dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}},
 		func(m *logdb.Maintenance) (err error) {
-			acc, err = dbserver.AcceptBreak(t.Context(), m, string(log), n, chainTime)
+			acc, err = dbmaint.AcceptBreak(t.Context(), m, string(log), n, chainTime)
 			return err
 		})
 	return acc, err

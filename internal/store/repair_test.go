@@ -16,13 +16,14 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 // The tests here repair data directories that the daemon of the harness has written and closed, damaged as the cases of the
-// issue are, with whiteroom-db repair (dbserver.Repair): the stores have small segments, a checkpoint of the last commit that
+// issue are, with whiteroom-db repair (dbmaint.Repair): the stores have small segments, a checkpoint of the last commit that
 // Close writes, an activity record in every commit and a login record in every fifth.
 
 func repairLogOptions() *logdb.Options {
@@ -124,7 +125,7 @@ func repairBytes(t *testing.T, dir string) map[string]string {
 func engineProblems(t *testing.T, dir string) []string {
 	t.Helper()
 	var out []string
-	err := dbserver.Inspect(t.Context(), dir, dbserver.Options{Log: *repairLogOptions()}, func(p dbserver.Problem) bool {
+	err := dbmaint.Inspect(t.Context(), dir, dbserver.Options{Log: *repairLogOptions()}, func(p dbmaint.Problem) bool {
 		out = append(out, strings.ReplaceAll(p.String(), dir, "DATA"))
 		return true
 	})
@@ -152,11 +153,11 @@ func doctorOf(t *testing.T, s *Store, dir string, anchors []audit.Head) (problem
 
 // repairOf shows what the repair of dir does, and changes nothing, and then repairs dir with a copy of logdb/ in a new directory,
 // which it returns with the report of the repair.
-func repairOf(t *testing.T, dir string, r dbserver.RepairOptions) (rep dbserver.RepairReport, keep string, before map[string]string) {
+func repairOf(t *testing.T, dir string, r dbmaint.RepairOptions) (rep dbmaint.RepairReport, keep string, before map[string]string) {
 	t.Helper()
 	before = repairBytes(t, dir)
 	o := dbserver.Options{Log: *repairLogOptions()}
-	shown, err := dbserver.Repair(t.Context(), dir, o, dbserver.RepairOptions{Truncate: r.Truncate, DropUnreadable: r.DropUnreadable})
+	shown, err := dbmaint.Repair(t.Context(), dir, o, dbmaint.RepairOptions{Truncate: r.Truncate, DropUnreadable: r.DropUnreadable})
 	if err != nil {
 		t.Fatalf("Repair() = %v", err)
 	}
@@ -165,7 +166,7 @@ func repairOf(t *testing.T, dir string, r dbserver.RepairOptions) (rep dbserver.
 	}
 	keep = filepath.Join(t.TempDir(), "keep")
 	r.Apply, r.Keep, r.Now = true, keep, chainTime
-	if rep, err = dbserver.Repair(t.Context(), dir, o, r); err != nil {
+	if rep, err = dbmaint.Repair(t.Context(), dir, o, r); err != nil {
 		t.Fatalf("Repair(Apply) = %v", err)
 	}
 	if !rep.Applied || len(rep.Holes) != len(shown.Holes) || rep.Things() != shown.Things() {
@@ -220,7 +221,7 @@ func mendedOpen(t *testing.T, dir string, wantHoles int) (s *Store, notes, probl
 	if got := engineProblems(t, dir); len(got) != 0 {
 		t.Errorf("whiteroom-db check of the repaired directory finds %q, want nothing", got)
 	}
-	again, err := dbserver.Repair(t.Context(), dir, dbserver.Options{Log: *repairLogOptions()}, dbserver.RepairOptions{})
+	again, err := dbmaint.Repair(t.Context(), dir, dbserver.Options{Log: *repairLogOptions()}, dbmaint.RepairOptions{})
 	if err != nil || again.Things() != 0 || len(again.Holes) != 0 {
 		t.Errorf("the second repair = %+v, %v, want nothing to repair", again, err)
 	}
@@ -268,7 +269,7 @@ func TestRepairRecordBeforeCheckpoint(t *testing.T) {
 			if len(engineProblems(t, d)) == 0 {
 				t.Fatal("whiteroom-db check finds nothing in the damaged directory")
 			}
-			rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{})
+			rep, keep, _ := repairOf(t, d, dbmaint.RepairOptions{})
 			if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.ActivityLog || rep.Holes[0].First != rep.Holes[0].Last || !rep.Holes[0].Row ||
 				len(rep.Gaps) != 0 || len(rep.Plan.Spans) != 1 || rep.Plan.Truncation != nil {
 				t.Errorf("the repair = %+v, want the one span, and the hole of one record of the activity log", rep)
@@ -317,14 +318,14 @@ func TestRepairRecordAfterCheckpoint(t *testing.T) {
 		// Without -truncate the repair refuses, and changes nothing.
 		before := repairBytes(t, d)
 		keep := filepath.Join(t.TempDir(), "keep")
-		_, err := dbserver.Repair(t.Context(), d, dbserver.Options{Log: *repairLogOptions()}, dbserver.RepairOptions{Apply: true, Keep: keep})
+		_, err := dbmaint.Repair(t.Context(), d, dbserver.Options{Log: *repairLogOptions()}, dbmaint.RepairOptions{Apply: true, Keep: keep})
 		if err == nil || !strings.Contains(err.Error(), "repair with -truncate to drop them, or restore the store from a copy") {
 			t.Fatalf("Repair() without -truncate = %v, want the refusal", err)
 		}
 		if _, err := os.Lstat(keep); !errors.Is(err, fs.ErrNotExist) || !maps.Equal(repairBytes(t, d), before) {
 			t.Errorf("the refusal made the copy (%v) or changed the files", err)
 		}
-		rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{Truncate: true})
+		rep, keep, _ := repairOf(t, d, dbmaint.RepairOptions{Truncate: true})
 		if rep.Plan.Truncation == nil || len(rep.Holes) != 0 {
 			t.Errorf("the repair = %+v, want the commits after the damage dropped, and no hole", rep)
 		}
@@ -339,7 +340,7 @@ func TestRepairRecordAfterCheckpoint(t *testing.T) {
 	t.Run("the last record", func(t *testing.T) {
 		d := repairCopy(t, cp)
 		flipRecord(t, repairSegments(t, d)[len(segs)-1])
-		rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{})
+		rep, keep, _ := repairOf(t, d, dbmaint.RepairOptions{})
 		if len(rep.Plan.Recovery) == 0 || rep.Plan.Truncation != nil || len(rep.Holes) != 0 {
 			t.Errorf("the repair = %+v, want the torn tail that Open would cut off, and nothing dropped that can be read", rep)
 		}
@@ -356,7 +357,7 @@ func TestRepairRecordAfterCheckpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 		flipRecord(t, repairSegments(t, d)[1])
-		rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{Truncate: true})
+		rep, keep, _ := repairOf(t, d, dbmaint.RepairOptions{Truncate: true})
 		if tr := rep.Plan.Truncation; tr == nil || tr.LastSeq-tr.FirstSeq < 20 || len(rep.Holes) != 0 {
 			t.Errorf("the repair = %+v, want most of the commits dropped, which came after the damage", rep.Plan.Truncation)
 		}
@@ -381,7 +382,7 @@ func TestRepairRecordAfterCheckpoint(t *testing.T) {
 		if err := sd.Close(); err != nil {
 			t.Fatal(err)
 		}
-		rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{})
+		rep, keep, _ := repairOf(t, d, dbmaint.RepairOptions{})
 		if len(rep.Plan.Recovery) == 0 || !rep.Plan.Empty() || len(rep.Holes) != 0 {
 			t.Errorf("the repair = %+v, want the checkpoint that Open does not use, and nothing dropped", rep)
 		}
@@ -436,7 +437,7 @@ func TestRepairObjects(t *testing.T) {
 			if len(engineProblems(t, d)) != 1 {
 				t.Fatalf("whiteroom-db check finds %q, want one problem", engineProblems(t, d))
 			}
-			rep, keep, _ := repairOf(t, d, dbserver.RepairOptions{})
+			rep, keep, _ := repairOf(t, d, dbmaint.RepairOptions{})
 			if len(rep.Plan.Objects) != 1 || len(rep.Plan.Spans) != 0 || len(rep.Holes) != 0 {
 				t.Errorf("the repair = %+v, want one object dropped", rep.Plan)
 			}
@@ -483,7 +484,7 @@ func TestRepairInlineObject(t *testing.T) {
 	}
 	opts := dbserver.Options{Log: *o.log}
 	keep := filepath.Join(t.TempDir(), "keep")
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: keep})
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: keep})
 	if err != nil || !rep.Applied || len(rep.Plan.Spans) == 0 || len(rep.Plan.Objects) == 0 {
 		t.Fatalf("Repair() = %+v, %v, want the record and its inline object dropped", rep, err)
 	}
@@ -526,8 +527,8 @@ func TestRepairOriginals(t *testing.T) {
 		t.Fatalf("whiteroom doctor finds %q, want the original that is missing", was)
 	}
 	before := repairBytes(t, dir)
-	rep, err := dbserver.Repair(t.Context(), dir, dbserver.Options{Log: *repairLogOptions()},
-		dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep")})
+	rep, err := dbmaint.Repair(t.Context(), dir, dbserver.Options{Log: *repairLogOptions()},
+		dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep")})
 	if err != nil || rep.Things() != 0 || rep.Applied || rep.Kept != "" {
 		t.Errorf("Repair() = %+v, %v, want nothing done: the daemon has no copy of the original to restore", rep, err)
 	}
@@ -613,12 +614,12 @@ func TestRepairForgedRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Without the flag the event is kept, and the repair does nothing; the gap is told, and doctor goes on reporting it.
-			rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{})
+			rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{})
 			if err != nil || rep.Things() != 0 || rep.UnreadableTotal != 1 || len(rep.Holes) != 0 || len(rep.Gaps) != 1 {
 				t.Fatalf("Repair() = %+v, %v, want the unreadable event kept and the gap that stays", rep, err)
 			}
 			keep := filepath.Join(t.TempDir(), "keep")
-			rep, err = dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: keep, DropUnreadable: true, Now: chainTime})
+			rep, err = dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: keep, DropUnreadable: true, Now: chainTime})
 			if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].First != n || rep.Holes[0].Last != n || !rep.Holes[0].Row {
 				t.Fatalf("Repair(DropUnreadable) = %+v, %v, want the hole of the record %d", rep, err, n)
 			}
@@ -664,7 +665,7 @@ func TestRepairGapIsNotTheRepairs(t *testing.T) {
 		t.Fatalf("whiteroom doctor finds %q, want the gap", was)
 	}
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep")})
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep")})
 	if err != nil || rep.Things() != 0 || rep.Applied || len(rep.Holes) != 0 || len(rep.Gaps) != 1 || rep.Gaps[0].First != 3 || rep.Gaps[0].Last != 3 {
 		t.Fatalf("Repair() = %+v, %v, want the gap of the record 3 told, and nothing done", rep, err)
 	}
@@ -678,7 +679,7 @@ func TestRepairGapIsNotTheRepairs(t *testing.T) {
 
 	// whiteroom-db accept-break -log activity -record 4 accepts the gap.
 	acc, err := acceptOf(t, dir, audit.ActivityLog, 4)
-	if want := (dbserver.Acceptance{Gap: true, First: 3, Last: 3}); err != nil || acc != want {
+	if want := (dbmaint.Acceptance{Gap: true, First: 3, Last: 3}); err != nil || acc != want {
 		t.Fatalf("AcceptBreak(activity, 4) = %+v, %v, want %+v", acc, err, want)
 	}
 	s = reopenLog(t, dir, logdb.Options{})
@@ -692,7 +693,7 @@ func TestRepairGapIsNotTheRepairs(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{}); err != nil || again.Things() != 0 || len(again.Holes) != 0 ||
+	if again, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{}); err != nil || again.Things() != 0 || len(again.Holes) != 0 ||
 		len(again.Gaps) != 0 {
 		t.Errorf("the second repair = %+v, %v, want nothing to repair and no gap to tell", again, err)
 	}
@@ -704,7 +705,7 @@ func TestRepairHoleAtTheEnd(t *testing.T) {
 	dir := closedRepairStore(t)
 	segs := repairSegments(t, dir)
 	flipRecord(t, segs[len(segs)-1])
-	rep, keep, _ := repairOf(t, dir, dbserver.RepairOptions{})
+	rep, keep, _ := repairOf(t, dir, dbmaint.RepairOptions{})
 	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.ActivityLog || rep.Holes[0].First != 23 || rep.Holes[0].Last != 23 {
 		t.Fatalf("the repair made the holes %+v, want the last record of the activity log, which is the record 23", rep.Holes)
 	}
@@ -755,7 +756,7 @@ func TestRepairHoleBetweenLeftoversAndChainStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
 		DropUnreadable: true, Now: chainTime})
 	if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.LoginLog || rep.Holes[0].First != 4 ||
 		rep.Holes[0].Last != 4 || !rep.Holes[0].Row {
@@ -808,7 +809,7 @@ func TestRepairActivityLogWithNoRecordLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
 		DropUnreadable: true, Now: chainTime})
 	if err != nil || !rep.Applied || len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.ActivityLog || rep.Holes[0].First != 1 ||
 		rep.Holes[0].Last != 6 || !rep.Holes[0].Row {
@@ -874,10 +875,10 @@ func chainRanges(t *testing.T, s *Store) []string {
 }
 
 // repairDropping repairs dir, dropping the events that cannot be read, and returns the report. The time of the rows is chainTime.
-func repairDropping(t *testing.T, dir string) dbserver.RepairReport {
+func repairDropping(t *testing.T, dir string) dbmaint.RepairReport {
 	t.Helper()
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
 		DropUnreadable: true, Now: chainTime})
 	if err != nil || !rep.Applied {
 		t.Fatalf("Repair() = %+v, %v, want it applied", rep, err)
@@ -889,7 +890,7 @@ func repairDropping(t *testing.T, dir string) dbserver.RepairReport {
 func checkNothingToRepair(t *testing.T, dir string) {
 	t.Helper()
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{DropUnreadable: true, Now: chainTime})
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{DropUnreadable: true, Now: chainTime})
 	if err != nil || rep.Things() != 0 || len(rep.Holes) != 0 || len(rep.Gaps) != 0 {
 		t.Errorf("the repair that follows = %+v, %v, want nothing to repair and no gap to tell", rep, err)
 	}
@@ -984,7 +985,7 @@ func TestRepairTwoHolesAtTheEnd(t *testing.T) {
 // checkRepairHole checks that the last repair of a test made one hole, of the records first to last of the login history,
 // and told no gap, and that the store passes whiteroom doctor with the notes notes and the rows ranges in the table chains, and
 // that a repair that follows has nothing to do.
-func checkRepairHole(t *testing.T, dir string, rep dbserver.RepairReport, first, last uint64, ranges []string, notes ...string) {
+func checkRepairHole(t *testing.T, dir string, rep dbmaint.RepairReport, first, last uint64, ranges []string, notes ...string) {
 	t.Helper()
 	if len(rep.Holes) != 1 || rep.Holes[0].Log != dbschema.LoginLog || rep.Holes[0].First != first || rep.Holes[0].Last != last ||
 		!rep.Holes[0].Row || len(rep.Gaps) != 0 {
@@ -1120,8 +1121,8 @@ func TestRepairLossBeforeRowThatDoesNotPass(t *testing.T) {
 	told := func(t *testing.T, dir string) {
 		t.Helper()
 		opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-		rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{DropUnreadable: true, Now: chainTime})
-		want := dbserver.RepairGap{Log: dbschema.LoginLog, First: 4, Last: 5}
+		rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{DropUnreadable: true, Now: chainTime})
+		want := dbmaint.RepairGap{Log: dbschema.LoginLog, First: 4, Last: 5}
 		if err != nil || len(rep.Holes) != 0 || len(rep.Gaps) != 1 || rep.Gaps[0] != want {
 			t.Fatalf("Repair() = holes %+v, gaps %+v, %v, want no hole and the gap %+v, which accept-break does not accept", rep.Holes, rep.Gaps, err, want)
 		}
@@ -1268,8 +1269,8 @@ func TestAcceptGapAfterRow(t *testing.T) {
 	// The repair tells the gap that is there: the records first to last, at the end of the log if end.
 	told := func(t *testing.T, dir string, first, last uint64, end bool) {
 		t.Helper()
-		rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{})
-		if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbserver.RepairGap{Log: dbschema.LoginLog, First: first, Last: last, End: end, Acceptable: true}) {
+		rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{})
+		if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbmaint.RepairGap{Log: dbschema.LoginLog, First: first, Last: last, End: end, Acceptable: true}) {
 			t.Fatalf("Repair() = gaps %+v, %v, want the gap of the records %d to %d, with the command that accepts it", rep.Gaps, err, first, last)
 		}
 	}
@@ -1301,7 +1302,7 @@ func TestAcceptGapAfterRow(t *testing.T) {
 			told(t, dir, 4, 4, false)
 
 			acc, err := acceptOf(t, dir, audit.LoginLog, 5)
-			if want := (dbserver.Acceptance{Gap: true, First: 4, Last: 4}); err != nil || acc != want {
+			if want := (dbmaint.Acceptance{Gap: true, First: 4, Last: 4}); err != nil || acc != want {
 				t.Fatalf("AcceptBreak(login, 5) = %+v, %v, want %+v: the gap starts after the row", acc, err, want)
 			}
 			s = reopenLog(t, dir, logdb.Options{})
@@ -1336,7 +1337,7 @@ func TestAcceptGapAfterRow(t *testing.T) {
 		told(t, dir, 7, 7, true)
 
 		acc, err := acceptOf(t, dir, audit.LoginLog, 7)
-		if want := (dbserver.Acceptance{Gap: true, End: true, First: 7, Last: 7, LastRead: 5}); err != nil || acc != want {
+		if want := (dbmaint.Acceptance{Gap: true, End: true, First: 7, Last: 7, LastRead: 5}); err != nil || acc != want {
 			t.Fatalf("AcceptBreak(login, 7) = %+v, %v, want %+v: the gap starts after the row", acc, err, want)
 		}
 		s = reopenLog(t, dir, logdb.Options{})
@@ -1359,8 +1360,8 @@ func TestAcceptGapAfterRow(t *testing.T) {
 func toldGap(t *testing.T, dir string, first, last uint64, end bool) {
 	t.Helper()
 	opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-	rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{})
-	if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbserver.RepairGap{Log: dbschema.LoginLog, First: first, Last: last, End: end, Acceptable: true}) {
+	rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{})
+	if err != nil || len(rep.Gaps) != 1 || rep.Gaps[0] != (dbmaint.RepairGap{Log: dbschema.LoginLog, First: first, Last: last, End: end, Acceptable: true}) {
 		t.Fatalf("Repair() = gaps %+v, %v, want the gap of the records %d to %d, with the command that accepts it", rep.Gaps, err, first, last)
 	}
 }
@@ -1418,7 +1419,7 @@ func TestAcceptGapAgain(t *testing.T) {
 			}
 			toldGap(t, dir, 3, 3, false)
 			acc, err := acceptOf(t, dir, audit.LoginLog, 4)
-			if want := (dbserver.Acceptance{Gap: true, First: 3, Last: 3}); err != nil || acc != want {
+			if want := (dbmaint.Acceptance{Gap: true, First: 3, Last: 3}); err != nil || acc != want {
 				t.Fatalf("AcceptBreak(login, 4) = %+v, %v, want %+v", acc, err, want)
 			}
 			// The record 5 is a break now, which is accepted too.
@@ -1454,7 +1455,7 @@ func TestAcceptGapAgain(t *testing.T) {
 			}
 			toldGap(t, dir, 6, 6, true)
 			acc, err := acceptOf(t, dir, audit.LoginLog, 6)
-			if want := (dbserver.Acceptance{Gap: true, End: true, First: 6, Last: 6, LastRead: 5}); err != nil || acc != want {
+			if want := (dbmaint.Acceptance{Gap: true, End: true, First: 6, Last: 6, LastRead: 5}); err != nil || acc != want {
 				t.Fatalf("AcceptBreak(login, 6) = %+v, %v, want %+v", acc, err, want)
 			}
 			s = reopenLog(t, dir, logdb.Options{})

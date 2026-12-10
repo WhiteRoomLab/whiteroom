@@ -256,7 +256,7 @@ func (c *session) update(expected uint64, ops []dbwire.Op, p *pulser) bool {
 func (c *session) apply(tx *logdb.Tx, ops []dbwire.Op, steps *atomic.Uint64, markFn func() []byte) error {
 	var before uint64 // the schema version that the store has, 0 if it has none
 	if v, ok := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema)); ok {
-		before, _ = schemaVersion(v)
+		before, _ = dbschema.ParseSchema(v)
 	}
 	for _, hash := range c.staged.order {
 		if _, err := tx.PutObject(c.staged.data[hash]); err != nil {
@@ -303,7 +303,7 @@ func checkSchema(tx *logdb.Tx, before uint64) *refusal {
 	if !ok {
 		return &refusal{dbwire.CodeRule, "the commit would leave the store without its schema version"}
 	}
-	switch version, valid := schemaVersion(v); {
+	switch version, valid := dbschema.ParseSchema(v); {
 	case !valid:
 		return &refusal{dbwire.CodeRule, "the commit would leave an invalid schema version"}
 	case version > dbschema.TableVersion:

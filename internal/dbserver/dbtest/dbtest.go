@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
@@ -34,7 +35,7 @@ type Limits = dbserver.Limits
 // errors give to it; else dir is a directory on the OS.
 type Options struct {
 	FS vfs.FS
-	// Log are the options of the engine; nil: logdb.Options{Placement: logdb.Hybrid}.
+	// Log are the options of the engine; nil: dbserver.EngineOptions().
 	Log *logdb.Options
 	// ObjectFiles puts every object in a file of its own, whatever Log says about the placement.
 	ObjectFiles bool
@@ -49,12 +50,12 @@ type Options struct {
 	Pulse time.Duration
 }
 
-func (o Options) server() dbserver.Options {
-	so := dbserver.Options{Now: o.Now, Boot: o.Boot, Hook: o.Hook, Logf: o.Logf, Pulse: o.Pulse}
+func (o Options) server() dbserver.ServerOptions {
+	so := dbserver.ServerOptions{Options: dbserver.Options{Now: o.Now, Boot: o.Boot, Hook: o.Hook, Logf: o.Logf}, Pulse: o.Pulse}
 	if o.Log != nil {
 		so.Log = *o.Log
 	} else {
-		so.Log = logdb.Options{Placement: logdb.Hybrid}
+		so.Log = dbserver.EngineOptions()
 	}
 	if o.ObjectFiles {
 		so.Log.Placement = logdb.Files
@@ -70,15 +71,15 @@ func (o Options) server() dbserver.Options {
 // Init makes the data directory dir, which must be missing or empty.
 func Init(dir string, o Options) error {
 	if o.FS != nil {
-		return dbserver.Create(o.FS, dir, o.server())
+		return dbserver.Create(o.FS, dir, o.server().Options)
 	}
-	return dbserver.CreateDir(dir, o.server())
+	return dbserver.CreateDir(dir, o.server().Options)
 }
 
 // Repair repairs the data directory dir as whiteroom-db repair -apply -keep keep does, and returns the number of things that it
 // has done. No daemon may have dir open.
 func Repair(ctx context.Context, dir, keep string, o Options) (things int, err error) {
-	rep, err := dbserver.Repair(ctx, dir, o.server(), dbserver.RepairOptions{Apply: true, Keep: keep})
+	rep, err := dbmaint.Repair(ctx, dir, o.server().Options, dbmaint.RepairOptions{Apply: true, Keep: keep})
 	return rep.Things(), err
 }
 

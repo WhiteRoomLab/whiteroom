@@ -4,11 +4,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 const acceptUsage = `Usage: whiteroom-db accept-break [flags] -log LOG -record N
@@ -141,11 +139,7 @@ func runAcceptBreak(ctx context.Context, args []string, e env) int {
 	case record < 1:
 		return usageError(flags, "the records are numbered from 1, not %d", record)
 	}
-	var acc dbserver.Acceptance
-	err := dbserver.Maintain(ctx, data, maintainOptions(e, command), func(m *logdb.Maintenance) (err error) {
-		acc, err = dbserver.AcceptBreak(ctx, m, log, record, time.Now())
-		return err
-	})
+	acc, err := dbmaint.AcceptBreakDir(ctx, data, maintainOptions(e, command), log, record)
 	if err != nil {
 		return failed(ctx, e, command, err)
 	}

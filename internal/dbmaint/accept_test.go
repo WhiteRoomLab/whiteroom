@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"bytes"
@@ -177,7 +177,7 @@ func acceptBreak(t *testing.T, f *fixture, log string, n uint64) error {
 // accept is acceptBreak that also returns what it accepted.
 func accept(t *testing.T, f *fixture, log string, n uint64) (acc Acceptance, err error) {
 	t.Helper()
-	err = maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) (err error) {
+	err = maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) (err error) {
 		acc, err = AcceptBreak(t.Context(), m, log, n, acceptAt)
 		return err
 	})
@@ -188,7 +188,7 @@ func accept(t *testing.T, f *fixture, log string, n uint64) (acc Acceptance, err
 func chainTable(t *testing.T, f *fixture) map[string]string {
 	t.Helper()
 	rows := map[string]string{}
-	if err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+	if err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 		return m.View(t.Context(), func(tx *logdb.Tx) error {
 			tx.Scan(dbschema.TableChains, nil, func(k, v []byte) bool {
 				rows[string(k)] = string(v)
@@ -1130,7 +1130,7 @@ func chain32(n byte) (h [sha256.Size]byte) {
 // rewriteLogin compacts the store of f, whose server is closed, with the record n of the login history replaced by data.
 func rewriteLogin(t *testing.T, f *fixture, n uint64, data []byte) {
 	t.Helper()
-	if err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+	if err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 		return m.Compact(t.Context(), logdb.Rewrite{Event: func(e logdb.Event) ([]byte, bool) {
 			if log, got, _, ok := dbschema.ParseRecordID(e.Data); ok && log == dbschema.LoginLog && got == n {
 				return data, true
@@ -1214,7 +1214,7 @@ func TestAcceptBreakFailure(t *testing.T) {
 	events := [][]byte{chain.rec(1), chain.rec(2), chain.rec(3), changedRecord(dbschema.LoginLog, 4, chain), chain.rec(5)}
 	t.Run("a sync fails", func(t *testing.T) {
 		f := recordsFixture(t, events)
-		err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+		err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 			f.fs.Inject(simfs.Fault{Match: func(op simfs.Op) bool {
 				return op.Kind == simfs.OpSync && strings.HasPrefix(op.Path, "logdb/log/")
 			}, Err: syscall.EIO, Times: 1})
@@ -1233,7 +1233,7 @@ func TestAcceptBreakFailure(t *testing.T) {
 		before, files := viewOf(t, f), storeFiles(f)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		err := maintain(t.Context(), f.fs, "data", f.opts, func(m *logdb.Maintenance) error {
+		err := maintain(t.Context(), f.fs, "data", "", f.opts.Options, func(m *logdb.Maintenance) error {
 			_, err := AcceptBreak(ctx, m, dbschema.LoginLog, 5, acceptAt)
 			return err
 		})

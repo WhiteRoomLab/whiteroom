@@ -22,7 +22,7 @@ import (
 )
 
 func TestPutObject(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Object, o.Limits.Staged = 600, 1000 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Object, o.Limits.Staged = 600, 1000 })
 	w := f.connect(dbwire.RoleWriter)
 	w.mustSnapshot()
 	before := f.dump()
@@ -165,7 +165,7 @@ func TestPutObjectDropped(t *testing.T) {
 }
 
 func TestPutObjectLimits(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Object, o.Limits.Staged = 600, 1000 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Object, o.Limits.Staged = 600, 1000 })
 	before := f.dump()
 	w := f.connect(dbwire.RoleWriter)
 	w.mustSnapshot()
@@ -428,7 +428,7 @@ func (f *fixture) connectAfter(c *client) *client {
 }
 
 func TestCommitLimits(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Commit = 100 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit = 100 })
 	f.update(func(*logdb.Tx) {}) // the schema row, so that the commits below are of the sizes that they say
 	opsOf := func(size int) []dbwire.Op {
 		// One event of size bytes in all: an event is 5 bytes and its data.
@@ -589,7 +589,7 @@ func TestCommitRate(t *testing.T) {
 	})
 
 	t.Run("in the server", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.CommitsPerSecond = 2 })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.CommitsPerSecond = 2 })
 		now := time.Unix(1000, 0)
 		var sleeps []time.Duration
 		f.srv.bucket.now = func() time.Time { return now }
@@ -614,7 +614,7 @@ func TestCommitRate(t *testing.T) {
 	})
 
 	t.Run("Close ends a wait", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.CommitsPerSecond = 1 })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.CommitsPerSecond = 1 })
 		waiting := make(chan struct{})
 		f.srv.bucket.sleep = func(ctx context.Context, d time.Duration) error {
 			close(waiting)
@@ -645,7 +645,7 @@ func TestCommitRate(t *testing.T) {
 func TestMinFree(t *testing.T) {
 	var free atomic.Uint64
 	var ferr atomic.Pointer[error]
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.MinFree = 1000
 		o.FreeSpace = func() (Space, error) {
 			if e := ferr.Load(); e != nil {
@@ -709,7 +709,7 @@ func TestMinFree(t *testing.T) {
 func TestMinFreeInodes(t *testing.T) {
 	var free, inodes atomic.Uint64
 	free.Store(1 << 62)
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.MinFree, o.Limits.MinFreeInodes = 1000, 100
 		o.FreeSpace = func() (Space, error) { return Space{Bytes: free.Load(), Inodes: inodes.Load(), HasInodes: true}, nil }
 	})
@@ -770,7 +770,7 @@ func TestMinFreeInodes(t *testing.T) {
 
 // TestMinFreeInodesAlone checks the free inodes with the check of the bytes off.
 func TestMinFreeInodesAlone(t *testing.T) {
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.MinFree, o.Limits.MinFreeInodes = -1, 100
 		o.FreeSpace = func() (Space, error) { return Space{Inodes: 100, HasInodes: true}, nil }
 	})
@@ -782,13 +782,13 @@ func TestMinFreeInodesAlone(t *testing.T) {
 func TestNoFreeSpaceCheck(t *testing.T) {
 	// Without FreeSpace, with negative limits, or on a file system that does not count its inodes, nothing is refused for
 	// the space.
-	for name, mod := range map[string]func(*Options){
-		"no function": func(o *Options) { o.Limits.MinFree, o.Limits.MinFreeInodes = 1<<60, 1<<60 },
-		"negative": func(o *Options) {
+	for name, mod := range map[string]func(*ServerOptions){
+		"no function": func(o *ServerOptions) { o.Limits.MinFree, o.Limits.MinFreeInodes = 1<<60, 1<<60 },
+		"negative": func(o *ServerOptions) {
 			o.Limits.MinFree, o.Limits.MinFreeInodes = -1, -1
 			o.FreeSpace = func() (Space, error) { return Space{HasInodes: true}, nil }
 		},
-		"inodes not counted": func(o *Options) {
+		"inodes not counted": func(o *ServerOptions) {
 			o.Limits.MinFreeInodes = 1 << 60
 			o.FreeSpace = func() (Space, error) { return Space{Bytes: 1 << 62}, nil }
 		},
@@ -894,7 +894,7 @@ func TestStopOnce(t *testing.T) {
 
 func TestHookFailure(t *testing.T) {
 	var fail atomic.Bool
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Hook = func(point string) error {
 			if point == "commit:gate" && fail.Load() {
 				return errors.New("hook failed " + secret)
@@ -999,7 +999,7 @@ func TestCommitSchemaRule(t *testing.T) {
 // TestCommitOpValueBound checks that an op may not claim more bytes than what is left of the limit of the Commit after the
 // ops before it: the claim is refused before its bytes are read, so that they are not allocated.
 func TestCommitOpValueBound(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Commit = 100 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit = 100 })
 	w := f.connect(dbwire.RoleWriter)
 	seq := w.mustSnapshot()
 	body := binary.BigEndian.AppendUint64(nil, seq)

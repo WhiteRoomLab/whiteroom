@@ -1,11 +1,8 @@
 package dbserver
 
 import (
-	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
-	"io/fs"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -19,70 +16,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
-func TestSafeText(t *testing.T) {
-	pe := &fs.PathError{Op: "sync", Path: "data/logdb/log/0000000000000001-0000000000000001.log", Err: syscall.EIO}
-	le := &os.LinkError{Op: "rename", Old: "data/logdb/objects/ab/.tmp-1", New: "data/logdb/objects/ab/abcd", Err: syscall.EXDEV}
-	ce := &logdb.CorruptError{Path: "data/logdb/log/x.log", Offset: 12, Reason: "bad CRC"}
-	ve := &logdb.VersionError{Path: "data/logdb/head", Version: 9, Known: 1}
-	objectText := "object " + strings.Repeat("ab", 32) + ": the data has the hash " + strings.Repeat("cd", 32)
-	tooLarge := "the transaction is too large: 300000000 bytes (max 268435446)"
-	differs := "data/logdb: the state in memory differs from the log"
-	for _, tc := range []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"nothing", nil, ""},
-		{"a path error", pe, pe.Error()},
-		{"a path error that something wraps", fmt.Errorf("key %q: %w", secret, pe), pe.Error()},
-		{"a link error", le, le.Error()},
-		{"a damaged file", ce, ce.Error()},
-		{"a damaged file that something wraps", fmt.Errorf("%s: %w", secret, ce), ce.Error()},
-		{"a file of a newer format", ve, ve.Error()},
-		{"a file of an object that a repair drops", &logdb.CorruptError{Path: "data/logdb/objects/ab/" + strings.Repeat("ab", 32), Offset: -1,
-			Reason: objectText + "; a repair drops it"}, "data/logdb/objects/ab/" + strings.Repeat("ab", 32) + ": corrupt: " + objectText +
-			"; a repair drops it"},
-		{"a sync that failed", fmt.Errorf("%w: %w", logdb.ErrFailed, pe), pe.Error()},
-		{"a sync that failed, with a cause that is not known", fmt.Errorf("%w: %w", logdb.ErrFailed, errors.New(secret)), "the engine failed"},
-		{"the sentence of an object that has not its hash", errors.New(objectText), objectText},
-		{"the same sentence with something before it", errors.New(secret + " " + objectText), "the engine failed"},
-		{"the same sentence with something after it", errors.New(objectText + " " + secret), "the engine failed"},
-		{"the size of a transaction", errors.New(tooLarge), tooLarge},
-		{"a file of an object that is gone", errors.New("data/logdb/objects/ab/" + strings.Repeat("ab", 32) + ": missing file"),
-			"data/logdb/objects/ab/" + strings.Repeat("ab", 32) + ": missing file"},
-		{"a segment that is gone", errors.New("data/logdb/log/0000000000000001-0000000000000001.log: missing file"),
-			"data/logdb/log/0000000000000001-0000000000000001.log: missing file"},
-		{"the same with a key in quotes", fmt.Errorf("key %q: data/logdb/objects/ab/cd: missing file", secret), "the engine failed"},
-		{"a file that is gone, outside logdb", errors.New("table 2, key " + secret + ": missing file"), "the engine failed"},
-		{"a state that differs from the log", errors.New(differs + `: table 2, key "` + secret + `": "` + secret + `" in the log`),
-			differs + " (the detail is not sent: it may hold values of rows)"},
-		{"a state that differs, a difference of the objects", errors.New(differs + ": object ab: at 4 of segment 1"),
-			differs + " (the detail is not sent: it may hold values of rows)"},
-		{"an error that nothing knows", errors.New("table 2, key " + secret), "the engine failed"},
-		{"a joined error", errors.Join(errors.New(secret), pe), pe.Error()},
-		{"the error of a failed sync alone", logdb.ErrFailed, "the engine failed"},
-		{"an error that is not of a context", fmt.Errorf("%s: %w", secret, errors.ErrUnsupported), "the engine failed"},
-		{"a sentence of the daemon's own", &refusal{dbwire.CodeFailed, "a sentence"}, "a sentence"},
-		{"the same that something wraps", fmt.Errorf("%s: %w", secret, &refusal{dbwire.CodeFailed, "a sentence"}), "a sentence"},
-		{"the end of a context", fmt.Errorf("%s: %w", secret, context.Canceled), "context canceled"},
-		{"the time of a context", fmt.Errorf("%s: %w", secret, context.DeadlineExceeded), "context deadline exceeded"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := safeText(tc.err)
-			if got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
-			}
-			if strings.Contains(got, secret) {
-				t.Errorf("the text holds the secret: %q", got)
-			}
-		})
-	}
-}
-
-// TestSizeRefusalTexts pins the whole texts of the refusals of a size, as the daemon sends them: the ones of the decoder
-// of the protocol have the prefix of its errors, and the ones of the daemon have none.
 func TestSizeRefusalTexts(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Commit, o.Limits.Object, o.Limits.Staged = 100, 600, 1000 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit, o.Limits.Object, o.Limits.Staged = 100, 600, 1000 })
 	f.srv.maxOps, f.srv.maxStagedCount = 3, 2
 	for _, tc := range []struct {
 		name string
@@ -162,7 +97,7 @@ func TestSizeRefusalTexts(t *testing.T) {
 // of a refusal and no line of the log may hold it.
 func TestNoValuesLeak(t *testing.T) {
 	var freeFail, hookFail atomic.Bool
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.Commit, o.Limits.Object, o.Limits.Staged, o.Limits.MinFree = 3000, 3000, 4000, 1
 		o.FreeSpace = func() (Space, error) {
 			if freeFail.Load() {

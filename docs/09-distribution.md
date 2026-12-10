@@ -36,7 +36,7 @@
 
 - 名前は `whiteroom` にする（決定済み。9.1）。リポジトリとGoのモジュール（`github.com/WhiteRoomLab/whiteroom`）と同じ名前で、コードを `cmd/whiteroom` に置くので、`go build`・`go install` で作る実行ファイルも、この名前になる。
 - 9.2のコマンドは、`whiteroom` のサブコマンドにする（決定済み。9.1）。
-- ストレージ層のデーモンは、`whiteroom` のサブコマンドにせず、別の実行ファイルにする（決定済み。9.1）。名前は `whiteroom-db`（案。9.1は、仮の名前としている）で、コードは `cmd/whiteroom-db`。`go list -deps ./cmd/whiteroom` に、エンジン（`internal/logdb`）も、デーモンのサーバー（`internal/dbserver`）も出ない（`AGENTS.md`）ので、`whiteroom` は、エンジンなしの、cgoなしのビルドのまま。`whiteroom-db serve` は、Linuxだけで動く（6.12の283）。
+- ストレージ層のデーモンは、`whiteroom` のサブコマンドにせず、別の実行ファイルにする（決定済み。9.1）。名前は `whiteroom-db`（案。9.1は、仮の名前としている）で、コードは `cmd/whiteroom-db`。`go list -deps ./cmd/whiteroom` に、エンジン（`internal/logdb`）も、デーモンのサーバー（`internal/dbserver`）も、保守（`internal/dbmaint`）も出ない（`AGENTS.md`）ので、`whiteroom` は、エンジンなしの、cgoなしのビルドのまま。`whiteroom-db serve` は、Linuxだけで動く（6.12の283）。
 
 `whiteroom` のコマンド：
 

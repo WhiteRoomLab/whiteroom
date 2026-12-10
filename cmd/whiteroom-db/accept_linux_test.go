@@ -274,7 +274,7 @@ func TestAcceptBreakFirst(t *testing.T) {
 // open: the number of each head, and the hash that its line names.
 func putHeads(t *testing.T, data string, heads map[string]uint64, hashes map[string][sha256.Size]byte) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestAcceptGap(t *testing.T) {
 // putChainRow puts the row of the table chains with the key and the value into the data directory data, which no process has open.
 func putChainRow(t *testing.T, data string, key, value []byte) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}

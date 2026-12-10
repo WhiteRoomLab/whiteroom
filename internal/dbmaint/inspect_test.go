@@ -1,4 +1,4 @@
-package dbserver
+package dbmaint
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -37,7 +38,7 @@ type inspectStore struct {
 
 func newInspectStore(t *testing.T) *inspectStore {
 	t.Helper()
-	f := newDirFixture(t, func(o *Options) { o.Log.SegmentBytes = 400; o.Log.CheckpointBytes = -1 })
+	f := newDirFixture(t, func(o *dbserver.ServerOptions) { o.Log.SegmentBytes = 400; o.Log.CheckpointBytes = -1 })
 	w := f.connect(dbwire.RoleWriter)
 	seq := w.mustSnapshot()
 	if _, err := w.putObject(inspectSecret + strings.Repeat("o", 1000)); err != nil {
@@ -135,7 +136,7 @@ func notOriginals(t testing.TB, dir string) {
 }
 
 // problemLines runs Inspect on dir and returns the lines of the problems, with dir cut from them.
-func problemLines(t testing.TB, dir string, o Options) []string {
+func problemLines(t testing.TB, dir string, o dbserver.Options) []string {
 	t.Helper()
 	ps, err := inspectAll(t.Context(), dir, o)
 	if err != nil {
@@ -144,7 +145,7 @@ func problemLines(t testing.TB, dir string, o Options) []string {
 	return ps
 }
 
-func inspectAll(ctx context.Context, dir string, o Options) ([]string, error) {
+func inspectAll(ctx context.Context, dir string, o dbserver.Options) ([]string, error) {
 	var ps []string
 	err := Inspect(ctx, dir, o, func(p Problem) bool {
 		ps = append(ps, strings.ReplaceAll(p.String(), dir+"/", ""))
@@ -214,12 +215,12 @@ func TestInspectSound(t *testing.T) {
 		dir := cloneDir(t, s.copy)
 		notOriginals(t, dir)
 		before := contents(t, dir)
-		wantLines(t, problemLines(t, dir, s.f.opts))
+		wantLines(t, problemLines(t, dir, s.f.opts.Options))
 		if after := contents(t, dir); !maps.Equal(after, before) {
 			t.Errorf("Inspect changed the data directory:\n%v\nwas\n%v", after, before)
 		}
 		// It opens as it is: the daemon on the copy has nothing to repair.
-		srv, err := OpenDir(dir, s.f.opts)
+		srv, err := dbserver.OpenDir(dir, s.f.opts)
 		if err != nil {
 			t.Fatalf("OpenDir() of the copy = %v", err)
 		}
@@ -232,7 +233,7 @@ func TestInspectSound(t *testing.T) {
 		}
 		notOriginals(t, s.f.dir)
 		before := contents(t, s.f.dir)
-		wantLines(t, problemLines(t, s.f.dir, s.f.opts))
+		wantLines(t, problemLines(t, s.f.dir, s.f.opts.Options))
 		if after := contents(t, s.f.dir); !maps.Equal(after, before) {
 			t.Errorf("Inspect changed the data directory:\n%v\nwas\n%v", after, before)
 		}
@@ -335,7 +336,7 @@ func TestInspectDamage(t *testing.T) {
 			notOriginals(t, dir)
 			tc.damage(t, dir)
 			before := contents(t, dir)
-			got := problemLines(t, dir, s.f.opts)
+			got := problemLines(t, dir, s.f.opts.Options)
 			wantLines(t, got, tc.want...)
 			if after := contents(t, dir); !maps.Equal(after, before) {
 				t.Errorf("Inspect changed the data directory:\n%v\nwas\n%v", after, before)
@@ -366,13 +367,13 @@ func TestInspectRecovery(t *testing.T) {
 	editFile(t, last, func(b []byte) []byte { return b[:len(b)-5] })
 	before := contents(t, dir)
 	for range 2 {
-		wantLines(t, problemLines(t, dir, s.f.opts), "engine: logdb/log/", "engine: logdb/head: head names sequence ")
+		wantLines(t, problemLines(t, dir, s.f.opts.Options), "engine: logdb/log/", "engine: logdb/head: head names sequence ")
 	}
 	if after := contents(t, dir); !maps.Equal(after, before) {
 		t.Errorf("Inspect changed the data directory:\n%v\nwas\n%v", after, before)
 	}
 	// A daemon repairs it, and what it leaves is sound.
-	srv, err := OpenDir(dir, s.f.opts)
+	srv, err := dbserver.OpenDir(dir, s.f.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +383,7 @@ func TestInspectRecovery(t *testing.T) {
 	if after := contents(t, dir); maps.Equal(after, before) {
 		t.Error("the daemon left the data directory as it was, which has a torn tail")
 	}
-	wantLines(t, problemLines(t, dir, s.f.opts))
+	wantLines(t, problemLines(t, dir, s.f.opts.Options))
 }
 
 // TestInspectReadOnly checks a data directory that the user cannot write in, whole or in part, and that nothing in it is
@@ -424,7 +425,7 @@ func TestInspectReadOnly(t *testing.T) {
 				}
 			})
 			before := contents(t, dir)
-			got := problemLines(t, dir, s.f.opts)
+			got := problemLines(t, dir, s.f.opts.Options)
 			if damaged {
 				wantLines(t, got, "engine: logdb/log/", "engine: logdb/head: ", "original: ")
 			} else {
@@ -456,7 +457,7 @@ func TestInspectUnreadable(t *testing.T) {
 	if err := os.Chmod(file, 0); err != nil {
 		t.Fatal(err)
 	}
-	wantLines(t, problemLines(t, dir, s.f.opts), "original: "+diskPath("", s.hashes[0])+": cannot read: permission denied")
+	wantLines(t, problemLines(t, dir, s.f.opts.Options), "original: "+diskPath("", s.hashes[0])+": cannot read: permission denied")
 	if err := os.Chmod(file, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +473,7 @@ func TestInspectUnreadable(t *testing.T) {
 	want := []string{"original: " + rel(dirs[0]) + ": cannot read: permission denied", "original: " + rel(dirs[1]) +
 		": cannot read: permission denied"}
 	slices.Sort(want)
-	wantLines(t, problemLines(t, dir, s.f.opts), want...)
+	wantLines(t, problemLines(t, dir, s.f.opts.Options), want...)
 }
 
 // TestInspectNames checks that only the names of originals are looked at: the others, whatever they are, are not reported,
@@ -482,7 +483,7 @@ func TestInspectNames(t *testing.T) {
 	dir := cloneDir(t, s.copy)
 	notOriginals(t, dir)
 	// A name of an original, in a directory that has another name, is not one.
-	wantLines(t, problemLines(t, dir, s.f.opts))
+	wantLines(t, problemLines(t, dir, s.f.opts.Options))
 	for _, name := range []string{"files/.tmp-0123456789abcdef", "files/README", "files/cd/" + strings.Repeat("ab", 32)} {
 		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
 			t.Errorf("%s: %v, want it left", name, err)
@@ -497,7 +498,7 @@ func TestInspectNames(t *testing.T) {
 	if err := os.Symlink("data-6e", filepath.Join(dir, "files", "6e")); err != nil {
 		t.Skipf("no symbolic links: %v", err)
 	}
-	wantLines(t, problemLines(t, dir, s.f.opts))
+	wantLines(t, problemLines(t, dir, s.f.opts.Options))
 }
 
 func TestInspectStops(t *testing.T) {
@@ -506,14 +507,14 @@ func TestInspectStops(t *testing.T) {
 	editFile(t, filepath.Join(dir, "logdb", "checkpoint"), flipByte(-3))
 	editFile(t, filepath.Join(dir, diskPath("", s.hashes[0])), flipByte(0))
 	editFile(t, filepath.Join(dir, diskPath("", s.hashes[1])), flipByte(0))
-	all := problemLines(t, dir, s.f.opts)
+	all := problemLines(t, dir, s.f.opts.Options)
 	if len(all) != 3 {
 		t.Fatalf("the problems are %q, want 3", all)
 	}
 	for stop := 1; stop <= 3; stop++ {
 		t.Run(fmt.Sprintf("after %d", stop), func(t *testing.T) {
 			var got []string
-			err := Inspect(t.Context(), dir, s.f.opts, func(p Problem) bool {
+			err := Inspect(t.Context(), dir, s.f.opts.Options, func(p Problem) bool {
 				got = append(got, strings.ReplaceAll(p.String(), dir+"/", ""))
 				return len(got) < stop
 			})
@@ -539,7 +540,7 @@ func TestInspectContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		calls := 0
-		err := Inspect(ctx, dir, s.f.opts, func(Problem) bool { calls++; return true })
+		err := Inspect(ctx, dir, s.f.opts.Options, func(Problem) bool { calls++; return true })
 		if !errors.Is(err, context.Canceled) || calls != 0 {
 			t.Errorf("Inspect() = %v after %d calls, want context.Canceled and none", err, calls)
 		}
@@ -548,7 +549,7 @@ func TestInspectContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		calls := 0
-		err := Inspect(ctx, dir, s.f.opts, func(Problem) bool { calls++; cancel(); return true })
+		err := Inspect(ctx, dir, s.f.opts.Options, func(Problem) bool { calls++; cancel(); return true })
 		if !errors.Is(err, context.Canceled) || errors.Is(err, ErrInUse) || calls != 1 {
 			t.Errorf("Inspect() = %v after %d calls, want context.Canceled and 1", err, calls)
 		}
@@ -557,7 +558,7 @@ func TestInspectContext(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
 		calls := 0
-		err := Inspect(ctx, dir, s.f.opts, func(Problem) bool {
+		err := Inspect(ctx, dir, s.f.opts.Options, func(Problem) bool {
 			calls++
 			time.Sleep(300 * time.Millisecond)
 			return true
@@ -579,7 +580,7 @@ func TestInspectInUse(t *testing.T) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	err := Inspect(ctx, s.f.dir, s.f.opts, func(Problem) bool { calls++; return true })
+	err := Inspect(ctx, s.f.dir, s.f.opts.Options, func(Problem) bool { calls++; return true })
 	if elapsed := time.Since(start); elapsed < lockWait-100*time.Millisecond || elapsed > lockWait+3*time.Second {
 		t.Errorf("Inspect() of a directory in use took %v, want about %v", elapsed, lockWait)
 	}
@@ -605,7 +606,7 @@ func TestInspectInUse(t *testing.T) {
 		want error
 	}{{"canceled", canceled, context.Canceled}, {"timed out", timed, context.DeadlineExceeded}} {
 		start = time.Now()
-		err = Inspect(tt.ctx, s.f.dir, s.f.opts, func(Problem) bool { return true })
+		err = Inspect(tt.ctx, s.f.dir, s.f.opts.Options, func(Problem) bool { return true })
 		if !errors.Is(err, tt.want) || errors.Is(err, ErrInUse) {
 			t.Errorf("Inspect() with a context that is %s = %v, want %v and not ErrInUse", tt.name, err, tt.want)
 		}
@@ -643,7 +644,7 @@ type inspected struct {
 }
 
 // startInspect runs Inspect on dir in a goroutine.
-func startInspect(t testing.TB, dir string, o Options) <-chan inspected {
+func startInspect(t testing.TB, dir string, o dbserver.Options) <-chan inspected {
 	t.Helper()
 	done := make(chan inspected, 1)
 	go func() {
@@ -656,7 +657,7 @@ func startInspect(t testing.TB, dir string, o Options) <-chan inspected {
 // TestInspectWaits checks that Inspect waits for the daemon, goes on when it has closed, and finds what the daemon has left.
 func TestInspectWaits(t *testing.T) {
 	s := newInspectStore(t)
-	done := startInspect(t, s.f.dir, s.f.opts)
+	done := startInspect(t, s.f.dir, s.f.opts.Options)
 	waitsFor(t, s.f.dir)
 	select {
 	case r := <-done:
@@ -680,7 +681,7 @@ func TestInspectHoldsLocks(t *testing.T) {
 	var once sync.Once
 	done := make(chan error, 1)
 	go func() {
-		done <- Inspect(t.Context(), dir, s.f.opts, func(Problem) bool {
+		done <- Inspect(t.Context(), dir, s.f.opts.Options, func(Problem) bool {
 			once.Do(func() { close(entered) })
 			<-release
 			return true
@@ -693,14 +694,14 @@ func TestInspectHoldsLocks(t *testing.T) {
 	case <-time.After(waitLimit):
 		t.Fatal("Inspect() did not call found")
 	}
-	if _, err := OpenDir(dir, s.f.opts); err == nil || err.Error() != dir+"/logdb: maintenance is running" {
+	if _, err := dbserver.OpenDir(dir, s.f.opts); err == nil || err.Error() != dir+"/logdb: maintenance is running" {
 		t.Errorf("OpenDir() while Inspect runs = %v, want maintenance is running", err)
 	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatalf("Inspect() = %v", err)
 	}
-	srv, err := OpenDir(dir, s.f.opts)
+	srv, err := dbserver.OpenDir(dir, s.f.opts)
 	if err != nil {
 		t.Fatalf("OpenDir() after Inspect = %v", err)
 	}
@@ -739,7 +740,7 @@ func TestInspectMark(t *testing.T) {
 			o := s.f.opts
 			o.Boot = machineWith(tc.boot)
 			calls := 0
-			err := Inspect(t.Context(), dir, o, func(Problem) bool { calls++; return true })
+			err := Inspect(t.Context(), dir, o.Options, func(Problem) bool { calls++; return true })
 			if tc.error == "" {
 				if err != nil || calls != 1 {
 					t.Errorf("Inspect() = %v after %d problems, want the check of the data directory", err, calls)
@@ -748,8 +749,8 @@ func TestInspectMark(t *testing.T) {
 				if want := fmt.Sprintf(tc.error, dir); err == nil || err.Error() != want {
 					t.Errorf("Inspect() = %v, want %q", err, want)
 				}
-				if errors.Is(err, ErrNotRestarted) != strings.HasSuffix(tc.error, refusedTail) {
-					t.Errorf("Inspect() = %v, wraps ErrNotRestarted: %v", err, errors.Is(err, ErrNotRestarted))
+				if errors.Is(err, dbserver.ErrNotRestarted) != strings.HasSuffix(tc.error, refusedTail) {
+					t.Errorf("Inspect() = %v, wraps ErrNotRestarted: %v", err, errors.Is(err, dbserver.ErrNotRestarted))
 				}
 				if calls != 0 {
 					t.Errorf("Inspect() called found %d times for a directory that it refuses", calls)
@@ -764,7 +765,7 @@ func TestInspectMark(t *testing.T) {
 	t.Run("a mark that is a directory", func(t *testing.T) {
 		dir := cloneDir(t, s.copy)
 		mkdir(t, filepath.Join(dir, "stopped"))
-		err := Inspect(t.Context(), dir, s.f.opts, func(Problem) bool { return true })
+		err := Inspect(t.Context(), dir, s.f.opts.Options, func(Problem) bool { return true })
 		if err == nil || !strings.HasSuffix(err.Error(), "the mark of a failed sync has no boot ID that this program can read; "+
 			"restart the machine if it has not restarted since the sync failed, and then remove the mark") {
 			t.Errorf("Inspect() = %v, want the refusal of a mark that cannot be read", err)
@@ -776,13 +777,13 @@ func TestInspectMark(t *testing.T) {
 		before := contents(t, dir)
 		o := s.f.opts
 		o.Boot = func() (string, error) { return "", errors.New("no boot ID") }
-		err := Inspect(t.Context(), dir, o, func(Problem) bool { return true })
+		err := Inspect(t.Context(), dir, o.Options, func(Problem) bool { return true })
 		if want := "cannot read the boot ID of the machine: no boot ID; whiteroom-db needs it to know whether the machine " +
 			"has restarted since a sync failed"; err == nil || err.Error() != want {
 			t.Errorf("Inspect() = %v, want %q", err, want)
 		}
 		o.Boot = machineWith("not an ID")
-		if err := Inspect(t.Context(), dir, o, func(Problem) bool { return true }); err == nil ||
+		if err := Inspect(t.Context(), dir, o.Options, func(Problem) bool { return true }); err == nil ||
 			err.Error() != `the boot ID of the machine is not valid: "not an ID"` {
 			t.Errorf("Inspect() with an ID that is not valid = %v", err)
 		}
@@ -801,8 +802,8 @@ func TestInspectMarkInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	err := Inspect(t.Context(), s.f.dir, s.f.opts, func(Problem) bool { return true })
-	if !errors.Is(err, ErrNotRestarted) || errors.Is(err, ErrInUse) {
+	err := Inspect(t.Context(), s.f.dir, s.f.opts.Options, func(Problem) bool { return true })
+	if !errors.Is(err, dbserver.ErrNotRestarted) || errors.Is(err, ErrInUse) {
 		t.Errorf("Inspect() = %v, want the refusal of the mark and not ErrInUse", err)
 	}
 	if elapsed := time.Since(start); elapsed > lockWait/2 {
@@ -814,7 +815,7 @@ func TestInspectMarkInUse(t *testing.T) {
 // checked: what it wrote may be in the page cache only.
 func TestInspectMarkWhileWaiting(t *testing.T) {
 	s := newInspectStore(t)
-	done := startInspect(t, s.f.dir, s.f.opts)
+	done := startInspect(t, s.f.dir, s.f.opts.Options)
 	waitsFor(t, s.f.dir)
 	text := markWith(testBoot, "time: 2026-11-15T09:29:00Z\n", "cause: sync x: input/output error\n")
 	if err := os.WriteFile(filepath.Join(s.f.dir, "stopped"), []byte(text), 0o600); err != nil {
@@ -825,7 +826,7 @@ func TestInspectMarkWhileWaiting(t *testing.T) {
 	}
 	r := <-done
 	if want := s.f.dir + ": a sync failed at 2026-11-15T09:29:00Z (sync x: input/output error)" + refusedTail; r.err == nil ||
-		r.err.Error() != want || !errors.Is(r.err, ErrNotRestarted) || len(r.lines) != 0 {
+		r.err.Error() != want || !errors.Is(r.err, dbserver.ErrNotRestarted) || len(r.lines) != 0 {
 		t.Errorf("Inspect() = %v, %v, want the refusal %q and no problem", r.lines, r.err, want)
 	}
 	if got, err := os.ReadFile(filepath.Join(s.f.dir, "stopped")); err != nil || string(got) != text {
@@ -876,7 +877,7 @@ func TestInspectRefused(t *testing.T) {
 			tc.set(t, dir)
 			before := contents(t, dir)
 			calls := 0
-			err := Inspect(t.Context(), dir, s.f.opts, func(Problem) bool { calls++; return true })
+			err := Inspect(t.Context(), dir, s.f.opts.Options, func(Problem) bool { calls++; return true })
 			if want := fmt.Sprintf(tc.want, dir); err == nil || err.Error() != want || calls != 0 {
 				t.Errorf("Inspect() = %v after %d problems, want the error %q", err, calls, want)
 			}
@@ -886,7 +887,7 @@ func TestInspectRefused(t *testing.T) {
 		})
 	}
 	missing := filepath.Join(t.TempDir(), "missing")
-	if err := Inspect(t.Context(), missing, s.f.opts, func(Problem) bool { return true }); err == nil {
+	if err := Inspect(t.Context(), missing, s.f.opts.Options, func(Problem) bool { return true }); err == nil {
 		t.Error("Inspect() of a directory that is not there succeeded")
 	}
 	if _, err := os.Lstat(missing); !os.IsNotExist(err) {
