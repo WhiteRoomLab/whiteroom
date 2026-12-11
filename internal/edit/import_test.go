@@ -480,6 +480,7 @@ func sampleOriginal(t *testing.T, id string) (name string, file []byte) {
 // published, and the other texts of the problems of images.
 func TestImportErrors(t *testing.T) {
 	t.Parallel()
+	const aut = "aut_01JBA4C7N9Q3T6W9Z3C6F9H2K5"
 	notPDF := []byte("this is not a PDF file")
 	pdfName, pdfFile := sampleOriginal(t, pdfMedium)
 	pngName, pngFile := sampleOriginal(t, pngMedium)
@@ -537,6 +538,21 @@ func TestImportErrors(t *testing.T) {
 		// The problems of the settings come before those of the theme, each in its own order.
 		{name: "settings and a theme that do not load", msg: "theme/templates/list.html: missing file", change: func(t *testing.T, dir string) {
 			changeSite(t, dir, settingsName, `"Asia/Tokyo"`, `"Asia/Nowhere"`)
+		}, theme: brokenTheme},
+		{name: "an entry and a term that do not decode", msg: "unexpected end of JSON input", change: func(t *testing.T, dir string) {
+			writeSite(t, dir, docName(content.RefEntry, draftEN), "{")
+			writeSite(t, dir, newsName, "{")
+		}},
+		{name: "a document that does not decode and a document with the ID of another", msg: "differs from the ID of the document", change: func(t *testing.T, dir string) {
+			writeSite(t, dir, docName(content.RefAuthor, aut), "{")
+			changeSite(t, dir, newsName, `"id": "`+newsID+`"`, `"id": "`+pressTerm+`"`)
+		}},
+		{name: "settings, a schema file and a theme that do not load", msg: "theme/templates/list.html: missing file", change: func(t *testing.T, dir string) {
+			changeSite(t, dir, settingsName, `"Asia/Tokyo"`, `"Asia/Nowhere"`)
+			changeSite(t, dir, "site/schema.yaml", "taxonomies: [works_category]", "taxonomies: [works_bogus]")
+		}, theme: brokenTheme},
+		{name: "settings that do not decode and a theme that does not load", msg: "theme/templates/list.html: missing file", change: func(t *testing.T, dir string) {
+			writeSite(t, dir, settingsName, "{")
 		}, theme: brokenTheme},
 		{name: "a published revision that does not validate", msg: "/slug: character ' ' is not allowed in slugs", change: func(t *testing.T, dir string) {
 			changeSite(t, dir, revisionName(servicesRev), `"slug": "services"`, `"slug": "a b"`)
