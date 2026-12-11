@@ -62,18 +62,9 @@ func (g goDriver) replaceEmpty() error {
 // commit point is the Sync of the record: an error before it leaves the record out, and the state is published only
 // after it.
 func (db *DB) commit(tx *Tx) error {
-	base := tx.st
-	seq := base.seq + 1
-	number := base.nextEvent
-	for i := range tx.ops {
-		if p := &tx.ops[i]; p.code == opEvent {
-			p.number, p.seq = number, seq
-			number++
-		}
-	}
-	body := db.codec.appendCommit(nil, seq, tx.ops)
-	if len(body) > maxCommit() {
-		return tooLarge(len(body))
+	seq, body, err := db.prepareCommit(tx)
+	if err != nil {
+		return err
 	}
 	if err := db.writeObjects(tx); err != nil {
 		return err
@@ -113,10 +104,7 @@ func (db *DB) commit(tx *Tx) error {
 	}
 	// The commit point: from here on nothing fails, and the hooks can only block.
 	_ = db.hook("update:synced")
-	seg.end += segOff(n)
-	seg.records++
-	db.logBytes += n
-	db.cur.Store(st)
+	db.publishCommit(seg, n, st)
 	_ = db.hook("update:published")
 	db.writeHead()
 	db.autoCheckpoint(st)
@@ -210,9 +198,7 @@ func (db *DB) rollover(first seqNum) error {
 		_ = seg.f.Close()
 		return db.fail(err)
 	}
-	db.handles.add(seg.gen, seg.index, seg.f)
-	db.seg = seg
-	db.logBytes += segHeaderSize
+	db.useNewSegment(seg)
 	return nil
 }
 

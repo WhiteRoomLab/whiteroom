@@ -283,8 +283,7 @@ func (db *DB) replaceSegment() error {
 		_ = db.fsys.Remove(tmp)
 		return err
 	}
-	db.handles.replace(seg.gen, seg.index, f)
-	db.seg = seg
+	db.useReplacement(seg)
 	if err := db.fsys.SyncDir("log"); err != nil {
 		return db.fail(err)
 	}

@@ -163,3 +163,16 @@ func writeAt(f vfs.File, b []byte, off int64) error {
 	}
 	return err
 }
+
+// useNewSegment makes the writer go on in s, a new segment of its generation whose header and name are durable.
+func (db *DB) useNewSegment(s *segment) {
+	db.handles.add(s.gen, s.index, s.f)
+	db.seg = s
+	db.logBytes += segHeaderSize
+}
+
+// useReplacement makes the writer go on in s, the segment that has replaced the one of its name.
+func (db *DB) useReplacement(s *segment) {
+	db.handles.replace(s.gen, s.index, s.f)
+	db.seg = s
+}

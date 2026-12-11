@@ -50,18 +50,9 @@ func (d *coreDriver) open(r *recovery) error {
 
 func (d *coreDriver) commit(tx *Tx) error {
 	db := d.db
-	base := tx.st
-	seq := base.seq + 1
-	number := base.nextEvent
-	for i := range tx.ops {
-		if p := &tx.ops[i]; p.code == opEvent {
-			p.number, p.seq = number, seq
-			number++
-		}
-	}
-	body := db.codec.appendCommit(nil, seq, tx.ops)
-	if len(body) > maxCommit() {
-		return tooLarge(len(body))
+	seq, body, err := db.prepareCommit(tx)
+	if err != nil {
+		return err
 	}
 	d.adopt()
 	x := &writeRun{d: d, db: db, mode: modeCommit, tx: tx, body: body, frameLen: int64(frameLen(len(body))), mkdir: -1}
@@ -539,15 +530,12 @@ func (x *writeRun) switchSegment(ins core.Instr) {
 	case core.RoleNewSeg:
 		sameSegment(ins, x.newSeg)
 		s := x.newSeg
-		db.handles.add(s.gen, s.index, s.f)
-		db.seg = s
-		db.logBytes += segHeaderSize
+		db.useNewSegment(s)
 		x.d.seg = s
 	case core.RoleSegTemp:
 		sameSegment(ins, x.segTemp)
 		s := x.segTemp
-		db.handles.replace(s.gen, s.index, s.f)
-		db.seg = s
+		db.useReplacement(s)
 		x.d.seg = s
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog,
 		core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
@@ -562,11 +550,7 @@ func (x *writeRun) publish() {
 		db.cur.Store(x.r.st)
 		return
 	}
-	seg := db.seg
-	seg.end += segOff(x.frameLen)
-	seg.records++
-	db.logBytes += x.frameLen
-	db.cur.Store(x.next)
+	db.publishCommit(db.seg, x.frameLen, x.next)
 }
 
 // ckptRun is one checkpoint that the core directs: the names, the open file, and the length and the CRC of the body,

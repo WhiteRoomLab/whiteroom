@@ -574,8 +574,7 @@ func (x *compactRun) switchSegment(ins core.Instr) {
 		c.switchTo()
 	case core.RoleSegTemp:
 		s := x.replacement(ins)
-		db.handles.replace(s.gen, s.index, s.f)
-		db.seg = s
+		db.useReplacement(s)
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg,
 		core.RoleTornSeg, core.RoleLog, core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleOldSeg:
 		driverBug("a switch to the role %d in a compaction", ins.Role)
