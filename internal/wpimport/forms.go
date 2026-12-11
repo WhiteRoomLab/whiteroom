@@ -31,13 +31,13 @@ type madeForm struct {
 // legacy. s gives the addresses of the special mail tags in the recipients (Settings.MailTags), and may be nil. What it
 // leaves out or changes is recorded in the report, which has no email address.
 //
-// Call it once, after PlanEntries and Site and before Entries, because Body looks the forms up and a consent can link to
-// an entry. Entries takes the link out of a consent if it does not import the entry (it can
-// still leave out an entry that PlanEntries planned), so write the forms after Entries: the slice that Forms returns
-// is the one that Entries changes. Entries takes the policy that it leaves out from the maps of the fields in place, and
-// those maps are shared by the copies of a form, so a caller that copies the forms still gets what Entries changes. A form
-// that does not pass validation is not made, and recorded. The error is for what should not happen, such as a default
-// language that is not a language code, or two items that get the same ID.
+// Call it once, after PlanEntries and Site and before Entries, because Body looks the forms up and a consent can link
+// to an entry. Entries takes the link out of a consent if it does not import the entry (it can still leave out an entry
+// that PlanEntries planned), so write the forms after Entries: the slice that Forms returns is the one that Entries
+// changes. Entries takes the policy that it leaves out from the maps of the fields in place, and those maps are shared
+// by the copies of a form, so a caller that copies the forms still gets what Entries changes. A form that does not pass
+// validation is not made, and recorded. The error is for what should not happen, such as a default language that is not
+// a language code, or two items that get the same ID.
 func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error) {
 	if site == nil {
 		return nil, errors.New("the settings of the site are needed to make forms")

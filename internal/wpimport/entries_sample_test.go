@@ -156,11 +156,10 @@ func correctEntriesSettings(t *testing.T, s *Settings) {
 
 // entriesRun is an import of entries.xml that went through every stage.
 type entriesRun struct {
-	imp   *Import
-	docs  []*EntryDoc
-	forms []content.Form
-	menus []content.Menu
-	// redirects, and the terms, the authors and the media that Redirects was given
+	imp       *Import
+	docs      []*EntryDoc
+	forms     []content.Form
+	menus     []content.Menu
 	redirects []content.Redirect
 	golden    map[string]string
 	loaded    *content.Site // the site read back from its documents, as the build reads it

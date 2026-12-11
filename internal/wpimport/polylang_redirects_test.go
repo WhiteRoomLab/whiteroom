@@ -33,11 +33,11 @@ func plRedirectsREST(t *testing.T, rest *wprest.Snapshot, s *Settings, terms []s
 	if _, err := collectEntries(context.Background(), imp, s, site); err != nil {
 		t.Fatalf("Entries = %v", err)
 	}
+	made = append(made, imp.TermCopies()...)
 	before := make(map[Note]bool)
 	for _, e := range imp.Report.Notes() {
 		before[e] = true
 	}
-	made = append(made, imp.TermCopies()...)
 	redirects, err := imp.Redirects(site, RedirectOptions{Terms: made, Authors: authors})
 	if err != nil {
 		t.Fatalf("Redirects = %v", err)
