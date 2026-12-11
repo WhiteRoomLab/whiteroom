@@ -59,7 +59,8 @@ func (db *DB) Update(ctx context.Context, f func(*Tx) error) error {
 	return db.writer().commit(tx)
 }
 
-// prepareCommit numbers the events of tx and returns the sequence number and the body of its record.
+// prepareCommit numbers the events of tx and returns the sequence number and the body of its record, or the error of
+// a body that is too large.
 func (db *DB) prepareCommit(tx *Tx) (seqNum, []byte, error) {
 	seq := tx.st.seq + 1
 	number := tx.st.nextEvent
