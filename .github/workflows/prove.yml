@@ -1,6 +1,6 @@
 name: Prove
 
-# Runs only when the proof's inputs change: the step limit in core.gpr's Proof_Switches makes the result depend on nothing else.
+# Runs only when the proof's inputs change: with the step limit of core.gpr, the same inputs give the same result.
 on:
   push:
     branches: [main]
