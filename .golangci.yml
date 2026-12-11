@@ -780,6 +780,11 @@ linters:
       - path: _test\.go
         linters:
           - forbidigo
+      # storetest gives the stores of the tests of other packages a clock.
+      - path: internal/store/storetest/
+        linters:
+          - forbidigo
+        text: store\.(CreateWithClock|OpenWithClock)
       # Tests walk only their own temporary directories.
       - path: _test\.go
         linters:
