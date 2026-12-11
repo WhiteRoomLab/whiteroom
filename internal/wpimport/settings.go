@@ -303,25 +303,6 @@ func jsonKindName(k jsontext.Kind) string {
 	return "a value"
 }
 
-// addNote adds a note about src that goes to target.
-func (imp *Import) addNote(kind Kind, src Source, target Target, format string, args ...any) {
-	imp.Report.Add(Note{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...), Target: target})
-}
-
-// channelNote adds a note about the whole site, at the channel of the WXR.
-func (imp *Import) channelNote(kind Kind, target Target, format string, args ...any) {
-	imp.addNote(kind, ChannelSource(imp.File, imp.WXR), target, format, args...)
-}
-
-// postSource returns the source of a note about the post with the ID id in WordPress: the item of the WXR, or the
-// channel if there is none.
-func (imp *Import) postSource(id int64) Source {
-	if it := imp.WXR.Post(id); it != nil {
-		return ItemSource(imp.File, it)
-	}
-	return ChannelSource(imp.File, imp.WXR)
-}
-
 // ProposeSettings guesses the settings of the site (6.10.1, 6.10.4) from the channel of the WXR, from the REST API in
 // imp.REST if there is one, and from the links of the old site, and records the grounds of the guess and the values to
 // check or to enter in the report. The names that the bodies use (presets, block styles, image sizes, and the classes of
@@ -442,7 +423,7 @@ func (imp *Import) proposeSEO(s *Settings, defs *content.Site) {
 	s.SEO.Plugin = chosen.name
 	parts := make([]string, len(found))
 	for i, j := range found {
-		parts[i] = fmt.Sprintf("%s (%s)", seoPlugins[j].label, count(counts[j], "item"))
+		parts[i] = fmt.Sprintf("%s (%s)", seoPlugins[j].label, plural(counts[j], "item", "items"))
 	}
 	list := strings.Join(parts, ", ")
 	if n := len(parts); n > 1 {
@@ -709,28 +690,6 @@ func siteLanguage(s string) (code string, dropped, ok bool) {
 	return code, len(rest) > 0, true
 }
 
-func asciiLetter(r rune) bool { return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' }
-
-func asciiDigit(r rune) bool { return '0' <= r && r <= '9' }
-
-// onlyOf reports whether s is not empty and made of the runes that ok accepts.
-func onlyOf(s string, ok func(rune) bool) bool {
-	for _, r := range s {
-		if !ok(r) {
-			return false
-		}
-	}
-	return s != ""
-}
-
-func isLetters(s string) bool { return onlyOf(s, asciiLetter) }
-
-func isDigits(s string) bool { return onlyOf(s, asciiDigit) }
-
-func isAlnum(s string) bool {
-	return onlyOf(s, func(r rune) bool { return asciiLetter(r) || asciiDigit(r) })
-}
-
 // proposeTimeZone returns the time zone of the REST API (6.10.1): its name, or if the site gave an offset in hours, the
 // Etc/GMT name of it (the sign is reversed). It returns "" if there is none, and records why.
 func (imp *Import) proposeTimeZone() string {
@@ -854,20 +813,6 @@ func (imp *Import) frontPageByLink() int64 {
 	return 0
 }
 
-// idsText lists the first IDs of ids.
-func idsText(ids []int64) string {
-	const shown = 5
-	parts := make([]string, 0, shown)
-	for _, id := range ids[:min(len(ids), shown)] {
-		parts = append(parts, strconv.FormatInt(id, 10))
-	}
-	list := strings.Join(parts, ", ")
-	if len(ids) > shown {
-		list += fmt.Sprintf(", and %d more", len(ids)-shown)
-	}
-	return list
-}
-
 // proposeMedia returns the IDs in WordPress of the attachments of the logo and the icon of the site, which the REST API
 // gives. Those that the WXR does not have are left out, and recorded.
 func (imp *Import) proposeMedia() (logo, icon int64) {
@@ -984,7 +929,7 @@ func (imp *Import) reportSkippedTypes(defs *content.Site) {
 			Kind:   Skipped,
 			Source: Source{File: imp.File, Line: sk.first.Line, Column: sk.first.Column, Record: recordItem, Type: wp},
 			Message: fmt.Sprintf("%s of the post type %s %s not imported; define %s in the schema file to import %s",
-				count(sk.n, "item"), typeText(wp), verb, typeText(wp), pronoun),
+				plural(sk.n, "item", "items"), typeText(wp), verb, typeText(wp), pronoun),
 		})
 	}
 }
@@ -1227,7 +1172,7 @@ func (imp *Import) proposeMailTags(s *Settings) {
 		if _, values := additionalSettings(extra); mailSkipped(values) != "" {
 			continue
 		}
-		m, _ := findMeta(it, "_mail")
+		m, _ := firstMeta(it.Meta, "_mail")
 		if m.Value == "" {
 			continue
 		}
@@ -1315,10 +1260,10 @@ func (imp *Import) menuLanguage(members []*wxr.Item) string {
 		}
 		var typ, object string
 		var id int64
-		if v, ok := findMeta(it, "_menu_item_type"); ok {
+		if v, ok := firstMeta(it.Meta, "_menu_item_type"); ok {
 			typ = strings.TrimSpace(v.Value)
 		}
-		if v, ok := findMeta(it, "_menu_item_object"); ok {
+		if v, ok := firstMeta(it.Meta, "_menu_item_object"); ok {
 			object = strings.TrimSpace(v.Value)
 		}
 		id, _ = metaID(it, "_menu_item_object_id")
@@ -1406,8 +1351,6 @@ func (imp *Import) checkMenus(menus map[string]MenuSettings, languages map[strin
 		}
 	}
 }
-
-var pointerUnescaper = strings.NewReplacer("~1", "/", "~0", "~")
 
 // importPointer returns the JSON Pointer in s for p, the pointer of an error of the site settings. What is in the schema
 // file and not in s keeps its pointer.

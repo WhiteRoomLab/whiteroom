@@ -166,7 +166,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 	items := c.items(members)
 	if c.switchers > 0 {
 		note(Skipped, "", "the language switcher of Polylang, a link to %s, is not imported (%s of the menu): the theme switches the "+
-			"language with the translations of the page (5.4.4)", pllSwitcher, count(c.switchers, "item"))
+			"language with the translations of the page (5.4.4)", pllSwitcher, plural(c.switchers, "item", "items"))
 	}
 
 	locations := []string{""}
@@ -265,32 +265,6 @@ type menuConv struct {
 
 // pllSwitcher is the address of the custom link that Polylang has for its language switcher in a menu.
 const pllSwitcher = "#pll_switcher"
-
-func findMeta(it *wxr.Item, key string) (wxr.Meta, bool) {
-	for _, m := range it.Meta {
-		if m.Key == key {
-			return m, true
-		}
-	}
-	return wxr.Meta{}, false
-}
-
-// metaID reads the postmeta key as an ID of 1 or more, and returns 0 if it is not one.
-func metaID(it *wxr.Item, key string) (int64, wxr.Meta) {
-	m, ok := findMeta(it, key)
-	if !ok {
-		return 0, m
-	}
-	v := strings.TrimSpace(m.Value)
-	if v == "" || !isDigits(v) {
-		return 0, m
-	}
-	id, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || id < 1 {
-		return 0, m
-	}
-	return id, m
-}
 
 // items makes the items of the menu of members, the nav_menu_item items of the menu, which are in the order of the WXR.
 func (c *menuConv) items(members []*wxr.Item) []content.MenuItem {
@@ -453,7 +427,7 @@ func (c *menuConv) assemble(nodes []*menuNode) []content.MenuItem {
 		if n := nodes[i]; n.cut != "" {
 			msg := n.cut + ": the menu item is not imported"
 			if k := lost[i]; k > 0 {
-				msg += fmt.Sprintf(", nor %s below it", count(k, "item"))
+				msg += fmt.Sprintf(", nor %s below it", plural(k, "item", "items"))
 			}
 			n.note(Skipped, n.src, "", "%s", msg)
 		}
@@ -553,15 +527,15 @@ func (c *menuConv) convert(n *menuNode) {
 		return
 	}
 	typ, typeMeta := "", n.src
-	if m, ok := findMeta(it, "_menu_item_type"); ok {
+	if m, ok := firstMeta(it.Meta, "_menu_item_type"); ok {
 		typ, typeMeta = strings.TrimSpace(m.Value), MetaSource(n.src, m)
 	}
 	object, objectMeta := "", n.src
-	if m, ok := findMeta(it, "_menu_item_object"); ok {
+	if m, ok := firstMeta(it.Meta, "_menu_item_object"); ok {
 		object, objectMeta = strings.TrimSpace(m.Value), MetaSource(n.src, m)
 	}
 	if typ == "custom" {
-		if m, ok := findMeta(it, "_menu_item_url"); ok && strings.TrimSpace(m.Value) == pllSwitcher {
+		if m, ok := firstMeta(it.Meta, "_menu_item_url"); ok && strings.TrimSpace(m.Value) == pllSwitcher {
 			n.ok = false
 			c.switchers++
 			return
@@ -621,7 +595,7 @@ func (c *menuConv) convert(n *menuNode) {
 	n.ok = true
 	n.heading = !link.any()
 	n.item = content.MenuItem{Label: label, Entry: link.entry, Term: link.term, Href: link.href}
-	if m, ok := findMeta(it, "_menu_item_target"); ok && !n.heading && strings.EqualFold(strings.TrimSpace(m.Value), "_blank") {
+	if m, ok := firstMeta(it.Meta, "_menu_item_target"); ok && !n.heading && strings.EqualFold(strings.TrimSpace(m.Value), "_blank") {
 		n.item.NewTab = true
 	}
 	n.attrs = c.attributes(n)
@@ -706,7 +680,7 @@ func (c *menuConv) label(n *menuNode) string {
 // which has no link.
 func (c *menuConv) custom(n *menuNode) menuLink {
 	var link menuLink
-	m, has := findMeta(n.it, "_menu_item_url")
+	m, has := firstMeta(n.it.Meta, "_menu_item_url")
 	src := n.src
 	if has {
 		src = MetaSource(src, m)
@@ -748,12 +722,12 @@ func (c *menuConv) custom(n *menuNode) menuLink {
 // attributes lists the attributes of the item n that whiteroom menu items do not have, and that it has.
 func (c *menuConv) attributes(n *menuNode) string {
 	var parts []string
-	if m, ok := findMeta(n.it, "_menu_item_classes"); ok {
+	if m, ok := firstMeta(n.it.Meta, "_menu_item_classes"); ok {
 		if classes := menuClasses(n.src, m); classes != "" {
 			parts = append(parts, "CSS classes "+strconv.Quote(classes))
 		}
 	}
-	if m, ok := findMeta(n.it, "_menu_item_xfn"); ok {
+	if m, ok := firstMeta(n.it.Meta, "_menu_item_xfn"); ok {
 		if xfn := strings.TrimSpace(m.Value); xfn != "" {
 			parts = append(parts, "XFN "+strconv.Quote(xfn))
 		}

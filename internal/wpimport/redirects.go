@@ -544,7 +544,7 @@ func (rc *redirectSources) oldSlugs() []oldURL {
 	}
 	for _, n := range skipped {
 		rc.imp.Report.Add(Note{Kind: Skipped, Source: n.src, Message: noAt(fmt.Sprintf("the old slugs and dates of %s of the post type %s are not used: %s",
-			count(n.items, "item"), typeText(n.typ), n.reason))})
+			plural(n.items, "item", "items"), typeText(n.typ), n.reason))})
 	}
 	return out
 }

@@ -572,7 +572,7 @@ func TestMediaGalleries(t *testing.T) {
 		return fmt.Sprintf(`{"type":"paragraph","id":"<%d>","content":[{"type":"text","text":"The "},{"type":"text","text":"caption","marks":[{"type":"italic"}]}]}`, n)
 	}
 	changed := func(n int, pointer string) string {
-		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", count(n, "image"), pointer)
+		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", plural(n, "image", "images"), pointer)
 	}
 	oldItem := func(id, src, alt, caption string) string {
 		return `<li class="blocks-gallery-item"><figure><img src="` + src + `" alt="` + alt + `" data-id="` + id + `" class="wp-image-` + id + `"/>` + caption + `</figure></li>`

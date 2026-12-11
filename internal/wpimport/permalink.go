@@ -743,8 +743,6 @@ func taxonomyURL(name string) func(*content.Site, string) {
 
 func setAuthorURL(s *content.Site, v string) { s.AuthorURL = v }
 
-var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
-
 // permInference is the state of one InferPermalinks.
 type permInference struct {
 	imp      *Import
@@ -919,7 +917,7 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 	if err == nil {
 		p.Rule, p.RuleMatched = rule, best.n
 		msg := fmt.Sprintf("inferred the permalink structure %q of %s from %d of %s; the URL rule is %q",
-			p.Structure, tg.what, p.Matched, count(p.Links, "link"), p.Rule)
+			p.Structure, tg.what, p.Matched, plural(p.Links, "link", "links"), p.Rule)
 		if p.Matched < p.Links {
 			msg += "; " + notFollowing(p.Links-p.Matched)
 		}
@@ -940,7 +938,7 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 		end = fmt.Sprintf("the URL rule is %q, which %d of them %s", p.Rule, p.RuleMatched, follow(p.RuleMatched))
 	}
 	in.note(tg.pointer, "the permalink structure %q of %s, which %d of %s %s, cannot be a URL rule: %v; %s",
-		p.Structure, tg.what, p.Matched, count(p.Links, "link"), follow(p.Matched), err, end)
+		p.Structure, tg.what, p.Matched, plural(p.Links, "link", "links"), follow(p.Matched), err, end)
 	return p
 }
 

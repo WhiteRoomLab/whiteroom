@@ -2743,23 +2743,6 @@ func TestDedupe(t *testing.T) {
 	sameStrings(t, "dedupe", got, []string{"/ax", "/ay", "/bx"})
 }
 
-func TestIDsText(t *testing.T) {
-	for _, tt := range []struct {
-		ids  []int64
-		want string
-	}{
-		{[]int64{1}, "1"},
-		{[]int64{1, 2}, "1, 2"},
-		{[]int64{1, 2, 3, 4, 5}, "1, 2, 3, 4, 5"},
-		{[]int64{1, 2, 3, 4, 5, 6}, "1, 2, 3, 4, 5, and 1 more"},
-		{[]int64{1, 2, 3, 4, 5, 6, 7, 8}, "1, 2, 3, 4, 5, and 3 more"},
-	} {
-		if got := idsText(tt.ids); got != tt.want {
-			t.Errorf("idsText(%v) = %q, want %q", tt.ids, got, tt.want)
-		}
-	}
-}
-
 func TestSameAddress(t *testing.T) {
 	for _, tt := range []struct {
 		a, b string

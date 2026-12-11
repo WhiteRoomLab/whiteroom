@@ -348,7 +348,7 @@ func (c *entryConv) reportSEO() {
 	for i, n := range c.seoSkips {
 		if n > 0 {
 			c.imp.channelNote(Skipped, Target{}, "the postmeta %q of %s is not imported; whiteroom has no setting for it",
-				p.notImported[i].key, count(n, "item"))
+				p.notImported[i].key, plural(n, "item", "items"))
 		}
 	}
 	c.seoSkips = nil

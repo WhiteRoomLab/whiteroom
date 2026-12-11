@@ -337,7 +337,7 @@ func (c *bodyConv) run() (content.Blocks, int) {
 		if n == 1 {
 			verb = "is"
 		}
-		c.note(body, Skipped, "%s %s removed; whiteroom has no page breaks", count(n, "page break"), verb)
+		c.note(body, Skipped, "%s %s removed; whiteroom has no page breaks", plural(n, "page break", "page breaks"), verb)
 	}
 	blocks = c.limit(blocks)
 	blocks.Normalize()

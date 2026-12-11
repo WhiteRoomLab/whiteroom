@@ -499,7 +499,7 @@ func (c *bodyConv) galleryPiece(attrs wpformat.AttrList, at noteAt) ([]content.B
 		return nil, 0, nil
 	}
 	first := noteAt{id: blocks[0].ID}
-	c.note(first, Changed, "the gallery is %s here; whiteroom has no gallery blocks yet (stage 2)", count(len(blocks), "image"))
+	c.note(first, Changed, "the gallery is %s here; whiteroom has no gallery blocks yet (stage 2)", plural(len(blocks), "image", "images"))
 	var lost []string
 	if v := get("columns"); v != "" {
 		lost = append(lost, "columns")

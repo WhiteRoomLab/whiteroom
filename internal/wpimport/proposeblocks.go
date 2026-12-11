@@ -107,14 +107,6 @@ var kindWords = map[string]string{
 	kindSpacing.key: "spacing",
 }
 
-// plural writes n and the noun in the singular or the plural.
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
-}
-
 // usedNames lists the names with their counts, the most used first, and then in the order of the names: the first
 // maxLostShown, and the number of the others.
 func usedNames(counts map[string]int) string {

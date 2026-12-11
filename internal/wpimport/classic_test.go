@@ -469,7 +469,7 @@ func TestClassicPageBreaks(t *testing.T) {
 		if n == 1 {
 			verb = "is"
 		}
-		return fmt.Sprintf("skipped: %s %s removed; whiteroom has no page breaks -> /body", count(n, "page break"), verb)
+		return fmt.Sprintf("skipped: %s %s removed; whiteroom has no page breaks -> /body", plural(n, "page break", "page breaks"), verb)
 	}
 	runClassic(t, []classicCase{
 		{name: "pages of the content", text: "One\n\n<!--nextpage-->\n\nTwo\n\n<!--nextpage-->\n\nThree",

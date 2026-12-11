@@ -159,7 +159,7 @@ func TestShortcodeBlockEditor(t *testing.T) {
 
 func TestShortcodeBlock(t *testing.T) {
 	gallery := func(images int, pointer string) string {
-		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", count(images, "image"), pointer)
+		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", plural(images, "image", "images"), pointer)
 	}
 	shortcodeBlock := func(text string) string { return "<!-- wp:shortcode -->" + text + "<!-- /wp:shortcode -->" }
 	runShortcodeCases(t, []textCase{

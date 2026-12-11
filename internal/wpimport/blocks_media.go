@@ -368,7 +368,7 @@ func convertGallery(c *bodyConv, doc string, b *wpblock.Block, p bodyPlace, at n
 		return nil, nil
 	}
 	first := noteAt{id: blocks[0].ID}
-	c.note(first, Changed, "the gallery is %s here; whiteroom has no gallery blocks yet (stage 2)", count(images, "image"))
+	c.note(first, Changed, "the gallery is %s here; whiteroom has no gallery blocks yet (stage 2)", plural(images, "image", "images"))
 	c.lost(first, b.Name, galleryLost(b, root)...)
 	return blocks, nil
 }

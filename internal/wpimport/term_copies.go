@@ -111,7 +111,7 @@ func (imp *Import) TermCopies() []content.Term {
 		per := imp.copyLangs[tax]
 		var parts []string
 		for _, lang := range slices.Sorted(maps.Keys(per)) {
-			parts = append(parts, fmt.Sprintf("%s into %q", count(per[lang], "term"), lang))
+			parts = append(parts, fmt.Sprintf("%s into %q", plural(per[lang], "term", "terms"), lang))
 		}
 		imp.Report.Add(Note{
 			Kind: Review, Source: TermSource(imp.File, first),

@@ -119,7 +119,7 @@ type formConv struct {
 func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 	src := c.src
 	if key != "" {
-		if m, ok := findMeta(c.it, key); ok {
+		if m, ok := firstMeta(c.it.Meta, key); ok {
 			src = MetaSource(src, m)
 		}
 	}
@@ -133,7 +133,7 @@ func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 // array reads the postmeta key as a PHP array. ok is false if there is none, and also if the value cannot be read, which it
 // records, with what the form has instead.
 func (c *formConv) array(key, instead string) (v phpserialize.Value, ok, unreadable bool) {
-	m, found := findMeta(c.it, key)
+	m, found := firstMeta(c.it.Meta, key)
 	if !found {
 		return phpserialize.Value{}, false, false
 	}
@@ -864,7 +864,7 @@ func (c *formConv) message() string {
 		}
 	}
 	if others > 0 {
-		c.note(Skipped, "_messages", "", "%s other than mail_sent_ok are not imported; whiteroom has no such settings", count(others, "message"))
+		c.note(Skipped, "_messages", "", "%s other than mail_sent_ok are not imported; whiteroom has no such settings", plural(others, "message", "messages"))
 	}
 	text, _, err := htmlText(phpField(v, "mail_sent_ok"))
 	if err != nil {

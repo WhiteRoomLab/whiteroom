@@ -555,3 +555,65 @@ func TestAuthorSources(t *testing.T) {
 		t.Errorf("WriteJSON = %s, want the ID and no name", out)
 	}
 }
+
+func TestSources(t *testing.T) {
+	e := &wxr.Export{Channel: wxr.Channel{Pos: wxr.Pos{Line: 2, Column: 1}}}
+	a := &wxr.Author{Pos: wxr.Pos{Line: 5, Column: 2}, ID: 3, Login: "editor"}
+	term := &wxr.Term{Pos: wxr.Pos{Line: 8, Column: 3}, ID: 7, Taxonomy: "genre", Name: "SF"}
+	it := &wxr.Item{Pos: wxr.Pos{Line: 11, Column: 4}, ID: 14, Type: "attachment", Title: "photo"}
+	m := wxr.Meta{Pos: wxr.Pos{Line: 20, Column: 5}, Key: "_mail", Value: "x"}
+	item := ItemSource("a.xml", it)
+	for _, tt := range []struct {
+		name string
+		got  Source
+		want Source
+	}{
+		{"channel", ChannelSource("a.xml", e), Source{File: "a.xml", Line: 2, Column: 1, Record: "channel"}},
+		{"author", AuthorSource("a.xml", a), Source{File: "a.xml", Line: 5, Column: 2, Record: "author", ID: 3, Name: "editor"}},
+		{"term", TermSource("a.xml", term), Source{File: "a.xml", Line: 8, Column: 3, Record: "term", ID: 7, Type: "genre", Name: "SF"}},
+		{"item", item, Source{File: "a.xml", Line: 11, Column: 4, Record: "item", ID: 14, Type: "attachment", Name: "photo"}},
+		{"meta of an item", MetaSource(item, m), Source{File: "a.xml", Line: 20, Column: 5, Record: "item", ID: 14, Type: "attachment", Name: "photo", Meta: "_mail"}},
+		{"meta of a term", MetaSource(TermSource("a.xml", term), m), Source{File: "a.xml", Line: 20, Column: 5, Record: "term", ID: 7, Type: "genre", Name: "SF", Meta: "_mail"}},
+		{"taxonomy of a term", taxonomySource("a.xml", term), Source{File: "a.xml", Line: 8, Column: 3, Record: "term", Type: "genre"}},
+		{"route of the REST API", RESTSource("rest.json", "/wp/v2/users"), Source{File: "rest.json", Record: "rest", Name: "/wp/v2/users"}},
+		{"user of the REST API", RESTUserSource("rest.json", &wprest.User{ID: 5, Name: "admin", Slug: "ignored"}), Source{File: "rest.json", Record: "rest", ID: 5, Type: "user", Name: "admin"}},
+		{"term of the REST API", RESTTermSource("rest.json", &wprest.Term{ID: 3, Taxonomy: "category", Name: "News", Slug: "ignored"}), Source{File: "rest.json", Record: "rest", ID: 3, Type: "category", Name: "News"}},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: Source = %+v, want %+v", tt.name, tt.got, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		src  Source
+		want string
+	}{
+		{taxonomySource("a.xml", term), "term (genre)"},
+		{RESTSource("rest.json", "/wp/v2/users"), `rest "/wp/v2/users"`},
+		{RESTUserSource("rest.json", &wprest.User{ID: 5, Name: "admin"}), `rest 5 (user "admin")`},
+		{RESTTermSource("rest.json", &wprest.Term{ID: 3, Taxonomy: "category", Name: "News"}), `rest 3 (category "News")`},
+	} {
+		if got := tt.src.what(); got != tt.want {
+			t.Errorf("what() of %+v = %q, want %q", tt.src, got, tt.want)
+		}
+	}
+	if item.Meta != "" || item.Line != 11 {
+		t.Errorf("MetaSource changed its argument: %+v", item)
+	}
+}
+
+func TestIDsText(t *testing.T) {
+	for _, tt := range []struct {
+		ids  []int64
+		want string
+	}{
+		{[]int64{1}, "1"},
+		{[]int64{1, 2}, "1, 2"},
+		{[]int64{1, 2, 3, 4, 5}, "1, 2, 3, 4, 5"},
+		{[]int64{1, 2, 3, 4, 5, 6}, "1, 2, 3, 4, 5, and 1 more"},
+		{[]int64{1, 2, 3, 4, 5, 6, 7, 8}, "1, 2, 3, 4, 5, and 3 more"},
+	} {
+		if got := idsText(tt.ids); got != tt.want {
+			t.Errorf("idsText(%v) = %q, want %q", tt.ids, got, tt.want)
+		}
+	}
+}
