@@ -254,7 +254,6 @@ func TestSitemapSplit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			maxSitemapURLs, maxSitemapBytes = tt.urls, tt.bytes
 			b := mustLoad(t, src)
-			mustResolve(t, b)
 			var p problems
 			b.checkPaths(&p)
 			if p.len() > 0 {

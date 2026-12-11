@@ -1,13 +1,9 @@
 package build
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io/fs"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -21,7 +17,7 @@ type doc[T any] = siteplan.Doc[T]
 // entryDoc is an entry and, if it is published, its published revision. Once the revision is valid, RevFile has its
 // Name alone (revisionFile reads the file again) and Rev has no Body (revisionBody).
 type entryDoc struct {
-	siteplan.Entry
+	*siteplan.Entry
 	revSum  [sha256.Size]byte // the SHA-256 of the file that was valid
 	excerpt string            // the excerpt of Rev (excerpt)
 }
@@ -29,7 +25,6 @@ type entryDoc struct {
 // builder holds what the build has read of a site and found out about it. The documents are by ID.
 type builder struct {
 	src              Source
-	url              string // the URL that replaces that of the settings, once they have loaded; "" keeps it
 	settings, schema content.SiteFile
 	site             *content.Site
 	theme            *theme.Theme
@@ -56,7 +51,7 @@ type builder struct {
 	outputs     []siteplan.Output
 	// The IDs of the published entries and of the terms by their translation groups and languages (groupTranslations).
 	entryGroups, termGroups map[groupKey]string
-	// The redirects that the servers serve, sorted by from (resolveRedirects).
+	// The redirects that the servers serve, sorted by from (runStages).
 	serverRedirects []siteplan.Redirect
 	// The resolver of the media and the other entities that content refers to, which records the media to publish.
 	res *resolver
@@ -66,37 +61,50 @@ type builder struct {
 	warnings problems
 }
 
-// load reads the site in src and checks what is published, in stages that each stop at their errors: decoding the
-// documents of every kind; reading the site settings and the theme; validating what is published; checking across
-// the documents; planning the pages and the other outputs. The error is content.Errors, or an error of src as it is.
+// load reads the site in src and checks what is published and the plan of the outputs, in stages that each stop at
+// their errors: reading, decoding the documents of every kind, reading the site settings and the theme, validating what
+// is published, checking across the documents, planning the pages and the other outputs, and resolving the redirects
+// and checking the paths of the outputs for duplicates, with the directories of the media as their paths (runStages).
+// The error is content.Errors, or an error of src as it is.
 // url, which the caller has checked (checkURL), replaces the URL of the site once the settings have loaded; "" keeps it.
 func load(src Source, url string) (*builder, error) {
-	b := &builder{src: src, url: url}
-	b.warnings.read = b.revisionData
-	var err error
-	if b.settings, b.schema, err = src.Settings(); err != nil {
-		return nil, err
-	}
-	kinds := content.DocumentKinds()
-	files := make(map[content.RefKind]map[string]content.SiteFile, len(kinds))
-	for _, kind := range kinds {
-		if files[kind], err = src.Documents(kind); err != nil {
-			return nil, err
-		}
-	}
-	themeFS, err := src.Theme()
+	b, err := readSite(src, url)
 	if err != nil {
 		return nil, err
 	}
-
-	p := problems{read: b.revisionData}
-	b.decode(files, &p)
-	if p.len() > 0 {
-		return nil, p.sorted()
-	}
-	if err := b.loadSite(themeFS); err != nil {
+	if err := b.runStages(nil); err != nil {
 		return nil, err
 	}
+	return b, nil
+}
+
+// readSite does the stages of load up to the validation of what is published (stages 2 to 5).
+func readSite(src Source, url string) (*builder, error) {
+	b := &builder{src: src}
+	b.warnings.read = b.revisionData
+	files, err := siteplan.Read(src)
+	if err != nil {
+		return nil, err
+	}
+	b.settings, b.schema = files.Settings, files.Schema
+	sp, errs := siteplan.Decode(files, content.DecodeFile)
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	b.sp = sp
+	b.entries = make(map[string]*entryDoc, len(sp.Entries))
+	b.revisions = make(map[string]*entryDoc, len(sp.Entries))
+	for id, e := range sp.Entries {
+		b.entries[id] = &entryDoc{Entry: e}
+	}
+	b.terms, b.media, b.authors, b.menus = sp.Terms, sp.Media, sp.Authors, sp.Menus
+	b.forms, b.redirects = sp.Forms, sp.Redirects
+	if errs := sp.Load(files.Theme, url); len(errs) > 0 {
+		return nil, errs
+	}
+	b.site, b.theme = sp.Site, sp.Theme
+
+	p := problems{read: b.revisionData}
 	if err := b.validate(&p); err != nil {
 		return nil, err
 	}
@@ -104,55 +112,50 @@ func load(src Source, url string) (*builder, error) {
 		return nil, p.sorted()
 	}
 	stageEnded("validated")
-	b.sp.CheckAcross(p.report())
-	if p.len() > 0 {
-		return nil, p.sorted()
-	}
-	b.plan(&p)
-	if p.len() > 0 {
-		return nil, p.sorted()
-	}
-	stageEnded("planned")
 	return b, nil
 }
 
-// decode decodes the documents in files, by kind and ID. The id in a document, if any, must be its ID.
-func (b *builder) decode(files map[content.RefKind]map[string]content.SiteFile, p *problems) {
-	entries := decodeDocs(p, files[content.RefEntry], func(e *content.Entry) string { return e.ID })
-	b.entries = make(map[string]*entryDoc, len(entries))
-	b.revisions = make(map[string]*entryDoc, len(entries))
-	b.sp = &siteplan.Site{Settings: b.settings, Schema: b.schema, Entries: make(map[string]*siteplan.Entry, len(entries))}
-	for id, d := range entries {
-		e := &entryDoc{Entry: siteplan.Entry{File: d.File, E: d.V}}
-		b.entries[id], b.sp.Entries[id] = e, &e.Entry
-	}
-	b.terms = decodeDocs(p, files[content.RefTerm], func(t *content.Term) string { return t.ID })
-	b.media = decodeDocs(p, files[content.RefMedia], func(m *content.Media) string { return m.ID })
-	b.authors = decodeDocs(p, files[content.RefAuthor], func(a *content.AuthorProfile) string { return a.ID })
-	b.menus = decodeDocs(p, files[content.RefMenu], func(m *content.Menu) string { return m.ID })
-	b.forms = decodeDocs(p, files[content.RefForm], func(f *content.Form) string { return f.ID })
-	b.redirects = decodeDocs(p, files[content.RefRedirect], func(r *content.Redirect) string { return r.ID })
-	b.sp.Terms, b.sp.Media, b.sp.Authors, b.sp.Menus = b.terms, b.media, b.authors, b.menus
-	b.sp.Forms, b.sp.Redirects = b.forms, b.redirects
+// mediaPaths gives the redirects of stage 8 the paths of the files of the media; *resolver is one.
+type mediaPaths interface {
+	mediaPath(id string) (string, error)
+	failure() error
 }
 
-// decodeDocs decodes files, the documents of one kind by ID, in ID order; id returns the id in a document.
-func decodeDocs[T any, P interface {
-	*T
-	UnmarshalJSON(data []byte) error
-}](p *problems, files map[string]content.SiteFile, id func(*T) string) map[string]*doc[T] {
-	docs := make(map[string]*doc[T], len(files))
-	for _, key := range slices.Sorted(maps.Keys(files)) {
-		d := &doc[T]{File: files[key]}
-		// A Source may return an array larger than the file (sitedir reads with bytes.MinRead more); keep a copy.
-		d.File.Data = bytes.Clone(d.File.Data)
-		if !decodeFile(p, d.File, P(&d.V).UnmarshalJSON) {
-			continue
-		}
-		p.addErr(d.File, content.CheckDocumentID(id(&d.V), key))
-		docs[key] = d
+// runStages does stages 6 to 8: checking across the documents, planning the pages and the other outputs, and resolving
+// the redirects and checking the outputs and the redirects for duplicates (siteplan.Site.RunStages). A nil paths gives
+// the directory of a medium as its path, as Check, which does not read the originals, has it. If paths cannot inspect
+// an original, the error is that, before the problems of stage 8.
+func (b *builder) runStages(paths mediaPaths) error {
+	p := problems{read: b.revisionData}
+	st := siteplan.Stages{
+		Problems: func(siteplan.Stage) siteplan.Report { return p.report() },
+		Warnings: b.warnings.report(),
+		Done: func(stage siteplan.Stage, pl *siteplan.Plan) bool {
+			if stage == siteplan.StagePlan {
+				b.setPlan(pl)
+			}
+			if p.len() > 0 {
+				return false
+			}
+			if stage == siteplan.StagePlan {
+				stageEnded("planned")
+			}
+			return true
+		},
 	}
-	return docs
+	if paths != nil {
+		st.MediaPath = paths.mediaPath
+	}
+	b.serverRedirects = b.sp.RunStages(st)
+	if paths != nil {
+		if err := paths.failure(); err != nil {
+			return fmt.Errorf("inspecting the originals of the redirects: %w", err)
+		}
+	}
+	if p.len() > 0 {
+		return p.sorted()
+	}
+	return nil
 }
 
 // decodeFile decodes f with decode as content.DecodeFile does, adding the errors to p, and reports whether it has
@@ -178,24 +181,4 @@ func checkURL(url string) error {
 		return fmt.Errorf("invalid site URL: %w", err)
 	}
 	return nil
-}
-
-// loadSite reads the site settings with b.ref, which finds drafts too, and the theme in fsys. The errors are those of
-// content.LoadSite and then those of theme.Load, in their orders, with the files of the theme in theme/. It replaces the
-// URL of the site with b.url after the settings have been validated as they are written.
-func (b *builder) loadSite(fsys fs.FS) error {
-	site, siteErr := content.LoadSite(b.settings, b.schema, b.ref)
-	th, themeErr := theme.Load(fsys)
-	if siteErr == nil && themeErr == nil {
-		if b.url != "" {
-			site.URL = b.url
-		}
-		b.site, b.theme = site, th
-		b.sp.Site, b.sp.Theme = site, th
-		return nil
-	}
-	var es content.Errors
-	es = append(es, content.ErrorsOf(siteErr)...)
-	es = append(es, content.ErrorsOf(themeErr).InDir(content.ThemeDir)...)
-	return es
 }

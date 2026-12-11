@@ -2,6 +2,7 @@ package build
 
 import (
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -23,11 +24,9 @@ type page struct {
 	entries  []*entryDoc                 // of a list, those on this page in order
 }
 
-// plan finds the paths and the files of the pages of the site and of the other outputs (siteplan.Site.Plan), adding the
-// errors to p. It keeps the pages as the build's own, with the entries as entryDoc, and drops those of siteplan; and it
-// finds the translations of the entries and the terms (groupTranslations).
-func (b *builder) plan(p *problems) {
-	pl := b.sp.Plan(p.report())
+// setPlan keeps the plan of the pages and the other outputs (siteplan.Site.Plan) as the build's own, with the pages'
+// entries as entryDoc, and finds the translations of the entries and the terms (groupTranslations).
+func (b *builder) setPlan(pl *siteplan.Plan) {
 	b.base, b.loc = pl.Base, pl.Location
 	b.entryPaths, b.termPaths, b.authorPaths = pl.EntryPaths, pl.TermPaths, pl.AuthorPaths
 	b.outputs = pl.Outputs

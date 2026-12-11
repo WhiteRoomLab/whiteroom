@@ -94,7 +94,6 @@ func TestBuiltinServer(t *testing.T) {
 func fixtureSite(siteURL string, prefix bool) func(t *testing.T) *builder {
 	return func(t *testing.T) *builder {
 		b := mustLoad(t, serverSource(t, siteURL, prefix, basicRedirects, escapingRedirects, leftOutRedirects))
-		mustResolve(t, b)
 		return b
 	}
 }
