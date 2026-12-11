@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/phpserialize"
+	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
 // phpS, phpI and phpA write PHP serialized values, with the lengths counted in bytes.
@@ -471,24 +472,33 @@ func TestPolylangLinear(t *testing.T) {
 	if raceEnabled {
 		n = 4000
 	}
-	read := func(n int) time.Duration {
-		e, rep := readString(t, "big.xml", plBig(n))
-		best := time.Hour
-		for range 3 {
-			start := time.Now()
-			m := readPolylang(New("big.xml", e, rep))
-			best = min(best, time.Since(start))
-			if len(m.Languages()) != 2 || len(m.groups) != n/2 {
-				t.Fatalf("the model has %d languages and %d groups", len(m.Languages()), len(m.groups))
-			}
+	smallWXR, smallRep := readString(t, "big.xml", plBig(n))
+	largeWXR, largeRep := readString(t, "big.xml", plBig(2*n))
+	read := func(e *wxr.Export, rep *Report, n int) time.Duration {
+		start := time.Now()
+		m := readPolylang(New("big.xml", e, rep))
+		d := time.Since(start)
+		if len(m.Languages()) != 2 || len(m.groups) != n/2 {
+			t.Fatalf("the model has %d languages and %d groups", len(m.Languages()), len(m.groups))
 		}
-		return best
+		return d
 	}
-	small, large := read(n), read(2*n)
-	t.Logf("%d items took %v, and %d took %v", n, small, 2*n, large)
-	if ratio := float64(large) / float64(small); ratio > 3.2 && large > 20*time.Millisecond {
-		t.Errorf("reading %d items took %v and reading %d took %v: %.1f times as long, want about 2", n, small, 2*n, large, ratio)
+	// The sizes take turns, so that a load on the machine slows both; a reading that is quadratic is about 4 times as long
+	// at every attempt.
+	var small, large time.Duration
+	for range 3 {
+		small, large = time.Hour, time.Hour
+		for range 3 {
+			small = min(small, read(smallWXR, smallRep, n))
+			large = min(large, read(largeWXR, largeRep, 2*n))
+		}
+		t.Logf("%d items took %v, and %d took %v", n, small, 2*n, large)
+		if float64(large)/float64(small) <= 3.2 || large <= 20*time.Millisecond {
+			return
+		}
 	}
+	t.Errorf("reading %d items took %v and reading %d took %v: %.1f times as long, want about 2", n, small, 2*n, large,
+		float64(large)/float64(small))
 }
 
 func TestPolylangRecordsAreOneLine(t *testing.T) {

@@ -96,7 +96,7 @@ func (imp *Import) Run(ctx context.Context, opts RunOptions, emit func(*EntryDoc
 	if err != nil {
 		return nil, err
 	}
-	redirects, err := imp.Redirects(site, RedirectOptions{Defs: opts.Defs, Terms: terms, Authors: authors, Media: media, Forms: forms})
+	redirects, err := imp.Redirects(site, RedirectOptions{Defs: opts.Defs, Terms: terms, Authors: authors, Forms: forms})
 	if err != nil {
 		return nil, err
 	}

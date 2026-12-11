@@ -20,7 +20,6 @@ type RedirectOptions struct {
 	Defs    *content.Site  // as InferPermalinks takes it; nil defines no type or taxonomy
 	Terms   []content.Term // those of Terms and of TermCopies
 	Authors []content.AuthorProfile
-	Media   []content.Media
 	Forms   []content.Form
 }
 
@@ -104,7 +103,7 @@ func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redire
 		Site:      site,
 		Entries:   make(map[string]*siteplan.Entry, len(imp.entrySummaries)),
 		Terms:     make(map[string]*siteplan.Doc[content.Term], len(opts.Terms)),
-		Media:     make(map[string]*siteplan.Doc[content.Media], len(opts.Media)),
+		Media:     map[string]*siteplan.Doc[content.Media]{},
 		Authors:   make(map[string]*siteplan.Doc[content.AuthorProfile], len(opts.Authors)),
 		Forms:     make(map[string]*siteplan.Doc[content.Form], len(opts.Forms)),
 		Menus:     map[string]*siteplan.Doc[content.Menu]{},
@@ -119,9 +118,6 @@ func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redire
 	}
 	for _, v := range opts.Terms {
 		s.Terms[v.ID] = &siteplan.Doc[content.Term]{File: file(content.RefTerm, v.ID), V: v}
-	}
-	for _, v := range opts.Media {
-		s.Media[v.ID] = &siteplan.Doc[content.Media]{File: file(content.RefMedia, v.ID), V: v}
 	}
 	for _, v := range opts.Authors {
 		s.Authors[v.ID] = &siteplan.Doc[content.AuthorProfile]{File: file(content.RefAuthor, v.ID), V: v}
