@@ -74,6 +74,7 @@ type mgrEnv struct {
 func newMgr(t *testing.T) *mgrEnv {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
+	// The store reads this clock too: a time that the store cannot hold goes to m.SetClock only.
 	clock := &mgrClock{t: mgrTime}
 	s, err := storetest.CreateWith(dir, storetest.Options{Now: clock.now})
 	if err != nil {
