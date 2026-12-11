@@ -47,7 +47,7 @@ func acquireWriter(fsys vfs.FS, wait time.Duration) (func() error, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	writer, err := lockPoll(ctx, fsys, "lock/writer", vfs.Exclusive, 10*time.Millisecond)
+	writer, err := lockPoll(ctx, fsys, WriterLock, vfs.Exclusive, 10*time.Millisecond)
 	if err != nil {
 		_ = readers()
 		if errors.Is(err, context.DeadlineExceeded) {

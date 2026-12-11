@@ -162,7 +162,7 @@ func damageInline(t *testing.T, fsys *simfs.FS, v *verifyStore, h [32]byte) (Pro
 		}
 	}
 	b := fileData(t, fsys, name)
-	body, n, reason := parseFrame(b[off:], hdr.salt)
+	body, n, reason := parseFrameReason(b[off:], hdr.salt)
 	if reason != "" {
 		t.Fatal(reason)
 	}

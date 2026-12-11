@@ -3,7 +3,6 @@ package logdb
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"fmt"
 	"maps"
 	"slices"
@@ -178,7 +177,7 @@ func (c *compaction) addObjects(ctx context.Context) error {
 				return false
 			}
 			if got := sha256.Sum256(data); got != hash {
-				err = fmt.Errorf("object %x: the data has the hash %x", hash[:], got[:])
+				err = &HashError{Hash: hash, Got: got}
 				return false
 			}
 			p = op{code: opInline, hash: hash, value: data}
@@ -316,7 +315,7 @@ func (c *compaction) frame(seg *segment, body []byte, rec *record, n int64) []by
 
 // appended is the bookkeeping once frame, n bytes long, is in seg.
 func (c *compaction) appended(seg *segment, frame []byte, n int64) {
-	c.st.seg, c.st.off, c.st.lastCRC = seg.index, seg.end, binary.LittleEndian.Uint32(frame[4:])
+	c.st.seg, c.st.off, c.st.lastCRC = seg.index, seg.end, c.db.codec.crcOfFrame(frame)
 	seg.end += segOff(n)
 	seg.records++
 	c.st.end = seg.end

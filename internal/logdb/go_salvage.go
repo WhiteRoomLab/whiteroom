@@ -61,7 +61,7 @@ func decodeHeader(p string, b []byte, gen genNum, index segNum) (h segHeader, re
 		return h, false, err
 	}
 	salt := binary.LittleEndian.Uint64(b[40:])
-	if _, _, _, _, reason := readFrame(b[segHeaderSize:], salt); reason == "" {
+	if _, _, _, _, _, reason := readFrame(b[segHeaderSize:], salt); reason == "" {
 		return segHeader{version: binary.LittleEndian.Uint32(b[8:]), gen: gen, index: index, salt: salt}, true, nil
 	}
 	return segHeader{}, false, err
@@ -95,11 +95,11 @@ func checkpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoin
 	case h.off >= segOff(len(b)):
 		return true, 0, nil
 	}
-	rec, n, _, frame, reason := readFrame(b[h.off:], sh.salt)
+	rec, n, _, crc, fault, reason := readFrame(b[h.off:], sh.salt)
 	switch {
-	case !frame:
+	case !fault.crcVerified():
 		return true, 0, nil
-	case binary.LittleEndian.Uint32(b[h.off+4:]) != h.recCRC:
+	case crc != h.recCRC:
 		return false, 0, nil
 	case reason != "":
 		return true, 0, nil // its frame is that of the checkpoint, but its body cannot be read
@@ -151,8 +151,9 @@ func (q *salvageSeq) follow(rec *record) (lost bool, reason string) {
 
 // readFrame decodes the frame at the start of b, a segment with salt: its record, the length of the frame, how many
 // bytes of padding are not zero in a frame whose CRC is right (the record is then right, and the padding is damaged),
-// whether the frame is valid, and, if there is no record, why. A reason with a valid frame is that of its body.
-func readFrame(b []byte, salt uint64) (rec record, n, pad int, frame bool, reason string) {
+// the CRC of that frame, why the frame is not valid, and, if there is no record, why. A reason with a frame whose CRC
+// verified is that of its body.
+func readFrame(b []byte, salt uint64) (rec record, n, pad int, crc uint32, fault frameFault, reason string) {
 	return readFrameBy(goCodec{}, b, salt)
 }
 
@@ -193,7 +194,7 @@ func (sc *logScan) findNext(b []byte, off segOff, salt uint64) segOff {
 		if !sc.q.acceptable(recType(b[at+8]), seqNum(binary.LittleEndian.Uint64(b[at+9:]))) {
 			continue
 		}
-		rec, _, _, _, reason := readFrame(b[at:], salt)
+		rec, _, _, _, _, reason := readFrame(b[at:], salt)
 		if reason != "" {
 			continue
 		}
@@ -216,13 +217,13 @@ func (sc *logScan) scanBytes(index segNum, p string, b []byte, h segHeader, last
 	sc.endPath, sc.endOff = p, segOff(len(b))
 	off := segOff(segHeaderSize)
 	for off < segOff(len(b)) && sc.stop == nil {
-		rec, n, pad, _, reason := readFrame(b[off:], h.salt)
+		rec, n, pad, crc, fault, reason := readFrame(b[off:], h.salt)
 		lost := false
 		if reason == "" {
 			lost, reason = sc.accepts(&rec)
 		}
 		if reason == "" {
-			sc.record(index, p, off, n, pad, &rec, binary.LittleEndian.Uint32(b[off+4:]), lost)
+			sc.record(index, p, off, n, pad, &rec, crc, lost)
 			off += segOff(n)
 			continue
 		}
@@ -230,7 +231,7 @@ func (sc *logScan) scanBytes(index segNum, p string, b []byte, h segHeader, last
 		case at >= 0:
 			sc.gap(p, int64(off), int64(at-off), reason)
 			off = at
-		case last && mayBeTorn(reason) && !sc.ownLost():
+		case last && fault.mayBeTorn() && !sc.ownLost():
 			// What Open cuts. A record that the checkpoint names is no torn tail: it was synced.
 			if !sc.cut {
 				sc.torn = &tornTail{name: path.Join("log", path.Base(p)), off: off}

@@ -282,6 +282,70 @@ func TestCheckpointDamaged(t *testing.T) {
 	}
 }
 
+// TestCheckpointStatusTexts checks the texts of each state of a checkpoint, in full and without the keys of a body.
+func TestCheckpointStatusTexts(t *testing.T) {
+	keys := keysOutOfOrder("a", "b")
+	for _, c := range []struct {
+		name        string
+		s           ckpStatus
+		full, plain string
+	}{
+		{"read, not yet decided", ckpStatus{}, "", ""},
+		{"none", ckpStatus{kind: CheckpointNone}, "none", "none"},
+		{"used", ckpStatus{kind: CheckpointUsed}, "used", "used"},
+		{"stale", ckpStatus{kind: CheckpointStale}, "stale", "stale"},
+		{"foreign", ckpStatus{kind: CheckpointForeign}, "not this log's", "not this log's"},
+		{"damaged", ckpStatus{kind: CheckpointDamaged, why: ckpWhy{reason: "bad body CRC"}},
+			"damaged: bad body CRC", "damaged: bad body CRC"},
+		{"damaged by keys", ckpStatus{kind: CheckpointDamaged, why: keys},
+			`damaged: keys out of order: "a" after "b"`, "damaged: keys out of order"},
+	} {
+		if got := c.s.text(); got != c.full {
+			t.Errorf("%s: text %q, want %q", c.name, got, c.full)
+		}
+		if got := c.s.plain(); got != c.plain {
+			t.Errorf("%s: plain %q, want %q", c.name, got, c.plain)
+		}
+	}
+	if CheckpointNone != 1 || (ckpStatus{}).kind != 0 {
+		t.Errorf("the first kind is %d, the zero status has the kind %d", CheckpointNone, (ckpStatus{}).kind)
+	}
+	var oe error = &orderError{key: "a", prev: "b"}
+	if oe.Error() != `keys out of order: "a" after "b"` || keys.text() != oe.Error() {
+		t.Errorf("the error of keys out of order: %q, %q", oe.Error(), keys.text())
+	}
+}
+
+// TestCheckpointKeysOutOfOrderTexts checks that the keys that a body quotes are in what Open reports, and in no plan or
+// problem, with the Go codec; TestCoreCheckpointStatusKeys does the same for the core.
+func TestCheckpointKeysOutOfOrderTexts(t *testing.T) {
+	o := Options{CheckpointBytes: -1}
+	fsys, db := newSim(t, o)
+	putKey(t, db, 1, "k", "v")
+	closeDB(t, db)
+	body := slices.Concat(uv(1, 0, 1, 1, 2), kv("KEYMARKB", "VALMARK"), kv("KEYMARKA", "VALMARK"))
+	setFile(t, fsys, "checkpoint", rawCkp(ckpOf(t, fsys), body))
+	const full, plain = `damaged: keys out of order: "KEYMARKA" after "KEYMARKB"`, "damaged: keys out of order"
+	ck, status, err := readCheckpoint(goCodec{}, fsys)
+	want := ckpStatus{kind: CheckpointDamaged,
+		why: ckpWhy{reason: "keys out of order", detail: `: "KEYMARKA" after "KEYMARKB"`}}
+	if err != nil || ck != nil || status != want || status.text() != full || status.plain() != plain {
+		t.Errorf("readCheckpoint: %v, %+v, %v; want %+v", ck, status, err, want)
+	}
+	if info := recoveryOf(t, fsys, o); info.Checkpoint != full {
+		t.Errorf("Open: %q, want %q", info.Checkpoint, full)
+	}
+	got := salvage(t, fsys, o).plan
+	if got.Checkpoint != plain || got.CheckpointKind != CheckpointDamaged {
+		t.Errorf("plan: %q, %v; want %q, %v", got.Checkpoint, got.CheckpointKind, plain, CheckpointDamaged)
+	}
+	for _, p := range append(slices.Clone(got.Recovery), inspect(t, fsys, o)...) {
+		if strings.Contains(p.String(), "KEYMARK") || !strings.Contains(p.String(), "damaged (keys out of order): Open") {
+			t.Errorf("the problem is %q", p)
+		}
+	}
+}
+
 // setCkpObject changes the location of the object hash in the checkpoint of fsys with fn, and keeps its CRCs valid.
 func setCkpObject(t *testing.T, fsys vfs.FS, hash [32]byte, fn func(loc *objLoc)) {
 	t.Helper()
@@ -290,9 +354,9 @@ func setCkpObject(t *testing.T, fsys vfs.FS, hash [32]byte, fn func(loc *objLoc)
 		t.Fatal(err)
 	}
 	own := new(owner)
-	st, reason := decodeCheckpoint(h, body, own)
-	if reason != "" {
-		t.Fatal(reason)
+	st, why := decodeCheckpoint(h, body, own)
+	if why != (ckpWhy{}) {
+		t.Fatal(why.text())
 	}
 	loc, ok := st.objects.Get(string(hash[:]))
 	if !ok {
@@ -328,8 +392,8 @@ func TestCheckpointObjectSize(t *testing.T) {
 	}
 	// A file may hold an object that is larger than a body.
 	inFile := slices.Concat(uv(1, 0, 0, 1), hash[:], []byte{byte(placeFile)}, uv(uint64(maxBody)+1))
-	if _, reason := decodeCheckpoint(ckpOf(t, base), inFile, new(owner)); reason != "" {
-		t.Errorf("an object in a file that is larger than a body: %s", reason)
+	if _, why := decodeCheckpoint(ckpOf(t, base), inFile, new(owner)); why != (ckpWhy{}) {
+		t.Errorf("an object in a file that is larger than a body: %s", why.text())
 	}
 	seg := segName(1, loc.seg)
 	rest := fileSize(t, base, seg) - int64(loc.off)

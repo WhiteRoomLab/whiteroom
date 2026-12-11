@@ -3,10 +3,10 @@ package dbserver
 import (
 	"context"
 	"io/fs"
-	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
@@ -26,7 +26,7 @@ type writeFS struct {
 // checkpointName reports whether name is one that only the checkpoint of the engine writes: its temporary file, the
 // file, and the directory of the store, which it syncs.
 func checkpointName(name string) bool {
-	return name == "." || name == "checkpoint" || strings.HasPrefix(name, ".tmp-checkpoint-")
+	return name == "." || logdb.IsCheckpointFile(name)
 }
 
 func step(to *atomic.Pointer[atomic.Uint64]) {

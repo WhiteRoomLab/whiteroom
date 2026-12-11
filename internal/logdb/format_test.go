@@ -105,10 +105,21 @@ func TestErrorTexts(t *testing.T) {
 		{errEnded, "the transaction has ended"},
 		{errClosed, "the store is closed"},
 		{tooLarge(268435457), "the transaction is too large: 268435457 bytes (max 268435446)"},
+		{&TooLargeError{Size: 7, Max: 5}, "the transaction is too large: 7 bytes (max 5)"},
+		{&MissingFileError{Path: segPath}, segPath + ": missing file"},
+		{&HashError{Hash: [32]byte{0xab, 31: 0x01}, Got: [32]byte{0xcd, 31: 0xef}},
+			"object ab00000000000000000000000000000000000000000000000000000000000001: the data has the hash " +
+				"cd000000000000000000000000000000000000000000000000000000000000ef"},
+		{&StateDiffError{Name: "data/logdb", Detail: "events: 1 in the log, 2 in memory"},
+			"data/logdb: the state in memory differs from the log: events: 1 in the log, 2 in memory"},
 	} {
 		if got := c.err.Error(); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
+	}
+	if got, want := (&StateDiffError{Name: "data/logdb", Detail: "x"}).WithoutDetail(),
+		"data/logdb: the state in memory differs from the log"; got != want {
+		t.Errorf("WithoutDetail: %q, want %q", got, want)
 	}
 	defer func(n int) { maxBody = n }(maxBody)
 	maxBody = 100
@@ -236,6 +247,27 @@ func testBody(n int) []byte {
 	return b
 }
 
+func TestFrameFault(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		fault    frameFault
+		torn     bool
+		verified bool
+		reason   string
+	}{
+		{"valid", frameFault{}, false, true, ""},
+		{"truncated", frameFault{kind: frameTruncated}, true, false, "truncated record"},
+		{"bad length", frameFault{kind: frameBadLength, length: 7}, true, false, "bad record length 7"},
+		{"bad CRC", frameFault{kind: frameBadCRC}, true, false, "bad record CRC"},
+		{"padding", frameFault{kind: framePadding}, false, true, "nonzero padding"},
+	} {
+		if c.fault.mayBeTorn() != c.torn || c.fault.crcVerified() != c.verified || c.fault.reason() != c.reason {
+			t.Errorf("%s: mayBeTorn %v, crcVerified %v, reason %q; want %v, %v, %q", c.name, c.fault.mayBeTorn(),
+				c.fault.crcVerified(), c.fault.reason(), c.torn, c.verified, c.reason)
+		}
+	}
+}
+
 func TestFrame(t *testing.T) {
 	const salt = 0x1122334455667788
 	for l := minBody; l <= 64; l++ {
@@ -255,16 +287,20 @@ func TestFrame(t *testing.T) {
 			t.Fatalf("frame\n%x, want\n%x", f, want)
 		}
 
-		got, gotN, reason := parseFrame(f, salt)
-		if reason != "" || gotN != n || !bytes.Equal(got, body) {
-			t.Fatalf("body of %d bytes: %x, %d, %q", l, got, gotN, reason)
+		got, gotN, crc, fault := parseFrame(f, salt)
+		if fault.reason() != "" || gotN != n || !bytes.Equal(got, body) || crc != binary.LittleEndian.Uint32(want[4:]) {
+			t.Fatalf("body of %d bytes: %x, %d, %08x, %q", l, got, gotN, crc, fault.reason())
+		}
+		if c := (goCodec{}).crcOfFrame(f); c != crc {
+			t.Fatalf("body of %d bytes: crcOfFrame %08x, parseFrame %08x", l, c, crc)
 		}
 		next := appendFrame(slices.Clone(f), salt, testBody(20))
-		if got, gotN, reason := parseFrame(next, salt); reason != "" || gotN != n || !bytes.Equal(got, body) {
-			t.Fatalf("followed by a frame: %x, %d, %q", got, gotN, reason)
+		if got, gotN, nextCRC, fault := parseFrame(next, salt); fault.reason() != "" || gotN != n ||
+			!bytes.Equal(got, body) || nextCRC != crc {
+			t.Fatalf("followed by a frame: %x, %d, %q", got, gotN, fault.reason())
 		}
-		if _, _, reason := parseFrame(f, salt+1); reason != "bad record CRC" {
-			t.Fatalf("another salt: %q", reason)
+		if got, _, crc, fault := parseFrame(f, salt+1); fault.reason() != "bad record CRC" || got != nil || crc != 0 {
+			t.Fatalf("another salt: %q", fault.reason())
 		}
 
 		for k := range n {
@@ -272,26 +308,28 @@ func TestFrame(t *testing.T) {
 			if k < 8 {
 				wantN = 0
 			}
-			if got, gotN, reason := parseFrame(f[:k], salt); got != nil || gotN != wantN || reason != "truncated record" {
-				t.Fatalf("cut at %d of %d: %x, %d, %q", k, n, got, gotN, reason)
+			if got, gotN, crc, fault := parseFrame(f[:k], salt); got != nil || gotN != wantN || crc != 0 ||
+				fault != (frameFault{kind: frameTruncated}) || fault.reason() != "truncated record" {
+				t.Fatalf("cut at %d of %d: %x, %d, %q", k, n, got, gotN, fault.reason())
 			}
 		}
 
 		eachChange(f, func(i int, c []byte) {
-			got, _, reason := parseFrame(c, salt)
+			got, _, crc, fault := parseFrame(c, salt)
 			switch {
-			case got != nil || reason == "":
+			case fault.kind == frameValid:
 				t.Fatalf("body of %d bytes, byte %d changed to %#x: accepted %x", l, i, c[i], got)
-			case i >= 4 && i < 8+l && reason != "bad record CRC":
-				t.Fatalf("byte %d: %q, want bad record CRC", i, reason)
-			case i >= 8+l && reason != "nonzero padding":
-				t.Fatalf("byte %d of the padding: %q", i, reason)
+			case i >= 4 && i < 8+l && (fault.reason() != "bad record CRC" || got != nil || crc != 0):
+				t.Fatalf("byte %d: %q, want bad record CRC", i, fault.reason())
+			case i >= 8+l && (fault.reason() != "nonzero padding" || !bytes.Equal(got, body) ||
+				crc != binary.LittleEndian.Uint32(f[4:])):
+				t.Fatalf("byte %d of the padding: %q", i, fault.reason())
 			}
 		})
 		// Only a changed length reads beyond the frame.
 		for _, b := range [][]byte{next, append(slices.Clone(f), make([]byte, 64)...)} {
 			eachChange(b[:4], func(i int, c []byte) {
-				if got, _, reason := parseFrame(append(c, b[4:]...), salt); got != nil || reason == "" {
+				if got, _, _, fault := parseFrame(append(c, b[4:]...), salt); fault.kind == frameValid {
 					t.Fatalf("body of %d bytes, byte %d changed to %#x before more bytes: accepted %x", l, i, c[i], got)
 				}
 			})
@@ -302,29 +340,32 @@ func TestFrame(t *testing.T) {
 	for l := range minBody {
 		c := slices.Clone(f)
 		binary.LittleEndian.PutUint32(c, uint32(l))
-		if got, n, reason := parseFrame(c, salt); got != nil || n != 0 || reason != fmt.Sprintf("bad record length %d", l) {
-			t.Errorf("length %d: %x, %d, %q", l, got, n, reason)
+		if got, n, crc, fault := parseFrame(c, salt); got != nil || n != 0 || crc != 0 ||
+			fault != (frameFault{kind: frameBadLength, length: uint32(l)}) ||
+			fault.reason() != fmt.Sprintf("bad record length %d", l) {
+			t.Errorf("length %d: %x, %d, %+v", l, got, n, fault)
 		}
 	}
 	for _, l := range []uint32{1<<28 + 1, math.MaxUint32} {
 		c := binary.LittleEndian.AppendUint32(nil, l)
-		if _, n, reason := parseFrame(append(c, f[4:]...), salt); n != 0 || reason != fmt.Sprintf("bad record length %d", l) {
-			t.Errorf("length %d: %d, %q", l, n, reason)
+		if _, n, _, fault := parseFrame(append(c, f[4:]...), salt); n != 0 || fault.length != l ||
+			fault.reason() != fmt.Sprintf("bad record length %d", l) {
+			t.Errorf("length %d: %d, %+v", l, n, fault)
 		}
 	}
-	if _, _, reason := parseFrame(make([]byte, 64), salt); reason != "bad record length 0" {
-		t.Errorf("zeros: %q", reason)
+	if _, _, _, fault := parseFrame(make([]byte, 64), salt); fault.reason() != "bad record length 0" {
+		t.Errorf("zeros: %q", fault.reason())
 	}
 
 	defer func(n int) { maxBody = n }(maxBody)
 	maxBody = 100
 	f = appendFrame(nil, salt, testBody(100))
-	if got, n, reason := parseFrame(f, salt); reason != "" || n != 112 || len(got) != 100 {
-		t.Errorf("body of maxBody bytes: %d, %d, %q", len(got), n, reason)
+	if got, n, _, fault := parseFrame(f, salt); fault.reason() != "" || n != 112 || len(got) != 100 {
+		t.Errorf("body of maxBody bytes: %d, %d, %q", len(got), n, fault.reason())
 	}
 	binary.LittleEndian.PutUint32(f, 101)
-	if _, _, reason := parseFrame(f, salt); reason != "bad record length 101" {
-		t.Errorf("body of maxBody+1 bytes: %q", reason)
+	if _, _, _, fault := parseFrame(f, salt); fault.reason() != "bad record length 101" {
+		t.Errorf("body of maxBody+1 bytes: %q", fault.reason())
 	}
 	for _, l := range []int{0, minBody - 1, 101} {
 		func() {

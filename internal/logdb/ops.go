@@ -49,6 +49,7 @@ type decoder struct {
 	i      int
 	short  string // the reason when b ends inside a field
 	reason string
+	detail string // of the reason, if it has one that the full text of a checkpoint's damage adds
 }
 
 func (d *decoder) fail(reason string) {

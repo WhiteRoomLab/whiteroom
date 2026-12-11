@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -583,15 +582,15 @@ func checkRepairsLeftFile(t *testing.T, store *simfs.FS, o Options, target strin
 }
 
 // checkSendable checks that the daemon sends the text of err, the error of a compaction, as it is (the rules of
-// dbserver's safeText): an error of the OS, damage or a version, or the sentence of a missing file, and that no data of
+// dbserver's safeText): an error of the OS, damage or a version, or a missing file, and that no data of
 // the file that it names is in it.
 func checkSendable(t *testing.T, err error, data string) {
 	t.Helper()
 	var pe *fs.PathError
 	var ce *CorruptError
 	var ve *VersionError
-	missing := regexp.MustCompile(`^[^\x00-\x1f"]*/(log|objects|lock)/[^\x00-\x1f"]*: missing file$`)
-	if !errors.As(err, &pe) && !errors.As(err, &ce) && !errors.As(err, &ve) && !missing.MatchString(err.Error()) {
+	var mf *MissingFileError
+	if !errors.As(err, &pe) && !errors.As(err, &ce) && !errors.As(err, &ve) && !errors.As(err, &mf) {
 		t.Errorf("the daemon would not send %q", err)
 	}
 	if strings.Contains(err.Error(), data[:16]) {

@@ -207,11 +207,11 @@ func (f *Failure) Reason(buf []byte) string {
 	case ReasonTableNoKeys:
 		return fmt.Sprintf("table %d has no keys", a[0])
 	case ReasonKeysOutOfOrder:
-		return fmt.Sprintf("keys out of order: %q after %q", f.span(buf, 0), f.span(buf, 1))
+		return fmt.Sprintf("keys out of order: %q after %q", f.Span(buf, 0), f.Span(buf, 1))
 	case ReasonObjectOutOfOrder:
-		return fmt.Sprintf("object %x out of order", f.span(buf, 0))
+		return fmt.Sprintf("object %x out of order", f.Span(buf, 0))
 	case ReasonBadObjectLocation:
-		return fmt.Sprintf("bad location of object %x", f.span(buf, 0))
+		return fmt.Sprintf("bad location of object %x", f.Span(buf, 0))
 	case ReasonUnknownPlacement:
 		return fmt.Sprintf("unknown placement %d", a[0])
 	case ReasonBadEventCounts:
@@ -255,8 +255,8 @@ func (f *Failure) Reason(buf []byte) string {
 	panic(fmt.Sprintf("core: no text for the reason code %d", f.Code))
 }
 
-// span returns the stretch of buf that the failure names as its i-th.
-func (f *Failure) span(buf []byte, i int) string {
+// Span returns the stretch of buf that the failure names as its i-th.
+func (f *Failure) Span(buf []byte, i int) string {
 	off, n := f.Spans[i][0], f.Spans[i][1]
 	return string(buf[off : off+n])
 }

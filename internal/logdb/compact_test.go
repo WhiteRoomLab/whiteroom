@@ -178,7 +178,7 @@ func TestCompactKeepsState(t *testing.T) {
 			h := ckpOf(t, fsys)
 			b := fileData(t, fsys, segName(2, h.seg))
 			sh, _ := frames(t, fsys, segName(2, h.seg))
-			body, _, reason := parseFrame(b[h.off:], sh.salt)
+			body, _, reason := parseFrameReason(b[h.off:], sh.salt)
 			if rec, _ := parseBody(body); h.gen != 2 || uint64(h.seq) != seq || reason != "" || rec.typ != recBaseEnd {
 				t.Errorf("checkpoint %+v of a record of type %d", h, rec.typ)
 			}
@@ -667,7 +667,10 @@ func TestCompactLargestCommit(t *testing.T) {
 				t.Fatalf("Update: %v", err)
 			}
 			size := maxBody - (n - maxCommit())
-			if err := update(size + 1); err == nil || err.Error() != tooLarge(maxCommit()+1).Error() {
+			err = update(size + 1)
+			var tl *TooLargeError
+			if err == nil || err.Error() != tooLarge(maxCommit()+1).Error() || !errors.As(err, &tl) ||
+				tl.Size != maxCommit()+1 || tl.Max != maxCommit() {
 				t.Fatalf("Update with a byte more than the largest: %v", err)
 			}
 			if err := update(size); err != nil {

@@ -2,7 +2,6 @@ package logdb
 
 import (
 	"context"
-	"encoding/binary"
 	"path"
 )
 
@@ -85,7 +84,8 @@ func readLog(ctx context.Context, c codec, h *handles, st *state, fn func(r logR
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			body, n, reason := c.parseFrame(b[off:], sh.salt)
+			body, n, crc, fault := c.parseFrame(b[off:], sh.salt)
+			reason := fault.reason()
 			var rec record
 			if reason == "" {
 				rec, reason = c.parseBody(body)
@@ -96,7 +96,7 @@ func readLog(ctx context.Context, c codec, h *handles, st *state, fn func(r logR
 			if reason != "" {
 				return &CorruptError{Path: p, Offset: int64(off), Reason: reason}
 			}
-			more, err := fn(logRecord{p: p, seg: index, off: off, n: int64(n), crc: binary.LittleEndian.Uint32(b[off+4:]), rec: rec})
+			more, err := fn(logRecord{p: p, seg: index, off: off, n: int64(n), crc: crc, rec: rec})
 			if err != nil || !more {
 				return err
 			}

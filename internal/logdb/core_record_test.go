@@ -16,32 +16,45 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
 )
 
-// compareFrame runs parseFrame and the core on b, in a segment with salt, and compares the reason, the length of the
-// frame, the body and the CRC; a valid frame is written again by both, and the core reads what it writes.
+// compareFrame runs the parseFrame of both codecs and the core on b, in a segment with salt, and compares the failure
+// and its reason, the length of the frame, the body and the CRC; a valid frame is written again by both, and the core
+// reads what it writes.
 func compareFrame(t *testing.T, b []byte, salt uint64) {
 	t.Helper()
-	body, n, reason := parseFrame(b, salt)
-	bl, cn, crc, f := core.ParseFrame(coreParams(), b, salt)
+	body, n, crc, fault := goCodec{}.parseFrame(b, salt)
+	cbody, cn, ccrc, cfault := coreCodec{}.parseFrame(b, salt)
+	if cfault != fault || cn != n || ccrc != crc || !bytes.Equal(cbody, body) || (cbody == nil) != (body == nil) {
+		t.Fatalf("frame of %x with salt %d: Go %q, %d, %08x, %+v, core %q, %d, %08x, %+v",
+			b, salt, body, n, crc, fault, cbody, cn, ccrc, cfault)
+	}
+	reason := fault.reason()
+	bl, rn, rcrc, f := core.ParseFrame(coreParams(), b, salt)
 	if got := coreWhy(f, b); got != reason {
 		t.Fatalf("frame of %x with salt %d: Go %q, core %q", b, salt, reason, got)
 	}
-	if cn != n {
-		t.Fatalf("frame of %x with salt %d: Go length %d, core %d (%q)", b, salt, n, cn, reason)
+	if rn != n {
+		t.Fatalf("frame of %x with salt %d: Go length %d, core %d (%q)", b, salt, n, rn, reason)
 	}
 	if n != 0 && bl != int(binary.LittleEndian.Uint32(b)) || n == 0 && bl != 0 {
 		t.Fatalf("frame of %x: the core says the body has %d bytes, the length is %d", b, bl, n)
 	}
 	if reason != "" {
+		if rcrc != 0 {
+			t.Fatalf("frame of %x: the core says CRC %08x of a frame with the reason %q", b, rcrc, reason)
+		}
 		return
 	}
-	if bl != len(body) || crc != binary.LittleEndian.Uint32(b[4:]) {
-		t.Fatalf("frame of %x: the core says body %d bytes and CRC %08x", b, bl, crc)
+	if bl != len(body) || rcrc != crc || crc != binary.LittleEndian.Uint32(b[4:]) {
+		t.Fatalf("frame of %x: the core says body %d bytes and CRC %08x", b, bl, rcrc)
 	}
 	// The core writes the frame as Go does, and reads what it has written: the link that the proof leaves to this test.
 	want := appendFrame(nil, salt, body)
 	got := core.AppendFrame(coreParams(), nil, salt, body)
 	if !bytes.Equal(got, want) || !bytes.Equal(got, b[:n]) {
 		t.Fatalf("frame of %x: the core writes\n%x, Go\n%x", b, got, want)
+	}
+	if g, c := (goCodec{}).crcOfFrame(want), (coreCodec{}).crcOfFrame(got); g != crc || c != crc {
+		t.Fatalf("frame of %x: CRC %08x from parseFrame, %08x from Go, %08x from the core", b, crc, g, c)
 	}
 	compareFrameRead(t, got, salt, body)
 	with := core.AppendFrame(coreParams(), []byte("prefix"), salt, body)
@@ -53,9 +66,9 @@ func compareFrame(t *testing.T, b []byte, salt uint64) {
 // compareFrameRead checks that the frame, which the core has written for body, is read by Go and by the core.
 func compareFrameRead(t *testing.T, frame []byte, salt uint64, body []byte) {
 	t.Helper()
-	gb, gn, why := parseFrame(frame, salt)
-	if why != "" || gn != len(frame) || !bytes.Equal(gb, body) {
-		t.Fatalf("Go reads the frame\n%x of the body\n%x: %d bytes, %q", frame, body, gn, why)
+	gb, gn, _, gf := parseFrame(frame, salt)
+	if gf.kind != frameValid || gn != len(frame) || !bytes.Equal(gb, body) {
+		t.Fatalf("Go reads the frame\n%x of the body\n%x: %d bytes, %q", frame, body, gn, gf.reason())
 	}
 	cl, cn, _, f := core.ParseFrame(coreParams(), frame, salt)
 	if f != nil || cn != len(frame) || cl != len(body) {
@@ -429,6 +442,14 @@ func coreCkpState(t *testing.T, h ckpHeader, body []byte, batch int) ([]string, 
 	return out, nil
 }
 
+// coreWhyOf is why the core cursor failed with f, or the zero ckpWhy.
+func coreWhyOf(f *core.Failure, body []byte) ckpWhy {
+	if f == nil {
+		return ckpWhy{}
+	}
+	return coreCkpWhy(f, body)
+}
+
 // compareCheckpoint runs decodeCheckpoint and the cursor of the core on the body of the checkpoint b, if its header is
 // valid, and compares the reason and the state.
 func compareCheckpoint(t *testing.T, b []byte) {
@@ -437,10 +458,17 @@ func compareCheckpoint(t *testing.T, b []byte) {
 	if err != nil {
 		return
 	}
-	st, reason := decodeCheckpoint(h, body, new(owner))
+	st, why := decodeCheckpoint(h, body, new(owner))
+	reason := why.text()
 	got, cf := coreCkpState(t, h, body, 100)
-	if why := coreWhy(cf, body); why != reason {
-		t.Fatalf("checkpoint %x: Go %q, core %q", b, reason, why)
+	if text := coreWhy(cf, body); text != reason {
+		t.Fatalf("checkpoint %x: Go %q, core %q", b, reason, text)
+	}
+	if cw := coreWhyOf(cf, body); cw != why {
+		t.Fatalf("checkpoint %x: Go %+v, core %+v", b, why, cw)
+	}
+	if _, pw := (coreCodec{}).decodeCheckpoint(h, body, new(owner)); pw != why {
+		t.Fatalf("checkpoint %x: Go %+v, the core codec %+v", b, why, pw)
 	}
 	// What the cursor carries from one call of the core to the next gives the same elements and the same failure when
 	// a call has room for one, two, three, 64 and 65 elements, and, in a body that has more than a call of the core
@@ -451,8 +479,8 @@ func compareCheckpoint(t *testing.T, b []byte) {
 	}
 	for _, batch := range batches {
 		again, af := coreCkpState(t, h, body, batch)
-		if why := coreWhy(af, body); why != reason || !slices.Equal(again, got) {
-			t.Fatalf("checkpoint %x with batches of %d: %q, want %q, and\n%s\nwant\n%s", b, batch, why, reason,
+		if text := coreWhy(af, body); text != reason || coreWhyOf(af, body) != why || !slices.Equal(again, got) {
+			t.Fatalf("checkpoint %x with batches of %d: %q, want %q, and\n%s\nwant\n%s", b, batch, text, reason,
 				strings.Join(again, "\n"), strings.Join(got, "\n"))
 		}
 	}
@@ -494,6 +522,35 @@ func TestCoreCheckpointEveryCut(t *testing.T) {
 			eachChange(seed[ckpHeaderSize:], func(_ int, c []byte) {
 				compareCheckpoint(t, signedCkp(slices.Concat(seed[:ckpHeaderSize], c)))
 			})
+		}
+	}
+}
+
+// TestCoreCheckpointStatusKeys reads a checkpoint whose keys are out of order through readCheckpoint with both codecs:
+// the status has the kind, the reason and the quoted keys apart, and its texts are as Open and a plan say them.
+func TestCoreCheckpointStatusKeys(t *testing.T) {
+	fsys, db := newSim(t, Options{CheckpointBytes: -1})
+	putKey(t, db, 1, "k", "v")
+	closeDB(t, db)
+	h := ckpOf(t, fsys)
+	for name, c := range map[string]struct {
+		body   []byte
+		detail string
+	}{
+		"keys":   {slices.Concat(uv(1, 0, 1, 1, 2), kv("KEYB", "V"), kv("KEYA", "V")), `: "KEYA" after "KEYB"`},
+		"equal":  {slices.Concat(uv(1, 0, 1, 1, 3), kv("a", "V"), kv("b", "V"), kv("b", "V")), `: "b" after "b"`},
+		"binary": {slices.Concat(uv(1, 0, 1, 1, 2), kv("\xff\x00", "V"), kv("\x80", "V")), `: "\x80" after "\xff\x00"`},
+	} {
+		setFile(t, fsys, "checkpoint", rawCkp(h, c.body))
+		want := ckpStatus{kind: CheckpointDamaged, why: ckpWhy{reason: "keys out of order", detail: c.detail}}
+		for cname, codec := range map[string]codec{"go": goCodec{}, "core": coreCodec{}} {
+			ck, got, err := readCheckpoint(codec, fsys)
+			if err != nil || ck != nil || got != want {
+				t.Errorf("%s, %s: %v, %+v, %v; want %+v", name, cname, ck, got, err, want)
+			}
+			if got.text() != "damaged: keys out of order"+c.detail || got.plain() != "damaged: keys out of order" {
+				t.Errorf("%s, %s: the texts are %q and %q", name, cname, got.text(), got.plain())
+			}
 		}
 	}
 }
@@ -652,7 +709,7 @@ func TestCoreCheckpointKeyOrder(t *testing.T) {
 		if err != nil {
 			t.Fatalf("header refused: %v", err)
 		}
-		if _, reason := decodeCheckpoint(hh, bb, new(owner)); reason == "" {
+		if _, why := decodeCheckpoint(hh, bb, new(owner)); why == (ckpWhy{}) {
 			inOrder++
 		} else {
 			refused++

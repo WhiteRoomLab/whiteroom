@@ -390,6 +390,11 @@ func TestObjectMissing(t *testing.T) {
 			t.Errorf("Object when the open fails with %v: %v", errno, err)
 		}
 	}
+	fsys.Inject(simfs.Fault{Match: on(simfs.OpOpen, objName(h)), Err: syscall.ENOENT, Times: 1})
+	var mf *MissingFileError
+	if _, err := readObject(db, h); !errors.As(err, &mf) || mf.Path != simPath(objName(h)) {
+		t.Errorf("Object of a file that is gone: %#v, want a *MissingFileError", err)
+	}
 	missing := sha256.Sum256([]byte("missing"))
 	want := fmt.Sprintf("object %x: file does not exist", missing)
 	for _, update := range []bool{false, true} {
@@ -1118,6 +1123,25 @@ func TestVerify(t *testing.T) {
 			err := db.Verify(ctx)
 			if err == nil || err.Error() != c.want {
 				t.Errorf("Verify: %v\nwant: %s", err, c.want)
+			}
+			var (
+				he *HashError
+				mf *MissingFileError
+				sd *StateDiffError
+			)
+			switch {
+			case c.name == "a missing object file":
+				if !errors.As(err, &mf) || mf.Path != simPath(fname) {
+					t.Errorf("Verify: %#v, want a *MissingFileError", err)
+				}
+			case c.name == "a byte of an object file":
+				if !errors.As(err, &he) || he.Hash != fh || he.Got != changed {
+					t.Errorf("Verify: %#v, want a *HashError", err)
+				}
+			case strings.HasPrefix(c.want, differs):
+				if !errors.As(err, &sd) || sd.Name != simDir || sd.Detail != strings.TrimPrefix(c.want, differs) {
+					t.Errorf("Verify: %#v, want a *StateDiffError", err)
+				}
 			}
 		})
 	}

@@ -680,7 +680,7 @@ func (x *ckptRun) exec(ins core.Instr) error {
 	switch ins.Kind {
 	case core.InstrCreate:
 		x.temp(ins)
-		f, tmp, err := createTemp(db.fsys, ".tmp-checkpoint-")
+		f, tmp, err := createTemp(db.fsys, checkpointTempPrefix)
 		if err != nil {
 			return err
 		}
@@ -696,7 +696,7 @@ func (x *ckptRun) exec(ins core.Instr) error {
 		return x.f.Close()
 	case core.InstrRename:
 		x.temp(ins)
-		return db.fsys.Rename(x.tmp, "checkpoint")
+		return db.fsys.Rename(x.tmp, CheckpointFile)
 	case core.InstrRemove:
 		x.temp(ins)
 		return db.fsys.Remove(x.tmp)

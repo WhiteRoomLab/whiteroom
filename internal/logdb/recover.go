@@ -1,7 +1,6 @@
 package logdb
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -56,7 +55,7 @@ func entryError(p string, err error, dir bool) error {
 	case errors.Is(err, fs.ErrNotExist) && dir:
 		return fmt.Errorf("%s: missing directory", p)
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s: missing file", p)
+		return &MissingFileError{Path: p}
 	case errors.As(err, &pe):
 		return fmt.Errorf("%s: cannot read: %w", p, pe.Err)
 	}
@@ -246,8 +245,9 @@ type recovery struct {
 	remove string   // a torn last segment, or ""
 	head   headWriter
 	info   RecoveryInfo
-	ckp    ckpMark // the checkpoint that pairs with the log, or zero
-	ckpLog int64   // the size of the log up to the end of the record of that checkpoint
+	status ckpStatus // of the checkpoint, which info.Checkpoint says in full
+	ckp    ckpMark   // the checkpoint that pairs with the log, or zero
+	ckpLog int64     // the size of the log up to the end of the record of that checkpoint
 	read   readFunc
 }
 
@@ -294,8 +294,8 @@ func (ck *checkpoint) pairs(c codec, p string, b []byte) (segHeader, int, error)
 	case err != nil, sh.firstSeq > h.seq, h.off == segHeaderSize && sh.firstSeq != h.seq, h.off >= segOff(len(b)):
 		return sh, 0, nil
 	}
-	body, n, reason := c.parseFrame(b[h.off:], sh.salt)
-	if reason != "" || binary.LittleEndian.Uint32(b[h.off+4:]) != h.recCRC {
+	body, n, crc, fault := c.parseFrame(b[h.off:], sh.salt)
+	if fault.kind != frameValid || crc != h.recCRC {
 		return sh, 0, nil
 	}
 	rec, reason := c.parseBody(body)

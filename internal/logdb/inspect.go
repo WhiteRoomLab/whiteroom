@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
@@ -106,11 +105,11 @@ func recoveryProblems(name string, r *recovery) []Problem {
 			"generation %d is newer than that of the store and incomplete: Open ignores its segments, and CollectGarbage removes them", gen)})
 	}
 	ckp := Problem{Path: path.Join(name, "checkpoint"), Offset: -1}
-	switch why, damaged := strings.CutPrefix(withoutKeys(r.info.Checkpoint), "damaged: "); {
-	case damaged:
-		ckp.Reason = fmt.Sprintf("damaged (%s): Open reads the log from the start of its generation", why)
+	switch r.status.kind { //nolint:exhaustive // the other kinds are no problem
+	case CheckpointDamaged:
+		ckp.Reason = fmt.Sprintf("damaged (%s): Open reads the log from the start of its generation", r.status.why.reason)
 		ps = append(ps, ckp)
-	case r.info.Checkpoint == "stale":
+	case CheckpointStale:
 		ckp.Reason = "of an older generation than that of the store: Open does not use it"
 		ps = append(ps, ckp)
 	}

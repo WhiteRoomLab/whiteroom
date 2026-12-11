@@ -29,8 +29,9 @@ func Engine() string { return defaultImpl().name }
 type codec interface {
 	parseSegHeader(path string, b []byte, gen genNum, index segNum) (segHeader, error)
 	appendSegHeader(dst []byte, h segHeader) []byte
-	parseFrame(b []byte, salt uint64) (body []byte, n int, reason string)
+	parseFrame(b []byte, salt uint64) (body []byte, n int, crc uint32, fault frameFault)
 	appendFrame(dst []byte, salt uint64, body []byte) []byte
+	crcOfFrame(frame []byte) uint32
 	parseBody(b []byte) (record, string)
 	appendCommit(dst []byte, seq seqNum, ops []op) []byte
 	appendBase(dst []byte, seq seqNum, part uint64, ops []op) []byte
@@ -40,7 +41,7 @@ type codec interface {
 	parseObjHeader(path string, b []byte) (uint32, error)
 	appendObjHeader(dst []byte, version uint32) []byte
 	parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error)
-	decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
+	decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy)
 	appendCkpHeader(dst []byte, h ckpHeader) []byte
 	writeCheckpointBody(f vfs.File, st *state, stop func() error) (int64, uint32, error)
 }

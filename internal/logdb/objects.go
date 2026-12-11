@@ -216,7 +216,7 @@ func (r *reader) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, er
 		return nil, false, droppedFile(p, "short file")
 	}
 	if got := sha256.Sum256(data); got != hash {
-		return nil, false, droppedFile(p, fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:]))
+		return nil, false, droppedFile(p, (&HashError{Hash: hash, Got: got}).Error())
 	}
 	return data, true, nil
 }
@@ -225,7 +225,7 @@ func (r *reader) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, er
 // file is the engine's sentence, an error of the OS stays an *fs.PathError.
 func passError(p string, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s: missing file", p)
+		return &MissingFileError{Path: p}
 	}
 	return err
 }

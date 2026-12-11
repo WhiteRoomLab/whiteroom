@@ -3,7 +3,6 @@ package logdb
 import (
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -74,7 +73,8 @@ type RepairPlan struct {
 	Generation, Seq uint64
 	NextEvent       uint64 // the number after the last event of the kept state: the events from it on are of commits that are dropped
 	Source          StateSource
-	Checkpoint      string // "used", "none", "stale", "damaged: " and why, or "not this log's"
+	Checkpoint      string         // "used", "none", "stale", "damaged: " and why, or "not this log's"
+	CheckpointKind  CheckpointKind // what Checkpoint says, as a value to compare
 	Spans           []Span
 	Objects         []LostObject
 	Truncation      *Truncation
@@ -255,7 +255,7 @@ func (s *Salvager) keptEvents(ctx context.Context, fn func(p *op) error) error {
 		if k.off >= segOff(len(b)) {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: "truncated record"}
 		}
-		rec, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
+		rec, _, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
 		if reason != "" {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: reason}
 		}
@@ -577,7 +577,7 @@ func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
 func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, error) {
 	fsys := rd.fsys
-	ck, why, err := readCheckpoint(im.codec, fsys)
+	ck, status, err := readCheckpoint(im.codec, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -625,15 +625,16 @@ func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, er
 	}
 	switch {
 	case ck == nil:
-		s.plan.Checkpoint = withoutKeys(why)
 	case ck.h.gen < res.st.gen:
-		s.plan.Checkpoint = "stale"
+		status.kind = CheckpointStale
 	case res.useCk:
-		s.plan.Checkpoint = "used"
+		status.kind = CheckpointUsed
 	default:
-		s.plan.Checkpoint = "not this log's"
+		status.kind = CheckpointForeign
 	}
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: s.plan.Checkpoint, IgnoredGenerations: ignored}}
+	s.plan.CheckpointKind, s.plan.Checkpoint = status.kind, status.plain()
+	r := &recovery{cut: -1, status: status,
+		info: RecoveryInfo{Checkpoint: s.plan.Checkpoint, IgnoredGenerations: ignored}}
 	if sc.torn != nil {
 		r.cut, r.seg = sc.torn.off, &segment{name: sc.torn.name}
 	}
@@ -766,17 +767,16 @@ func (q *salvageSeq) advance(rec *record) {
 }
 
 // readFrameBy is readFrame with the decoders of c.
-func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, frame bool, reason string) {
-	body, n, reason := c.parseFrame(b, salt)
-	if reason == "nonzero padding" {
-		l := int(binary.LittleEndian.Uint32(b))
-		body, pad, reason = b[8:8+l], n-8-l, ""
+func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, crc uint32, fault frameFault, reason string) {
+	body, n, crc, fault := c.parseFrame(b, salt)
+	if !fault.crcVerified() {
+		return record{}, n, 0, 0, fault, fault.reason()
 	}
-	if reason != "" {
-		return record{}, n, 0, false, reason
+	if fault.kind == framePadding {
+		pad = n - 8 - len(body)
 	}
 	rec, reason = c.parseBody(body)
-	return rec, n, pad, true, reason
+	return rec, n, pad, crc, fault, reason
 }
 
 // eventBounds returns the first and the last event number in rec, or 0, 0.

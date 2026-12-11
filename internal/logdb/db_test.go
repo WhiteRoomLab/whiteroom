@@ -915,6 +915,10 @@ func TestTooLarge(t *testing.T) {
 	if want := fmt.Sprintf("the transaction is too large: %d bytes (max 190)", n); err == nil || err.Error() != want {
 		t.Errorf("Update: %v, want %s", err, want)
 	}
+	var tl *TooLargeError
+	if !errors.As(err, &tl) || tl.Size != n || tl.Max != 190 {
+		t.Errorf("Update: %#v, want a *TooLargeError of %d bytes (max 190)", err, n)
+	}
 	largest := strings.Repeat("v", 173) // a commit of 190 bytes
 	err = db.Update(context.Background(), putF(1, "k", largest+"v"))
 	if err == nil || err.Error() != "the transaction is too large: 191 bytes (max 190)" {

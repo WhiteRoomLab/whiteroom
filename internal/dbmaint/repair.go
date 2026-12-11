@@ -111,9 +111,6 @@ func (r RepairReport) Things() int {
 	return n
 }
 
-// checkpointForeign is logdb's name for a checkpoint of the generation of the log that the log does not have.
-const checkpointForeign = "not this log's"
-
 // Repair repairs the data directory dir, which no daemon or other process has open, or, without r.Apply, looks at what a
 // repair would do and changes nothing. It reads what can be read of the log, the checkpoint and the objects of the engine
 // (logdb.Salvage), and what a repair keeps is the state of the last commit that comes before the first damage that cannot
@@ -183,7 +180,7 @@ type lockedFS struct {
 
 func (l *lockedFS) Lock(name string, mode vfs.LockMode) (func() error, error) {
 	unlock, err := l.FS.Lock(name, mode)
-	if err == nil && name == "lock/writer" {
+	if err == nil && name == logdb.WriterLock {
 		l.locked()
 	}
 	return unlock, err
@@ -204,8 +201,8 @@ type repairRun struct {
 func (rr *repairRun) run() error {
 	s, rep := rr.s, rr.rep
 	plan := s.Plan()
-	if plan.Checkpoint == checkpointForeign {
-		plan.Recovery = append(plan.Recovery, logdb.Problem{Path: path.Join(rr.root.Name(), "logdb", "checkpoint"), Offset: -1,
+	if plan.CheckpointKind == logdb.CheckpointForeign {
+		plan.Recovery = append(plan.Recovery, logdb.Problem{Path: path.Join(rr.root.Name(), "logdb", logdb.CheckpointFile), Offset: -1,
 			Reason: "it is not a checkpoint of this log: Open does not use it, and reads the log from the start of its generation"})
 	}
 	rep.Plan = plan
