@@ -122,6 +122,36 @@ const (
 	modeCompact
 )
 
+// instrErrs holds the errors of the instructions whose outcome counts, those that do not carry ignore.
+type instrErrs struct{ first, last error }
+
+// runInstrs does what the core says, from ins on, until stop says to stop at an instruction, which it returns. saw sees
+// every instruction, the last one too.
+func runInstrs(ins core.Instr, stop func(core.InstrKind) bool, exec func(core.Instr) error,
+	next func(core.Outcome) core.Instr, saw func(core.Instr, core.Outcome), errs *instrErrs) core.Instr {
+	for {
+		if stop(ins.Kind) {
+			saw(ins, core.OutcomeOK)
+			return ins
+		}
+		out := core.OutcomeOK
+		if err := exec(ins); err != nil {
+			out = core.OutcomeFailed
+			if ins.Kind == core.InstrPoint {
+				out = core.OutcomeAborted
+			}
+			if !ins.Ignore {
+				if errs.first == nil {
+					errs.first = err
+				}
+				errs.last = err
+			}
+		}
+		saw(ins, out)
+		ins = next(out)
+	}
+}
+
 // tempFile is the open temporary file of an object, and its name.
 type tempFile struct {
 	f    vfs.File
@@ -152,32 +182,12 @@ type writeRun struct {
 
 	st *state // Close: what head gets
 
-	first, last error // of the instructions whose outcome counts
+	instrErrs
 }
 
 // run does what the core says until it ends, and returns the kind of its end.
 func (x *writeRun) run(ins core.Instr) core.InstrKind {
-	for {
-		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
-			x.saw(ins, core.OutcomeOK)
-			return k
-		}
-		out := core.OutcomeOK
-		if err := x.exec(ins); err != nil {
-			out = core.OutcomeFailed
-			if ins.Kind == core.InstrPoint {
-				out = core.OutcomeAborted
-			}
-			if !ins.Ignore {
-				if x.first == nil {
-					x.first = err
-				}
-				x.last = err
-			}
-		}
-		x.saw(ins, out)
-		ins = x.d.w.Next(out)
-	}
+	return runInstrs(ins, core.InstrKind.Terminal, x.exec, x.d.w.Next, x.saw, &x.instrErrs).Kind
 }
 
 func (x *writeRun) saw(ins core.Instr, out core.Outcome) {
@@ -582,34 +592,18 @@ type ckptRun struct {
 	seen func(runMode, core.Instr, core.Outcome)
 	w    *core.CkptWriter
 
-	f     vfs.File
-	tmp   string
-	n     int64
-	crc   uint32
-	first error // of the first instruction that fails and does not carry ignore
+	f   vfs.File
+	tmp string
+	n   int64
+	crc uint32
+	instrErrs
 }
 
 // run does what the core says until it ends, and returns the kind of its end. Every answer says whether the writer has
 // stopped by then.
 func (x *ckptRun) run(ins core.Instr) core.InstrKind {
-	for {
-		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
-			x.saw(ins, core.OutcomeOK)
-			return k
-		}
-		out := core.OutcomeOK
-		if err := x.exec(ins); err != nil {
-			out = core.OutcomeFailed
-			if ins.Kind == core.InstrPoint {
-				out = core.OutcomeAborted
-			}
-			if !ins.Ignore && x.first == nil {
-				x.first = err
-			}
-		}
-		x.saw(ins, out)
-		ins = x.w.Next(out, x.db.stopErr() != nil)
-	}
+	next := func(o core.Outcome) core.Instr { return x.w.Next(o, x.db.stopErr() != nil) }
+	return runInstrs(ins, core.InstrKind.Terminal, x.exec, next, x.saw, &x.instrErrs).Kind
 }
 
 func (x *ckptRun) saw(ins core.Instr, out core.Outcome) {

@@ -101,8 +101,8 @@ type compactRun struct {
 	w   *core.CompactWriter
 	ins core.Instr // the instruction that waits: a want, or the end
 
-	switched    bool
-	first, last error // of the instructions whose outcome counts
+	switched bool
+	instrErrs
 
 	others []segFile // of the generations other than the old one, in the order that they are removed
 	olds   []segFile // of the old one, once it is asked for
@@ -124,34 +124,13 @@ func (x *compactRun) saw(ins core.Instr, out core.Outcome) {
 }
 
 func (x *compactRun) over() bool {
-	k := x.ins.Kind
-	return k == core.InstrDone || k == core.InstrFail || k == core.InstrStop
+	return x.ins.Kind.Terminal()
 }
 
 // advance does what the core says, from ins on, until it wants an item or ends.
 func (x *compactRun) advance(ins core.Instr) {
-	for {
-		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop || k == core.InstrWant {
-			x.saw(ins, core.OutcomeOK)
-			x.ins = ins
-			return
-		}
-		out := core.OutcomeOK
-		if err := x.exec(ins); err != nil {
-			out = core.OutcomeFailed
-			if ins.Kind == core.InstrPoint {
-				out = core.OutcomeAborted
-			}
-			if !ins.Ignore {
-				if x.first == nil {
-					x.first = err
-				}
-				x.last = err
-			}
-		}
-		x.saw(ins, out)
-		ins = x.w.Next(out)
-	}
+	x.ins = runInstrs(ins, func(k core.InstrKind) bool { return k.Terminal() || k == core.InstrWant }, x.exec, x.w.Next,
+		x.saw, &x.instrErrs)
 }
 
 // offer answers the want that waits, and goes on to the next one or to the end.
