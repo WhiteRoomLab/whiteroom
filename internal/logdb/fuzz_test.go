@@ -156,15 +156,22 @@ func FuzzFrame(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte, salt uint64) {
 		for _, c := range [][]byte{b, signedFrame(b, salt)} {
-			body, n, reason := parseFrame(c, salt)
-			if reason != "" {
-				if body != nil || !mayBeTorn(reason) && reason != "nonzero padding" {
-					t.Fatalf("body %x, reason %q", body, reason)
+			body, n, crc, fault := parseFrame(c, salt)
+			if fault.kind != frameValid {
+				if !fault.crcVerified() && !fault.mayBeTorn() {
+					t.Fatalf("body %x, fault %+v", body, fault)
+				}
+				if fault.crcVerified() != (body != nil) || !fault.crcVerified() && crc != 0 ||
+					fault.crcVerified() && crc != binary.LittleEndian.Uint32(c[4:]) {
+					t.Fatalf("body %x and CRC %08x with the reason %q", body, crc, fault.reason())
 				}
 				if n != 0 && (n%8 != 0 || n < frameLen(minBody)) {
-					t.Fatalf("length %d with the reason %q", n, reason)
+					t.Fatalf("length %d with the reason %q", n, fault.reason())
 				}
 				continue
+			}
+			if crc != binary.LittleEndian.Uint32(c[4:]) {
+				t.Fatalf("CRC %08x of a frame with %x", crc, c[4:8])
 			}
 			if n != frameLen(len(body)) || n > len(c) {
 				t.Fatalf("a frame of %d bytes for a body of %d in %d bytes", n, len(body), len(c))

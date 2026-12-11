@@ -257,7 +257,7 @@ func locateRecords(t *testing.T, fsys vfs.FS, gen genNum) []recLoc {
 			t.Fatal(err)
 		}
 		for off := segHeaderSize; off < len(b); {
-			body, n, reason := parseFrame(b[off:], h.salt)
+			body, n, reason := parseFrameReason(b[off:], h.salt)
 			if reason != "" {
 				t.Fatalf("%s at %d: %s", name, off, reason)
 			}
@@ -1259,7 +1259,7 @@ func eventNumbers(t *testing.T, fsys vfs.FS, r recLoc) (lo, hi uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, _, _, _, reason := readFrame(b[r.off:], h.salt)
+	rec, _, _, _, _, reason := readFrame(b[r.off:], h.salt)
 	if reason != "" {
 		t.Fatal(reason)
 	}

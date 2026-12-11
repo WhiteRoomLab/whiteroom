@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"slices"
-	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
@@ -234,10 +233,10 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 	from := off
 	for off < from+segOff(len(b)) {
 		fb := b[off-from:]
-		body, n, reason := parseFrame(fb, h.salt)
-		if reason != "" {
-			if !last || !mayBeTorn(reason) {
-				return &CorruptError{Path: p, Offset: int64(off), Reason: reason}
+		body, n, crc, fault := parseFrame(fb, h.salt)
+		if fault.kind != frameValid {
+			if !last || !fault.mayBeTorn() {
+				return &CorruptError{Path: p, Offset: int64(off), Reason: fault.reason()}
 			}
 			if at := findRecord(b, off-from, h.salt, q.follows); at >= 0 {
 				return &CorruptError{Path: p, Offset: int64(off), Reason: fmt.Sprintf("a valid record follows at offset %d", from+at)}
@@ -256,7 +255,7 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 			return &CorruptError{Path: p, Offset: int64(off), Reason: reason}
 		}
 		q.advance(&rec)
-		st.seq, st.seg, st.off, st.lastCRC = rec.seq, s.index, off, binary.LittleEndian.Uint32(fb[4:])
+		st.seq, st.seg, st.off, st.lastCRC = rec.seq, s.index, off, crc
 		off += segOff(n)
 		st.end = off
 		seg.records++
@@ -271,18 +270,11 @@ func (sc *scan) segment(out *replayed, i int, h segHeader, off segOff, b []byte)
 	return nil
 }
 
-// mayBeTorn reports whether reason, of parseFrame, is one that a crash while the frame was written can leave. The
-// others come after the CRC of the frame has verified: the record was written completely, and cutting it could lose
-// a commit.
-func mayBeTorn(reason string) bool {
-	return reason == "truncated record" || reason == "bad record CRC" || strings.HasPrefix(reason, "bad record length ")
-}
-
 // findRecord returns the first offset after off in b, a segment with salt, of a frame whose CRC verifies and whose
 // record follows accepts by its type and sequence number, or -1.
 func findRecord(b []byte, off segOff, salt uint64, follows func(typ recType, seq seqNum) bool) segOff {
 	for at := off + 8; at+8 <= segOff(len(b)); at += 8 {
-		if _, _, reason := parseFrame(b[at:], salt); reason != "" && mayBeTorn(reason) {
+		if _, _, _, fault := parseFrame(b[at:], salt); fault.mayBeTorn() {
 			continue
 		}
 		if follows(recType(b[at+8]), seqNum(binary.LittleEndian.Uint64(b[at+9:]))) { // the frame is complete: its body has type and seq

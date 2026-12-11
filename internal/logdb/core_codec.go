@@ -4,6 +4,7 @@ package logdb
 
 import (
 	"bufio"
+	"encoding/binary"
 	"maps"
 	"slices"
 	"sync"
@@ -47,12 +48,31 @@ func (coreCodec) appendSegHeader(dst []byte, h segHeader) []byte {
 		Index: uint64(h.index), FirstSeq: uint64(h.firstSeq), Salt: h.salt})...)
 }
 
-func (coreCodec) parseFrame(b []byte, salt uint64) ([]byte, int, string) {
-	bodyLen, n, _, f := core.ParseFrame(coreParams(), b, salt)
-	if f != nil {
-		return nil, n, coreWhy(f, b)
+func (coreCodec) parseFrame(b []byte, salt uint64) ([]byte, int, uint32, frameFault) {
+	bodyLen, n, crc, f := core.ParseFrame(coreParams(), b, salt)
+	if f == nil {
+		return b[8 : 8+bodyLen], n, crc, frameFault{}
 	}
-	return b[8 : 8+bodyLen], n, ""
+	if f.Kind != core.KindCorrupt {
+		driverBug("the core refuses a frame with a failure of the kind %d", f.Kind)
+	}
+	switch f.Code { //nolint:exhaustive // the four codes of a frame; the others panic below
+	case core.ReasonTruncatedRecord:
+		return nil, n, 0, frameFault{kind: frameTruncated}
+	case core.ReasonBadRecordLength:
+		l, ok := toUint32(f.Args[0])
+		if !ok {
+			driverBug("the core refuses a frame of the length %d", f.Args[0])
+		}
+		return nil, n, 0, frameFault{kind: frameBadLength, length: l}
+	case core.ReasonBadRecordCRC:
+		return nil, n, 0, frameFault{kind: frameBadCRC}
+	case core.ReasonNonzeroPadding:
+		// The core returns the CRC only for a valid frame.
+		return b[8 : 8+bodyLen], n, binary.LittleEndian.Uint32(b[4:]), frameFault{kind: framePadding}
+	}
+	driverBug("the core refuses a frame with the reason code %d", f.Code)
+	return nil, 0, 0, frameFault{}
 }
 
 func (coreCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {

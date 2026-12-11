@@ -128,7 +128,7 @@ func compareProbe() *scanProbe {
 			if segOff(ev.Off) != pos {
 				return mismatch("%s: the core's event of the kind %d is at %d, Go is at %d", p, ev.Kind, ev.Off, pos)
 			}
-			rec, n, pad, _, reason := readFrame(b[pos:], salt)
+			rec, n, pad, _, fault, reason := readFrame(b[pos:], salt)
 			lost := false
 			if reason == "" {
 				lost, reason = sc.accepts(&rec)
@@ -161,7 +161,7 @@ func compareProbe() *scanProbe {
 				}
 			case at >= 0:
 				return mismatch("%s offset %d: Go finds the next record at %d, the core says the kind %d", p, pos, at, ev.Kind)
-			case last && mayBeTorn(reason) && !sc.ownLost():
+			case last && fault.mayBeTorn() && !sc.ownLost():
 				if ev.Kind != core.ScanTorn {
 					return mismatch("%s offset %d: Go cuts here (%q), the core says the kind %d", p, pos, reason, ev.Kind)
 				}
@@ -581,7 +581,7 @@ func BenchmarkScanSegment(b *testing.B) {
 		b.SetBytes(int64(len(seg)))
 		for range b.N {
 			for off := segOff(segHeaderSize); off < segOff(len(seg)); {
-				_, n, _, _, reason := readFrame(seg[off:], salt)
+				_, n, _, _, _, reason := readFrame(seg[off:], salt)
 				if reason != "" {
 					b.Fatal(reason)
 				}

@@ -178,7 +178,7 @@ func TestCompactKeepsState(t *testing.T) {
 			h := ckpOf(t, fsys)
 			b := fileData(t, fsys, segName(2, h.seg))
 			sh, _ := frames(t, fsys, segName(2, h.seg))
-			body, _, reason := parseFrame(b[h.off:], sh.salt)
+			body, _, reason := parseFrameReason(b[h.off:], sh.salt)
 			if rec, _ := parseBody(body); h.gen != 2 || uint64(h.seq) != seq || reason != "" || rec.typ != recBaseEnd {
 				t.Errorf("checkpoint %+v of a record of type %d", h, rec.typ)
 			}

@@ -288,7 +288,7 @@ func frames(t *testing.T, fsys vfs.FS, name string) (segHeader, []int64) {
 	}
 	var offs []int64
 	for off := int64(segHeaderSize); off < int64(len(b)); {
-		_, n, reason := parseFrame(b[off:], h.salt)
+		_, n, reason := parseFrameReason(b[off:], h.salt)
 		if reason != "" {
 			t.Fatalf("%s at %d: %s", name, off, reason)
 		}
@@ -512,4 +512,10 @@ func backupOf(ctx context.Context, src, dst vfs.FS, between func(Position) error
 		return Position{}, err
 	}
 	return p, nil
+}
+
+// parseFrameReason is parseFrame with the text of the fault.
+func parseFrameReason(b []byte, salt uint64) (body []byte, n int, reason string) {
+	body, n, _, fault := parseFrame(b, salt)
+	return body, n, fault.reason()
 }

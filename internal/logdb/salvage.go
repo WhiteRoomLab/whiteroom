@@ -3,7 +3,6 @@ package logdb
 import (
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -256,7 +255,7 @@ func (s *Salvager) keptEvents(ctx context.Context, fn func(p *op) error) error {
 		if k.off >= segOff(len(b)) {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: "truncated record"}
 		}
-		rec, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
+		rec, _, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
 		if reason != "" {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: reason}
 		}
@@ -768,17 +767,16 @@ func (q *salvageSeq) advance(rec *record) {
 }
 
 // readFrameBy is readFrame with the decoders of c.
-func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, frame bool, reason string) {
-	body, n, reason := c.parseFrame(b, salt)
-	if reason == "nonzero padding" {
-		l := int(binary.LittleEndian.Uint32(b))
-		body, pad, reason = b[8:8+l], n-8-l, ""
+func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, crc uint32, fault frameFault, reason string) {
+	body, n, crc, fault := c.parseFrame(b, salt)
+	if !fault.crcVerified() {
+		return record{}, n, 0, 0, fault, fault.reason()
 	}
-	if reason != "" {
-		return record{}, n, 0, false, reason
+	if fault.kind == framePadding {
+		pad = n - 8 - len(body)
 	}
 	rec, reason = c.parseBody(body)
-	return rec, n, pad, true, reason
+	return rec, n, pad, crc, fault, reason
 }
 
 // eventBounds returns the first and the last event number in rec, or 0, 0.

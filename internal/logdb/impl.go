@@ -29,7 +29,7 @@ func Engine() string { return defaultImpl().name }
 type codec interface {
 	parseSegHeader(path string, b []byte, gen genNum, index segNum) (segHeader, error)
 	appendSegHeader(dst []byte, h segHeader) []byte
-	parseFrame(b []byte, salt uint64) (body []byte, n int, reason string)
+	parseFrame(b []byte, salt uint64) (body []byte, n int, crc uint32, fault frameFault)
 	appendFrame(dst []byte, salt uint64, body []byte) []byte
 	parseBody(b []byte) (record, string)
 	appendCommit(dst []byte, seq seqNum, ops []op) []byte

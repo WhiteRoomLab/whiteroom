@@ -110,30 +110,31 @@ func appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	return append(dst, make([]byte, frameLen(len(body))-8-len(body))...)
 }
 
-// parseFrame reads the frame at the start of b in a segment with salt, and returns its body, which aliases b, and its
-// length, or why b does not start with a frame: "truncated record", "bad record length %d" or "bad record CRC", which
-// is also what a crash can leave, or "nonzero padding" after a valid CRC. n is set whenever the length field is
-// valid, also with a reason, so that a caller that has read the start of a frame knows how much to read.
-func parseFrame(b []byte, salt uint64) (body []byte, n int, reason string) {
+// parseFrame reads the frame at the start of b in a segment with salt, and returns why b does not start with a frame.
+// n is set whenever the length field is valid, also with a fault, so that a caller that has read the start of a frame
+// knows how much to read. body, which aliases b, and crc, the frame's CRC field, are set when the CRC verified (no
+// fault, or frameFault padding); otherwise they are nil and 0.
+func parseFrame(b []byte, salt uint64) (body []byte, n int, crc uint32, fault frameFault) {
 	if len(b) < 8 {
-		return nil, 0, "truncated record"
+		return nil, 0, 0, frameFault{kind: frameTruncated}
 	}
 	l := binary.LittleEndian.Uint32(b)
 	if l < minBody || int64(l) > int64(maxBody) {
-		return nil, 0, fmt.Sprintf("bad record length %d", l)
+		return nil, 0, 0, frameFault{kind: frameBadLength, length: l}
 	}
 	n = frameLen(int(l))
 	if len(b) < n {
-		return nil, n, "truncated record"
+		return nil, n, 0, frameFault{kind: frameTruncated}
 	}
 	body = b[8 : 8+l]
-	if binary.LittleEndian.Uint32(b[4:]) != frameCRC(salt, b[:4], body) {
-		return nil, n, "bad record CRC"
+	crc = binary.LittleEndian.Uint32(b[4:])
+	if crc != frameCRC(salt, b[:4], body) {
+		return nil, n, 0, frameFault{kind: frameBadCRC}
 	}
 	if !allZero(b[8+l : n]) {
-		return nil, n, "nonzero padding"
+		return body, n, crc, frameFault{kind: framePadding}
 	}
-	return body, n, ""
+	return body, n, crc, frameFault{}
 }
 
 func appendHeadSlot(dst []byte, s headSlot) []byte {
@@ -672,7 +673,9 @@ func (goCodec) parseSegHeader(path string, b []byte, gen genNum, index segNum) (
 
 func (goCodec) appendSegHeader(dst []byte, h segHeader) []byte { return appendSegHeader(dst, h) }
 
-func (goCodec) parseFrame(b []byte, salt uint64) ([]byte, int, string) { return parseFrame(b, salt) }
+func (goCodec) parseFrame(b []byte, salt uint64) ([]byte, int, uint32, frameFault) {
+	return parseFrame(b, salt)
+}
 
 func (goCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	return appendFrame(dst, salt, body)

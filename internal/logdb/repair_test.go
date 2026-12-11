@@ -327,7 +327,7 @@ func TestRepairRows(t *testing.T) {
 				b := fileData(t, fsys, name)
 				h, offs := frames(t, fsys, name)
 				for _, off := range offs {
-					body, _, _ := parseFrame(b[off:], h.salt)
+					body, _, _, _ := parseFrame(b[off:], h.salt)
 					rec, reason := parseBody(body)
 					if reason != "" {
 						t.Fatal(reason)
@@ -877,7 +877,7 @@ func logRecords(t *testing.T, fsys vfs.FS, gen genNum) []string {
 		h, offs := frames(t, fsys, name)
 		out = append(out, fmt.Sprintf("segment %d, first sequence %d", index, h.firstSeq))
 		for _, off := range offs {
-			body, _, _ := parseFrame(b[off:], h.salt)
+			body, _, _, _ := parseFrame(b[off:], h.salt)
 			rec, reason := parseBody(body)
 			if reason != "" {
 				t.Fatal(reason)

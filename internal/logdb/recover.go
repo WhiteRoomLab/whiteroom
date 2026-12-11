@@ -1,7 +1,6 @@
 package logdb
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -295,8 +294,8 @@ func (ck *checkpoint) pairs(c codec, p string, b []byte) (segHeader, int, error)
 	case err != nil, sh.firstSeq > h.seq, h.off == segHeaderSize && sh.firstSeq != h.seq, h.off >= segOff(len(b)):
 		return sh, 0, nil
 	}
-	body, n, reason := c.parseFrame(b[h.off:], sh.salt)
-	if reason != "" || binary.LittleEndian.Uint32(b[h.off+4:]) != h.recCRC {
+	body, n, crc, fault := c.parseFrame(b[h.off:], sh.salt)
+	if fault.kind != frameValid || crc != h.recCRC {
 		return sh, 0, nil
 	}
 	rec, reason := c.parseBody(body)

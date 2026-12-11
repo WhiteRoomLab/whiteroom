@@ -175,7 +175,7 @@ func TestOpsRoundTrip(t *testing.T) {
 
 			// An inline object is at the offset of its frame + 8 + valueOff.
 			frame := appendFrame(make([]byte, 64), 5, body)
-			fb, n, reason := parseFrame(frame[64:], 5)
+			fb, n, reason := parseFrameReason(frame[64:], 5)
 			if reason != "" || n != len(frame)-64 {
 				t.Fatalf("frame: %q", reason)
 			}

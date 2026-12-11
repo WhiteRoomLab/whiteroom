@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"encoding/binary"
+	"fmt"
 )
 
 // The files of the engine start with these magics, followed by the format version.
@@ -153,6 +154,49 @@ type segHeader struct {
 // multiple of 8.
 func frameLen(n int) int {
 	return 8 + (n+7)&^7
+}
+
+// frameKind says why parseFrame does not accept the bytes at the start of a frame.
+type frameKind uint8
+
+const (
+	frameValid frameKind = iota
+	frameTruncated
+	frameBadLength
+	frameBadCRC
+	framePadding
+)
+
+// frameFault is the failure of parseFrame: its kind, and for frameBadLength the length field.
+type frameFault struct {
+	kind   frameKind
+	length uint32
+}
+
+func (f frameFault) reason() string {
+	switch f.kind {
+	case frameTruncated:
+		return "truncated record"
+	case frameBadLength:
+		return fmt.Sprintf("bad record length %d", f.length)
+	case frameBadCRC:
+		return "bad record CRC"
+	case framePadding:
+		return "nonzero padding"
+	case frameValid:
+	}
+	return ""
+}
+
+// mayBeTorn reports whether a crash while the frame was written can leave f. The others come after the CRC of the
+// frame has verified: the record was written completely, and cutting it could lose a commit.
+func (f frameFault) mayBeTorn() bool {
+	return f.kind == frameTruncated || f.kind == frameBadLength || f.kind == frameBadCRC
+}
+
+// crcVerified reports whether the CRC of the frame verified: the frame is valid, or only its padding is damaged.
+func (f frameFault) crcVerified() bool {
+	return f.kind == frameValid || f.kind == framePadding
 }
 
 // headSlot is a slot of the file head: the durable end of the log after the head update numbered counter, in the

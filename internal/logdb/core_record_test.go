@@ -16,26 +16,36 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
 )
 
-// compareFrame runs parseFrame and the core on b, in a segment with salt, and compares the reason, the length of the
-// frame, the body and the CRC; a valid frame is written again by both, and the core reads what it writes.
+// compareFrame runs the parseFrame of both codecs and the core on b, in a segment with salt, and compares the failure
+// and its reason, the length of the frame, the body and the CRC; a valid frame is written again by both, and the core
+// reads what it writes.
 func compareFrame(t *testing.T, b []byte, salt uint64) {
 	t.Helper()
-	body, n, reason := parseFrame(b, salt)
-	bl, cn, crc, f := core.ParseFrame(coreParams(), b, salt)
+	body, n, crc, fault := goCodec{}.parseFrame(b, salt)
+	cbody, cn, ccrc, cfault := coreCodec{}.parseFrame(b, salt)
+	if cfault != fault || cn != n || ccrc != crc || !bytes.Equal(cbody, body) || (cbody == nil) != (body == nil) {
+		t.Fatalf("frame of %x with salt %d: Go %q, %d, %08x, %+v, core %q, %d, %08x, %+v",
+			b, salt, body, n, crc, fault, cbody, cn, ccrc, cfault)
+	}
+	reason := fault.reason()
+	bl, rn, rcrc, f := core.ParseFrame(coreParams(), b, salt)
 	if got := coreWhy(f, b); got != reason {
 		t.Fatalf("frame of %x with salt %d: Go %q, core %q", b, salt, reason, got)
 	}
-	if cn != n {
-		t.Fatalf("frame of %x with salt %d: Go length %d, core %d (%q)", b, salt, n, cn, reason)
+	if rn != n {
+		t.Fatalf("frame of %x with salt %d: Go length %d, core %d (%q)", b, salt, n, rn, reason)
 	}
 	if n != 0 && bl != int(binary.LittleEndian.Uint32(b)) || n == 0 && bl != 0 {
 		t.Fatalf("frame of %x: the core says the body has %d bytes, the length is %d", b, bl, n)
 	}
 	if reason != "" {
+		if rcrc != 0 {
+			t.Fatalf("frame of %x: the core says CRC %08x of a frame with the reason %q", b, rcrc, reason)
+		}
 		return
 	}
-	if bl != len(body) || crc != binary.LittleEndian.Uint32(b[4:]) {
-		t.Fatalf("frame of %x: the core says body %d bytes and CRC %08x", b, bl, crc)
+	if bl != len(body) || rcrc != crc || crc != binary.LittleEndian.Uint32(b[4:]) {
+		t.Fatalf("frame of %x: the core says body %d bytes and CRC %08x", b, bl, rcrc)
 	}
 	// The core writes the frame as Go does, and reads what it has written: the link that the proof leaves to this test.
 	want := appendFrame(nil, salt, body)
@@ -53,9 +63,9 @@ func compareFrame(t *testing.T, b []byte, salt uint64) {
 // compareFrameRead checks that the frame, which the core has written for body, is read by Go and by the core.
 func compareFrameRead(t *testing.T, frame []byte, salt uint64, body []byte) {
 	t.Helper()
-	gb, gn, why := parseFrame(frame, salt)
-	if why != "" || gn != len(frame) || !bytes.Equal(gb, body) {
-		t.Fatalf("Go reads the frame\n%x of the body\n%x: %d bytes, %q", frame, body, gn, why)
+	gb, gn, _, gf := parseFrame(frame, salt)
+	if gf.kind != frameValid || gn != len(frame) || !bytes.Equal(gb, body) {
+		t.Fatalf("Go reads the frame\n%x of the body\n%x: %d bytes, %q", frame, body, gn, gf.reason())
 	}
 	cl, cn, _, f := core.ParseFrame(coreParams(), frame, salt)
 	if f != nil || cn != len(frame) || cl != len(body) {
