@@ -985,7 +985,7 @@ func TestEntriesRulesLarge(t *testing.T) {
 	}
 	count := func(imp *Import, kind Kind, prefix string) int {
 		total := 0
-		for _, e := range imp.Report.Entries() {
+		for _, e := range imp.Report.Notes() {
 			if e.Kind == kind && strings.HasPrefix(e.Message, prefix) {
 				total++
 			}
@@ -1038,7 +1038,7 @@ func TestEntriesRulesLarge(t *testing.T) {
 		if got := count(imp, Changed, "the parents make a cycle"); got != 1 {
 			t.Errorf("%d records of a cycle, want 1", got)
 		}
-		if got := len(imp.Report.Entries()); got != 1 {
+		if got := len(imp.Report.Notes()); got != 1 {
 			t.Errorf("%d records, want 1", got)
 		}
 	})

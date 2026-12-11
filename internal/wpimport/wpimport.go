@@ -53,7 +53,7 @@ func Read(ctx context.Context, name string, r io.Reader) (*wxr.Export, *Report, 
 	for _, n := range e.Notes {
 		src := noteSource(name, e, n)
 		src.Line, src.Column = n.Line, n.Column
-		rep.Add(Entry{Kind: Changed, Source: src, Message: n.Msg})
+		rep.Add(Note{Kind: Changed, Source: src, Message: n.Msg})
 	}
 	comments, items := 0, 0
 	for i := range e.Items {
@@ -69,7 +69,7 @@ func Read(ctx context.Context, name string, r io.Reader) (*wxr.Export, *Report, 
 		}
 		msg := fmt.Sprintf("%s on %s %s not imported; whiteroom has no comments",
 			count(comments, "comment"), count(items, "item"), verb)
-		rep.Add(Entry{Kind: Skipped, Source: ChannelSource(name, e), Message: msg})
+		rep.Add(Note{Kind: Skipped, Source: ChannelSource(name, e), Message: msg})
 	}
 	return e, rep, nil
 }
@@ -141,7 +141,7 @@ const phpSpace = " \t\n\r\v\x00"
 // if it looks serialized, the value that it serializes, and if not, the string as written. A value that cannot be read
 // is a *content.Error at the place of m, with the byte of the value where reading failed. If it can only be read by
 // counting the LF in a string as CRLF, which an XML parser turned into LF, it is read so, and rep, if it is not nil, has
-// an entry for it.
+// a note for it.
 func Unserialize(rep *Report, src Source, m wxr.Meta) (phpserialize.Value, error) {
 	if !phpserialize.LooksSerialized(m.Value) {
 		return phpserialize.Value{Kind: phpserialize.String, Str: m.Value}, nil
@@ -157,7 +157,7 @@ func Unserialize(rep *Report, src Source, m wxr.Meta) (phpserialize.Value, error
 		if rep != nil {
 			msg := fmt.Sprintf("read the serialized value by counting the LF line breaks in %s as CRLF "+
 				"(XML turns CRLF into LF); the line breaks are kept as LF", count(n, "string"))
-			rep.Add(Entry{Kind: Changed, Source: MetaSource(src, m), Message: msg})
+			rep.Add(Note{Kind: Changed, Source: MetaSource(src, m), Message: msg})
 		}
 		return v, nil
 	}

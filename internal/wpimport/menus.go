@@ -117,7 +117,7 @@ func (imp *Import) reportStrayMenuItems(terms []*wxr.Term, members map[string][]
 		if why == "" {
 			why = "it is in no menu of the WXR"
 		}
-		imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the menu item is not imported: " + why})
+		imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the menu item is not imported: " + why})
 	}
 }
 
@@ -130,12 +130,12 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 	}
 	src := TermSource(imp.File, t)
 	note := func(kind Kind, pointer, format string, args ...any) {
-		imp.Report.Add(Entry{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...)), Target: documentTarget(content.RefMenu, first, pointer)})
+		imp.Report.Add(Note{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...)), Target: documentTarget(content.RefMenu, first, pointer)})
 	}
 	drop := func(reason string) {
 		imp.IDs.Drop(TermObject(t))
 		imp.DropRef(first)
-		imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: noAt("the menu is not imported: " + reason)})
+		imp.Report.Add(Note{Kind: Skipped, Source: src, Message: noAt("the menu is not imported: " + reason)})
 	}
 
 	title, replaced := oneLine(decodeRefs(t.Name))
@@ -189,7 +189,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 				drop(errorText(err))
 			} else {
 				imp.DropRef(id)
-				imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: noAt("the menu of the location " + strconv.Quote(location) + " is not imported: " + errorText(err))})
+				imp.Report.Add(Note{Kind: Skipped, Source: src, Message: noAt("the menu of the location " + strconv.Quote(location) + " is not imported: " + errorText(err))})
 			}
 			continue
 		}
@@ -210,7 +210,7 @@ func cloneMenuItems(items []content.MenuItem) []content.MenuItem {
 	return out
 }
 
-// menuNote is an entry of the report about a menu item, which has its place in the document of the menu if the item is made.
+// menuNote is a note of the report about a menu item, which has its place in the document of the menu if the item is made.
 type menuNote struct {
 	kind Kind
 	src  Source
@@ -258,7 +258,7 @@ type menuConv struct {
 	imp  *Import
 	site *content.Site
 	lang string // of the menu
-	id   string // of the first menu made of the term, which the entries of the report name
+	id   string // of the first menu made of the term, which the notes of the report name
 	// switchers is the number of the published items that are the language switcher of Polylang, which are not made.
 	switchers int
 }
@@ -511,7 +511,7 @@ func (c *menuConv) assemble(nodes []*menuNode) []content.MenuItem {
 	return items
 }
 
-// report adds the entries about the item n to the report. below tells whether an item below it was made.
+// report adds the notes about the item n to the report. below tells whether an item below it was made.
 func (c *menuConv) report(n *menuNode, below bool) {
 	notes := n.notes
 	if n.ok && n.heading && n.urlWhy != "" {
@@ -529,7 +529,7 @@ func (c *menuConv) report(n *menuNode, below bool) {
 			msg: "the attributes of the menu item are not imported: " + n.attrs + "; whiteroom menu items have none"})
 	}
 	for _, nt := range notes {
-		e := Entry{Kind: nt.kind, Source: nt.src, Message: noAt(nt.msg)}
+		e := Note{Kind: nt.kind, Source: nt.src, Message: noAt(nt.msg)}
 		if n.kept {
 			pointer := n.pointer
 			if nt.sub != "" && n.item.Label != "" {

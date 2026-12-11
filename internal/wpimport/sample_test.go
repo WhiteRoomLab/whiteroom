@@ -577,14 +577,14 @@ func TestImportWithoutREST(t *testing.T) {
 	if !reflect.DeepEqual(*proposed, want) {
 		t.Errorf("ProposeSettings = %+v, want %+v", *proposed, want)
 	}
-	var entries []string
-	for _, e := range imp.Report.Entries() {
+	var notes []string
+	for _, e := range imp.Report.Notes() {
 		if (e.Target.File == "site/settings.json" || e.Target.File == "site/schema.yaml") && e.Message != postsPerPageReview {
-			entries = append(entries, fmt.Sprintf("%s: %s -> %s#%s", e.Kind, e.Message, e.Target.File, e.Target.Pointer))
+			notes = append(notes, fmt.Sprintf("%s: %s -> %s#%s", e.Kind, e.Message, e.Target.File, e.Target.Pointer))
 		}
 	}
 	const missing = `review: the REST API did not give the links of %s; the URL rule is %q, the default of WordPress for the front "/" -> site/schema.yaml#%s`
-	sameSet(t, "the entries about the settings and the rules", entries, []string{
+	sameSet(t, "the notes about the settings and the rules", notes, []string{
 		"review: the REST API did not give the time zone; enter site.timeZone -> site/settings.json#/timeZone",
 		"review: the front page is page 30, whose link is the home page; set site.postsPage if the site had a page of posts -> site/settings.json#/frontPage",
 		"review: set site.logo and site.icon to attachments of the WXR, if the site had them -> site/settings.json#/logo",

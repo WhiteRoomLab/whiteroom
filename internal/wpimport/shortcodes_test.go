@@ -137,7 +137,7 @@ func checkNoPieces(t testing.TB, text string, imp *Import, res *BodyResult) {
 	if strings.Contains(string(doc), pieceBase) {
 		t.Errorf("the blocks have the name of the elements that stand for the pieces: %.300s", doc)
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, pieceBase) {
 			t.Errorf("the report has the name of the elements that stand for the pieces: %s", e.Message)
 		}

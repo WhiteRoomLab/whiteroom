@@ -11,10 +11,10 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
-// metaNote adds an entry of the report about the postmeta m of the item ei, at pointer in the document of the revision.
+// metaNote adds a note of the report about the postmeta m of the item ei, at pointer in the document of the revision.
 func (c *entryConv) metaNote(kind Kind, ei *entryItem, m wxr.Meta, pointer, format string, args ...any) {
 	target := Target{File: content.RevisionName(ei.revID), Pointer: pointer}
-	c.imp.entryAt(kind, MetaSource(ItemSource(c.imp.File, ei.it), m), target, format, args...)
+	c.imp.addNote(kind, MetaSource(ItemSource(c.imp.File, ei.it), m), target, format, args...)
 }
 
 // firstMeta returns the first of the postmeta l that has the key.
@@ -99,7 +99,7 @@ func (c *entryConv) reportGroups() {
 			kind = Review
 			msg = fmt.Sprintf("%s of the post type %s have no language of Polylang; they are in the default language %q here", items, typ, c.site.DefaultLanguage)
 		}
-		c.imp.Report.Add(Entry{Kind: kind, Source: src, Message: msg})
+		c.imp.Report.Add(Note{Kind: kind, Source: src, Message: msg})
 	}
 	c.groups, c.groupKeys = nil, nil
 }

@@ -513,7 +513,7 @@ func TestProposeRecordsThePolylangNotes(t *testing.T) {
 	}
 	_, imp := proposeFrom(t, plWXR("", terms, plItem(1, "post", "https://example.com/a/", "en", "pll_p2")), nil, nil)
 	var got []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "translation group") || strings.Contains(e.Message, "description of the term") {
 			got = append(got, fmt.Sprintf("%s %s: %s", e.Kind, e.Source.what(), e.Message))
 		}

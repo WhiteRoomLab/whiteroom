@@ -74,30 +74,30 @@ func (imp *Import) proposeBlocks(s *Settings, defs *content.Site) {
 	for i, k := range presetKinds {
 		fill(p.of(k), cc.presets[i], true)
 		if n := len(cc.presets[i]); n > 0 {
-			imp.channelEntry(Review, Target{}, "the blocks use %s of WordPress: %s; blocks.presets.%s maps them to the presets of the theme of the site",
+			imp.channelNote(Review, Target{}, "the blocks use %s of WordPress: %s; blocks.presets.%s maps them to the presets of the theme of the site",
 				plural(n, kindWords[k.key]+" preset", kindWords[k.key]+" presets"), usedNames(cc.presets[i]), k.key)
 		}
 	}
 	fill(s.Blocks.Variants, cc.variants, true)
 	if n := len(cc.variants); n > 0 {
-		imp.channelEntry(Review, Target{}, "the blocks use %s of WordPress: %s; blocks.variants maps them to the variants of the theme of the site",
+		imp.channelNote(Review, Target{}, "the blocks use %s of WordPress: %s; blocks.variants maps them to the variants of the theme of the site",
 			plural(n, "block style", "block styles"), usedNames(cc.variants))
 	}
 	fill(s.Blocks.ImageSizes, cc.imageSizes, true)
 	if n := len(cc.imageSizes); n > 0 {
-		imp.channelEntry(Review, Target{}, "the images use %s of WordPress: %s; blocks.imageSizes maps them to the image sizes of the theme of the site",
+		imp.channelNote(Review, Target{}, "the images use %s of WordPress: %s; blocks.imageSizes maps them to the image sizes of the theme of the site",
 			plural(n, "image size", "image sizes"), usedNames(cc.imageSizes))
 	}
 	fill(s.Blocks.Marks, cc.marks, false)
 	if n := len(cc.marks); n > 0 {
-		imp.channelEntry(Review, Target{}, "the text uses %s of inline elements: %s; blocks.marks maps them to the highlight variants of the theme of the site, and the others keep only their text",
+		imp.channelNote(Review, Target{}, "the text uses %s of inline elements: %s; blocks.marks maps them to the highlight variants of the theme of the site, and the others keep only their text",
 			plural(n, "class", "classes"), usedNames(cc.marks))
 	}
 	switch n := cc.customHTML; {
 	case n == 1:
-		imp.channelEntry(Review, settingsTarget("/allowHtml"), "1 custom HTML block becomes a legacy block unless site.allowHtml is true")
+		imp.channelNote(Review, settingsTarget("/allowHtml"), "1 custom HTML block becomes a legacy block unless site.allowHtml is true")
 	case n > 1:
-		imp.channelEntry(Review, settingsTarget("/allowHtml"), "%d custom HTML blocks become legacy blocks unless site.allowHtml is true", n)
+		imp.channelNote(Review, settingsTarget("/allowHtml"), "%d custom HTML blocks become legacy blocks unless site.allowHtml is true", n)
 	}
 }
 

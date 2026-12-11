@@ -971,7 +971,7 @@ func TestTermsAgain(t *testing.T) {
 	if !slices.Equal(terms1, terms2) {
 		t.Errorf("two runs made different terms:\n%+v\n%+v", terms1, terms2)
 	}
-	if !slices.Equal(imp1.Report.Entries(), imp2.Report.Entries()) {
+	if !slices.Equal(imp1.Report.Notes(), imp2.Report.Notes()) {
 		t.Error("two runs made different reports")
 	}
 	if len(terms1) != 40 {

@@ -99,7 +99,7 @@ func (imp *Import) Terms(site *content.Site) ([]content.Term, error) {
 	}
 	for i, slug := range claimSlugs(claims) {
 		if it := items[i]; slug != it.slug {
-			imp.termEntry(Changed, it, "/slug", "the slug %q is also that of another term of %s; it is %q here",
+			imp.termNote(Changed, it, "/slug", "the slug %q is also that of another term of %s; it is %q here",
 				it.slug, typeText(it.t.Taxonomy), slug)
 			it.slug = slug
 		}
@@ -172,7 +172,7 @@ func (imp *Import) groupTerms(site *content.Site, items []*termItem) {
 		if counts[tax] == 1 {
 			verb = "has"
 		}
-		imp.Report.Add(Entry{
+		imp.Report.Add(Note{
 			Kind: Review, Source: TermSource(imp.File, firsts[tax].t),
 			Message: noAt(fmt.Sprintf("%s of the taxonomy %s %s no language of Polylang; in the default language %q here",
 				count(counts[tax], "term"), typeText(tax), verb, site.DefaultLanguage)),
@@ -218,7 +218,7 @@ func (imp *Import) reportSkippedTaxonomies(site *content.Site) {
 		default:
 			msg += fmt.Sprintf("define %s in the schema file to import %s", typeText(wp), pronoun)
 		}
-		imp.Report.Add(Entry{Kind: Skipped, Source: taxonomySource(imp.File, sk.first), Message: msg})
+		imp.Report.Add(Note{Kind: Skipped, Source: taxonomySource(imp.File, sk.first), Message: msg})
 	}
 }
 
@@ -227,12 +227,12 @@ func (imp *Import) dropTerm(it *termItem, reason string) {
 	it.dropped = true
 	imp.IDs.Drop(TermObject(it.t))
 	imp.DropRef(it.id)
-	imp.Report.Add(Entry{Kind: Skipped, Source: TermSource(imp.File, it.t), Message: "the term is not imported: " + reason})
+	imp.Report.Add(Note{Kind: Skipped, Source: TermSource(imp.File, it.t), Message: "the term is not imported: " + reason})
 }
 
-// termEntry adds an entry about the term it, at pointer in its document.
-func (imp *Import) termEntry(kind Kind, it *termItem, pointer, format string, args ...any) {
-	imp.Report.Add(Entry{
+// termNote adds a note about the term it, at pointer in its document.
+func (imp *Import) termNote(kind Kind, it *termItem, pointer, format string, args ...any) {
+	imp.Report.Add(Note{
 		Kind:    kind,
 		Source:  TermSource(imp.File, it.t),
 		Message: fmt.Sprintf(format, args...),
@@ -251,9 +251,9 @@ func (imp *Import) termSlug(it *termItem) {
 		if t.ID >= 1 {
 			slug += "-" + strconv.FormatInt(t.ID, 10)
 		}
-		imp.termEntry(Changed, it, "/slug", "nothing is left of the slug %q; it is %q here", t.Slug, slug)
+		imp.termNote(Changed, it, "/slug", "nothing is left of the slug %q; it is %q here", t.Slug, slug)
 	} else if len(why) > 0 {
-		imp.termEntry(Changed, it, "/slug", "the slug %q is %q here: %s", t.Slug, slug, strings.Join(why, "; "))
+		imp.termNote(Changed, it, "/slug", "the slug %q is %q here: %s", t.Slug, slug, strings.Join(why, "; "))
 	}
 	it.slug = slug
 }
@@ -267,9 +267,9 @@ func (imp *Import) convertTerm(site *content.Site, it *termItem) {
 	switch {
 	case name == "":
 		name = slug
-		imp.termEntry(Changed, it, "/name", "the name is empty; it is the slug %q here", slug)
+		imp.termNote(Changed, it, "/name", "the name is empty; it is the slug %q here", slug)
 	case it.replaced:
-		imp.termEntry(Changed, it, "/name", "line breaks and tabs in the name are spaces here")
+		imp.termNote(Changed, it, "/name", "line breaks and tabs in the name are spaces here")
 	}
 
 	description := ""
@@ -277,13 +277,13 @@ func (imp *Import) convertTerm(site *content.Site, it *termItem) {
 		text, lost, err := htmlText(t.Description)
 		switch {
 		case err != nil:
-			imp.termEntry(Skipped, it, "/description", "the description is not imported: it is too complex to read as HTML")
+			imp.termNote(Skipped, it, "/description", "the description is not imported: it is too complex to read as HTML")
 		case len(text) > content.MaxTextBytes:
-			imp.termEntry(Skipped, it, "/description", "the description is not imported: it is too long: %d bytes (max %d)", len(text), content.MaxTextBytes)
+			imp.termNote(Skipped, it, "/description", "the description is not imported: it is too long: %d bytes (max %d)", len(text), content.MaxTextBytes)
 		default:
 			description = text
 			if len(lost) > 0 {
-				imp.termEntry(Changed, it, "/description", "%s", lostMessage(lost))
+				imp.termNote(Changed, it, "/description", "%s", lostMessage(lost))
 			}
 		}
 	}
@@ -294,7 +294,7 @@ func (imp *Import) convertTerm(site *content.Site, it *termItem) {
 	}
 
 	if len(t.Meta) > 0 {
-		imp.termEntry(Skipped, it, "", "%s", metaMessage(t.Meta))
+		imp.termNote(Skipped, it, "", "%s", metaMessage(t.Meta))
 	}
 
 	it.term = content.Term{
@@ -336,17 +336,17 @@ func metaMessage(meta wxr.MetaList) string {
 	return fmt.Sprintf("termmeta %s %s not imported; whiteroom terms have no custom fields", list, verb)
 }
 
-// parentID returns the ID of the parent of the term it, which the WXR names by its slug, or "" and an entry in the report
+// parentID returns the ID of the parent of the term it, which the WXR names by its slug, or "" and a note in the report
 // if it is to have none.
 func (imp *Import) parentID(site *content.Site, it *termItem) string {
 	t := it.t
 	if def := site.Taxonomy(it.taxonomy); def == nil || !def.Hierarchical {
-		imp.termEntry(Changed, it, "/parent", "the parent %q is left out, as %s has no hierarchy", t.Parent, typeText(t.Taxonomy))
+		imp.termNote(Changed, it, "/parent", "the parent %q is left out, as %s has no hierarchy", t.Parent, typeText(t.Taxonomy))
 		return ""
 	}
 	parent := imp.WXR.TermBySlug(t.Taxonomy, t.Parent)
 	if parent == nil {
-		imp.termEntry(Changed, it, "/parent", "the parent %q is not in the WXR; the term is at the top", t.Parent)
+		imp.termNote(Changed, it, "/parent", "the parent %q is not in the WXR; the term is at the top", t.Parent)
 		return ""
 	}
 	_, id, ok := imp.IDs.Lookup(TermObject(parent))
@@ -356,11 +356,11 @@ func (imp *Import) parentID(site *content.Site, it *termItem) string {
 	}
 	switch {
 	case !ok:
-		imp.termEntry(Changed, it, "/parent", "the parent %q is not imported; the term is at the top", t.Parent)
+		imp.termNote(Changed, it, "/parent", "the parent %q is not imported; the term is at the top", t.Parent)
 	case parent == t:
-		imp.termEntry(Changed, it, "/parent", "the term is its own parent; it is at the top")
+		imp.termNote(Changed, it, "/parent", "the term is its own parent; it is at the top")
 	case parentLang != it.lang:
-		imp.termEntry(Changed, it, "/parent", "the parent %s is in the language %q, not %q; the term is at the top", quotedText(t.Parent), parentLang, it.lang)
+		imp.termNote(Changed, it, "/parent", "the parent %s is in the language %q, not %q; the term is at the top", quotedText(t.Parent), parentLang, it.lang)
 	default:
 		return id
 	}
@@ -388,7 +388,7 @@ func (imp *Import) breakParentCycles(items []*termItem) {
 			cycle := path[slices.Index(path, cur):]
 			lowest := slices.MinFunc(cycle, func(a, b *termItem) int { return strings.Compare(a.id, b.id) })
 			lowest.term.Parent = ""
-			imp.termEntry(Changed, lowest, "/parent", "the parents make a cycle; the term is at the top")
+			imp.termNote(Changed, lowest, "/parent", "the parents make a cycle; the term is at the top")
 		}
 		for _, p := range path {
 			p.onPath = false
@@ -418,7 +418,7 @@ func (imp *Import) validateTerms(site *content.Site, items []*termItem) []*termI
 		imp.dropTerm(it, errorText(err))
 		for _, child := range children[it.id] {
 			if !child.dropped && child.term.Parent == it.id {
-				imp.termEntry(Changed, child, "/parent", "the parent %q is not imported; the term is at the top", child.t.Parent)
+				imp.termNote(Changed, child, "/parent", "the parent %q is not imported; the term is at the top", child.t.Parent)
 				child.term.Parent = ""
 				queue = append(queue, child)
 			}

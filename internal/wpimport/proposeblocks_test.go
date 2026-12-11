@@ -38,11 +38,11 @@ func bodiesWXR(items ...bodyXML) string {
 	return b.String()
 }
 
-// blockEntries lists the entries of the report that are about the names in the blocks, as "kind: message" and, if there is
+// blockNotes lists the notes of the report that are about the names in the blocks, as "kind: message" and, if there is
 // a place in the settings, " -> " and the pointer.
-func blockEntries(rep *Report) []string {
+func blockNotes(rep *Report) []string {
 	var out []string
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if strings.HasPrefix(e.Message, "the blocks use") || strings.HasPrefix(e.Message, "the images use") ||
 			strings.HasPrefix(e.Message, "the text uses") || strings.Contains(e.Message, "custom HTML block") {
 			line := string(e.Kind) + ": " + e.Message
@@ -87,7 +87,7 @@ func TestProposeBlocks(t *testing.T) {
 		if !reflect.DeepEqual(s.Blocks, want) {
 			t.Errorf("Blocks = %+v, want %+v", s.Blocks, want)
 		}
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{
 			presetsMsg("5", "color presets", `"vivid-red" (4 times), "black" (1 time), "teal" (1 time), "vivid-cyan" (1 time), "x" (1 time)`, "color"),
 			presetsMsg("1", "gradient preset", `"sunset" (2 times)`, "gradient"),
 			presetsMsg("1", "font size preset", `"large" (2 times)`, "fontSize"),
@@ -118,7 +118,7 @@ func TestProposeBlocks(t *testing.T) {
 		if !reflect.DeepEqual(s.Blocks.Variants, wantVariants) || !reflect.DeepEqual(s.Blocks.ImageSizes, wantSizes) {
 			t.Errorf("Variants = %+v, ImageSizes = %+v, want %+v, %+v", s.Blocks.Variants, s.Blocks.ImageSizes, wantVariants, wantSizes)
 		}
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{
 			`review: the blocks use 4 block styles of WordPress: "pullquote" (2 times), "rounded" (2 times), "solid-color" (1 time), "日本" (1 time)` +
 				"; blocks.variants maps them to the variants of the theme of the site",
 			`review: the images use 4 image sizes of WordPress: "large" (2 times), "medium" (1 time), "thumbnail" (1 time), "大" (1 time)` +
@@ -145,7 +145,7 @@ func TestProposeBlocks(t *testing.T) {
 		if !reflect.DeepEqual(s.Blocks.Presets.Color, wantColors) {
 			t.Errorf("Color = %+v, want %+v", s.Blocks.Presets.Color, wantColors)
 		}
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{
 			presetsMsg("3", "color presets", `"black" (1 time), "vivid-red" (1 time), "yellow" (1 time)`, "color"),
 			"review: 1 custom HTML block becomes a legacy block unless site.allowHtml is true -> site/settings.json#/allowHtml",
 			`review: the text uses 3 classes of inline elements: "marker" (2 times), "note" (1 time), "日本" (1 time)` +
@@ -180,7 +180,7 @@ func TestProposeBlocks(t *testing.T) {
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				s, imp := proposeFrom(t, bodiesWXR(bodyXML{id: 1, content: tt.content}), nil, nil)
-				sameSet(t, "the entries", blockEntries(imp.Report), tt.want)
+				sameSet(t, "the notes", blockNotes(imp.Report), tt.want)
 				if s.Site.AllowHTML {
 					t.Error("allowHtml is proposed")
 				}
@@ -219,7 +219,7 @@ func TestProposeBlocks(t *testing.T) {
 		if len(s.Blocks.Presets.Color) != 12 {
 			t.Errorf("Color has %d names, want 12", len(s.Blocks.Presets.Color))
 		}
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{
 			presetsMsg("12", "color presets", `"c12" (2 times), "c01" (1 time), "c02" (1 time), "c03" (1 time), "c04" (1 time), "c05" (1 time), `+
 				`"c06" (1 time), "c07" (1 time), "c08" (1 time), "c09" (1 time), and 2 more`, "color"),
 		})
@@ -304,8 +304,8 @@ func TestProposeBlocks(t *testing.T) {
 			t.Errorf("Marks = %+v, want %+v", s.Blocks.Marks, want)
 		}
 		const one = "review: 1 custom HTML block becomes a legacy block unless site.allowHtml is true -> site/settings.json#/allowHtml"
-		if entries := blockEntries(imp.Report); !slices.Contains(entries, one) {
-			t.Errorf("the entries are %q, want one that is %q", entries, one)
+		if notes := blockNotes(imp.Report); !slices.Contains(notes, one) {
+			t.Errorf("the notes are %q, want one that is %q", notes, one)
 		}
 	})
 
@@ -325,10 +325,10 @@ func TestProposeBlocks(t *testing.T) {
 		sizesMsg = "; blocks.imageSizes maps them to the image sizes of the theme of the site"
 		marksMsg = "; blocks.marks maps them to the highlight variants of the theme of the site, and the others keep only their text"
 	)
-	sizesEntry := func(n int, names string) string {
+	sizesNote := func(n int, names string) string {
 		return "review: the images use " + plural(n, "image size", "image sizes") + suffix + names + sizesMsg
 	}
-	marksEntry := func(n int, names string) string {
+	marksNote := func(n int, names string) string {
 		return "review: the text uses " + plural(n, "class", "classes") + " of inline elements: " + names + marksMsg
 	}
 	// classicNames proposes the settings for the items, and returns the names of the image sizes and of the marks in them.
@@ -353,10 +353,10 @@ func TestProposeBlocks(t *testing.T) {
 			t.Errorf("Blocks = %+v, want %+v", s.Blocks, want)
 		}
 		// The first size- class of an image counts, and the size full is none; a gallery with no size is thumbnail.
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{
 			presetsMsg("1", "color preset", `"vivid-red" (1 time)`, "color"),
-			sizesEntry(3, `"large" (2 times), "thumbnail" (2 times), "medium" (1 time)`),
-			marksEntry(2, `"marker" (1 time), "note" (1 time)`),
+			sizesNote(3, `"large" (2 times), "thumbnail" (2 times), "medium" (1 time)`),
+			marksNote(2, `"marker" (1 time), "note" (1 time)`),
 		})
 	})
 
@@ -376,9 +376,9 @@ func TestProposeBlocks(t *testing.T) {
 			t.Errorf("ImageSizes = %+v, Marks = %+v, want %+v, %+v", s.Blocks.ImageSizes, s.Blocks.Marks, wantSizes, wantMarks)
 		}
 		// Each is counted once, though the classic block is also a block whose HTML is read for spans.
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{
-			sizesEntry(3, `"large" (2 times), "medium" (2 times), "thumbnail" (1 time)`),
-			marksEntry(4, `"between" (1 time), "free" (1 time), "in-group" (1 time), "sc" (1 time)`),
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{
+			sizesNote(3, `"large" (2 times), "medium" (2 times), "thumbnail" (1 time)`),
+			marksNote(4, `"between" (1 time), "free" (1 time), "in-group" (1 time), "sc" (1 time)`),
 		})
 	})
 
@@ -413,7 +413,7 @@ func TestProposeBlocks(t *testing.T) {
 		if len(s.Blocks.ImageSizes) != 0 || len(s.Blocks.Presets.Color) != 0 {
 			t.Errorf("ImageSizes = %+v, Color = %+v, want none: they are in the items made with Elementor", s.Blocks.ImageSizes, s.Blocks.Presets.Color)
 		}
-		sameSet(t, "the entries", blockEntries(imp.Report), []string{marksEntry(3, `"mode-0" (1 time), "mode-empty" (1 time), "other-meta" (1 time)`)})
+		sameSet(t, "the notes", blockNotes(imp.Report), []string{marksNote(3, `"mode-0" (1 time), "mode-empty" (1 time), "other-meta" (1 time)`)})
 	})
 
 	t.Run("the HTML of the classic editor: the items that are read, and a synced pattern", func(t *testing.T) {
@@ -475,7 +475,7 @@ func TestProposeBlocks(t *testing.T) {
 		t.Run("the galleries", func(t *testing.T) {
 			lowerLimit(t, &maxWPBlocks, 3)
 			_, _, imp := classicNames(t, bodyXML{id: 1, content: strings.Repeat(`[gallery size="g"] `, 5)})
-			sameSet(t, "the entries", blockEntries(imp.Report), []string{sizesEntry(1, `"g" (3 times)`)})
+			sameSet(t, "the notes", blockNotes(imp.Report), []string{sizesNote(1, `"g" (3 times)`)})
 		})
 	})
 
@@ -484,8 +484,8 @@ func TestProposeBlocks(t *testing.T) {
 		if !reflect.DeepEqual(s.Blocks, emptyBlockSettings()) {
 			t.Errorf("Blocks = %+v, want empty tables", s.Blocks)
 		}
-		if got := blockEntries(imp.Report); len(got) != 0 {
-			t.Errorf("the entries are %q, want none", got)
+		if got := blockNotes(imp.Report); len(got) != 0 {
+			t.Errorf("the notes are %q, want none", got)
 		}
 	})
 }

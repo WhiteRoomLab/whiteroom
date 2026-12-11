@@ -604,12 +604,12 @@ func checkSettingsPagesAreDrafts(t *testing.T, settings *Settings, defs *content
 				t.Errorf("%d paths were compared, want %d", counts.paths, entriesPaths)
 			}
 			var lines []string
-			for _, e := range r.imp.Report.Entries() {
+			for _, e := range r.imp.Report.Notes() {
 				if e.Target.File == "site/settings.json" {
 					lines = append(lines, fmt.Sprintf("%s: %s -> %s#%s", e.Kind, e.Message, e.Target.File, e.Target.Pointer))
 				}
 			}
-			sameSet(t, "the entries of the report about the site settings", lines, tt.lines)
+			sameSet(t, "the notes of the report about the site settings", lines, tt.lines)
 		})
 	}
 }

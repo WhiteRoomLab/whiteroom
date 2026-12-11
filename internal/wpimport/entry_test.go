@@ -312,20 +312,20 @@ func checkEntries(t *testing.T, imp *Import, site *content.Site, docs []*EntryDo
 			t.Errorf("the password of item %d is in the documents or the report", imp.WXR.Items[i].ID)
 		}
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		file := e.Target.File
 		switch {
 		case strings.HasPrefix(file, "entries/") && !entryFiles[file], strings.HasPrefix(file, "revisions/") && revisionFiles[file] == nil:
-			t.Errorf("an entry of the report is about %s, which was not given: %s", file, e.Message)
+			t.Errorf("a note of the report is about %s, which was not given: %s", file, e.Message)
 		}
 		// What is said of a block is said of one that is in the body that was given.
 		if d := revisionFiles[file]; d != nil && (e.Target.Pointer == "/body" || strings.HasPrefix(e.Target.Pointer, "/body/")) {
 			if !pointsIntoBlocks(d.Revision.Body, strings.TrimPrefix(e.Target.Pointer, "/body")) {
-				t.Errorf("the entry of the report %q is about %s#%s, which is not in the body that was given", e.Message, file, e.Target.Pointer)
+				t.Errorf("the note of the report %q is about %s#%s, which is not in the body that was given", e.Message, file, e.Target.Pointer)
 			}
 		}
 		if p := e.Target.Pointer; p != "" && !strings.HasPrefix(p, "/") {
-			t.Errorf("the pointer %q of the entry %q is not a JSON Pointer", p, e.Message)
+			t.Errorf("the pointer %q of the note %q is not a JSON Pointer", p, e.Message)
 		}
 	}
 }
@@ -409,11 +409,11 @@ func docOf(docs []*EntryDoc, post int64) *EntryDoc {
 	return nil
 }
 
-// itemLines returns the entries of the report that are about the item with the post ID post, each as
+// itemLines returns the notes of the report that are about the item with the post ID post, each as
 // "<kind>: <message> -> <file>#<pointer>".
 func itemLines(rep *Report, post int64) []string {
 	var lines []string
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if e.Source.Record != recordItem || e.Source.ID != post {
 			continue
 		}

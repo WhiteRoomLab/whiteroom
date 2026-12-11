@@ -57,7 +57,7 @@ func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error
 	var items []*wxr.Item
 	for _, it := range imp.contactForms() {
 		if why := discardedStatus(it.Status); why != "" {
-			imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
+			imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
 			continue
 		}
 		c := &formConv{imp: imp, site: site, lang: site.DefaultLanguage, mailTags: mailTags, it: it, src: ItemSource(imp.File, it)}
@@ -90,7 +90,7 @@ func (imp *Import) leaveOutPolicies(id string) {
 				if len(f.Policy) == 0 {
 					f.Policy = nil
 				}
-				imp.Report.Add(Entry{
+				imp.Report.Add(Note{
 					Kind: Skipped, Source: ItemSource(imp.File, m.it),
 					Message: "the link to the privacy policy is not imported: the page is not imported",
 					Target:  documentTarget(content.RefForm, m.form.ID, "/fields/"+strconv.Itoa(i)+"/policy"),
@@ -109,12 +109,12 @@ type formConv struct {
 	it       *wxr.Item
 	src      Source
 	id       string
-	notes    []Entry
+	notes    []Note
 	// groupEntries has, for each translation group of posts that a consent names, the ID of the entry in each language code.
 	groupEntries map[*plGroup]map[string]string
 }
 
-// note adds an entry about the form: at pointer in its document if pointer is not empty, and about the postmeta key if it
+// note adds a note about the form: at pointer in its document if pointer is not empty, and about the postmeta key if it
 // is not empty.
 func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 	src := c.src
@@ -123,7 +123,7 @@ func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 			src = MetaSource(src, m)
 		}
 	}
-	e := Entry{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
+	e := Note{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
 	if pointer != "" {
 		e.Target = documentTarget(content.RefForm, c.id, pointer)
 	}
@@ -202,7 +202,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 				imp.Report.Add(e)
 			}
 		}
-		imp.Report.Add(Entry{Kind: Skipped, Source: c.src, Message: "the form is not imported: it has no field that whiteroom can import"})
+		imp.Report.Add(Note{Kind: Skipped, Source: c.src, Message: "the form is not imported: it has no field that whiteroom can import"})
 		return content.Form{}, false, nil
 	}
 	c.noteLost("_form", lost)
@@ -214,7 +214,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 	c.spread(&form)
 	form.Normalize()
 	if err := form.Validate(c.site, imp.Ref); err != nil {
-		imp.Report.Add(Entry{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
+		imp.Report.Add(Note{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
 		return content.Form{}, false, nil
 	}
 	if _, err := imp.IDs.Assign(PostObject(it), content.RefForm); err != nil {
@@ -258,12 +258,12 @@ func (c *formConv) spread(form *content.Form) {
 	for i, code := range others {
 		quoted[i] = strconv.Quote(code)
 	}
-	c.notes = append(c.notes, Entry{Kind: Review, Source: c.src, Target: documentTarget(content.RefForm, c.id, ""), Message: noAt(fmt.Sprintf(
+	c.notes = append(c.notes, Note{Kind: Review, Source: c.src, Target: documentTarget(content.RefForm, c.id, ""), Message: noAt(fmt.Sprintf(
 		"Contact Form 7 has one text for each part of the form, so the submit button, the labels of the fields and the options, and the message after sending "+
 			"are the same in %s as in %s; translate them", shownList(quoted), strconv.Quote(c.lang)))})
 }
 
-// noteLost records the tags and options that are not imported, in one entry.
+// noteLost records the tags and options that are not imported, in one note.
 func (c *formConv) noteLost(key string, lost []string) {
 	if len(lost) == 0 {
 		return
@@ -396,7 +396,7 @@ func optionKeys(options []string) []string {
 	return keys
 }
 
-// formFieldNote is an entry about a field, at a pointer in it.
+// formFieldNote is a note about a field, at a pointer in it.
 type formFieldNote struct {
 	kind    Kind
 	pointer string

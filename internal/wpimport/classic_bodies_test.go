@@ -144,7 +144,7 @@ func TestClassicProposal(t *testing.T) {
 	if !reflect.DeepEqual(s.Blocks, want) {
 		t.Errorf("Blocks = %+v, want %+v", s.Blocks, want)
 	}
-	sameSet(t, "the entries", blockEntries(imp.Report), []string{
+	sameSet(t, "the notes", blockNotes(imp.Report), []string{
 		`review: the images use 4 image sizes of WordPress: "medium" (5 times), "thumbnail" (5 times), "large" (2 times), "huge" (1 time)` +
 			"; blocks.imageSizes maps them to the image sizes of the theme of the site",
 		`review: the text uses 1 class of inline elements: "hl" (1 time)` +

@@ -360,7 +360,7 @@ func TestRefPatternLimits(t *testing.T) {
 			}
 		}
 		stops := 0
-		for _, e := range imp.Report.Entries() {
+		for _, e := range imp.Report.Notes() {
 			if strings.HasPrefix(e.Message, "the rest of the content is not imported") {
 				stops++
 			}

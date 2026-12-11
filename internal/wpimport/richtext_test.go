@@ -523,7 +523,7 @@ func TestRichTextOfTheClassicEditor(t *testing.T) {
 		}
 		c.flush(nil)
 		var notes []string
-		for _, e := range imp.Report.Entries() {
+		for _, e := range imp.Report.Notes() {
 			if strings.HasPrefix(e.Message, "lost ") {
 				notes = append(notes, e.Message)
 			}

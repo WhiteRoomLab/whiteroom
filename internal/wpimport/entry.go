@@ -297,18 +297,18 @@ func (c *entryConv) discard(it *wxr.Item, why string) {
 		c.imp.DropRef(id)
 		c.imp.leaveOutPolicies(id)
 	}
-	c.imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(c.imp.File, it), Message: "the entry is not imported: " + why})
+	c.imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(c.imp.File, it), Message: "the entry is not imported: " + why})
 }
 
-// entryNote adds an entry of the report about the item ei, at pointer in the document of the state of the entry.
+// entryNote adds a note of the report about the item ei, at pointer in the document of the state of the entry.
 func (c *entryConv) entryNote(kind Kind, ei *entryItem, pointer, format string, args ...any) {
-	c.imp.entryAt(kind, ItemSource(c.imp.File, ei.it), documentTarget(content.RefEntry, ei.id, pointer), format, args...)
+	c.imp.addNote(kind, ItemSource(c.imp.File, ei.it), documentTarget(content.RefEntry, ei.id, pointer), format, args...)
 }
 
-// revisionNote adds an entry of the report about the item ei, at pointer in the document of the revision.
+// revisionNote adds a note of the report about the item ei, at pointer in the document of the revision.
 func (c *entryConv) revisionNote(kind Kind, ei *entryItem, pointer, format string, args ...any) {
 	target := Target{File: content.RevisionName(ei.revID), Pointer: pointer}
-	c.imp.entryAt(kind, ItemSource(c.imp.File, ei.it), target, format, args...)
+	c.imp.addNote(kind, ItemSource(c.imp.File, ei.it), target, format, args...)
 }
 
 // begin makes the state of the entry of ei as a draft, and reports whether the item is imported. It is not if its time

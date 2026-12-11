@@ -73,12 +73,12 @@ func proposeFrom(t *testing.T, in string, ix *wprest.Index, defs *content.Site) 
 const postsPerPageReview = "WordPress keeps the number of posts on a page and whether search engines may index the site where the " +
 	"import cannot read them; check site.postsPerPage (10 by default) and site.noindex"
 
-// settingsEntries lists the entries of the report that go to the settings document, as "kind: source: message ->
+// settingsNotes lists the notes of the report that go to the settings document, as "kind: source: message ->
 // pointer", in the order of the report. The review of the number of posts on a page, which every proposal has, is left
 // out.
-func settingsEntries(rep *Report) []string {
+func settingsNotes(rep *Report) []string {
 	var out []string
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if e.Target.File == "site/settings.json" && e.Message != postsPerPageReview {
 			out = append(out, fmt.Sprintf("%s: %s: %s -> %s", e.Kind, e.Source.what(), e.Message, e.Target.Pointer))
 		}
@@ -161,9 +161,9 @@ func TestProposeName(t *testing.T) {
 	if s.Site.Name != "Site & Co" || s.Site.Tagline != "A tagline" {
 		t.Errorf("the name and the tagline are %q and %q, as the channel has them", s.Site.Name, s.Site.Tagline)
 	}
-	for _, e := range settingsEntries(imp.Report) {
+	for _, e := range settingsNotes(imp.Report) {
 		if strings.Contains(e, "/name") {
-			t.Errorf("the title gives the entry %q", e)
+			t.Errorf("the title gives the note %q", e)
 		}
 	}
 
@@ -174,8 +174,8 @@ func TestProposeName(t *testing.T) {
 		t.Errorf("the name and the tagline are %q and %q, want none", s.Site.Name, s.Site.Tagline)
 	}
 	want := "review: channel: the site has no title; enter site.name -> /name"
-	if got := settingsEntries(imp.Report); !slices.Contains(got, want) {
-		t.Errorf("the entries are\n%s\nwant %q among them", strings.Join(got, "\n"), want)
+	if got := settingsNotes(imp.Report); !slices.Contains(got, want) {
+		t.Errorf("the notes are\n%s\nwant %q among them", strings.Join(got, "\n"), want)
 	}
 }
 
@@ -185,19 +185,19 @@ func TestProposePostsPerPage(t *testing.T) {
 		t.Errorf("postsPerPage and noindex are %d and %v, want 10 and false", s.Site.PostsPerPage, s.Site.NoIndex)
 	}
 	var got []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Message == postsPerPageReview {
 			got = append(got, fmt.Sprintf("%s: %s -> %s#%s", e.Kind, e.Source.what(), e.Target.File, e.Target.Pointer))
 		}
 	}
-	sameStrings(t, "the entries about the number of posts", got, []string{"review: channel -> site/settings.json#/postsPerPage"})
+	sameStrings(t, "the notes about the number of posts", got, []string{"review: channel -> site/settings.json#/postsPerPage"})
 }
 
 func TestProposeURL(t *testing.T) {
 	const unicodeHost = "https://" + "例え" + ".jp"
 	for _, tt := range []struct {
 		link, url string
-		entry     string // the entry about the URL, or ""
+		note      string // the note about the URL, or ""
 	}{
 		{"https://example.com", "https://example.com", ""},
 		{"https://example.com/", "https://example.com", ""},
@@ -238,16 +238,16 @@ func TestProposeURL(t *testing.T) {
 			t.Errorf("link %q gives the URL %q, want %q", tt.link, s.Site.URL, tt.url)
 		}
 		var got string
-		for _, e := range settingsEntries(imp.Report) {
+		for _, e := range settingsNotes(imp.Report) {
 			if strings.HasSuffix(e, " -> /url") {
 				got = e
 			}
 		}
-		if got != tt.entry {
-			t.Errorf("link %q gives the entry %q, want %q", tt.link, got, tt.entry)
+		if got != tt.note {
+			t.Errorf("link %q gives the note %q, want %q", tt.link, got, tt.note)
 		}
-		// What is proposed is what the site settings accept, or else it has an entry.
-		if reason := settingProblem(&content.Site{URL: s.Site.URL}, "/url"); tt.entry == "" && reason != "" {
+		// What is proposed is what the site settings accept, or else it has a note.
+		if reason := settingProblem(&content.Site{URL: s.Site.URL}, "/url"); tt.note == "" && reason != "" {
 			t.Errorf("link %q gives the URL %q, which the site settings refuse: %s", tt.link, s.Site.URL, reason)
 		}
 	}
@@ -285,7 +285,7 @@ func TestTidySiteURL(t *testing.T) {
 func TestProposeLanguage(t *testing.T) {
 	for _, tt := range []struct {
 		language, code string
-		entry          string
+		note           string
 	}{
 		{"ja", "ja", ""},
 		{"en_US", "en-US", ""},
@@ -301,16 +301,16 @@ func TestProposeLanguage(t *testing.T) {
 			t.Errorf("language %q gives %q, want %q", tt.language, s.Site.Language, tt.code)
 		}
 		var want []string
-		if tt.entry != "" {
-			want = append(want, tt.entry)
+		if tt.note != "" {
+			want = append(want, tt.note)
 		}
 		var got []string
-		for _, e := range settingsEntries(imp.Report) {
+		for _, e := range settingsNotes(imp.Report) {
 			if strings.HasSuffix(e, " -> /defaultLanguage") {
 				got = append(got, e)
 			}
 		}
-		sameStrings(t, fmt.Sprintf("the entries for the language %q", tt.language), got, want)
+		sameStrings(t, fmt.Sprintf("the notes for the language %q", tt.language), got, want)
 	}
 }
 
@@ -324,7 +324,7 @@ func TestProposeTimeZone(t *testing.T) {
 	for _, tt := range []struct {
 		ix       *wprest.Index
 		zone     string
-		entry    string
+		note     string
 		testName string
 	}{
 		{&wprest.Index{TimezoneString: "Asia/Tokyo", GMTOffset: "9"}, "Asia/Tokyo", "", "name"},
@@ -354,20 +354,20 @@ func TestProposeTimeZone(t *testing.T) {
 		if s.Site.TimeZone != tt.zone {
 			t.Errorf("%s: the time zone is %q, want %q", tt.testName, s.Site.TimeZone, tt.zone)
 		}
-		if lines, entries := strings.Count(reportText(t, imp.Report), "\n"), len(imp.Report.Entries()); lines != entries {
-			t.Errorf("%s: %d lines for %d entries", tt.testName, lines, entries)
+		if lines, notes := strings.Count(reportText(t, imp.Report), "\n"), len(imp.Report.Notes()); lines != notes {
+			t.Errorf("%s: %d lines for %d notes", tt.testName, lines, notes)
 		}
 		var got []string
-		for _, e := range settingsEntries(imp.Report) {
+		for _, e := range settingsNotes(imp.Report) {
 			if strings.HasSuffix(e, " -> /timeZone") {
 				got = append(got, e)
 			}
 		}
 		var want []string
-		if tt.entry != "" {
-			want = append(want, tt.entry)
+		if tt.note != "" {
+			want = append(want, tt.note)
 		}
-		sameStrings(t, tt.testName+": the entries about the time zone", got, want)
+		sameStrings(t, tt.testName+": the notes about the time zone", got, want)
 		if reason := settingProblem(&content.Site{TimeZone: tt.zone}, "/timeZone"); tt.zone != "" && reason != "" {
 			t.Errorf("%s: the time zone %q is refused: %s", tt.testName, tt.zone, reason)
 		}
@@ -390,15 +390,15 @@ func TestProposeFrontPage(t *testing.T) {
 		byLink       = "review: channel: the front page is page %d, whose link is the home page; set site.postsPage if the site had a page of posts -> /frontPage"
 		cannotTell   = "so the front page cannot be told; set site.frontPage and site.postsPage if the site had pages for them -> /frontPage"
 	)
-	frontPage := func(entries []string) []string {
-		return slices.DeleteFunc(slices.Clone(entries), func(e string) bool { return !strings.Contains(e, "/frontPage") && !strings.Contains(e, "/postsPage") })
+	frontPage := func(notes []string) []string {
+		return slices.DeleteFunc(slices.Clone(notes), func(e string) bool { return !strings.Contains(e, "/frontPage") && !strings.Contains(e, "/postsPage") })
 	}
 	for _, tt := range []struct {
 		name         string
 		items        []siteItem
 		ix           *wprest.Index
 		front, posts int64
-		entries      []string
+		notes        []string
 	}{
 		{"both", pages(), &wprest.Index{ShowOnFront: "page", PageOnFront: 30, PageForPosts: 31}, 30, 31, nil},
 		{"only the front page", pages(), &wprest.Index{ShowOnFront: "page", PageOnFront: 30}, 30, 0, nil},
@@ -441,7 +441,7 @@ func TestProposeFrontPage(t *testing.T) {
 			t.Errorf("%s: the front page and the page of the posts are %d and %d, want %d and %d",
 				tt.name, s.Site.FrontPage, s.Site.PostsPage, tt.front, tt.posts)
 		}
-		sameSet(t, tt.name+": the entries", frontPage(settingsEntries(imp.Report)), tt.entries)
+		sameSet(t, tt.name+": the notes", frontPage(settingsNotes(imp.Report)), tt.notes)
 	}
 }
 
@@ -456,7 +456,7 @@ func TestProposeMedia(t *testing.T) {
 		name       string
 		ix         *wprest.Index
 		logo, icon int64
-		entries    []string
+		notes      []string
 	}{
 		{"both", &wprest.Index{SiteLogo: 50, SiteIcon: 51}, 50, 51, nil},
 		{"only the logo", &wprest.Index{SiteLogo: 50}, 50, 0, nil},
@@ -475,12 +475,12 @@ func TestProposeMedia(t *testing.T) {
 			t.Errorf("%s: the logo and the icon are %d and %d, want %d and %d", tt.name, s.Site.Logo, s.Site.Icon, tt.logo, tt.icon)
 		}
 		var got []string
-		for _, e := range settingsEntries(imp.Report) {
+		for _, e := range settingsNotes(imp.Report) {
 			if strings.HasSuffix(e, " -> /logo") || strings.HasSuffix(e, " -> /icon") {
 				got = append(got, e)
 			}
 		}
-		sameSet(t, tt.name+": the entries", got, tt.entries)
+		sameSet(t, tt.name+": the notes", got, tt.notes)
 	}
 }
 
@@ -552,9 +552,9 @@ func TestProposeRESTOfAnotherSite(t *testing.T) {
 	}
 }
 
-// TestProposeOneLinePerEntry checks that whatever a text of the REST API holds, line breaks and the escape that sets a
-// colour on a terminal among them, the report has a line for each entry.
-func TestProposeOneLinePerEntry(t *testing.T) {
+// TestProposeOneLinePerNote checks that whatever a text of the REST API holds, line breaks and the escape that sets a
+// colour on a terminal among them, the report has a line for each note.
+func TestProposeOneLinePerNote(t *testing.T) {
 	odd := "a\nb\rc\x1b[31md" + string(rune(0x2028)) + "e"
 	mutations := []struct {
 		name string
@@ -615,8 +615,8 @@ func TestProposeOneLinePerEntry(t *testing.T) {
 			check := func(what string, imp *Import) {
 				t.Helper()
 				text := reportText(t, imp.Report)
-				if lines, entries := strings.Count(text, "\n"), len(imp.Report.Entries()); lines != entries {
-					t.Errorf("%s: %d lines for %d entries:\n%s", what, lines, entries, text)
+				if lines, notes := strings.Count(text, "\n"), len(imp.Report.Notes()); lines != notes {
+					t.Errorf("%s: %d lines for %d notes:\n%s", what, lines, notes, text)
 				}
 			}
 			imp := sampleImport(t, false)
@@ -655,12 +655,12 @@ func TestSiteBeforeThePlan(t *testing.T) {
 			site.FrontPage, site.PostsPage, site.Logo, site.Icon)
 	}
 	var got []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Target.File == "site/settings.json" {
 			got = append(got, fmt.Sprintf("%s: %s -> %s", e.Kind, e.Message, e.Target.Pointer))
 		}
 	}
-	sameSet(t, "the entries", got, []string{
+	sameSet(t, "the notes", got, []string{
 		"skipped: the front page, page 30, is not imported -> /frontPage",
 		"skipped: the posts page, page 31, is not imported -> /postsPage",
 		"skipped: the logo, attachment 50, is not imported -> /logo",
@@ -708,24 +708,24 @@ func TestProposeKeepsTheRulesOfTheSchemaFile(t *testing.T) {
 		t.Errorf("the URL rules are %+v, want %+v", s.URLs, want)
 	}
 	var got []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Target.File == "site/schema.yaml" && strings.HasPrefix(e.Message, "the schema file has") {
 			got = append(got, fmt.Sprintf("%s: %s -> %s", e.Kind, e.Message, e.Target.Pointer))
 		}
 	}
-	sameSet(t, "the entries about the rules of the schema file", got, []string{
+	sameSet(t, "the notes about the rules of the schema file", got, []string{
 		`review: the schema file has the URL rule "/writers/{slug}/" for author pages, which differs from "/author/{slug}/" inferred from the old site; old URLs will need redirects -> /authorUrl`,
 		`review: the schema file has the URL rule "/topics/{path}/" for the taxonomy category, which differs from "/category/{path}/" inferred from the old site; old URLs will need redirects -> /taxonomies/category/url`,
 		`review: the schema file has the URL rule "/portfolio/{slug}/" for the post type works, which differs from "/works/{slug}/" inferred from the old site; old URLs will need redirects -> /types/works/url`,
 	})
-	// The rules that it has and that agree with the guess give no entry, and neither does the archive that agrees.
-	for _, e := range imp.Report.Entries() {
+	// The rules that it has and that agree with the guess give no note, and neither does the archive that agrees.
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "/{yyyy}/{mm}/{dd}/{slug}/") && strings.HasPrefix(e.Message, "the schema file has") {
-			t.Errorf("the rule of the posts, which agrees, gives the entry %q", e.Message)
+			t.Errorf("the rule of the posts, which agrees, gives the note %q", e.Message)
 		}
 	}
 
-	// An archive that differs has an entry.
+	// An archive that differs has a note.
 	defs.Types[1].Archive = "/portfolio/"
 	imp = sampleImport(t, true)
 	if _, err := imp.ProposeSettings(defs); err != nil {
@@ -733,16 +733,16 @@ func TestProposeKeepsTheRulesOfTheSchemaFile(t *testing.T) {
 	}
 	want1 := `the schema file has the archive "/portfolio/" for the post type works, which differs from "/works/" inferred from the old site; old URLs will need redirects`
 	found := false
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Message == want1 && e.Target == schemaTarget("/types/works/archive") && e.Kind == Review {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("no entry %q; the report is\n%s", want1, reportText(t, imp.Report))
+		t.Errorf("no note %q; the report is\n%s", want1, reportText(t, imp.Report))
 	}
 
-	// An archive that the guess cannot tell is kept without an entry.
+	// An archive that the guess cannot tell is kept without a note.
 	defs.Types[1].Archive = "/anywhere/"
 	imp = sampleImport(t, false)
 	s, err = imp.ProposeSettings(defs)
@@ -752,9 +752,9 @@ func TestProposeKeepsTheRulesOfTheSchemaFile(t *testing.T) {
 	if got := s.URLs.Types["works"].Archive; got != "/anywhere/" {
 		t.Errorf("the archive is %q, want the one of the schema file", got)
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "the schema file has the archive") {
-			t.Errorf("an archive that the guess did not tell gives the entry %q", e.Message)
+			t.Errorf("an archive that the guess did not tell gives the note %q", e.Message)
 		}
 	}
 }
@@ -796,7 +796,7 @@ func TestProposeSkippedTypes(t *testing.T) {
 			got = append(got, l)
 		}
 	}
-	sameSet(t, "the entries about the types", got, []string{
+	sameSet(t, "the notes about the types", got, []string{
 		line(2, "3 items of the post type product are not imported; define product in the schema file to import them"),
 		fmt.Sprintf("site.xml:%d:%d: skipped: item (%q): 1 item of the post type %q is not imported; define %q in the schema file to import it",
 			e.Post(8).Line, e.Post(8).Column, "My Type", "My Type", "My Type"),
@@ -812,7 +812,7 @@ func TestProposeSkippedTypes(t *testing.T) {
 		}
 	}
 	if len(got) != 4 || !strings.Contains(strings.Join(got, "\n"), "1 item of the post type event is not imported") {
-		t.Errorf("the entries about the types without a definition are\n%s\nwant 4, with the event among them", strings.Join(got, "\n"))
+		t.Errorf("the notes about the types without a definition are\n%s\nwant 4, with the event among them", strings.Join(got, "\n"))
 	}
 }
 
@@ -1203,9 +1203,9 @@ func TestProposeMailTags(t *testing.T) {
 		x.meta = append(x.meta, extra...)
 		return x
 	}
-	entries := func(rep *Report) []string {
+	notes := func(rep *Report) []string {
 		var out []string
-		for _, e := range rep.Entries() {
+		for _, e := range rep.Notes() {
 			if strings.Contains(e.Message, "mail tags") {
 				out = append(out, fmt.Sprintf("%s: %s (%s)", e.Kind, e.Message, e.Source.Record))
 			}
@@ -1227,14 +1227,14 @@ func TestProposeMailTags(t *testing.T) {
 	if !reflect.DeepEqual(s.MailTags, want) {
 		t.Errorf("MailTags = %#v, want %#v", s.MailTags, want)
 	}
-	sameStrings(t, "the entries", entries(imp.Report), []string{
+	sameStrings(t, "the notes", notes(imp.Report), []string{
 		"review: the recipients of the forms of Contact Form 7 have the special mail tags [_post_author_email], [_site_admin_email], " +
 			"whose addresses the WXR does not have; mailTags gives them, and a tag with no address is left out of the addresses to notify (channel)",
 	})
 
 	s, imp = proposeFrom(t, bodiesWXR(form(1, "publish", "me@example.jp"), bodyXML{id: 2}), nil, nil)
-	if s.MailTags == nil || len(s.MailTags) != 0 || len(entries(imp.Report)) != 0 {
-		t.Errorf("a WXR without special mail tags has the mail tags %#v and the entries %q", s.MailTags, entries(imp.Report))
+	if s.MailTags == nil || len(s.MailTags) != 0 || len(notes(imp.Report)) != 0 {
+		t.Errorf("a WXR without special mail tags has the mail tags %#v and the notes %q", s.MailTags, notes(imp.Report))
 	}
 
 	var many []bodyXML
@@ -1242,8 +1242,8 @@ func TestProposeMailTags(t *testing.T) {
 		many = append(many, form(i+1, "publish", fmt.Sprintf("[_tag%02d]", i)))
 	}
 	_, imp = proposeFrom(t, bodiesWXR(many...), nil, nil)
-	if got := entries(imp.Report); len(got) != 1 || !strings.Contains(got[0], "[_tag09], and 2 more, whose addresses") {
-		t.Errorf("the entries are %q, want one that names 10 tags and 2 more", got)
+	if got := notes(imp.Report); len(got) != 1 || !strings.Contains(got[0], "[_tag09], and 2 more, whose addresses") {
+		t.Errorf("the notes are %q, want one that names 10 tags and 2 more", got)
 	}
 }
 
@@ -1275,11 +1275,11 @@ func TestTemplateName(t *testing.T) {
 	}
 }
 
-// pageTemplateEntries lists the entries of the report about the page templates, as "kind: message", with " -> pointer" if
+// pageTemplateNotes lists the notes of the report about the page templates, as "kind: message", with " -> pointer" if
 // there is a place in the settings.
-func pageTemplateEntries(rep *Report) []string {
+func pageTemplateNotes(rep *Report) []string {
 	var out []string
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if strings.HasPrefix(e.Message, "the pages use") {
 			line := string(e.Kind) + ": " + e.Message
 			if e.Target != (Target{}) {
@@ -1328,13 +1328,13 @@ func TestProposePageTemplates(t *testing.T) {
 		if !reflect.DeepEqual(s.PageTemplates, want) {
 			t.Errorf("PageTemplates = %#v, want %#v", s.PageTemplates, want)
 		}
-		sameStrings(t, "the entries", pageTemplateEntries(imp.Report), []string{
+		sameStrings(t, "the notes", pageTemplateNotes(imp.Report), []string{
 			`review: the pages use 5 page templates of WordPress: "templates/full-width.php" (3 times), "page-lp.php" (2 times), "Default" (1 time), ` +
 				`"Landing Page.php" (1 time), "templates/ü.php" (1 time)` + tail,
 		})
-		for _, e := range imp.Report.Entries() {
+		for _, e := range imp.Report.Notes() {
 			if strings.HasPrefix(e.Message, "the pages use") && (e.Source.Record != recordChannel || e.Target != (Target{})) {
-				t.Errorf("the entry %+v is not about the channel, with no place in the settings", e)
+				t.Errorf("the note %+v is not about the channel, with no place in the settings", e)
 			}
 		}
 	})
@@ -1343,7 +1343,7 @@ func TestProposePageTemplates(t *testing.T) {
 		if want := map[string]string{"tpl-a.php": "tpl-a"}; !reflect.DeepEqual(s.PageTemplates, want) {
 			t.Errorf("PageTemplates = %#v, want %#v", s.PageTemplates, want)
 		}
-		sameStrings(t, "the entries", pageTemplateEntries(imp.Report), []string{
+		sameStrings(t, "the notes", pageTemplateNotes(imp.Report), []string{
 			`review: the pages use 1 page template of WordPress: "tpl-a.php" (1 time)` + tail,
 		})
 	})
@@ -1353,7 +1353,7 @@ func TestProposePageTemplates(t *testing.T) {
 			page(3, "publish", "page", "c.php"), page(4, "publish", "page", "c.php"),
 		)
 		_, imp := proposeFrom(t, in, nil, nil)
-		sameStrings(t, "the entries", pageTemplateEntries(imp.Report), []string{
+		sameStrings(t, "the notes", pageTemplateNotes(imp.Report), []string{
 			`review: the pages use 3 page templates of WordPress: "c.php" (2 times), "a.php" (1 time), "b.php" (1 time)` + tail,
 		})
 	})
@@ -1364,12 +1364,12 @@ func TestProposePageTemplates(t *testing.T) {
 		if s.PageTemplates == nil || len(s.PageTemplates) != 0 {
 			t.Errorf("PageTemplates = %#v, want an empty map that is not nil", s.PageTemplates)
 		}
-		if got := pageTemplateEntries(imp.Report); len(got) != 0 {
-			t.Errorf("the entries are %q, want none", got)
+		if got := pageTemplateNotes(imp.Report); len(got) != 0 {
+			t.Errorf("the notes are %q, want none", got)
 		}
 		_, imp = proposeFrom(t, siteWXR("https://example.com", "ja"), nil, nil)
-		if got := pageTemplateEntries(imp.Report); len(got) != 0 {
-			t.Errorf("the entries of a site without pages are %q, want none", got)
+		if got := pageTemplateNotes(imp.Report); len(got) != 0 {
+			t.Errorf("the notes of a site without pages are %q, want none", got)
 		}
 	})
 	t.Run("the proposal is written and read back", func(t *testing.T) {
@@ -1443,15 +1443,15 @@ func TestSitePageTemplates(t *testing.T) {
 	}
 }
 
-// fieldProposals lists the entries of the report about the custom fields of the items, as "kind: message", which are at the
+// fieldProposals lists the notes of the report about the custom fields of the items, as "kind: message", which are at the
 // channel and have no place in the settings.
 func fieldProposals(t *testing.T, rep *Report) []string {
 	t.Helper()
 	var out []string
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if strings.HasPrefix(e.Message, "the items of the post type") {
 			if e.Source.Record != recordChannel || e.Target != (Target{}) {
-				t.Errorf("the entry %+v is not about the channel, with no place in the settings", e)
+				t.Errorf("the note %+v is not about the channel, with no place in the settings", e)
 			}
 			out = append(out, string(e.Kind)+": "+e.Message)
 		}
@@ -1492,7 +1492,7 @@ func TestProposeFields(t *testing.T) {
 		if !reflect.DeepEqual(s.Fields, want) {
 			t.Errorf("Fields = %v, want %v", s.Fields, want)
 		}
-		sameSet(t, "the entries", fieldProposals(t, imp.Report), []string{
+		sameSet(t, "the notes", fieldProposals(t, imp.Report), []string{
 			proposal("works", 7, `"client" (3 items), "extra" (1 item), "memo" (1 item), "note" (1 item), "rank_mathx" (1 item), "ssp_metax" (1 item), "year" (1 item)`),
 			proposal("post", 2, `"extra2" (2 items), "subtitle" (1 item)`),
 			proposal("page", 1, `"pg" (1 item)`),
@@ -1524,14 +1524,14 @@ func TestProposeFields(t *testing.T) {
 		if !reflect.DeepEqual(s.Fields, want) {
 			t.Errorf("Fields = %v, want %v", s.Fields, want)
 		}
-		sameSet(t, "the entries", fieldProposals(t, imp.Report), []string{
+		sameSet(t, "the notes", fieldProposals(t, imp.Report), []string{
 			proposal("works", 5, `"address_country" (1 item), "address_geo" (1 item), "addressx_city" (1 item), "items_00_title" (1 item), "itemsx_0_title" (1 item)`),
 			proposal("post", 2, `"address_city" (1 item), "items_0_title" (1 item)`),
 		})
 		// An item that has only such keys has no custom field to map.
 		s, imp = proposeFrom(t, bodiesWXR(item(1, "works", "", "address_city", "Tokyo", "items_0_title", "A")), nil, defs)
 		if len(s.Fields) != 0 || len(fieldProposals(t, imp.Report)) != 0 {
-			t.Errorf("Fields = %v with the entries %q, want none", s.Fields, fieldProposals(t, imp.Report))
+			t.Errorf("Fields = %v with the notes %q, want none", s.Fields, fieldProposals(t, imp.Report))
 		}
 	})
 	t.Run("the keys of the SEO plugin are not counted", func(t *testing.T) {
@@ -1553,7 +1553,7 @@ func TestProposeFields(t *testing.T) {
 		if want := map[string]string{"foo": ""}; s.SEO.Plugin != "tsf" || !reflect.DeepEqual(s.Fields["works"], want) {
 			t.Errorf("the plugin is %q and Fields %v, want tsf and %v", s.SEO.Plugin, s.Fields["works"], want)
 		}
-		sameStrings(t, "the entries", fieldProposals(t, imp.Report), []string{
+		sameStrings(t, "the notes", fieldProposals(t, imp.Report), []string{
 			`review: the items of the post type works have 1 custom field: "foo" (1 item); fields.works maps it to a field of works in the schema file`,
 		})
 	})
@@ -1564,11 +1564,11 @@ func TestProposeFields(t *testing.T) {
 			t.Errorf("Fields = %#v, want an empty map that is not nil", s.Fields)
 		}
 		if got := fieldProposals(t, imp.Report); len(got) != 0 {
-			t.Errorf("the entries are %q, want none", got)
+			t.Errorf("the notes are %q, want none", got)
 		}
 		_, imp = proposeFrom(t, siteWXR("https://example.com", "ja"), nil, defs)
 		if got := fieldProposals(t, imp.Report); len(got) != 0 {
-			t.Errorf("the entries of a site without items are %q, want none", got)
+			t.Errorf("the notes of a site without items are %q, want none", got)
 		}
 	})
 	t.Run("more than ten keys", func(t *testing.T) {
@@ -1578,7 +1578,7 @@ func TestProposeFields(t *testing.T) {
 		}
 		in := bodiesWXR(item(1, "works", "", kv...), item(2, "works", "", "k13", "x", "k12", "x", "k12", "y"))
 		_, imp := proposeFrom(t, in, nil, defs)
-		sameStrings(t, "the entries", fieldProposals(t, imp.Report), []string{proposal("works", 13,
+		sameStrings(t, "the notes", fieldProposals(t, imp.Report), []string{proposal("works", 13,
 			`"k12" (2 items), "k13" (2 items), "k01" (1 item), "k02" (1 item), "k03" (1 item), "k04" (1 item), "k05" (1 item), "k06" (1 item), "k07" (1 item), "k08" (1 item), and 3 more`)})
 	})
 	t.Run("a type that the schema file does not define", func(t *testing.T) {
@@ -1705,11 +1705,11 @@ func TestSiteFields(t *testing.T) {
 	}
 }
 
-// seoEntries lists the entries of the report about the SEO plugin, as "kind: message", with " -> file#pointer" if there is a
+// seoNotes lists the notes of the report about the SEO plugin, as "kind: message", with " -> file#pointer" if there is a
 // place.
-func seoEntries(rep *Report) []string {
+func seoNotes(rep *Report) []string {
 	var out []string
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if strings.HasPrefix(e.Message, "the items have the SEO settings") || strings.HasPrefix(e.Message, "All in One SEO keeps") {
 			line := string(e.Kind) + ": " + e.Message
 			if e.Target != (Target{}) {
@@ -1791,7 +1791,7 @@ func TestProposeSEO(t *testing.T) {
 				`SEO SIMPLE PACK (1 item) and All in One SEO (1 item); seo.plugin is "yoast"` + tail},
 		},
 		{
-			name: "All in One SEO has a second entry", in: build(many(2, 1, aioseo), many(1, 10, yoast)), plugin: "aioseo",
+			name: "All in One SEO has a second note", in: build(many(2, 1, aioseo), many(1, 10, yoast)), plugin: "aioseo",
 			want: []string{
 				`review: the items have the SEO settings of All in One SEO (2 items) and Yoast SEO (1 item); seo.plugin is "aioseo"` + tail,
 				aioseoTable,
@@ -1902,7 +1902,7 @@ func TestProposeSEO(t *testing.T) {
 			if s.SEO.Plugin != tt.plugin {
 				t.Errorf("SEO.Plugin = %q, want %q", s.SEO.Plugin, tt.plugin)
 			}
-			sameSet(t, "the entries", seoEntries(imp.Report), tt.want)
+			sameSet(t, "the notes", seoNotes(imp.Report), tt.want)
 		})
 	}
 
@@ -1924,8 +1924,8 @@ func TestProposeSEO(t *testing.T) {
 				t.Errorf("the plugin of the items with the keys of %s is %q", p.name, s.SEO.Plugin)
 			}
 			want := fmt.Sprintf(`review: the items have the SEO settings of %s (%d items); seo.plugin is %q`, p.label, n, p.name)
-			if got := seoEntries(imp.Report); !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, want) }) {
-				t.Errorf("the entries about %s are %q, want one that starts with %q", p.name, got, want)
+			if got := seoNotes(imp.Report); !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, want) }) {
+				t.Errorf("the notes about %s are %q, want one that starts with %q", p.name, got, want)
 			}
 		}
 		if want := []string{"tsf redirect", "tsf exclude_local_search", "tsf exclude_from_archive"}; !slices.Equal(plain, want) {
@@ -1949,13 +1949,13 @@ func TestProposeSEO(t *testing.T) {
 	t.Run("the proposal is the same each time", func(t *testing.T) {
 		in := build(many(2, 1, ssp), many(2, 10, yoast))
 		first, imp := proposeFrom(t, in, nil, nil)
-		want := seoEntries(imp.Report)
+		want := seoNotes(imp.Report)
 		for range 20 {
 			again, imp := proposeFrom(t, in, nil, nil)
 			if again.SEO != first.SEO {
 				t.Fatalf("SEO = %+v, want %+v", again.SEO, first.SEO)
 			}
-			sameStrings(t, "the entries", seoEntries(imp.Report), want)
+			sameStrings(t, "the notes", seoNotes(imp.Report), want)
 		}
 	})
 }
@@ -2441,12 +2441,12 @@ func TestSiteLeavesOutWhatWasNotImported(t *testing.T) {
 		t.Fatalf("Site = %v, %v, want an error at /site/postsPage", site, err)
 	}
 	var found []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Target.File == "site/settings.json" {
 			found = append(found, fmt.Sprintf("%s: %s: %s -> %s", e.Kind, e.Source.what(), e.Message, e.Target.Pointer))
 		}
 	}
-	sameSet(t, "the entries", found, []string{
+	sameSet(t, "the notes", found, []string{
 		"skipped: channel: the front page, page 99, is not imported -> /frontPage",
 		fmt.Sprintf("skipped: item 31 (page %q): the logo, attachment 31, is not imported -> /logo", "ニュース"),
 		fmt.Sprintf("skipped: item 51 (attachment %q): the icon, attachment 51, is not imported -> /icon", "icon"),

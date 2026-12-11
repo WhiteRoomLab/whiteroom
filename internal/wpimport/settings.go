@@ -303,17 +303,17 @@ func jsonKindName(k jsontext.Kind) string {
 	return "a value"
 }
 
-// entryAt adds an entry about src that goes to target.
-func (imp *Import) entryAt(kind Kind, src Source, target Target, format string, args ...any) {
-	imp.Report.Add(Entry{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...), Target: target})
+// addNote adds a note about src that goes to target.
+func (imp *Import) addNote(kind Kind, src Source, target Target, format string, args ...any) {
+	imp.Report.Add(Note{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...), Target: target})
 }
 
-// channelEntry adds an entry about the whole site, at the channel of the WXR.
-func (imp *Import) channelEntry(kind Kind, target Target, format string, args ...any) {
-	imp.entryAt(kind, ChannelSource(imp.File, imp.WXR), target, format, args...)
+// channelNote adds a note about the whole site, at the channel of the WXR.
+func (imp *Import) channelNote(kind Kind, target Target, format string, args ...any) {
+	imp.addNote(kind, ChannelSource(imp.File, imp.WXR), target, format, args...)
 }
 
-// postSource returns the source of an entry about the post with the ID id in WordPress: the item of the WXR, or the
+// postSource returns the source of a note about the post with the ID id in WordPress: the item of the WXR, or the
 // channel if there is none.
 func (imp *Import) postSource(id int64) Source {
 	if it := imp.WXR.Post(id); it != nil {
@@ -355,11 +355,11 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 	st := &s.Site
 	st.Name, st.Tagline = ch.Title, ch.Description
 	if st.Name == "" {
-		imp.channelEntry(Review, settingsTarget("/name"), "the site has no title; enter site.name")
+		imp.channelNote(Review, settingsTarget("/name"), "the site has no title; enter site.name")
 	}
 	st.URL = imp.proposeURL()
 	for _, n := range imp.polylang().notes {
-		imp.Report.Add(Entry{Kind: n.kind, Source: n.src, Message: n.msg})
+		imp.Report.Add(Note{Kind: n.kind, Source: n.src, Message: n.msg})
 	}
 	if len(imp.polylang().langs) > 0 {
 		imp.proposeLanguages(s)
@@ -368,7 +368,7 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 	}
 	st.TimeZone = imp.proposeTimeZone()
 	st.PostsPerPage = content.DefaultPostsPerPage
-	imp.channelEntry(Review, settingsTarget("/postsPerPage"),
+	imp.channelNote(Review, settingsTarget("/postsPerPage"),
 		"WordPress keeps the number of posts on a page and whether search engines may index the site where the import cannot "+
 			"read them; check site.postsPerPage (%d by default) and site.noindex", content.DefaultPostsPerPage)
 	st.FrontPage, st.PostsPage = imp.proposeFrontPage()
@@ -406,7 +406,7 @@ func (imp *Import) proposePageTemplates(s *Settings) {
 		s.PageTemplates[file] = templateName(file)
 	}
 	if n := len(counts); n > 0 {
-		imp.channelEntry(Review, Target{}, "the pages use %s of WordPress: %s; pageTemplates maps them to the page templates of the theme of the site",
+		imp.channelNote(Review, Target{}, "the pages use %s of WordPress: %s; pageTemplates maps them to the page templates of the theme of the site",
 			plural(n, "page template", "page templates"), usedNames(counts))
 	}
 }
@@ -448,11 +448,11 @@ func (imp *Import) proposeSEO(s *Settings, defs *content.Site) {
 	if n := len(parts); n > 1 {
 		list = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
 	}
-	imp.channelEntry(Review, Target{}, "the items have the SEO settings of %s; seo.plugin is %q: its titles, descriptions, canonical URLs, "+
+	imp.channelNote(Review, Target{}, "the items have the SEO settings of %s; seo.plugin is %q: its titles, descriptions, canonical URLs, "+
 		"noindex and images for sharing are imported; the defaults of the plugin for the site and for each post type are options of "+
 		"WordPress, which the WXR does not have", list, chosen.name)
 	if chosen.name == seoAIOSEO {
-		imp.channelEntry(Review, Target{}, "All in One SEO keeps the canonical URL, noindex and the image for sharing in its own table, "+
+		imp.channelNote(Review, Target{}, "All in One SEO keeps the canonical URL, noindex and the image for sharing in its own table, "+
 			"which the WXR does not have; only its titles and descriptions are imported")
 	}
 }
@@ -516,7 +516,7 @@ func (imp *Import) proposeFields(s *Settings, defs *content.Site) {
 		if len(table) == 1 {
 			format = "the items of the post type %s have %s: %s; fields.%s maps it to a field of %s in the schema file"
 		}
-		imp.channelEntry(Review, Target{}, format,
+		imp.channelNote(Review, Target{}, format,
 			typeText(typ), plural(len(table), "custom field", "custom fields"), usedNamesOf(counts[typ], "item", "items"), typeText(typ), typeText(typ))
 	}
 }
@@ -627,9 +627,9 @@ func (imp *Import) proposeURL() string {
 	u := tidySiteURL(site.URL)
 	target := settingsTarget("/url")
 	if u == "" {
-		imp.channelEntry(Review, target, "the WXR has no site address; enter site.url")
+		imp.channelNote(Review, target, "the WXR has no site address; enter site.url")
 	} else if reason := settingProblem(&content.Site{URL: u}, "/url"); reason != "" {
-		imp.channelEntry(Review, target, "the URL %q cannot be that of the site: %s; correct site.url", u, reason)
+		imp.channelNote(Review, target, "the URL %q cannot be that of the site: %s; correct site.url", u, reason)
 	}
 	return u
 }
@@ -661,15 +661,15 @@ func (imp *Import) proposeLanguage() string {
 	written := strings.TrimSpace(imp.WXR.Channel.Language)
 	target := settingsTarget("/defaultLanguage")
 	if written == "" {
-		imp.channelEntry(Review, target, "the WXR does not give the language; enter site.language")
+		imp.channelNote(Review, target, "the WXR does not give the language; enter site.language")
 		return ""
 	}
 	code, dropped, ok := siteLanguage(written)
 	switch {
 	case !ok:
-		imp.channelEntry(Review, target, "the language %q is not a language code; enter site.language", written)
+		imp.channelNote(Review, target, "the language %q is not a language code; enter site.language", written)
 	case dropped:
-		imp.channelEntry(Review, target, "the language %q is %q here; whiteroom has no variants of languages", written, code)
+		imp.channelNote(Review, target, "the language %q is %q here; whiteroom has no variants of languages", written, code)
 	}
 	return code
 }
@@ -746,11 +746,11 @@ func (imp *Import) proposeTimeZone() string {
 		hours, err := strconv.ParseFloat(offset, 64)
 		switch {
 		case err != nil || math.IsNaN(hours) || math.IsInf(hours, 0) || hours != math.Trunc(hours):
-			imp.channelEntry(Review, target, "the time zone of WordPress is the offset %q, which is not a whole number of hours; "+
+			imp.channelNote(Review, target, "the time zone of WordPress is the offset %q, which is not a whole number of hours; "+
 				"enter site.timeZone", offset)
 			return ""
 		case hours < -12 || hours > 14:
-			imp.channelEntry(Review, target, "the time zone of WordPress is the offset %q, which is out of range (-12 to 14); "+
+			imp.channelNote(Review, target, "the time zone of WordPress is the offset %q, which is out of range (-12 to 14); "+
 				"enter site.timeZone", offset)
 			return ""
 		case hours == 0:
@@ -761,11 +761,11 @@ func (imp *Import) proposeTimeZone() string {
 			name = "Etc/GMT+" + strconv.Itoa(int(-hours))
 		}
 	default:
-		imp.channelEntry(Review, target, "the REST API did not give the time zone; enter site.timeZone")
+		imp.channelNote(Review, target, "the REST API did not give the time zone; enter site.timeZone")
 		return ""
 	}
 	if reason := settingProblem(&content.Site{TimeZone: name}, "/timeZone"); reason != "" {
-		imp.channelEntry(Review, target, "the time zone of WordPress cannot be that of the site: %s; enter site.timeZone", reason)
+		imp.channelNote(Review, target, "the time zone of WordPress cannot be that of the site: %s; enter site.timeZone", reason)
 		return ""
 	}
 	return name
@@ -792,20 +792,20 @@ func (imp *Import) proposeFrontPage() (front, posts int64) {
 		return it != nil && it.Type == "page"
 	}
 	if front != 0 && !isPage(front) {
-		imp.entryAt(Skipped, imp.postSource(front), settingsTarget("/frontPage"), "the front page, page %d, is not in the WXR", front)
+		imp.addNote(Skipped, imp.postSource(front), settingsTarget("/frontPage"), "the front page, page %d, is not in the WXR", front)
 		front = 0
 	}
 	if posts != 0 && !isPage(posts) {
-		imp.entryAt(Skipped, imp.postSource(posts), settingsTarget("/postsPage"), "the posts page, page %d, is not in the WXR", posts)
+		imp.addNote(Skipped, imp.postSource(posts), settingsTarget("/postsPage"), "the posts page, page %d, is not in the WXR", posts)
 		posts = 0
 	}
 	switch {
 	case front == 0 && posts != 0:
-		imp.channelEntry(Review, settingsTarget("/postsPage"),
+		imp.channelNote(Review, settingsTarget("/postsPage"),
 			"page %d was the page of the latest posts without a front page; it is imported as an ordinary page", posts)
 		posts = 0
 	case front != 0 && front == posts:
-		imp.channelEntry(Review, settingsTarget("/frontPage"),
+		imp.channelNote(Review, settingsTarget("/frontPage"),
 			"page %d is both the front page and the page of the latest posts; it is the front page here", front)
 		posts = 0
 	}
@@ -844,14 +844,14 @@ func (imp *Import) frontPageByLink() int64 {
 	target := settingsTarget("/frontPage")
 	switch len(found) {
 	case 1:
-		imp.channelEntry(Review, target,
+		imp.channelNote(Review, target,
 			"the front page is page %d, whose link is the home page; set site.postsPage if the site had a page of posts", found[0])
 		return found[0]
 	case 0:
-		imp.channelEntry(Review, target, "no page has the home page as its link, so the front page cannot be told; "+
+		imp.channelNote(Review, target, "no page has the home page as its link, so the front page cannot be told; "+
 			"set site.frontPage and site.postsPage if the site had pages for them")
 	default:
-		imp.channelEntry(Review, target, "%d pages have the home page as their link (%s), so the front page cannot be told; "+
+		imp.channelNote(Review, target, "%d pages have the home page as their link (%s), so the front page cannot be told; "+
 			"set site.frontPage and site.postsPage if the site had pages for them", len(found), idsText(found))
 	}
 	return 0
@@ -880,7 +880,7 @@ func (imp *Import) proposeMedia() (logo, icon int64) {
 	}
 	// The index has 0 for a site without the setting, and for one that does not tell: only both being 0 is in doubt.
 	if ix.SiteLogo == 0 && ix.SiteIcon == 0 {
-		imp.channelEntry(Review, settingsTarget("/logo"), "set site.logo and site.icon to attachments of the WXR, if the site had them")
+		imp.channelNote(Review, settingsTarget("/logo"), "set site.logo and site.icon to attachments of the WXR, if the site had them")
 		return 0, 0
 	}
 	attachment := func(id int64, what, pointer string) int64 {
@@ -888,7 +888,7 @@ func (imp *Import) proposeMedia() (logo, icon int64) {
 			return 0
 		}
 		if it := imp.WXR.Post(id); it == nil || it.Type != "attachment" {
-			imp.entryAt(Skipped, imp.postSource(id), settingsTarget(pointer), "the %s, attachment %d, is not in the WXR", what, id)
+			imp.addNote(Skipped, imp.postSource(id), settingsTarget(pointer), "the %s, attachment %d, is not in the WXR", what, id)
 			return 0
 		}
 		return id
@@ -908,7 +908,7 @@ func (imp *Import) proposeURLs(s *Settings, defs *content.Site) error {
 			return guessed
 		}
 		if written != guessed {
-			imp.channelEntry(Review, schemaTarget(pointer), "the schema file has the URL rule %q for %s, which differs from %q "+
+			imp.channelNote(Review, schemaTarget(pointer), "the schema file has the URL rule %q for %s, which differs from %q "+
 				"inferred from the old site; old URLs will need redirects", written, what, guessed)
 		}
 		return written
@@ -930,7 +930,7 @@ func (imp *Import) proposeURLs(s *Settings, defs *content.Site) error {
 		urls := TypeURLs{URL: typeRule(name, what, p), Archive: p.Archive}
 		if t := defs.Type(name); t != nil && t.Archive != "" {
 			if p.Archive != "" && t.Archive != p.Archive {
-				imp.channelEntry(Review, schemaTarget("/types/"+pointerEscaper.Replace(name)+"/archive"),
+				imp.channelNote(Review, schemaTarget("/types/"+pointerEscaper.Replace(name)+"/archive"),
 					"the schema file has the archive %q for %s, which differs from %q inferred from the old site; "+
 						"old URLs will need redirects", t.Archive, what, p.Archive)
 			}
@@ -983,7 +983,7 @@ func (imp *Import) reportSkippedTypes(defs *content.Site) {
 		if sk.n == 1 {
 			verb, pronoun = "is", "it"
 		}
-		imp.Report.Add(Entry{
+		imp.Report.Add(Note{
 			Kind:   Skipped,
 			Source: Source{File: imp.File, Line: sk.first.Line, Column: sk.first.Column, Record: recordItem, Type: wp},
 			Message: fmt.Sprintf("%s of the post type %s %s not imported; define %s in the schema file to import %s",
@@ -1059,7 +1059,7 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 		if k, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: n}); ok && k == kind {
 			return id
 		}
-		imp.entryAt(Skipped, imp.postSource(n), settingsTarget("/"+pointer), "the %s, %s %d, is not imported", what, noun, n)
+		imp.addNote(Skipped, imp.postSource(n), settingsTarget("/"+pointer), "the %s, %s %d, is not imported", what, noun, n)
 		return ""
 	}
 	if ls.on {
@@ -1070,7 +1070,7 @@ func (imp *Import) Site(s *Settings, defs *content.Site) (*content.Site, error) 
 		// cannot give: it is left out. The one that the settings name is checked, so that the error is at the setting.
 		for _, code := range slices.Sorted(maps.Keys(site.PostsPage)) {
 			if code != postsOwn && site.FrontPage[code] == "" {
-				imp.entryAt(Skipped, imp.postSource(st.PostsPage), settingsTarget("/postsPage/"+pointerEscaper.Replace(code)),
+				imp.addNote(Skipped, imp.postSource(st.PostsPage), settingsTarget("/postsPage/"+pointerEscaper.Replace(code)),
 					"the posts page in the language %q is left out: the site has no front page in that language", code)
 				delete(site.PostsPage, code)
 			}
@@ -1251,7 +1251,7 @@ func (imp *Import) proposeMailTags(s *Settings) {
 	for i, name := range names {
 		names[i] = "[" + name + "]"
 	}
-	imp.channelEntry(Review, Target{}, "the recipients of the forms of Contact Form 7 have the special mail tags %s, whose addresses the WXR does not have; "+
+	imp.channelNote(Review, Target{}, "the recipients of the forms of Contact Form 7 have the special mail tags %s, whose addresses the WXR does not have; "+
 		"mailTags gives them, and a tag with no address is left out of the addresses to notify", noAt(shownList(names)))
 }
 
@@ -1300,7 +1300,7 @@ func (imp *Import) proposeMenus(s *Settings) {
 		guess = "; the language of each menu, which Polylang keeps where the WXR does not have it, is guessed from the pages and the terms " +
 			"that its items link to (language gives the slug of the language of Polylang): " + shownList(languages)
 	}
-	imp.channelEntry(Review, Target{}, "the WXR has %s: %s; the theme of WordPress keeps the places where they are shown, which the WXR does not have; "+
+	imp.channelNote(Review, Target{}, "the WXR has %s: %s; the theme of WordPress keeps the places where they are shown, which the WXR does not have; "+
 		"menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere%s",
 		plural(len(terms), "menu", "menus"), noAt(usedNamesOf(counts, "item", "items")), guess)
 }

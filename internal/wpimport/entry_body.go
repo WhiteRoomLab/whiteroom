@@ -16,7 +16,7 @@ var validateRevision = content.Revision.Validate
 
 // bodyMade is what setBody made of the body, which checkRevision takes back if the revision does not pass.
 type bodyMade struct {
-	reports int  // the entries of the report before the conversion of the body added its own
+	reports int  // the notes of the report before the conversion of the body added its own
 	excerpt bool // the excerpt is the text before the read more tag
 }
 
@@ -125,7 +125,7 @@ func (w *excerptLines) text(rt content.RichText) {
 }
 
 // fitBody keeps the blocks of the body of ei from the start that leave the JSON of the revision at most maxRevisionBytes
-// by the count of revisionBound, and records the others. reports is the number of entries of the report before Body.
+// by the count of revisionBound, and records the others. reports is the number of notes of the report before Body.
 func (c *entryConv) fitBody(ei *entryItem, reports int) {
 	rest, bounds := revisionBound(&ei.rev)
 	total, keep := rest, len(bounds)
@@ -149,10 +149,10 @@ func (c *entryConv) fitBody(ei *entryItem, reports int) {
 		keep, maxRevisionBytes)
 }
 
-// dropBodyNotes takes out of the report the entries about the blocks from the index first on of the body, among those added
+// dropBodyNotes takes out of the report the notes about the blocks from the index first on of the body, among those added
 // after the first reports: Body noted them before it was known that the blocks are left out.
 func (c *entryConv) dropBodyNotes(reports, first int) {
-	c.imp.Report.dropFrom(reports, func(e Entry) bool {
+	c.imp.Report.dropFrom(reports, func(e Note) bool {
 		rest, ok := strings.CutPrefix(e.Target.Pointer, "/body/")
 		if !ok {
 			return false

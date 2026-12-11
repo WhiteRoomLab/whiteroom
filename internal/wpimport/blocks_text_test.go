@@ -89,7 +89,7 @@ type textCase struct {
 // noGuard checks that the conversion needed no repair: Body notes what its guard replaces or takes out.
 func noGuard(t *testing.T, imp *Import) {
 	t.Helper()
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "the conversion does not pass validation") ||
 			strings.HasPrefix(e.Message, "the block is not imported:") || strings.HasPrefix(e.Message, "the content is not imported:") {
 			t.Errorf("the guard repaired the blocks: %s", e.Message)
