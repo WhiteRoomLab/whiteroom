@@ -18,29 +18,25 @@ func (c *collector) report(f content.SiteFile, pointer, msg string) {
 	c.errs = append(c.errs, &content.Error{File: f.Name, Path: pointer, Msg: msg})
 }
 
-// mediaPath returns the path that stands for the file of a medium: the names of the files need their originals, which
-// only the build reads.
-func mediaPath(id string) (string, error) { return content.MediaDir(id), nil }
-
 // stages runs the checks of s in the stages of the build (4.3): the checks across entities; the plan of the pages and
 // the other outputs; and the redirects with the duplicates of the output paths. It calls yield with the problems of each
 // stage, and after the last also with the warnings of the redirects, and stops when yield returns false. The checks
 // that need the files of the media, the page CSS or the parts of a sitemap stay the build's alone.
 func stages(s *siteplan.Site, yield func(problems, warnings content.Errors) bool) {
-	var across collector
-	s.CheckAcross(across.report)
-	if !yield(across.errs, nil) {
-		return
-	}
-	var planned collector
-	plan := s.Plan(planned.report)
-	if !yield(planned.errs, nil) {
-		return
-	}
-	var outputs, warnings collector
-	redirects := s.ResolveRedirects(plan, mediaPath, warnings.report, outputs.report)
-	siteplan.CheckOutputs(plan.Outputs, redirects, outputs.report)
-	yield(outputs.errs, warnings.errs)
+	var problems, warnings collector
+	s.RunStages(siteplan.Stages{
+		Problems: func(siteplan.Stage) siteplan.Report {
+			problems = collector{}
+			return problems.report
+		},
+		Warnings: warnings.report,
+		Done: func(stage siteplan.Stage, _ *siteplan.Plan) bool {
+			if stage == siteplan.StageOutputs {
+				return yield(problems.errs, warnings.errs)
+			}
+			return yield(problems.errs, nil)
+		},
+	})
 }
 
 // problemKey is what two problems have in common if they are the same one before and after a change: they differ
