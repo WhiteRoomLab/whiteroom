@@ -30,7 +30,7 @@ WordPress の代替となる CMS を Go で作る。設計は `docs/` の構想�
 
 `flake.nix` や `flake.lock` を変えたら、`nix fmt` と `nix flake check --all-systems` も実行する。
 
-CI は、ほかに、コアのジョブ（`core`・`core-tests`・`prove` と、aarch64 の `core-arm64`・`core-tests-arm64`）も動かす。`core-tests` は、エンジンを使うパッケージ（`cmd/whiteroom`・`internal/admin`・`internal/edit`・`internal/store` など。一覧は、`.github/workflows/ci.yml` の `CORE_PACKAGES`）を、コアで動かす（手元で同じことをするときは、`internal/logdb/AGENTS.md` の「コマンド」）。
+CI は、ほかに、コアのジョブ（`core`・`core-tests`・`prove` と、aarch64 の `core-arm64`・`core-tests-arm64`）も動かす。`prove` は、別のワークフロー `.github/workflows/prove.yml` にあり、証明の入力が変わったときだけ動く（`internal/logdb/AGENTS.md` の「コマンド」）。`core-tests` は、エンジンを使うパッケージ（`cmd/whiteroom`・`internal/admin`・`internal/edit`・`internal/store` など。一覧は、`.github/workflows/ci.yml` の `CORE_PACKAGES`）を、コアで動かす（手元で同じことをするときは、`internal/logdb/AGENTS.md` の「コマンド」）。
 
 ストレージ層（構想書の 3.5・3.6）の長いテストとベンチマークは、CI では動かさない。
 

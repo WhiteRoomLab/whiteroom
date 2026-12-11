@@ -1,0 +1,39 @@
+name: Prove
+
+# Runs only when the proof's inputs change: with the step limit of core.gpr, the same inputs give the same result.
+on:
+  push:
+    branches: [main]
+    paths:
+      - internal/logdb/core/ada/**
+      - flake.nix
+      - flake.lock
+      - .github/workflows/prove.yml
+  pull_request:
+    paths:
+      - internal/logdb/core/ada/**
+      - flake.nix
+      - flake.lock
+      - .github/workflows/prove.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    # Usual runs take 20-34 minutes; some runs with the same inputs ran for hours, so a run past 60 fails and is rerun.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      # No cache: the whole proof runs from scratch here; local runs reprove only the units they change.
+      - name: prove
+        run: nix develop .#core -c gnatprove -j0 -P internal/logdb/core/ada/core.gpr

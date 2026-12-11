@@ -49,17 +49,24 @@ jobs:
       - name: lint
         run: nix develop -c golangci-lint run
 
-      - name: test
-        run: nix develop -c go test -race -timeout 20m ./...
-
-      # Everything must build and pass without cgo (docs 3.4); -race above needs cgo.
+      # Everything must build and pass without cgo (docs 3.4); the race job's -race needs cgo.
       - name: build without cgo
         run: nix develop -c env CGO_ENABLED=0 go build ./...
 
       - name: test without cgo
         run: nix develop -c env CGO_ENABLED=0 go test ./...
 
-  # A separate job, so that the GNAT tools (592 MiB to fetch) stay out of the main job and the proof runs beside it.
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: test
+        run: nix develop -c go test -race -timeout 20m ./...
+
+  # A separate job, so that the GNAT tools (592 MiB to fetch) stay out of the main job; the proof runs in prove.yml.
   # It runs on aarch64 too, as core-arm64 (docs 9.4).
   core:
     name: ${{ matrix.name }}
@@ -136,17 +143,6 @@ jobs:
         run: >-
           nix develop .#core -c sh -c 'go build -tags whiteroom_core -o "$RUNNER_TEMP/whiteroom-db" ./cmd/whiteroom-db
           && "$RUNNER_TEMP/whiteroom-db" help | grep -q "^engine: core$"'
-
-  prove:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: cachix/install-nix-action@v31
-
-      # No cache: the whole proof runs from scratch here; local runs reprove only the units they change.
-      - name: prove
-        run: nix develop .#core -c gnatprove -j0 -P internal/logdb/core/ada/core.gpr
 
   # Tries the release build and its smoke test on both architectures without publishing (release.yml publishes on tags).
   release:
