@@ -1,13 +1,19 @@
 package account
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
+	"reflect"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -1620,4 +1626,510 @@ func TestTypedPasswordBound(t *testing.T) {
 		_, err = e.m.CreateFirst(t.Context(), mgrInput("admin", RoleAdmin), at)
 		mgrProblems(t, err, problem{"/password", pwLong(len(at))})
 	})
+}
+
+// ownNext is the password that the tests of ChangeOwnPassword change to: it passes every rule.
+const ownNext = "my own new password"
+
+// craftSession writes a live row of a session of the account r under a token that the test makes of the byte b, with the
+// store's own API, and returns the token. A login would sweep the rows that cannot work.
+func (e *mgrEnv) craftSession(t *testing.T, r row, b byte) string {
+	t.Helper()
+	token, _, err := newToken(bytes.NewReader(bytes.Repeat([]byte{b}, tokenBytes)))
+	if err != nil {
+		t.Fatalf("newToken() = %v", err)
+	}
+	e.setSession(t, sessKey(token), sessionFor(r, mgrTime))
+	return token
+}
+
+func TestChangeOwnPassword(t *testing.T) {
+	t.Run("the session goes on", func(t *testing.T) {
+		f := newEndFixture(t)
+		e, ctx := f.e, t.Context()
+		// Three more sessions of yamada, written so that they do not sweep the rows that cannot work.
+		for i := range 3 {
+			f.tokens["yamada"] = append(f.tokens["yamada"], e.craftSession(t, e.row(t, f.yamada.ID), byte(0x21+i)))
+		}
+		// A token that is pending is used up by the change of the password, as it is by ChangePassword.
+		e.edit(t, f.yamada.ID, func(r *row) {
+			r.Token = tokenRow{Purpose: PurposeReset, Hash: testTokenHash(0xcd), ExpiresAt: mgrTime.Add(time.Hour)}
+		})
+		old := e.row(t, f.yamada.ID)
+		oldTokens := slices.Clone(f.tokens["yamada"])
+		e.clock.add(10 * time.Minute)
+		now := mgrTime.Add(10 * time.Minute)
+		before := e.rawSessions(t)
+		hashes := hashCounter(e)
+
+		p, token, err := e.m.ChangeOwnPassword(ctx, mgrClient, oldTokens[2], mgrPassword("yamada"), ownNext)
+		if err != nil {
+			t.Fatalf("ChangeOwnPassword() = %v", err)
+		}
+		if *hashes != 2 {
+			t.Errorf("ChangeOwnPassword() computed %d hashes, want 2: the current password and the new one", *hashes)
+		}
+
+		// The account has the new hash and the time of the change, and no token; nothing else of it changed.
+		r := e.row(t, f.yamada.ID)
+		want := old
+		want.Password, want.CredentialsChangedAt, want.Token = r.Password, now, tokenRow{}
+		if !reflect.DeepEqual(r, want) {
+			t.Errorf("the stored row of the account is not the old row with the time of the change, now %v, and no token", now)
+		}
+		if n, _, _, perr := parseHash(r.Password); perr != nil || n != pwLow || r.Password == old.Password {
+			t.Errorf("the new hash has %d iterations, %v, and is the old hash = %v, want a new one with %d", n, perr, r.Password == old.Password, pwLow)
+		}
+		if ok, _, err := matchHash(r.Password, ownNext, pwLow); !ok || err != nil {
+			t.Errorf("the new hash does not match the new password: %v", err)
+		}
+
+		// The Principal and the token are those of the new session, which is authenticated now.
+		wantP := Principal{
+			Account: r.account(),
+			Session: Session{AuthenticatedAt: now, ExpiresAt: now.Add(SessionLifetime), Factors: []Factor{FactorPassword}},
+		}
+		if !reflect.DeepEqual(p, wantP) {
+			t.Errorf("ChangeOwnPassword() returned the Principal\n%+v\nwant\n%+v", p, wantP)
+		}
+		if _, ok := tokenHash(token); !ok || slices.Contains(oldTokens, token) {
+			t.Error("ChangeOwnPassword() returned a token that is not a new token")
+		}
+		rows := e.sessionsOf(t, f.yamada.ID)
+		wantRow := sessionJSON(f.yamada.ID, "2026-11-08T12:10:00.123456Z", "2026-11-08T12:10:00.123456Z", "2026-11-08T12:10:00.123456Z",
+			"2026-11-08T12:10:00.123456Z")
+		if _, ok := rows[sessKey(token)]; !ok || len(rows) != 1 || e.rawSessions(t)[sessKey(token)] != wantRow {
+			t.Errorf("yamada has %d session rows, want only the row of the new token, in the form %s", len(rows), wantRow)
+		}
+
+		// Every other session of the account ended, the one that asked too; the rows of the others are as they were, but those
+		// that cannot work, which a new session sweeps as a login does.
+		after := e.rawSessions(t)
+		for key, data := range before {
+			s, err := decodeSession(key, []byte(data))
+			switch {
+			case err == nil && s.Account == f.yamada.ID:
+				if _, there := after[key]; there {
+					t.Error("a session row of yamada stayed")
+				}
+			case key == sessKey("garbage") || key == sessKey("dead"):
+				if _, there := after[key]; there {
+					t.Error("a row that cannot work stayed")
+				}
+			case after[key] != data:
+				t.Error("a session row of another account changed or is gone")
+			}
+		}
+		if len(after) != len(before)-len(oldTokens)-2+1 {
+			t.Errorf("there are %d session rows after, want the %d before, less 5 of yamada and 2 that cannot work, and the new one", len(after), len(before))
+		}
+		for i, tok := range oldTokens {
+			sessGone(t, e, tok, fmt.Sprintf("%d of yamada before the change", i+1))
+		}
+		if got, err := e.m.Authenticate(ctx, mgrClient, token); err != nil || !reflect.DeepEqual(got, p) {
+			t.Errorf("Authenticate() of the new token = %+v, %v, want the Principal that ChangeOwnPassword returned", got, err)
+		}
+		for login, tokens := range f.tokens {
+			if login != "yamada" {
+				for i, tok := range tokens {
+					sessLives(t, e, tok, fmt.Sprintf("%d of %s", i+1, login))
+				}
+			}
+		}
+
+		// The new password logs in, the old one does not.
+		if _, _, err := e.m.Login(ctx, mgrClient, "yamada", ownNext, ""); err != nil {
+			t.Errorf("Login() with the new password = %v", err)
+		}
+		if _, _, err := e.m.Login(ctx, mgrClient, "yamada", mgrPassword("yamada"), ""); !errors.Is(err, ErrBadCredentials) {
+			t.Errorf("Login() with the old password = %v, want ErrBadCredentials", err)
+		}
+	})
+
+	// The Update reads the clock once: the time of the change of the password and the times of the new session are the same.
+	t.Run("one reading of the clock", func(t *testing.T) {
+		f := newEndFixture(t)
+		e := f.e
+		var ticks atomic.Int64
+		e.m.SetClock(func() time.Time { return mgrTime.Add(time.Duration(ticks.Add(1)) * time.Second) })
+		p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+		if err != nil {
+			t.Fatalf("ChangeOwnPassword() = %v", err)
+		}
+		s, ok := e.sessionOf(t, token)
+		changed := e.row(t, f.yamada.ID).CredentialsChangedAt
+		if !ok || !s.CreatedAt.Equal(changed) || !s.AuthenticatedAt.Equal(changed) || !s.LastSeenAt.Equal(changed) || !s.CredentialsChangedAt.Equal(changed) ||
+			!p.Session.AuthenticatedAt.Equal(changed) || !p.Account.CredentialsChangedAt.Equal(changed) {
+			t.Errorf("the time of the change is %v, and the new session has %v, %v, %v and %v: want one time for all", changed, s.CreatedAt, s.AuthenticatedAt, s.LastSeenAt, s.CredentialsChangedAt)
+		}
+	})
+
+	t.Run("every role", func(t *testing.T) {
+		e := newMgr(t)
+		e.first(t)
+		for _, role := range Roles() {
+			login := "r-" + string(role)
+			e.add(t, login, role)
+			p, token := e.login(t, login)
+			got, fresh, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, token, mgrPassword(login), ownNext)
+			if err != nil || got.Account.ID != p.Account.ID || got.Account.Role != role {
+				t.Errorf("ChangeOwnPassword() of %s = %+v, %v, want a session of the same account", role, got, err)
+			}
+			sessLives(t, e, fresh, "of the role "+string(role))
+		}
+	})
+
+	t.Run("a text that is no session", func(t *testing.T) {
+		f := newEndFixture(t)
+		e := f.e
+		hashes := hashCounter(e)
+		before := e.mark(t)
+		for _, text := range []string{"", "junk", tokSample[:42], tokSample + "A", strings.Repeat("!", tokenChars), tokSample, strings.Repeat("A", tokenChars)} {
+			p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, text, mgrPassword("yamada"), ownNext)
+			if !errors.Is(err, ErrNoSession) || err.Error() != "no valid session" || !reflect.DeepEqual(p, Principal{}) || token != "" {
+				t.Errorf("ChangeOwnPassword() of a text with no session (%d bytes) = %+v, %v, want ErrNoSession and no token", len(text), p, err)
+			}
+		}
+		e.unchanged(t, before)
+		if *hashes != 0 {
+			t.Errorf("%d hashes were computed for tokens without a session, want none", *hashes)
+		}
+	})
+
+	t.Run("a session that ended", func(t *testing.T) {
+		ends := []struct {
+			name string
+			end  func(t *testing.T, f *endFixture)
+		}{
+			{"a logout", func(t *testing.T, f *endFixture) {
+				if err := f.e.m.Logout(t.Context(), mgrClient, f.tokens["yamada"][0]); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{"the idle timeout", func(t *testing.T, f *endFixture) { f.e.clock.add(SessionIdleTimeout) }},
+			{"the lifetime", func(t *testing.T, f *endFixture) { f.e.clock.add(SessionLifetime) }},
+			{"a disabled account", func(t *testing.T, f *endFixture) {
+				f.e.edit(t, f.yamada.ID, func(r *row) { r.Disabled = true })
+			}},
+			{"other credentials", func(t *testing.T, f *endFixture) {
+				f.e.edit(t, f.yamada.ID, func(r *row) { r.CredentialsChangedAt = r.CredentialsChangedAt.Add(time.Second) })
+			}},
+			{"an account that is gone", func(t *testing.T, f *endFixture) { f.e.deleteRow(t, f.yamada.ID) }},
+			{"a row that cannot be read", func(t *testing.T, f *endFixture) { f.e.putRaw(t, f.yamada.ID, "not json") }},
+		}
+		for _, tt := range ends {
+			t.Run(tt.name, func(t *testing.T) {
+				f := newEndFixture(t)
+				e := f.e
+				hashes := hashCounter(e)
+				tt.end(t, f)
+				accounts := e.raw(t)
+				p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+				if !errors.Is(err, ErrNoSession) || !reflect.DeepEqual(p, Principal{}) || token != "" {
+					t.Errorf("ChangeOwnPassword() = %+v, %v, want ErrNoSession and no token", p, err)
+				}
+				if !maps.Equal(e.raw(t), accounts) {
+					t.Error("an account row changed")
+				}
+				if *hashes != 0 {
+					t.Errorf("%d hashes were computed for a session that had ended, want none", *hashes)
+				}
+			})
+		}
+	})
+
+	t.Run("the reasons to refuse", func(t *testing.T) {
+		long := strings.Repeat("a", maxTypedPasswordBytes+1)
+		wrong := []struct {
+			name, current string
+		}{
+			{"a wrong password", mgrPassword("other")},
+			{"an empty password", ""},
+			{"the password of another account", mgrPassword("taro")},
+			{"the new password", ownNext},
+			{"a password of more than 8 KiB", long},
+		}
+		for _, tt := range wrong {
+			t.Run(tt.name, func(t *testing.T) {
+				f := newEndFixture(t)
+				e := f.e
+				hashes := hashCounter(e)
+				before := e.mark(t)
+				p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], tt.current, ownNext)
+				if !errors.Is(err, ErrBadCredentials) || err.Error() != sessWrong || !reflect.DeepEqual(p, Principal{}) || token != "" {
+					t.Errorf("ChangeOwnPassword() = %+v, %v, want ErrBadCredentials and no token", p, err)
+				}
+				// The current password is the one hash, and a text that cannot be a password takes none.
+				if want := map[bool]int{true: 0, false: 1}[tt.current == long]; *hashes != want {
+					t.Errorf("%d hashes were computed, want %d", *hashes, want)
+				}
+				e.unchanged(t, before)
+				sessLives(t, e, f.tokens["yamada"][0], "that asked")
+			})
+		}
+
+		bad := []struct {
+			name, next, msg string
+		}{
+			{"too short", "short", "too short: 5 characters (min 15)"},
+			{"the email address", "yamada@example.com", "the same as the login name, the email address or the name"},
+			{"one character repeated", strings.Repeat("a", 20), "one character repeated"},
+			{"a control character", "a password with\ttab", "contains control characters"},
+			{"invalid UTF-8", "a password with " + string([]byte{0xff}) + " in it", "invalid UTF-8"},
+			{"more than 8 KiB", long, "too long: 8193 bytes (max 8192)"},
+		}
+		for _, tt := range bad {
+			t.Run("a new password that is "+tt.name, func(t *testing.T) {
+				f := newEndFixture(t)
+				e := f.e
+				hashes := hashCounter(e)
+				before := e.mark(t)
+				p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), tt.next)
+				mgrProblems(t, err, problem{"/password", tt.msg})
+				if !reflect.DeepEqual(p, Principal{}) || token != "" {
+					t.Errorf("ChangeOwnPassword() returned %+v and a token that is not empty, want neither", p)
+				}
+				if *hashes != 1 {
+					t.Errorf("%d hashes were computed, want 1: the current password, and not the new one", *hashes)
+				}
+				e.unchanged(t, before)
+				sessLives(t, e, f.tokens["yamada"][0], "that asked")
+			})
+		}
+
+		// A row that cannot be read stops every operation that writes, as it does ChangePassword, before a hash is made.
+		t.Run("a row of another account that cannot be read", func(t *testing.T) {
+			f := newEndFixture(t)
+			e := f.e
+			e.putRaw(t, f.taro.ID, "not json")
+			hashes := hashCounter(e)
+			before := e.mark(t)
+			p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+			if want := `accounts "` + f.taro.ID + `": invalid value`; err == nil || err.Error() != want || !reflect.DeepEqual(p, Principal{}) || token != "" {
+				t.Errorf("ChangeOwnPassword() = %+v, %v, want the error %q and no token", p, err, want)
+			}
+			if *hashes != 0 {
+				t.Errorf("%d hashes were computed before the row that cannot be read stopped the call, want none", *hashes)
+			}
+			e.unchanged(t, before)
+		})
+
+		// Check does not allow an account with a role it does not know to edit itself, and no hash is made for it.
+		t.Run("an account that Check does not allow", func(t *testing.T) {
+			f := newEndFixture(t)
+			e := f.e
+			f.e.edit(t, f.yamada.ID, func(r *row) { r.Role = "owner" })
+			hashes := hashCounter(e)
+			before := e.mark(t)
+			p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+			mgrError(t, err, ErrForbidden, mgrNotAllowed(e.row(t, f.yamada.ID).account(), "edit its own account"))
+			if !reflect.DeepEqual(p, Principal{}) || token != "" || *hashes != 0 {
+				t.Errorf("ChangeOwnPassword() = %+v after %d hashes, want no Principal, no token and no hash", p, *hashes)
+			}
+			e.unchanged(t, before)
+		})
+	})
+
+	// The clock gives a time that a session cannot hold, so the Update fails when it writes the new session: the new hash,
+	// and the end of the old sessions, are not written either.
+	t.Run("a session that cannot be written", func(t *testing.T) {
+		f := newEndFixture(t)
+		e := f.e
+		e.clock.set(time.Time{})
+		before := e.mark(t)
+		p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+		if err == nil || errors.Is(err, ErrBadCredentials) || errors.Is(err, ErrNoSession) || !strings.Contains(err.Error(), "cannot write a session of "+f.yamada.ID) ||
+			!reflect.DeepEqual(p, Principal{}) || token != "" {
+			t.Errorf("ChangeOwnPassword() = %+v, %v, want the error of the session and no token", p, err)
+		}
+		e.unchanged(t, before)
+		for i, tok := range f.tokens["yamada"] {
+			sessLives(t, e, tok, fmt.Sprintf("%d of yamada", i+1))
+		}
+	})
+
+	t.Run("no random bits", func(t *testing.T) {
+		boom := errors.New("no random bits")
+		for name, tt := range map[string]struct {
+			r    io.Reader
+			text string
+		}{
+			"for the salt":  {iotest.ErrReader(boom), "cannot read a salt"},
+			"for the token": {io.MultiReader(bytes.NewReader(make([]byte, saltBytes)), iotest.ErrReader(boom)), "cannot read a token"},
+		} {
+			f := newEndFixture(t)
+			e := f.e
+			e.m.rand = tt.r
+			before := e.mark(t)
+			p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+			if !errors.Is(err, boom) || !strings.Contains(err.Error(), tt.text) || !reflect.DeepEqual(p, Principal{}) || token != "" {
+				t.Errorf("ChangeOwnPassword() without random bits %s = %+v, %v, want an error that wraps the reader's and says %q", name, p, err, tt.text)
+			}
+			e.unchanged(t, before)
+		}
+	})
+
+	t.Run("the token is already in use", func(t *testing.T) {
+		f := newEndFixture(t)
+		e := f.e
+		e.m.rand = sessSame{}
+		e.setSession(t, sessKey(tokSample), sessionFor(e.row(t, f.taro.ID), mgrTime))
+		before := e.mark(t)
+		p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+		if err == nil || errors.Is(err, ErrBadCredentials) || errors.Is(err, ErrNoSession) || !reflect.DeepEqual(p, Principal{}) || token != "" {
+			t.Errorf("ChangeOwnPassword() with a token that is in use = %+v, %v, want an error and no token", p, err)
+		}
+		e.unchanged(t, before)
+	})
+
+	t.Run("the store", func(t *testing.T) {
+		f := newEndFixture(t)
+		e := f.e
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		before := e.mark(t)
+		if _, _, err := e.m.ChangeOwnPassword(ctx, mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext); !errors.Is(err, context.Canceled) {
+			t.Errorf("ChangeOwnPassword() with a canceled context = %v, want context.Canceled", err)
+		}
+		e.unchanged(t, before)
+
+		// The context ends after both hashes: the Update fails, and nothing is written.
+		ctx, cancel = context.WithCancel(t.Context())
+		e.m.hook = func(point string) {
+			if point == "hashed" {
+				cancel()
+			}
+		}
+		if _, _, err := e.m.ChangeOwnPassword(ctx, mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext); !errors.Is(err, context.Canceled) {
+			t.Errorf("ChangeOwnPassword() with a context that ends after the hashes = %v, want context.Canceled", err)
+		}
+		e.unchanged(t, before)
+
+		if err := e.s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, "junk", mgrPassword("yamada"), ownNext); !errors.Is(err, ErrNoSession) {
+			t.Errorf("ChangeOwnPassword() of a text that is no token on a closed store = %v, want ErrNoSession", err)
+		}
+		if _, _, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext); err == nil || errors.Is(err, ErrNoSession) {
+			t.Errorf("ChangeOwnPassword() on a closed store = %v, want the error of the store", err)
+		}
+	})
+}
+
+// deleteRowOfSession removes the session row under the key that sessKey makes of name, with the store's own API.
+func (e *mgrEnv) deleteRowOfSession(t *testing.T, name string) {
+	t.Helper()
+	if err := e.s.Update(t.Context(), storeWrite(func(tx *store.Tx) error { return tx.DeleteSession(sessKey(name)) })); err != nil {
+		t.Fatalf("DeleteSession() = %v", err)
+	}
+}
+
+// TestChangeOwnPasswordGaps runs another operation after both hashes are made and before the Update, and checks that the
+// Update goes by the state it finds: a session that ended is ErrNoSession, which comes before every other reason, a
+// password that changed without ending the session is ErrConflict, and an operation on another account changes nothing.
+func TestChangeOwnPasswordGaps(t *testing.T) {
+	check := func(t *testing.T, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("the operation in the gap = %v", err)
+		}
+	}
+	tests := []struct {
+		name  string
+		gap   func(t *testing.T, f *endFixture)
+		works bool
+		is    error                                    // what the error wraps
+		text  func(t *testing.T, f *endFixture) string // the text of the error, if it says more than that
+	}{
+		{name: "Reset", gap: func(t *testing.T, f *endFixture) {
+			_, err := f.e.m.Reset(t.Context(), System, f.yamada.ID)
+			check(t, err)
+		}, is: ErrNoSession},
+		{name: "ChangePassword by ID", gap: func(t *testing.T, f *endFixture) {
+			check(t, f.e.m.ChangePassword(t.Context(), f.yamada.ID, mgrPassword("yamada"), "a password that won the race"))
+		}, is: ErrNoSession},
+		{name: "Disable", gap: func(t *testing.T, f *endFixture) {
+			_, err := f.e.m.Disable(t.Context(), System, f.yamada.ID)
+			check(t, err)
+		}, is: ErrNoSession},
+		{name: "Delete", gap: func(t *testing.T, f *endFixture) {
+			check(t, f.e.m.Delete(t.Context(), System, f.yamada.ID))
+		}, is: ErrNoSession},
+		{name: "a change of the role", gap: func(t *testing.T, f *endFixture) {
+			_, err := f.e.m.Update(t.Context(), System, f.yamada.ID, Change{Role: ptr(RoleViewer)})
+			check(t, err)
+		}, is: ErrNoSession},
+		{name: "a logout of the session", gap: func(t *testing.T, f *endFixture) {
+			check(t, f.e.m.Logout(t.Context(), mgrClient, f.tokens["yamada"][0]))
+		}, is: ErrNoSession},
+		{name: "the row of the session removed", gap: func(t *testing.T, f *endFixture) {
+			f.e.deleteRowOfSession(t, f.tokens["yamada"][0])
+		}, is: ErrNoSession},
+		{name: "the idle timeout", gap: func(t *testing.T, f *endFixture) { f.e.clock.add(SessionIdleTimeout) }, is: ErrNoSession},
+		{name: "a disabled account, with the sessions left", gap: func(t *testing.T, f *endFixture) {
+			f.e.edit(t, f.yamada.ID, func(r *row) { r.Disabled = true })
+		}, is: ErrNoSession},
+		{name: "other credentials, with the sessions left", gap: func(t *testing.T, f *endFixture) {
+			f.e.edit(t, f.yamada.ID, func(r *row) { r.CredentialsChangedAt = r.CredentialsChangedAt.Add(time.Second) })
+		}, is: ErrNoSession},
+		{name: "ChangeOwnPassword from another session", gap: func(t *testing.T, f *endFixture) {
+			_, _, err := f.e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][1], mgrPassword("yamada"), "a password that won the race")
+			check(t, err)
+		}, is: ErrNoSession},
+		{name: "another password, with the sessions left", gap: func(t *testing.T, f *endFixture) {
+			f.e.edit(t, f.yamada.ID, func(r *row) { r.Password = mgrHashed(t, "a password that someone set") })
+		}, is: ErrConflict, text: func(t *testing.T, f *endFixture) string {
+			return "the password of " + f.yamada.ID + " changed since it was read"
+		}},
+		{name: "a role that Check does not allow, with the sessions left", gap: func(t *testing.T, f *endFixture) {
+			f.e.edit(t, f.yamada.ID, func(r *row) { r.Role = "owner" })
+		}, is: ErrForbidden, text: func(t *testing.T, f *endFixture) string {
+			return mgrNotAllowed(f.e.row(t, f.yamada.ID).account(), "edit its own account")
+		}},
+		{name: "a row of another account that cannot be read", gap: func(t *testing.T, f *endFixture) {
+			f.e.putRaw(t, f.taro.ID, "not json")
+		}, text: func(t *testing.T, f *endFixture) string { return `accounts "` + f.taro.ID + `": invalid value` }},
+		{name: "operations on other accounts", gap: func(t *testing.T, f *endFixture) {
+			_, err := f.e.m.Disable(t.Context(), System, f.taro.ID)
+			check(t, err)
+			check(t, f.e.m.ChangePassword(t.Context(), f.boss.ID, mgrPassword("boss"), "a password that boss set"))
+			_, _, err = f.e.m.Invite(t.Context(), System, mgrInput("newcomer", RoleViewer))
+			check(t, err)
+		}, works: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newEndFixture(t)
+			e := f.e
+			var after mgrMark
+			e.m.hook = func(point string) {
+				if point == "hashed" {
+					e.m.hook = nil
+					tt.gap(t, f)
+					after = e.mark(t)
+				}
+			}
+			p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
+			if tt.works {
+				if err != nil || p.Account.ID != f.yamada.ID {
+					t.Fatalf("ChangeOwnPassword() = %+v, %v, want a session of yamada", p, err)
+				}
+				sessLives(t, e, token, "of the new password")
+				return
+			}
+			switch {
+			case err == nil:
+				t.Fatalf("ChangeOwnPassword() = %+v, nil, want an error", p)
+			case tt.is != nil && !errors.Is(err, tt.is):
+				t.Errorf("ChangeOwnPassword() = %v, want an error that wraps %v", err, tt.is)
+			case tt.text != nil && err.Error() != tt.text(t, f):
+				t.Errorf("ChangeOwnPassword() = %q, want %q", err, tt.text(t, f))
+			}
+			if !reflect.DeepEqual(p, Principal{}) || token != "" {
+				t.Errorf("ChangeOwnPassword() returned a Principal %+v or a token with an error", p)
+			}
+			e.unchanged(t, after)
+		})
+	}
 }

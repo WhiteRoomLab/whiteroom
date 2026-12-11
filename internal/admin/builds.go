@@ -164,7 +164,7 @@ func (s *Server) writeBuilds(w http.ResponseWriter, status int) {
 
 // allowBuilds is allow for the routes that change the builds or the releases: named is what a refusal names.
 func (s *Server) allowBuilds(w http.ResponseWriter, r *http.Request, p account.Principal, named audit.Target) bool {
-	return s.allow(w, r, p, account.ManageBuilds, account.Target{}, named) && noOperationID(w, r)
+	return s.allow(w, r, p, account.ManageBuilds, account.Resource{}, named) && noOperationID(w, r)
 }
 
 // inUpdateBuilds is the check of the permission that the Publisher calls in the Update of its record of a request.

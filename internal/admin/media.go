@@ -27,7 +27,7 @@ const (
 )
 
 // mediaAdd is who may upload a file as a new medium. The other operations on the media are those of mediaKind.
-var mediaAdd = docRule{action: account.AddMedia}
+var mediaAdd = docRule{permission: account.AddMedia}
 
 // mediaRoutes registers the routes of the files of the media. They count among the heavy requests of the account (countAccount),
 // but none of them takes the place of heavy work while the network is waited for: an upload goes to a spool as it comes, and

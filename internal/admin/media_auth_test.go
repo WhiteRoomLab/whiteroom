@@ -43,7 +43,7 @@ func (p pipedRequest) finish(rest []byte) {
 // wantRefusedUnread sends a request of the account login whose body must not be read, and checks that it is refused with 403,
 // that the refusal is recorded once as access.denied for the permission and the target, by the account, and that the store is as
 // it was. The clock moves a minute first, so that the limit of the records of refusals does not count.
-func (a *apiServer) wantRefusedUnread(t *testing.T, login, method, path string, permission account.Action, target audit.Target) {
+func (a *apiServer) wantRefusedUnread(t *testing.T, login, method, path string, permission account.Permission, target audit.Target) {
 	t.Helper()
 	a.clock.advance(time.Minute)
 	before, n := a.versions(t), len(a.records(t, audit.AccessDenied))

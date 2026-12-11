@@ -24,7 +24,7 @@ func TestDocumentRoutes(t *testing.T) {
 		} {
 			patterns[r.method+" "+r.path] = true
 		}
-		if d.create.action != "" {
+		if d.create.permission != "" {
 			patterns[http.MethodPost+" /api/"+d.path] = true
 		}
 	}
