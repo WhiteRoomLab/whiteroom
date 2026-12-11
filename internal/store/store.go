@@ -91,6 +91,17 @@ func OpenReader(ctx context.Context, d dbclient.Dialer) (*Store, error) {
 	return openOn(ctx, d, dbwire.RoleReader, time.Now, dbclient.Options{})
 }
 
+// CreateWithClock is Create with the clock now for the times that the store saves (versions, revisions, records); only
+// the tests and storetest use it.
+func CreateWithClock(ctx context.Context, d dbclient.Dialer, now func() time.Time) (*Store, error) {
+	return createOn(ctx, d, now, dbclient.Options{})
+}
+
+// OpenWithClock is Open with the clock now, as CreateWithClock is Create.
+func OpenWithClock(ctx context.Context, d dbclient.Dialer, now func() time.Time) (*Store, error) {
+	return openOn(ctx, d, dbwire.RoleWriter, now, dbclient.Options{})
+}
+
 // openOn connects as role and checks the schema, and upgrades an older one if the role is the writer.
 func openOn(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func() time.Time, o dbclient.Options) (*Store, error) {
 	s, err := connect(ctx, d, role, now, o)
