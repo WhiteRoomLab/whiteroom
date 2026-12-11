@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
@@ -684,14 +685,14 @@ func TestNotFoundPages(t *testing.T) {
 		name      string
 		languages []string
 		prefix    bool
-		pages     []notFoundPage
+		pages     []outdir.NotFoundPage
 		nginx     string
 		htaccess  string
 	}{
 		{
 			name:      "one language",
 			languages: []string{"ja"},
-			pages:     []notFoundPage{{"/", "/404.html"}},
+			pages:     []outdir.NotFoundPage{{Prefix: "/", Page: "/404.html"}},
 			nginx:     `error_page 404 "/blog/404.html";` + "\n",
 			htaccess:  "ErrorDocument 404 /blog/404.html\n",
 		},
@@ -699,7 +700,7 @@ func TestNotFoundPages(t *testing.T) {
 			name:      "one language with prefixDefaultLanguage",
 			languages: []string{"ja"},
 			prefix:    true,
-			pages:     []notFoundPage{{"/ja/", "/ja/404.html"}, {"/", "/ja/404.html"}},
+			pages:     []outdir.NotFoundPage{{Prefix: "/ja/", Page: "/ja/404.html"}, {Prefix: "/", Page: "/ja/404.html"}},
 			nginx:     `error_page 404 "/blog/ja/404.html";` + "\n",
 			htaccess:  "ErrorDocument 404 /blog/ja/404.html\n",
 		},
@@ -707,8 +708,11 @@ func TestNotFoundPages(t *testing.T) {
 			name:      "three languages with prefixDefaultLanguage",
 			languages: []string{"ja", "en", "zh-Hant"},
 			prefix:    true,
-			pages: []notFoundPage{
-				{"/zh-hant/", "/zh-hant/404.html"}, {"/ja/", "/ja/404.html"}, {"/en/", "/en/404.html"}, {"/", "/ja/404.html"},
+			pages: []outdir.NotFoundPage{
+				{Prefix: "/zh-hant/", Page: "/zh-hant/404.html"},
+				{Prefix: "/ja/", Page: "/ja/404.html"},
+				{Prefix: "/en/", Page: "/en/404.html"},
+				{Prefix: "/", Page: "/ja/404.html"},
 			},
 			nginx: `set $whiteroom_not_found "/blog/ja/404.html";
 if ($uri ~ "^/blog/zh-hant/") {

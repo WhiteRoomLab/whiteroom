@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // contentTypes are the Content-Types of the files by their extensions in lower case, in a table of their own:
@@ -63,7 +64,7 @@ func contentType(name string) string {
 // serveFile answers r with the file of rest, a path from the site URL in the canonical form, in the public directory
 // of rel (find); a directory gets a redirect to slash, the path of r with "/", and a path without a file the 404 page.
 func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, rel *release, rest, slash string) {
-	public := "releases/" + rel.name + "/public"
+	public := outdir.ReleasesDir + "/" + rel.name + "/" + outdir.PublicDir
 	pub, err := h.out.OpenRoot(public)
 	if err != nil {
 		h.fail(w, r, http.StatusInternalServerError, fileError(h.out, public, err))
@@ -131,8 +132,10 @@ func stat(pub *os.Root, name string) (fs.FileInfo, error) {
 // notFound answers r with the 404 page of rest, a path from the site URL in the canonical form: that of the first of
 // pages whose prefix starts rest. Without one, or if its file is missing or not a regular file, the response is a
 // plain 404.
-func (h *Handler) notFound(w http.ResponseWriter, r *http.Request, pub *os.Root, pages []notFoundPage, rest string) {
-	i := slices.IndexFunc(pages, func(p notFoundPage) bool { return strings.HasPrefix(rest, p.Prefix) })
+func (h *Handler) notFound(
+	w http.ResponseWriter, r *http.Request, pub *os.Root, pages []outdir.NotFoundPage, rest string,
+) {
+	i := slices.IndexFunc(pages, func(p outdir.NotFoundPage) bool { return strings.HasPrefix(rest, p.Prefix) })
 	if i < 0 || !h.servePage(w, r, pub, pages[i].Page) {
 		http.Error(w, "404 page not found", http.StatusNotFound)
 	}

@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 	"github.com/WhiteRoomLab/whiteroom/internal/sitedir"
 )
 
@@ -109,8 +110,8 @@ func TestSampleSite(t *testing.T) {
 	}
 	golden := map[string]string{"manifest.txt": manifest(t, release), "warnings.txt": warnings.String()}
 	copies := slices.Clone(sampleFiles)
-	for _, name := range listFiles(t, filepath.Join(release, publicDir, "css")) {
-		copies = append(copies, publicDir+"/css/"+name)
+	for _, name := range listFiles(t, filepath.Join(release, outdir.PublicDir, "css")) {
+		copies = append(copies, outdir.PublicDir+"/css/"+name)
 	}
 	for _, name := range copies {
 		data, err := os.ReadFile(filepath.Join(release, filepath.FromSlash(name)))
@@ -129,7 +130,7 @@ func TestSampleSite(t *testing.T) {
 	}
 
 	pages, files := 0, 0
-	for _, name := range listFiles(t, filepath.Join(release, publicDir)) {
+	for _, name := range listFiles(t, filepath.Join(release, outdir.PublicDir)) {
 		files++
 		if path.Ext(name) == ".html" {
 			pages++

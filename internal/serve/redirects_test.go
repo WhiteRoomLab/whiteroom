@@ -9,23 +9,24 @@ import (
 	"unicode/utf8"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // testRedirects returns a redirect from each of froms, which must be in the canonical form, to a path of its own.
-func testRedirects(t *testing.T, froms ...string) []serverRedirect {
+func testRedirects(t *testing.T, froms ...string) []outdir.ServerRedirect {
 	t.Helper()
-	rs := make([]serverRedirect, len(froms))
+	rs := make([]outdir.ServerRedirect, len(froms))
 	for i, f := range froms {
 		if c := content.CanonicalFrom(f); c != f {
 			t.Fatalf("from %q is not in the canonical form %q", f, c)
 		}
-		rs[i] = serverRedirect{From: f, To: "/to/" + strconv.Itoa(i) + "/", Status: 301}
+		rs[i] = outdir.ServerRedirect{From: f, To: "/to/" + strconv.Itoa(i) + "/", Status: 301}
 	}
 	return rs
 }
 
 // fromOf returns the from of r; "" for nil.
-func fromOf(r *serverRedirect) string {
+func fromOf(r *outdir.ServerRedirect) string {
 	if r == nil {
 		return ""
 	}
@@ -97,7 +98,7 @@ func TestMatchTies(t *testing.T) {
 	x := newRedirectIndex(rs)
 	for _, tt := range []struct {
 		target string
-		want   *serverRedirect
+		want   *outdir.ServerRedirect
 	}{
 		{"/b", &rs[1]},
 		{"/b/", &rs[1]},
@@ -114,8 +115,8 @@ func TestMatchTies(t *testing.T) {
 }
 
 // scan returns the redirect of rs that applies to target, as match must find it, by trying each of them.
-func scan(rs []serverRedirect, target string) *serverRedirect {
-	var best *serverRedirect
+func scan(rs []outdir.ServerRedirect, target string) *outdir.ServerRedirect {
+	var best *outdir.ServerRedirect
 	for i := range rs {
 		r := &rs[i]
 		if (content.Redirect{From: r.From}).Matches(target) && (best == nil || content.ComparePrecedence(r.From, best.From) < 0) {
@@ -227,7 +228,7 @@ func browserForm(s string) string {
 
 // checkScan checks that match finds the redirect of rs that scan finds for each of targets, and returns the number of
 // the targets that a redirect applies to.
-func checkScan(t *testing.T, rs []serverRedirect, targets []string) int {
+func checkScan(t *testing.T, rs []outdir.ServerRedirect, targets []string) int {
 	t.Helper()
 	x := newRedirectIndex(rs)
 	n := 0

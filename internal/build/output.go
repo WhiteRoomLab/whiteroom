@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // The output directory holds only what the build makes: the lock file; the directory of the releases, each a
@@ -26,12 +27,9 @@ import (
 // same way before it removes it. What builds that did not end leave, a release that they were writing or removing,
 // has names that start with tmpPrefix in the directory of the releases, and with linkPrefix.
 const (
-	lockFile    = ".lock"
-	releasesDir = "releases"
-	currentLink = "current"
-	publicDir   = "public"
-	tmpPrefix   = ".tmp-"
-	linkPrefix  = "current.tmp-"
+	lockFile   = ".lock"
+	tmpPrefix  = ".tmp-"
+	linkPrefix = "current.tmp-"
 )
 
 // What the build requires of what it finds in the output directory.
@@ -73,26 +71,26 @@ func checkLayout(root *os.Root) (*layout, error) {
 			if !e.Type().IsRegular() {
 				bad = append(bad, foreign{name, "it must be a regular file"})
 			}
-		case name == releasesDir:
+		case name == outdir.ReleasesDir:
 			if !e.IsDir() {
 				bad = append(bad, foreign{name, "it must be a directory"})
 				continue
 			}
-			rs, err := fs.ReadDir(root.FS(), releasesDir)
+			rs, err := fs.ReadDir(root.FS(), outdir.ReleasesDir)
 			if err != nil {
 				return nil, outError(root, err)
 			}
 			for _, r := range rs {
 				switch name := r.Name(); {
-				case r.IsDir() && isHex16(name):
+				case r.IsDir() && outdir.IsReleaseName(name):
 					l.releases = append(l.releases, name)
 				case r.IsDir() && isTemp(name, tmpPrefix):
-					l.stale = append(l.stale, releasesDir+"/"+name)
+					l.stale = append(l.stale, outdir.ReleasesDir+"/"+name)
 				default:
-					bad = append(bad, foreign{releasesDir + "/" + name, releasesMust})
+					bad = append(bad, foreign{outdir.ReleasesDir + "/" + name, releasesMust})
 				}
 			}
-		case name == currentLink:
+		case name == outdir.CurrentLink:
 			if e.Type() != fs.ModeSymlink {
 				bad = append(bad, foreign{name, "it must be a symbolic link to a release"})
 				continue
@@ -100,7 +98,7 @@ func checkLayout(root *os.Root) (*layout, error) {
 			if target, err = root.Readlink(name); err != nil {
 				return nil, outError(root, err)
 			}
-			if r, ok := strings.CutPrefix(target, releasesDir+"/"); !ok || !isHex16(r) {
+			if r, ok := strings.CutPrefix(target, outdir.ReleasesDir+"/"); !ok || !outdir.IsReleaseName(r) {
 				bad = append(bad, foreign{name, fmt.Sprintf("it points to %q, not to a release", target)})
 			}
 		case isTemp(name, linkPrefix) && e.Type() == fs.ModeSymlink:
@@ -117,7 +115,7 @@ func checkLayout(root *os.Root) (*layout, error) {
 		}
 		return nil, errors.Join(errs...)
 	}
-	if r := strings.TrimPrefix(target, releasesDir+"/"); slices.Contains(l.releases, r) {
+	if r := strings.TrimPrefix(target, outdir.ReleasesDir+"/"); slices.Contains(l.releases, r) {
 		l.current = r
 	}
 	return l, nil
@@ -137,15 +135,10 @@ func outError(root *os.Root, err error) error {
 	return fmt.Errorf("%s: %w", root.Name(), err)
 }
 
-// isHex16 reports whether s is 16 lower case hex digits, as the name of a release.
-func isHex16(s string) bool {
-	return len(s) == 16 && strings.Trim(s, "0123456789abcdef") == ""
-}
-
 // isTemp reports whether name is prefix and 16 lower case hex digits, as the names of temporary files.
 func isTemp(name, prefix string) bool {
 	s, ok := strings.CutPrefix(name, prefix)
-	return ok && isHex16(s)
+	return ok && len(s) == 16 && strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // unique calls create with names of prefix and 16 random hex digits until it has one that does not exist, and returns
@@ -166,16 +159,16 @@ func unique(prefix string, create func(name string) error) (string, error) {
 // newRelease makes a temporary directory for a release in root, an output directory: releases/.tmp-<16 random hex
 // digits>, with an empty public directory. It returns its path in root and its root.
 func newRelease(root *os.Root) (tmp string, rel *os.Root, err error) {
-	if err := root.MkdirAll(releasesDir, 0o755); err != nil {
+	if err := root.MkdirAll(outdir.ReleasesDir, 0o755); err != nil {
 		return "", nil, outError(root, err)
 	}
-	tmp, err = unique(releasesDir+"/"+tmpPrefix, func(name string) error { return root.Mkdir(name, 0o755) })
+	tmp, err = unique(outdir.ReleasesDir+"/"+tmpPrefix, func(name string) error { return root.Mkdir(name, 0o755) })
 	if err != nil {
 		return "", nil, outError(root, err)
 	}
 	if rel, err = root.OpenRoot(tmp); err != nil {
 		err = outError(root, err)
-	} else if err = rel.Mkdir(publicDir, 0o755); err != nil {
+	} else if err = rel.Mkdir(outdir.PublicDir, 0o755); err != nil {
 		err = outError(rel, err)
 		_ = rel.Close()
 	} else {
@@ -234,7 +227,7 @@ func releaseName(ctx context.Context, rel *os.Root, workers int) (name string, f
 	var list strings.Builder
 	for i, p := range paths {
 		fmt.Fprintf(&list, "%s\t%x\n", p, sums[i][:])
-		if strings.HasPrefix(p, publicDir+"/") {
+		if strings.HasPrefix(p, outdir.PublicDir+"/") {
 			files++
 		}
 	}
@@ -249,7 +242,7 @@ func releaseName(ctx context.Context, rel *os.Root, workers int) (name string, f
 // reports whether current has changed. If it fails, root is as it was, apart from tmp, and from what is left of the
 // release that it has made and cannot remove, under a temporary name.
 func publish(root *os.Root, tmp, name, previous string) (changed bool, err error) {
-	dir := releasesDir + "/" + name
+	dir := outdir.ReleasesDir + "/" + name
 	fi, err := root.Lstat(dir)
 	made := errors.Is(err, fs.ErrNotExist)
 	switch {
@@ -275,12 +268,12 @@ func publish(root *os.Root, tmp, name, previous string) (changed bool, err error
 // pointCurrent points current in root, an output directory, to the release releases/<name> by renaming a new relative
 // symbolic link over it, which replaces it at once. If it fails, current is as it was.
 func pointCurrent(root *os.Root, name string) error {
-	dir := releasesDir + "/" + name
+	dir := outdir.ReleasesDir + "/" + name
 	link, err := unique(linkPrefix, func(link string) error { return root.Symlink(dir, link) })
 	if err != nil {
 		return outError(root, err)
 	}
-	if err := root.Rename(link, currentLink); err != nil {
+	if err := root.Rename(link, outdir.CurrentLink); err != nil {
 		return errors.Join(outError(root, err), outError(root, root.Remove(link)))
 	}
 	return nil
@@ -307,8 +300,8 @@ func removeOld(root *os.Root, l *layout, keep []string) error {
 // checkLayout counts the temporary name as what a build that did not end left, which the next build removes. If the
 // rename fails, the release stays as it is.
 func removeRelease(root *os.Root, name string) error {
-	dir := releasesDir + "/" + name
-	tmp, err := unique(releasesDir+"/"+tmpPrefix, func(tmp string) error { return root.Rename(dir, tmp) })
+	dir := outdir.ReleasesDir + "/" + name
+	tmp, err := unique(outdir.ReleasesDir+"/"+tmpPrefix, func(tmp string) error { return root.Rename(dir, tmp) })
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil

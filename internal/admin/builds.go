@@ -9,6 +9,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/account"
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 	"github.com/WhiteRoomLab/whiteroom/internal/publish"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
@@ -221,19 +222,6 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request, p account.
 	writeJSON(w, http.StatusOK, releasesAnswer{Current: releases.Current, Names: releases.Names})
 }
 
-// isReleaseName reports whether name has the form of the name of a release that a build makes: 16 lower case hexadecimal digits.
-func isReleaseName(name string) bool {
-	if len(name) != 16 {
-		return false
-	}
-	for i := range len(name) {
-		if c := name[i]; c < '0' || c > '9' && c < 'a' || c > 'f' {
-			return false
-		}
-	}
-	return true
-}
-
 // rollbackRelease is POST /api/releases/{name}/rollback: it publishes the release instead of the one that is published, and
 // pauses the builds until they are resumed, 200 with the state of the builds. It waits for the build that runs.
 func (s *Server) rollbackRelease(w http.ResponseWriter, r *http.Request, p account.Principal) {
@@ -245,7 +233,7 @@ func (s *Server) rollbackRelease(w http.ResponseWriter, r *http.Request, p accou
 	if _, ok := readQuery(w, r, nil); !ok {
 		return
 	}
-	if !isReleaseName(name) {
+	if !outdir.IsReleaseName(name) {
 		writeProblem(w, http.StatusNotFound, codeNotFound, detailNotFound)
 		return
 	}

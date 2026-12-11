@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // Releases is what ListReleases finds in an output directory.
@@ -56,7 +57,7 @@ func Rollback(out, name string) (changed bool, err error) {
 	switch {
 	case out == "":
 		return false, errors.New("no output directory")
-	case !isHex16(name):
+	case !outdir.IsReleaseName(name):
 		return false, fmt.Errorf("invalid release name %q", name)
 	}
 	root, err := os.OpenRoot(out)
@@ -106,7 +107,7 @@ func checkRelease(root *os.Root, name string) (*layout, error) {
 		return nil, err
 	}
 	if !slices.Contains(l.releases, name) {
-		return nil, noReleaseError{fspath.Join(root.Name(), filepath.Join(releasesDir, name))}
+		return nil, noReleaseError{fspath.Join(root.Name(), filepath.Join(outdir.ReleasesDir, name))}
 	}
 	return l, nil
 }
