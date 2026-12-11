@@ -2,7 +2,7 @@ with Core.Failures;
 with Core.Uvs;
 with Core.Varint;
 
---  The pieces that the record bodies (ops.go) and the checkpoint bodies (checkpoint.go) are made of: a table number, a
+--  The pieces that the record bodies and the checkpoint bodies (ops.go and go_codec.go) are made of: a table number, a
 --  key, a value, a hash and an object size. A view says whether the piece is at P and what it holds, from the bytes; a
 --  reader finds out and says why not, as the decoder of Go does; a lemma says that the bytes of an encoding are read as
 --  what they encode (the encoders are in the units that write ops and checkpoints, which end their postconditions with

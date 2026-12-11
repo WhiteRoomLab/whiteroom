@@ -2,7 +2,7 @@ with Core.Compact_Order;
 with Core.Failures;
 with Core.Write_Model;
 
---  The write order of the engine (commit.go, segment.go, recover.go apply, db.go Close) as a step protocol: the core
+--  The write order of the engine (go_write.go commit and apply, segment.go, db.go Close) as a step protocol: the core
 --  returns the next instruction, Go does what it says and answers with the outcome, and the context that the core
 --  fills in is all that is kept between two calls. Go keeps the I/O, the names, the salts and the bytes, and the checks
 --  of the state in memory (docs 3.6).

@@ -6,7 +6,7 @@ with Core.Pieces;
 with Core.Records;
 with Core.Salvage_Seq;
 
---  readFrame and accepts of the salvage scan (salvage.go) for the frame at a position of a segment buffer: the frame
+--  readFrame and accepts of the salvage scan (go_salvage.go) for the frame at a position of a segment buffer: the frame
 --  (Core.Frames), its body, whether the record can be the next one, and the events that it has.
 --
 --  The body is a slice of the segment: Core.Records reads it at the index where the slice starts, and says what it says
