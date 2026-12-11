@@ -119,8 +119,14 @@ func decodeRow(id string, data []byte) (row, error) {
 	return r, nil
 }
 
+// UnreadableRowError is the error of a row of the table accounts that does not decode, of the account ID. Its text shows
+// nothing of the data.
+type UnreadableRowError struct{ ID string }
+
+func (e *UnreadableRowError) Error() string { return fmt.Sprintf("accounts %q: invalid value", e.ID) }
+
 func invalidRow(id string) error {
-	return fmt.Errorf("accounts %q: invalid value", id)
+	return &UnreadableRowError{ID: id}
 }
 
 // check reports whether r has the stored format of the row of the account id: its ID is the key and a user ID; its

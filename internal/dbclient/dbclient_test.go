@@ -95,6 +95,9 @@ func TestOpen(t *testing.T) {
 		if re := remote(t, err); re.Code != dbwire.CodeBusy {
 			t.Errorf("got the code %v", re.Code)
 		}
+		if !errors.Is(err, dbclient.ErrWriterBusy) {
+			t.Errorf("the refusal for another writer, %v, is not ErrWriterBusy", err)
+		}
 		if errors.Is(err, dbclient.ErrUnavailable) {
 			t.Errorf("the refusal for another writer, %v, says that the daemon is unavailable", err)
 		}
