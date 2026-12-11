@@ -8,7 +8,6 @@ package core
 import "C"
 
 import (
-	"fmt"
 	"unsafe"
 )
 
@@ -208,13 +207,6 @@ func eventOf(e *C.wr_decide_event) Event {
 	}
 	return out
 }
-
-// SegPath is the name of the segment in the directory of the store, as the engine makes it.
-func SegPath(gen, index uint64) string {
-	return fmt.Sprintf("log/%016x-%016x.log", gen, index)
-}
-
-func segPath(gen, index uint64) string { return SegPath(gen, index) }
 
 // The raw calls make a call as it is given, so that tests can make bad ones: a pointer is NULL if nil.
 

@@ -3,13 +3,9 @@
 package logdb
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
-	"math"
-	"os"
 	"path"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
@@ -27,36 +23,6 @@ type coreDriver struct {
 
 	// pending is the compaction that has gone on in a new segment, which the writer adopts at its next commit.
 	pending *core.CompactWriter
-}
-
-// driverBug stops the program when the core and the engine mean something else by the same thing: it is a bug of the
-// program, not an error of the store.
-func driverBug(format string, args ...any) {
-	panic("logdb: core driver: " + fmt.Sprintf(format, args...))
-}
-
-// nonNeg returns n, which the core takes as unsigned, and which the engine never makes negative.
-func nonNeg(n int64) uint64 {
-	if n < 0 {
-		driverBug("the negative size %d", n)
-	}
-	return uint64(n)
-}
-
-// smallInt returns u, an index of the core, as an int.
-func smallInt(u uint64) int {
-	if u > math.MaxInt32 {
-		driverBug("the index %d", u)
-	}
-	return int(u)
-}
-
-// coreParams are what Go passes to the core with every call that decodes.
-func coreParams() core.Params {
-	if maxBody < 0 || maxBody > math.MaxUint32 {
-		driverBug("the bound of a body, %d, is no 32-bit size", maxBody)
-	}
-	return core.Params{Current: currentVersion(), MaxBody: uint32(maxBody)}
 }
 
 func (d *coreDriver) open(r *recovery) error {
@@ -84,18 +50,9 @@ func (d *coreDriver) open(r *recovery) error {
 
 func (d *coreDriver) commit(tx *Tx) error {
 	db := d.db
-	base := tx.st
-	seq := base.seq + 1
-	number := base.nextEvent
-	for i := range tx.ops {
-		if p := &tx.ops[i]; p.code == opEvent {
-			p.number, p.seq = number, seq
-			number++
-		}
-	}
-	body := db.codec.appendCommit(nil, seq, tx.ops)
-	if len(body) > maxCommit() {
-		return tooLarge(len(body))
+	seq, body, err := db.prepareCommit(tx)
+	if err != nil {
+		return err
 	}
 	d.adopt()
 	x := &writeRun{d: d, db: db, mode: modeCommit, tx: tx, body: body, frameLen: int64(frameLen(len(body))), mkdir: -1}
@@ -153,6 +110,36 @@ const (
 	modeCompact
 )
 
+// instrErrs holds the errors of the instructions whose outcome counts, those that do not carry ignore.
+type instrErrs struct{ first, last error }
+
+// runInstrs does what the core says, from ins on, until stop says to stop at an instruction, which it returns. saw sees
+// every instruction, the last one too.
+func runInstrs(ins core.Instr, stop func(core.InstrKind) bool, exec func(core.Instr) error,
+	next func(core.Outcome) core.Instr, saw func(core.Instr, core.Outcome), errs *instrErrs) core.Instr {
+	for {
+		if stop(ins.Kind) {
+			saw(ins, core.OutcomeOK)
+			return ins
+		}
+		out := core.OutcomeOK
+		if err := exec(ins); err != nil {
+			out = core.OutcomeFailed
+			if ins.Kind == core.InstrPoint {
+				out = core.OutcomeAborted
+			}
+			if !ins.Ignore {
+				if errs.first == nil {
+					errs.first = err
+				}
+				errs.last = err
+			}
+		}
+		saw(ins, out)
+		ins = next(out)
+	}
+}
+
 // tempFile is the open temporary file of an object, and its name.
 type tempFile struct {
 	f    vfs.File
@@ -183,32 +170,12 @@ type writeRun struct {
 
 	st *state // Close: what head gets
 
-	first, last error // of the instructions whose outcome counts
+	instrErrs
 }
 
 // run does what the core says until it ends, and returns the kind of its end.
 func (x *writeRun) run(ins core.Instr) core.InstrKind {
-	for {
-		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
-			x.saw(ins, core.OutcomeOK)
-			return k
-		}
-		out := core.OutcomeOK
-		if err := x.exec(ins); err != nil {
-			out = core.OutcomeFailed
-			if ins.Kind == core.InstrPoint {
-				out = core.OutcomeAborted
-			}
-			if !ins.Ignore {
-				if x.first == nil {
-					x.first = err
-				}
-				x.last = err
-			}
-		}
-		x.saw(ins, out)
-		ins = x.d.w.Next(out)
-	}
+	return runInstrs(ins, core.InstrKind.Terminal, x.exec, x.d.w.Next, x.saw, &x.instrErrs).Kind
 }
 
 func (x *writeRun) saw(ins core.Instr, out core.Outcome) {
@@ -431,32 +398,20 @@ func (x *writeRun) create(ins core.Instr) error {
 			driverBug("the core makes the segment %d/%d from %d after %d/%d, in the commit %d", ins.Gen, ins.Seg, ins.FirstSeq,
 				db.seg.gen, db.seg.index, x.tx.st.seq+1)
 		}
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		s := &segment{name: segName(genNum(ins.Gen), segNum(ins.Seg)), version: currentVersion(), gen: genNum(ins.Gen),
-			index: segNum(ins.Seg), firstSeq: seqNum(ins.FirstSeq), salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
-		f, err := db.fsys.OpenFile(s.name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		s, err := newSegmentFile(db.fsys, genNum(ins.Gen), segNum(ins.Seg), seqNum(ins.FirstSeq))
 		if err != nil {
 			return err
 		}
-		s.f, x.newSeg = f, s
+		x.newSeg = s
 		return nil
 	case core.RoleSegTemp:
 		old := db.seg
 		sameSegment(ins, old)
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		f, tmp, err := createTempSegment(db.fsys)
+		s, tmp, err := newReplacement(db.fsys, old)
 		if err != nil {
 			return err
 		}
-		x.segTemp = &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
-			salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize, f: f}
-		x.tempName = tmp
+		x.segTemp, x.tempName = s, tmp
 		return nil
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog, core.RoleRoot,
 		core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
@@ -575,15 +530,12 @@ func (x *writeRun) switchSegment(ins core.Instr) {
 	case core.RoleNewSeg:
 		sameSegment(ins, x.newSeg)
 		s := x.newSeg
-		db.handles.add(s.gen, s.index, s.f)
-		db.seg = s
-		db.logBytes += segHeaderSize
+		db.useNewSegment(s)
 		x.d.seg = s
 	case core.RoleSegTemp:
 		sameSegment(ins, x.segTemp)
 		s := x.segTemp
-		db.handles.replace(s.gen, s.index, s.f)
-		db.seg = s
+		db.useReplacement(s)
 		x.d.seg = s
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog,
 		core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:
@@ -598,11 +550,7 @@ func (x *writeRun) publish() {
 		db.cur.Store(x.r.st)
 		return
 	}
-	seg := db.seg
-	seg.end += segOff(x.frameLen)
-	seg.records++
-	db.logBytes += x.frameLen
-	db.cur.Store(x.next)
+	db.publishCommit(db.seg, x.frameLen, x.next)
 }
 
 // ckptRun is one checkpoint that the core directs: the names, the open file, and the length and the CRC of the body,
@@ -613,34 +561,18 @@ type ckptRun struct {
 	seen func(runMode, core.Instr, core.Outcome)
 	w    *core.CkptWriter
 
-	f     vfs.File
-	tmp   string
-	n     int64
-	crc   uint32
-	first error // of the first instruction that fails and does not carry ignore
+	f   vfs.File
+	tmp string
+	n   int64
+	crc uint32
+	instrErrs
 }
 
 // run does what the core says until it ends, and returns the kind of its end. Every answer says whether the writer has
 // stopped by then.
 func (x *ckptRun) run(ins core.Instr) core.InstrKind {
-	for {
-		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop {
-			x.saw(ins, core.OutcomeOK)
-			return k
-		}
-		out := core.OutcomeOK
-		if err := x.exec(ins); err != nil {
-			out = core.OutcomeFailed
-			if ins.Kind == core.InstrPoint {
-				out = core.OutcomeAborted
-			}
-			if !ins.Ignore && x.first == nil {
-				x.first = err
-			}
-		}
-		x.saw(ins, out)
-		ins = x.w.Next(out, x.db.stopErr() != nil)
-	}
+	next := func(o core.Outcome) core.Instr { return x.w.Next(o, x.db.stopErr() != nil) }
+	return runInstrs(ins, core.InstrKind.Terminal, x.exec, next, x.saw, &x.instrErrs).Kind
 }
 
 func (x *ckptRun) saw(ins core.Instr, out core.Outcome) {
@@ -739,8 +671,7 @@ func (x *ckptRun) write(ins core.Instr) error {
 		x.n, x.crc = n, crc
 		return err
 	case core.WhatCkpHeader:
-		h := core.PutCkpHeader(coreParams(), core.CkpHeader{Version: currentVersion(), RecCRC: st.lastCRC, Gen: uint64(st.gen),
-			Seq: uint64(st.seq), Seg: uint64(st.seg), Off: nonNeg(int64(st.off)), BodyLen: nonNeg(x.n), BodyCRC: x.crc})
+		h := core.PutCkpHeader(coreParams(), coreCkpHeader(checkpointHeader(st, x.n, x.crc)))
 		if ins.Off != 0 || ins.Size != int64(len(h)) {
 			driverBug("the core writes the header of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
 		}

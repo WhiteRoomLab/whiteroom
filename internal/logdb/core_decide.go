@@ -7,45 +7,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"path"
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
-
-// The core has checked what it reads from a file, so these values fit the types of the engine; if one does not, the
-// core and the engine mean something else by it.
-func fromCore64(u uint64) int64 {
-	v, ok := toInt64(u)
-	if !ok {
-		driverBug("the size %d of the core is no int64", u)
-	}
-	return v
-}
-
-func fromCoreInt(u uint64) int {
-	v, ok := toInt(u)
-	if !ok {
-		driverBug("the count %d of the core is no int", u)
-	}
-	return v
-}
-
-func fromCoreByte(u uint32) byte {
-	if u > math.MaxUint8 {
-		driverBug("the code %d of the core is no byte", u)
-	}
-	return byte(u)
-}
-
-func fromCore32(u uint64) uint32 {
-	if u > math.MaxUint32 {
-		driverBug("the number %d of the core is no 32-bit number", u)
-	}
-	return uint32(u)
-}
 
 // coreWhy returns the text of the failure of the core, or "" if there is none.
 func coreWhy(f *core.Failure, b []byte) string {
@@ -56,23 +23,6 @@ func coreWhy(f *core.Failure, b []byte) string {
 		return fmt.Sprintf("failure of the kind %d", f.Kind)
 	}
 	return f.Reason(b)
-}
-
-func coreHead(h *headSlot) *core.HeadSlot {
-	if h == nil {
-		return nil
-	}
-	return &core.HeadSlot{
-		Version: h.version, Counter: h.counter, Gen: uint64(h.gen), Seg: uint64(h.seg), EndOff: nonNeg(int64(h.end)),
-		Seq: uint64(h.seq), RecCRC: h.crc,
-	}
-}
-
-func coreCkpHeader(h ckpHeader) *core.CkpHeader {
-	return &core.CkpHeader{
-		Version: h.version, RecCRC: h.recCRC, Gen: uint64(h.gen), Seq: uint64(h.seq), Seg: uint64(h.seg), Off: nonNeg(int64(h.off)),
-		BodyLen: nonNeg(h.bodyLen), BodyCRC: h.bodyCRC,
-	}
 }
 
 // appendCoreOps appends to ops the ops of the descriptors ds of the cursor of the core, in the body that it was read
@@ -292,7 +242,8 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	}
 	var ckh *core.CkpHeader
 	if ck != nil {
-		ckh = coreCkpHeader(ck.h)
+		conv := coreCkpHeader(ck.h)
+		ckh = &conv
 	}
 	dec := core.BeginDecision(coreParams(), ckh, names)
 	room := coreOpsStart
@@ -398,12 +349,5 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 		case core.EventFail:
 			return nil, coreFailure(fsys, ev)
 		}
-	}
-}
-
-func ckpOfCore(h core.CkpHeader) ckpHeader {
-	return ckpHeader{
-		version: h.Version, gen: genNum(h.Gen), seq: seqNum(h.Seq), seg: segNum(h.Seg), off: segOff(fromCore64(h.Off)),
-		recCRC: h.RecCRC, bodyLen: fromCore64(h.BodyLen), bodyCRC: h.BodyCRC,
 	}
 }

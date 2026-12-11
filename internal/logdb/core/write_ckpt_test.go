@@ -185,7 +185,7 @@ func postErr(old, nw kctx, o Outcome, s bool, ins Instr) string {
 	if ins.Kind == InstrClose && (ins.Role != RoleCkpTemp || !nw.open || ins.Ignore != (nw.phase == kClClose)) {
 		return "a close that should not be"
 	}
-	if terminal(ins.Kind) != (nw.phase == kIdle) {
+	if ins.Kind.Terminal() != (nw.phase == kIdle) {
 		return "the end and the idle phase do not go together"
 	}
 	if ins.Kind == InstrStop && (!nw.stopped || nw.syncFailed) {
@@ -313,7 +313,7 @@ func playCkpt(t *testing.T, label string, c *CkptWriter, first Instr, script []k
 		if got != s.ins {
 			t.Fatalf("%s: instruction %d: %+v, want %+v", label, i, got, s.ins)
 		}
-		if terminal(s.ins.Kind) {
+		if s.ins.Kind.Terminal() {
 			if i != len(script)-1 {
 				t.Fatalf("%s: the end is at %d of %d", label, i, len(script))
 			}
@@ -478,7 +478,7 @@ func TestGuardsCkpt(t *testing.T) {
 	var phases [][]uint64
 	c, _ := BeginCkpt(false)
 	phases = append(phases, c.words())
-	for ins := c.Next(OutcomeOK, false); !terminal(ins.Kind); ins = c.Next(OutcomeOK, false) {
+	for ins := c.Next(OutcomeOK, false); !ins.Kind.Terminal(); ins = c.Next(OutcomeOK, false) {
 		phases = append(phases, c.words())
 	}
 	if len(phases) != 11 {
@@ -762,7 +762,7 @@ func randomCkpt(t *testing.T, r *rand.Rand, label string, pf, ps float64, ends m
 	c.stopped = stopAt
 	c.emitted(ins)
 	n := 0
-	for !terminal(ins.Kind) {
+	for !ins.Kind.Terminal() {
 		n++
 		if n > 100 {
 			c.errorf("a checkpoint of 100 instructions")

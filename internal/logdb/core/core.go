@@ -136,7 +136,7 @@ type Failure struct {
 func (f *Failure) Version() uint32 { return uint32(f.Args[0]) }
 
 // Reason formats the reason of a corruption as format.go does. buf is the buffer that the decoder looked at, for the
-// reasons that name bytes of it.
+// reasons that name bytes of it. ReasonNotInLog names the segment by its numbers, where the engine names its file.
 func (f *Failure) Reason(buf []byte) string {
 	a := f.Args
 	switch f.Code {
@@ -225,7 +225,7 @@ func (f *Failure) Reason(buf []byte) string {
 	case ReasonNoCompleteGeneration:
 		return "no complete generation"
 	case ReasonNotInLog:
-		return fmt.Sprintf("the log does not have sequence %d at %s offset %d", a[0], segPath(a[1], a[2]), a[3])
+		return fmt.Sprintf("the log does not have sequence %d at segment %d of generation %d offset %d", a[0], a[2], a[1], a[3])
 	case ReasonRecordFollows:
 		return fmt.Sprintf("a valid record follows at offset %d", a[0])
 	case ReasonNoRecords:
@@ -466,6 +466,13 @@ func cParams(p Params) C.wr_params {
 }
 
 func bytesPtr(b []byte) *C.uint8_t { return (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(b))) }
+
+func cFlag(b bool) C.uint32_t {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 func failureOf(kind int, f *C.wr_failure) *Failure {
 	if kind == int(C.WR_KIND_OK) {

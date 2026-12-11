@@ -66,6 +66,21 @@ func parseHex(s string) (uint64, bool) {
 // createSegment makes the file of a new segment and writes its header, without syncing them. If it cannot write the
 // header, it removes the file.
 func createSegment(c codec, fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*segment, error) {
+	s, err := newSegmentFile(fsys, gen, index, firstSeq)
+	if err != nil {
+		return nil, err
+	}
+	h := segHeader{version: s.version, gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
+	if err := writeAt(s.f, c.appendSegHeader(nil, h), 0); err != nil {
+		_ = s.f.Close()
+		_ = fsys.Remove(s.name)
+		return nil, err
+	}
+	return s, nil
+}
+
+// newSegmentFile makes the salt and the empty file of a new segment, whose header the caller writes.
+func newSegmentFile(fsys vfs.FS, gen genNum, index segNum, firstSeq seqNum) (*segment, error) {
 	var salt [8]byte
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
@@ -76,14 +91,23 @@ func createSegment(c codec, fsys vfs.FS, gen genNum, index segNum, firstSeq seqN
 	if err != nil {
 		return nil, err
 	}
-	h := segHeader{version: s.version, gen: gen, index: index, firstSeq: firstSeq, salt: s.salt}
-	if err := writeAt(f, c.appendSegHeader(nil, h), 0); err != nil {
-		_ = f.Close()
-		_ = fsys.Remove(s.name)
-		return nil, err
-	}
 	s.f = f
 	return s, nil
+}
+
+// newReplacement makes the salt and the temporary file of the segment that replaces old under its name, and returns the
+// name of the file.
+func newReplacement(fsys vfs.FS, old *segment) (*segment, string, error) {
+	var salt [8]byte
+	if _, err := rand.Read(salt[:]); err != nil {
+		return nil, "", err
+	}
+	f, tmp, err := createTempSegment(fsys)
+	if err != nil {
+		return nil, "", err
+	}
+	return &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
+		salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize, f: f}, tmp, nil
 }
 
 // baseVersion returns the version of the first segment of the generation gen, which the compaction or Create that made
@@ -138,4 +162,17 @@ func writeAt(f vfs.File, b []byte, off int64) error {
 		err = io.ErrShortWrite
 	}
 	return err
+}
+
+// useNewSegment makes the writer go on in s, a new segment of its generation whose header and name are durable.
+func (db *DB) useNewSegment(s *segment) {
+	db.handles.add(s.gen, s.index, s.f)
+	db.seg = s
+	db.logBytes += segHeaderSize
+}
+
+// useReplacement makes the writer go on in s, the segment that has replaced the one of its name.
+func (db *DB) useReplacement(s *segment) {
+	db.handles.replace(s.gen, s.index, s.f)
+	db.seg = s
 }

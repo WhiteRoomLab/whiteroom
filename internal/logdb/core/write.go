@@ -37,6 +37,9 @@ const (
 	instrKindCount
 )
 
+// Terminal reports whether k ends an operation.
+func (k InstrKind) Terminal() bool { return k == InstrDone || k == InstrFail || k == InstrStop }
+
 // Role names the file that an instruction is about.
 type Role uint32
 
@@ -200,7 +203,7 @@ func (w *Writer) tryBeginCommit(in CommitIn, dirs []DirEntry) (Instr, bool) {
 		return Instr{}, false
 	}
 	ins := instrOf(&out)
-	if !terminal(ins.Kind) {
+	if !ins.Kind.Terminal() {
 		w.commit, w.dirs = &ci, cd
 	}
 	return ins, true
@@ -235,7 +238,7 @@ func (w *Writer) tryNext(o Outcome) (Instr, bool) {
 		return Instr{}, false
 	}
 	ins := instrOf(&out)
-	if terminal(ins.Kind) {
+	if ins.Kind.Terminal() {
 		w.commit, w.dirs = nil, nil
 	}
 	return ins, true
@@ -279,15 +282,6 @@ func (c *CkptWriter) tryNext(o Outcome, stopped bool) (Instr, bool) {
 }
 
 func cInt(b bool) C.int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func terminal(k InstrKind) bool { return k == InstrDone || k == InstrFail || k == InstrStop }
-
-func cFlag(b bool) C.uint32_t {
 	if b {
 		return 1
 	}

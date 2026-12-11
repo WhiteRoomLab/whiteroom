@@ -54,7 +54,7 @@ func offerWords(kind, dir, rewrite, reserved uint32, n uint64) []uint64 {
 // outcomeAllowed says which outcomes an instruction of a compaction can be answered with.
 func outcomeAllowed(ins Instr, o uint32) bool {
 	switch {
-	case ins.Kind == InstrWant || terminal(ins.Kind):
+	case ins.Kind == InstrWant || ins.Kind.Terminal():
 		return false
 	case ins.Kind == InstrSwitch || ins.Kind == InstrPublish:
 		return o == uint32(OutcomeOK)
@@ -185,7 +185,7 @@ func TestGuardsCompact(t *testing.T) {
 	wants, ends := 0, 0
 	for _, sn := range snaps {
 		want := sn.ins.Kind == InstrWant
-		ended := terminal(sn.ins.Kind)
+		ended := sn.ins.Kind.Terminal()
 		if want {
 			wants++
 		}
@@ -559,7 +559,7 @@ func TestGuardsAdoptCompacted(t *testing.T) {
 	// every context of the compaction before its end, before the switch, and each word changed
 	for _, sn := range snaps {
 		call(fmt.Sprintf("the context at %+v", sn.ins), slices.Clone(idle), cp, slices.Clone(sn.words), slices.Clone(good),
-			!terminal(sn.ins.Kind))
+			!sn.ins.Kind.Terminal())
 	}
 	for i := range done {
 		forged := slices.Clone(done)

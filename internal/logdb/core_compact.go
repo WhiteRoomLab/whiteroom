@@ -4,10 +4,7 @@ package logdb
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
-	"os"
 	"path"
 	"slices"
 
@@ -101,8 +98,8 @@ type compactRun struct {
 	w   *core.CompactWriter
 	ins core.Instr // the instruction that waits: a want, or the end
 
-	switched    bool
-	first, last error // of the instructions whose outcome counts
+	switched bool
+	instrErrs
 
 	others []segFile // of the generations other than the old one, in the order that they are removed
 	olds   []segFile // of the old one, once it is asked for
@@ -124,34 +121,13 @@ func (x *compactRun) saw(ins core.Instr, out core.Outcome) {
 }
 
 func (x *compactRun) over() bool {
-	k := x.ins.Kind
-	return k == core.InstrDone || k == core.InstrFail || k == core.InstrStop
+	return x.ins.Kind.Terminal()
 }
 
 // advance does what the core says, from ins on, until it wants an item or ends.
 func (x *compactRun) advance(ins core.Instr) {
-	for {
-		if k := ins.Kind; k == core.InstrDone || k == core.InstrFail || k == core.InstrStop || k == core.InstrWant {
-			x.saw(ins, core.OutcomeOK)
-			x.ins = ins
-			return
-		}
-		out := core.OutcomeOK
-		if err := x.exec(ins); err != nil {
-			out = core.OutcomeFailed
-			if ins.Kind == core.InstrPoint {
-				out = core.OutcomeAborted
-			}
-			if !ins.Ignore {
-				if x.first == nil {
-					x.first = err
-				}
-				x.last = err
-			}
-		}
-		x.saw(ins, out)
-		ins = x.w.Next(out)
-	}
+	x.ins = runInstrs(ins, func(k core.InstrKind) bool { return k.Terminal() || k == core.InstrWant }, x.exec, x.w.Next,
+		x.saw, &x.instrErrs)
 }
 
 // offer answers the want that waits, and goes on to the next one or to the end.
@@ -432,32 +408,20 @@ func (x *compactRun) create(ins core.Instr) error {
 				ins.FirstSeq, len(c.segs), x.old.gen+1, x.old.seq)
 		}
 		x.work = nil
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		s := &segment{name: segName(genNum(ins.Gen), segNum(ins.Seg)), version: currentVersion(), gen: genNum(ins.Gen),
-			index: segNum(ins.Seg), firstSeq: seqNum(ins.FirstSeq), salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
-		f, err := db.fsys.OpenFile(s.name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		s, err := newSegmentFile(db.fsys, genNum(ins.Gen), segNum(ins.Seg), seqNum(ins.FirstSeq))
 		if err != nil {
 			return err
 		}
-		s.f, x.work = f, s
+		x.work = s
 		return nil
 	case core.RoleSegTemp:
 		old := db.seg
 		sameSegment(ins, old)
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		f, tmp, err := createTempSegment(db.fsys)
+		s, tmp, err := newReplacement(db.fsys, old)
 		if err != nil {
 			return err
 		}
-		x.repl = &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
-			salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize, f: f}
-		x.tempName = tmp
+		x.repl, x.tempName = s, tmp
 		return nil
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg, core.RoleTornSeg, core.RoleLog,
 		core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleOldSeg:
@@ -610,8 +574,7 @@ func (x *compactRun) switchSegment(ins core.Instr) {
 		c.switchTo()
 	case core.RoleSegTemp:
 		s := x.replacement(ins)
-		db.handles.replace(s.gen, s.index, s.f)
-		db.seg = s
+		db.useReplacement(s)
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg,
 		core.RoleTornSeg, core.RoleLog, core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleOldSeg:
 		driverBug("a switch to the role %d in a compaction", ins.Role)

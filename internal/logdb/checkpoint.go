@@ -187,3 +187,9 @@ func (s stopWriter) Write(b []byte) (int, error) {
 	}
 	return s.w.Write(b)
 }
+
+// checkpointHeader is the header of the checkpoint of st, whose body has n bytes and the CRC crc.
+func checkpointHeader(st *state, n int64, crc uint32) ckpHeader {
+	return ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
+		bodyLen: n, bodyCRC: crc}
+}
