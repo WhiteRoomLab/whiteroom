@@ -57,7 +57,7 @@ func (imp *Import) Authors(site *content.Site) ([]content.AuthorProfile, error) 
 	var items []*authorItem
 	for _, it := range cands {
 		if !wrote[it.login] {
-			imp.Report.Add(Entry{Kind: Skipped, Source: it.source,
+			imp.Report.Add(Note{Kind: Skipped, Source: it.source,
 				Message: "the author has no posts; whiteroom makes author profiles only for the authors of posts"})
 			continue
 		}
@@ -78,7 +78,7 @@ func (imp *Import) Authors(site *content.Site) ([]content.AuthorProfile, error) 
 	}
 	for i, slug := range claimSlugs(claims) {
 		if it := items[i]; slug != it.slug {
-			imp.authorEntry(Changed, it, "/slug", "the slug %q is also that of another author; it is %q here", it.slug, slug)
+			imp.authorNote(Changed, it, "/slug", "the slug %q is also that of another author; it is %q here", it.slug, slug)
 			it.slug = slug
 		}
 	}
@@ -191,7 +191,7 @@ func (imp *Import) reportUsers(others []*wprest.User, blocked *wprest.Unavailabl
 		if text := unavailableText(*blocked); text != "" {
 			why = " (" + text + ")"
 		}
-		imp.Report.Add(Entry{
+		imp.Report.Add(Note{
 			Kind:   Review,
 			Source: RESTSource(imp.RESTFile, restUsersRoute),
 			Message: "the REST API did not give the users" + why +
@@ -199,7 +199,7 @@ func (imp *Import) reportUsers(others []*wprest.User, blocked *wprest.Unavailabl
 		})
 	}
 	for _, u := range others {
-		imp.Report.Add(Entry{
+		imp.Report.Add(Note{
 			Kind:    Skipped,
 			Source:  RESTUserSource(imp.RESTFile, u),
 			Message: fmt.Sprintf("user %d of the REST API is not an author in the WXR; it is not imported", u.ID),
@@ -228,9 +228,9 @@ func isCodeChar(c rune) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '.' || c == '-'
 }
 
-// authorEntry adds an entry about the author it, at pointer in its document.
-func (imp *Import) authorEntry(kind Kind, it *authorItem, pointer, format string, args ...any) {
-	imp.Report.Add(Entry{
+// authorNote adds a note about the author it, at pointer in its document.
+func (imp *Import) authorNote(kind Kind, it *authorItem, pointer, format string, args ...any) {
+	imp.Report.Add(Note{
 		Kind:    kind,
 		Source:  it.source,
 		Message: fmt.Sprintf(format, args...),
@@ -252,7 +252,7 @@ func (imp *Import) convertAuthor(site *content.Site, it *authorItem) (content.Au
 	if err := p.Validate(site, imp.Ref); err != nil {
 		imp.IDs.Drop(UserObject(it.login))
 		imp.DropRef(it.docID)
-		imp.Report.Add(Entry{Kind: Skipped, Source: it.source, Message: "the author is not imported: " + errorText(err)})
+		imp.Report.Add(Note{Kind: Skipped, Source: it.source, Message: "the author is not imported: " + errorText(err)})
 		return content.AuthorProfile{}, false
 	}
 	return p, true
@@ -280,16 +280,16 @@ func (imp *Import) authorName(it *authorItem) string {
 		switch {
 		case i == 0:
 		case displayName == "":
-			imp.authorEntry(Changed, it, "/name", "the display name is empty; the name is %q here", name)
+			imp.authorNote(Changed, it, "/name", "the display name is empty; the name is %q here", name)
 		default:
-			imp.authorEntry(Changed, it, "/name", "the display name is an email address; the name is %q here", name)
+			imp.authorNote(Changed, it, "/name", "the display name is an email address; the name is %q here", name)
 		}
 		if replaced {
-			imp.authorEntry(Changed, it, "/name", "line breaks and tabs in the name are spaces here")
+			imp.authorNote(Changed, it, "/name", "line breaks and tabs in the name are spaces here")
 		}
 		return name
 	}
-	imp.authorEntry(Review, it, "/name", "the names of the author are empty or email addresses; the name is the slug %q here; correct it", it.slug)
+	imp.authorNote(Review, it, "/name", "the names of the author are empty or email addresses; the name is the slug %q here; correct it", it.slug)
 	return it.slug
 }
 
@@ -313,15 +313,15 @@ func (imp *Import) authorSlug(it *authorItem) {
 		}
 		if raw == "" {
 			// Not the login, which can be an email address.
-			imp.authorEntry(Changed, it, "/slug", "nothing is left of the slug that the login makes; it is %q here", slug)
+			imp.authorNote(Changed, it, "/slug", "nothing is left of the slug that the login makes; it is %q here", slug)
 		} else {
-			imp.authorEntry(Changed, it, "/slug", "nothing is left of the slug %q; it is %q here", raw, slug)
+			imp.authorNote(Changed, it, "/slug", "nothing is left of the slug %q; it is %q here", raw, slug)
 		}
 	case len(why) > 0:
-		imp.authorEntry(Changed, it, "/slug", "the slug %q is %q here: %s", raw, slug, strings.Join(why, "; "))
+		imp.authorNote(Changed, it, "/slug", "the slug %q is %q here: %s", raw, slug, strings.Join(why, "; "))
 	}
 	if fromLogin {
-		imp.authorEntry(Review, it, "/slug",
+		imp.authorNote(Review, it, "/slug",
 			"the slug %q is made from the login, as the REST API did not give it; the author page of WordPress may have had another URL", slug)
 	}
 	it.slug = slug
@@ -336,14 +336,14 @@ func (imp *Import) authorBio(site *content.Site, it *authorItem) content.Localiz
 	text, lost, err := htmlText(it.user.Description)
 	switch {
 	case err != nil:
-		imp.authorEntry(Skipped, it, pointer, "the bio is not imported: it is too complex to read as HTML")
+		imp.authorNote(Skipped, it, pointer, "the bio is not imported: it is too complex to read as HTML")
 		return nil
 	case len(text) > content.MaxTextBytes:
-		imp.authorEntry(Skipped, it, pointer, "the bio is not imported: it is too long: %d bytes (max %d)", len(text), content.MaxTextBytes)
+		imp.authorNote(Skipped, it, pointer, "the bio is not imported: it is too long: %d bytes (max %d)", len(text), content.MaxTextBytes)
 		return nil
 	}
 	if len(lost) > 0 {
-		imp.authorEntry(Changed, it, pointer, "%s", lostMessage(lost))
+		imp.authorNote(Changed, it, pointer, "%s", lostMessage(lost))
 	}
 	if text == "" {
 		return nil
@@ -360,9 +360,9 @@ func (imp *Import) authorLinks(it *authorItem) []string {
 	if reason := webURLProblem(href); reason != "" {
 		if hasEmailAddress(href) {
 			// A mailto: address, or a password and a host.
-			imp.authorEntry(Skipped, it, "/links", "the website is not imported: %s", reason)
+			imp.authorNote(Skipped, it, "/links", "the website is not imported: %s", reason)
 		} else {
-			imp.authorEntry(Skipped, it, "/links", "the website %q is not imported: %s", href, reason)
+			imp.authorNote(Skipped, it, "/links", "the website %q is not imported: %s", href, reason)
 		}
 		return nil
 	}

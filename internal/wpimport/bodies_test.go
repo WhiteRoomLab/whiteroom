@@ -306,24 +306,24 @@ func bodyDocument(t testing.TB, res *BodyResult) string {
 	return string(b) + "\n"
 }
 
-// checkTargets checks that every entry of the report points into the blocks of the result of its file.
+// checkTargets checks that every note of the report points into the blocks of the result of its file.
 func checkTargets(t testing.TB, rep *Report, results []bodiesResult) {
 	t.Helper()
 	byFile := make(map[string]bodiesResult)
 	for _, r := range results {
 		byFile[r.target.File] = r
 	}
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		r, ok := byFile[e.Target.File]
 		if !ok {
 			if e.Target.File != "" {
-				t.Errorf("the entry %q is about the file %s, which is none of the bodies", e.Message, e.Target.File)
+				t.Errorf("the note %q is about the file %s, which is none of the bodies", e.Message, e.Target.File)
 			}
 			continue
 		}
 		rest, ok := strings.CutPrefix(e.Target.Pointer, r.target.Pointer)
 		if !ok || !pointsIntoBlocks(r.res.Blocks, rest) {
-			t.Errorf("the entry %q is about %s#%s, which is not in the blocks of the body", e.Message, e.Target.File, e.Target.Pointer)
+			t.Errorf("the note %q is about %s#%s, which is not in the blocks of the body", e.Message, e.Target.File, e.Target.Pointer)
 		}
 	}
 }
@@ -1037,9 +1037,9 @@ func convertText(t *testing.T, e *wxr.Export, text string, allowHTML, mapped boo
 			stack = append(stack, list[i].Children)
 		}
 	}
-	for _, entry := range imp.Report.Entries() {
-		if strings.HasPrefix(entry.Message, "the content is not imported: it does not pass validation") {
-			t.Errorf("the safety net of the guard caught the blocks: %s", entry.Message)
+	for _, note := range imp.Report.Notes() {
+		if strings.HasPrefix(note.Message, "the content is not imported: it does not pass validation") {
+			t.Errorf("the safety net of the guard caught the blocks: %s", note.Message)
 		}
 	}
 	return res, imp

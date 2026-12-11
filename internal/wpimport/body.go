@@ -35,7 +35,7 @@ type BodyOptions struct {
 	Site *content.Site
 	// Settings are the corrected settings, whose Blocks rename the presets and the like. With nil, names stay as they are.
 	Settings *Settings
-	// Item is the item whose Content is converted, and the source of the entries of the report.
+	// Item is the item whose Content is converted, and the source of the notes of the report.
 	Item *wxr.Item
 	// Target is the document that the blocks will be written in, and the pointer in it of the body, such as /body.
 	Target Target
@@ -831,7 +831,7 @@ func (c *bodyConv) flush(blocks content.Blocks) {
 			}
 			p, sub = "", ""
 		}
-		c.imp.Report.Add(Entry{
+		c.imp.Report.Add(Note{
 			Kind: n.kind, Source: src, Message: n.msg,
 			Target: Target{File: c.opts.Target.File, Pointer: c.opts.Target.Pointer + p + sub},
 		})

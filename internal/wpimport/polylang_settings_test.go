@@ -44,7 +44,7 @@ func TestProposeLanguages(t *testing.T) {
 	if st := s.Site; st.Language != "en" || st.PrefixDefaultLanguage || st.Name != "Site Title" || st.Tagline != "The tagline" {
 		t.Errorf("the site is %+v", st)
 	}
-	got := strings.Join(settingsEntries(imp.Report), "\n")
+	got := strings.Join(settingsNotes(imp.Report), "\n")
 	for _, w := range []string{
 		`review: channel: the WXR has the languages of Polylang: "en", "fr", "de"; languages gives the language code of each, and the name and the tagline of the site in each but the default language -> /languages`,
 		`review: term 3 (language "English"): the language "en" of Polylang is "en" here, made of its slug; check languages.en.code -> /languages`,
@@ -54,11 +54,11 @@ func TestProposeLanguages(t *testing.T) {
 		`review: term 5 (language "Deutsch"): the tagline of the site in the language "de" of Polylang is not in the WXR; enter languages.de.tagline if the site had one -> /tagline/de`,
 	} {
 		if !strings.Contains(got, w) {
-			t.Errorf("the entries do not have\n%s\nbut they are\n%s", w, got)
+			t.Errorf("the notes do not have\n%s\nbut they are\n%s", w, got)
 		}
 	}
 	if strings.Contains(got, "languages.fr.name") {
-		t.Errorf("the entries ask for a name that the strings have:\n%s", got)
+		t.Errorf("the notes ask for a name that the strings have:\n%s", got)
 	}
 	// The written settings read back as they are.
 	var b strings.Builder
@@ -84,13 +84,13 @@ func TestProposeLanguagesWithPrefixedDefault(t *testing.T) {
 	if st := s.Site; st.Language != "en" || !st.PrefixDefaultLanguage {
 		t.Errorf("site.language is %q and prefixDefaultLanguage %v, want en and true", st.Language, st.PrefixDefaultLanguage)
 	}
-	got := strings.Join(settingsEntries(imp.Report), "\n")
+	got := strings.Join(settingsNotes(imp.Report), "\n")
 	for _, w := range []string{
 		`the language "en" here, the first language of the WXR, as the links do not tell it, so site.language is "en"; check it -> /defaultLanguage`,
 		`the old site had the language code in the URLs of its default language, "/en/"; site.prefixDefaultLanguage is true -> /prefixDefaultLanguage`,
 	} {
 		if !strings.Contains(got, w) {
-			t.Errorf("the entries do not have\n%s\nbut they are\n%s", w, got)
+			t.Errorf("the notes do not have\n%s\nbut they are\n%s", w, got)
 		}
 	}
 }
@@ -168,17 +168,17 @@ func TestProposeLanguagesNeedsInput(t *testing.T) {
 	if got := s.Languages["d1"]; got != (LanguageSettings{}) {
 		t.Errorf("the language d1 is %+v", got)
 	}
-	got := strings.Join(settingsEntries(imp.Report), "\n")
+	got := strings.Join(settingsNotes(imp.Report), "\n")
 	for _, w := range []string{
 		`the language "d1" of Polylang has no language code: its slug is not one, and nor is its locale "x"; enter languages.d1.code -> /languages`,
 		`the name of the site in the language "d1" of Polylang is not in the WXR; enter languages.d1.name -> /name`,
 	} {
 		if !strings.Contains(got, w) {
-			t.Errorf("the entries do not have\n%s\nbut they are\n%s", w, got)
+			t.Errorf("the notes do not have\n%s\nbut they are\n%s", w, got)
 		}
 	}
 	var unreadable bool
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Source.Meta == plStringsMetaKey {
 			unreadable = strings.Contains(e.Message, "the translations of the strings of the language cannot be read")
 		}
@@ -432,12 +432,12 @@ func TestSiteLanguagesLeaveOutPages(t *testing.T) {
 		t.Errorf("the front page is %v, the posts page %v, want those of en only", site.FrontPage, site.PostsPage)
 	}
 	var found []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Target.File == "site/settings.json" {
 			found = append(found, fmt.Sprintf("%s: %s -> %s", e.Kind, e.Message, e.Target.Pointer))
 		}
 	}
-	sameSet(t, "the entries", found, []string{
+	sameSet(t, "the notes", found, []string{
 		`skipped: the front page in the language "fr", page 101, is not imported -> /frontPage/fr`,
 		`skipped: the front page in the language "de", page 102, is not imported -> /frontPage/de`,
 		`skipped: the posts page in the language "fr" is left out: the site has no front page in that language -> /postsPage/fr`,
@@ -488,7 +488,7 @@ func TestPlanEntriesLanguages(t *testing.T) {
 		}
 	}
 	if n := imp.Report.count(); n != 0 {
-		t.Errorf("planning added %d entries to the report", n)
+		t.Errorf("planning added %d notes to the report", n)
 	}
 	// A second plan starts again.
 	s = plSiteSettings()
@@ -548,13 +548,13 @@ func TestProposeLanguagesPrefixedLinkWithQuery(t *testing.T) {
 	if s.Site.Language != "en" || !s.Site.PrefixDefaultLanguage {
 		t.Errorf("site.language is %q and prefixDefaultLanguage %v, want en and true", s.Site.Language, s.Site.PrefixDefaultLanguage)
 	}
-	got := strings.Join(settingsEntries(imp.Report), "\n")
+	got := strings.Join(settingsNotes(imp.Report), "\n")
 	for _, w := range []string{
 		`the language "en" here, the first language of the WXR, as the links do not tell it, so site.language is "en"; check it -> /defaultLanguage`,
 		`the old site had the language code in the URLs of its default language, "/en/"; site.prefixDefaultLanguage is true -> /prefixDefaultLanguage`,
 	} {
 		if !strings.Contains(got, w) {
-			t.Errorf("the entries do not have\n%s\nbut they are\n%s", w, got)
+			t.Errorf("the notes do not have\n%s\nbut they are\n%s", w, got)
 		}
 	}
 }

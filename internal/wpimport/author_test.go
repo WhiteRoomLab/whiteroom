@@ -175,9 +175,9 @@ func checkAuthors(t *testing.T, imp *Import, site *content.Site, authors []conte
 			t.Errorf("the name of the author %s is an email address: %q", a.ID, a.Name)
 		}
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if src := e.Source; (src.Record == recordAuthor || src.Record == recordREST && src.Type == "user") && isEmail(src.Name) {
-			t.Errorf("an entry names %q, an email address: %s", src.Name, e.Message)
+			t.Errorf("a note names %q, an email address: %s", src.Name, e.Message)
 		}
 	}
 }
@@ -982,7 +982,7 @@ func TestAuthorsStatuses(t *testing.T) {
 func TestAuthorsErrors(t *testing.T) {
 	e, rep := readSample(t, "wordpress-6.xml")
 	imp := New("wordpress-6.xml", e, rep)
-	before := len(rep.Entries())
+	before := len(rep.Notes())
 
 	authors, err := imp.Authors(nil)
 	if err == nil || authors != nil || !strings.Contains(err.Error(), "settings of the site") {
@@ -996,8 +996,8 @@ func TestAuthorsErrors(t *testing.T) {
 			t.Errorf("Authors(default language %q) = %v, %v, want an error", language, authors, err)
 		}
 	}
-	if after := len(rep.Entries()); after != before {
-		t.Errorf("the report has %d entries after the errors, want the %d it had", after, before)
+	if after := len(rep.Notes()); after != before {
+		t.Errorf("the report has %d notes after the errors, want the %d it had", after, before)
 	}
 
 	// An ID that the user has as something else is an error of the import.
@@ -1126,10 +1126,10 @@ func TestAuthorsMany(t *testing.T) {
 			t.Errorf("the profile of %q = %q, %q, want the slug %q", login, p.Name, p.Slug, want)
 		}
 	}
-	// A name entry for each user that only dc:creator names; for the logins that make "x", the review of the slug, the other
+	// A name note for each user that only dc:creator names; for the logins that make "x", the review of the slug, the other
 	// slug for all but the first, and the user of the REST API that was not found.
-	if got, want := len(imp.Report.Entries()), n+4*m-1; got != want {
-		t.Errorf("the report has %d entries, want %d", got, want)
+	if got, want := len(imp.Report.Notes()), n+4*m-1; got != want {
+		t.Errorf("the report has %d notes, want %d", got, want)
 	}
 }
 
@@ -1461,24 +1461,24 @@ func FuzzAuthors(f *testing.F) {
 		if err := imp.Report.WriteJSON(&js); err != nil {
 			t.Fatal(err)
 		}
-		if lines, entries := strings.Count(text.String(), "\n"), len(imp.Report.Entries()); lines != entries {
-			t.Errorf("%d lines for %d entries:\n%s", lines, entries, text.String())
+		if lines, notes := strings.Count(text.String(), "\n"), len(imp.Report.Notes()); lines != notes {
+			t.Errorf("%d lines for %d notes:\n%s", lines, notes, text.String())
 		}
 		for _, out := range []string{text.String(), js.String()} {
 			if strings.Contains(strings.ToLower(out), email) {
 				t.Errorf("the email address is in the report:\n%s", out)
 			}
 		}
-		for _, en := range imp.Report.Entries() {
+		for _, en := range imp.Report.Notes() {
 			src := en.Source
 			if (src.Record == recordAuthor || src.Record == recordREST && src.Type == "user") && (hasEmailAddress(src.Name) || isAuthorEmail(src.Name, email)) {
-				t.Errorf("an entry names %q, an email address: %s", src.Name, en.Message)
+				t.Errorf("a note names %q, an email address: %s", src.Name, en.Message)
 			}
 			if src.Record == recordAuthor && hidesLogin(login, email) && (src.ID != 1 || src.Name != "") {
-				t.Errorf("an entry names the author %d %q, whose login %q is not to be named", src.ID, src.Name, login)
+				t.Errorf("a note names the author %d %q, whose login %q is not to be named", src.ID, src.Name, login)
 			}
 			if en.Target.Pointer == "/links" && hasEmailAddress(content.NormalizeHref(link)) && strings.Contains(en.Message, "@") {
-				t.Errorf("the entry about the website has the email address in it: %s", en.Message)
+				t.Errorf("the note about the website has the email address in it: %s", en.Message)
 			}
 		}
 	})

@@ -15,162 +15,162 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
-// reportCase is an entry, and the line that WriteText writes for it.
+// reportCase is a note, and the line that WriteText writes for it.
 type reportCase struct {
-	entry Entry
-	line  string
+	note Note
+	line string
 }
 
-// reportCases are in the order that Entries returns them.
+// reportCases are in the order that Notes returns them.
 func reportCases() []reportCase {
 	item := Source{File: "wp.xml", Line: 20, Column: 2, Record: "item", ID: 45, Type: "post", Name: "Hello"}
 	return []reportCase{
-		{Entry{Kind: Changed, Message: "no source at all"}, `changed: no source at all`},
-		{Entry{Kind: Review, Source: Source{Record: "channel"}, Message: "no file"}, `review: channel: no file`},
+		{Note{Kind: Changed, Message: "no source at all"}, `changed: no source at all`},
+		{Note{Kind: Review, Source: Source{Record: "channel"}, Message: "no file"}, `review: channel: no file`},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp-rest.json", Record: "rest"}, Message: "a record of the REST API with nothing to tell it by"},
+			Note{Kind: Changed, Source: Source{File: "wp-rest.json", Record: "rest"}, Message: "a record of the REST API with nothing to tell it by"},
 			`wp-rest.json: changed: rest: a record of the REST API with nothing to tell it by`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", Type: "post_tag", Name: "no ID"}, Message: "a record with no ID, as the route of a taxonomy"},
+			Note{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", Type: "post_tag", Name: "no ID"}, Message: "a record with no ID, as the route of a taxonomy"},
 			`wp-rest.json: review: rest (post_tag "no ID"): a record with no ID, as the route of a taxonomy`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", Name: "/wp/v2/users"}, Message: "a route"},
+			Note{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", Name: "/wp/v2/users"}, Message: "a route"},
 			`wp-rest.json: review: rest "/wp/v2/users": a route`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp-rest.json", Record: "rest", ID: 3, Type: "category", Name: "News"}, Message: "a term of the REST API"},
+			Note{Kind: Skipped, Source: Source{File: "wp-rest.json", Record: "rest", ID: 3, Type: "category", Name: "News"}, Message: "a term of the REST API"},
 			`wp-rest.json: skipped: rest 3 (category "News"): a term of the REST API`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp-rest.json", Record: "rest", ID: 5, Type: "user", Name: "admin"}, Message: "a user"},
+			Note{Kind: Skipped, Source: Source{File: "wp-rest.json", Record: "rest", ID: 5, Type: "user", Name: "admin"}, Message: "a user"},
 			`wp-rest.json: skipped: rest 5 (user "admin"): a user`,
 		},
 		{
-			Entry{
+			Note{
 				Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", ID: 5, Type: "user", Name: "admin"}, Message: "a user",
 				Target: Target{File: "authors/aut_X.json", Pointer: "/slug"},
 			},
 			`wp-rest.json: review: rest 5 (user "admin"): a user -> authors/aut_X.json#/slug`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", ID: 6, Type: "user"}, Message: "a user with no name"},
+			Note{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", ID: 6, Type: "user"}, Message: "a user with no name"},
 			`wp-rest.json: review: rest 6 (user): a user with no name`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", ID: 7, Name: "no type"}, Message: "a record with no type"},
+			Note{Kind: Review, Source: Source{File: "wp-rest.json", Record: "rest", ID: 7, Name: "no type"}, Message: "a record with no type"},
 			`wp-rest.json: review: rest 7 ("no type"): a record with no type`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Record: "item", ID: 9, Type: "page", Name: "No place"}, Message: "no line"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Record: "item", ID: 9, Type: "page", Name: "No place"}, Message: "no line"},
 			`wp.xml: skipped: item 9 (page "No place"): no line`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 3, Column: 7, Record: "channel"}, Message: "the channel"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 3, Column: 7, Record: "channel"}, Message: "the channel"},
 			`wp.xml:3:7: changed: channel: the channel`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 9, Record: "author", Name: "admin"}, Message: "no column"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 9, Record: "author", Name: "admin"}, Message: "no column"},
 			`wp.xml:9: skipped: author "admin": no column`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 10, Column: 3, Record: "author", ID: 4, Name: `ed"itor`}, Message: "the author"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 10, Column: 3, Record: "author", ID: 4, Name: `ed"itor`}, Message: "the author"},
 			`wp.xml:10:3: skipped: author "ed\"itor": the author`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp.xml", Line: 11, Column: 1, Record: "author", ID: 3}, Message: "an author with the ID only"},
+			Note{Kind: Review, Source: Source{File: "wp.xml", Line: 11, Column: 1, Record: "author", ID: 3}, Message: "an author with the ID only"},
 			`wp.xml:11:1: review: author 3: an author with the ID only`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp.xml", Line: 11, Column: 2, Record: "author", Name: "maryexample-org"}, Message: "an author with a name only"},
+			Note{Kind: Review, Source: Source{File: "wp.xml", Line: 11, Column: 2, Record: "author", Name: "maryexample-org"}, Message: "an author with a name only"},
 			`wp.xml:11:2: review: author "maryexample-org": an author with a name only`,
 		},
 		{
-			Entry{Kind: Review, Source: Source{File: "wp.xml", Line: 11, Column: 3, Record: "author"}, Message: "an author with neither"},
+			Note{Kind: Review, Source: Source{File: "wp.xml", Line: 11, Column: 3, Record: "author"}, Message: "an author with neither"},
 			`wp.xml:11:3: review: author: an author with neither`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "author", Name: "x"}, Message: "the place of a term"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "author", Name: "x"}, Message: "the place of a term"},
 			`wp.xml:12:2: changed: author "x": the place of a term`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "channel"}, Message: "the place of a term"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "channel"}, Message: "the place of a term"},
 			`wp.xml:12:2: changed: channel: the place of a term`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "term", Type: "category", Name: "News"}, Message: "no ID"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "term", Type: "category", Name: "News"}, Message: "no ID"},
 			`wp.xml:12:2: changed: term (category "News"): no ID`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "term", ID: 12, Type: "category", Name: "News"}, Message: "an ID"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 12, Column: 2, Record: "term", ID: 12, Type: "category", Name: "News"}, Message: "an ID"},
 			`wp.xml:12:2: changed: term 12 (category "News"): an ID`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 19, Column: 3, Record: "item", ID: 44}, Message: "an earlier column"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 19, Column: 3, Record: "item", ID: 44}, Message: "an earlier column"},
 			`wp.xml:19:3: changed: item 44: an earlier column`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 19, Column: 9, Record: "item", ID: 43}, Message: "a later column"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 19, Column: 9, Record: "item", ID: 43}, Message: "a later column"},
 			`wp.xml:19:9: changed: item 43: a later column`,
 		},
-		{Entry{Kind: Skipped, Source: item, Message: "m"}, `wp.xml:20:2: skipped: item 45 (post "Hello"): m`},
-		{Entry{Kind: Changed, Source: item, Message: "m"}, `wp.xml:20:2: changed: item 45 (post "Hello"): m`},
+		{Note{Kind: Skipped, Source: item, Message: "m"}, `wp.xml:20:2: skipped: item 45 (post "Hello"): m`},
+		{Note{Kind: Changed, Source: item, Message: "m"}, `wp.xml:20:2: changed: item 45 (post "Hello"): m`},
 		{
-			Entry{Kind: Review, Source: item, Message: "m", Target: Target{File: "entries/ent_X.json", Pointer: "/blocks/0"}},
+			Note{Kind: Review, Source: item, Message: "m", Target: Target{File: "entries/ent_X.json", Pointer: "/blocks/0"}},
 			`wp.xml:20:2: review: item 45 (post "Hello"): m -> entries/ent_X.json#/blocks/0`,
 		},
-		{Entry{Kind: Review, Source: item, Message: "n"}, `wp.xml:20:2: review: item 45 (post "Hello"): n`},
+		{Note{Kind: Review, Source: item, Message: "n"}, `wp.xml:20:2: review: item 45 (post "Hello"): n`},
 		{
-			Entry{Kind: Review, Source: item, Message: "n", Target: Target{File: "site/settings.json"}},
+			Note{Kind: Review, Source: item, Message: "n", Target: Target{File: "site/settings.json"}},
 			`wp.xml:20:2: review: item 45 (post "Hello"): n -> site/settings.json`,
 		},
 		{
-			Entry{Kind: Review, Source: item, Message: "n", Target: Target{File: "site/settings.json", Pointer: "/name"}},
+			Note{Kind: Review, Source: item, Message: "n", Target: Target{File: "site/settings.json", Pointer: "/name"}},
 			`wp.xml:20:2: review: item 45 (post "Hello"): n -> site/settings.json#/name`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 25, Column: 3, Record: "item", ID: 17, Type: "wpcf7_contact_form", Name: "Contact", Meta: "_mail"}, Message: "read it"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 25, Column: 3, Record: "item", ID: 17, Type: "wpcf7_contact_form", Name: "Contact", Meta: "_mail"}, Message: "read it"},
 			`wp.xml:25:3: changed: item 17 (wpcf7_contact_form "Contact") postmeta "_mail": read it`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 30, Column: 3, Record: "term", ID: 5, Type: "post_tag", Name: "tag", Meta: "accent_color"}, Message: "not imported"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 30, Column: 3, Record: "term", ID: 5, Type: "post_tag", Name: "tag", Meta: "accent_color"}, Message: "not imported"},
 			`wp.xml:30:3: skipped: term 5 (post_tag "tag") termmeta "accent_color": not imported`,
 		},
 		{
-			Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 40, Column: 1, Record: "item", ID: 50, Type: "post", Name: "He said \"hi\"\nこんにちは"}, Message: "quoted"},
+			Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 40, Column: 1, Record: "item", ID: 50, Type: "post", Name: "He said \"hi\"\nこんにちは"}, Message: "quoted"},
 			`wp.xml:40:1: changed: item 50 (post "He said \"hi\"\nこんにちは"): quoted`,
 		},
-		{Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 41, Column: 1, Record: "item", ID: 51}, Message: "only an ID"}, `wp.xml:41:1: skipped: item 51: only an ID`},
+		{Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 41, Column: 1, Record: "item", ID: 51}, Message: "only an ID"}, `wp.xml:41:1: skipped: item 51: only an ID`},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 42, Column: 1, Record: "item", ID: 52, Type: "post"}, Message: "a type"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 42, Column: 1, Record: "item", ID: 52, Type: "post"}, Message: "a type"},
 			`wp.xml:42:1: skipped: item 52 (post): a type`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 43, Column: 1, Record: "item", ID: 53, Name: "T"}, Message: "a name"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 43, Column: 1, Record: "item", ID: 53, Name: "T"}, Message: "a name"},
 			`wp.xml:43:1: skipped: item 53 ("T"): a name`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 44, Column: 1, Record: "item", ID: 54, Type: "\n  post\n", Name: "A"}, Message: "a type with line breaks"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 44, Column: 1, Record: "item", ID: 54, Type: "\n  post\n", Name: "A"}, Message: "a type with line breaks"},
 			`wp.xml:44:1: skipped: item 54 ("\n  post\n" "A"): a type with line breaks`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 45, Column: 1, Record: "item", ID: 55, Type: "my type"}, Message: "a type with a space"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 45, Column: 1, Record: "item", ID: 55, Type: "my type"}, Message: "a type with a space"},
 			`wp.xml:45:1: skipped: item 55 ("my type"): a type with a space`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 46, Column: 1, Record: "item", ID: 56, Type: "Post"}, Message: "a type in upper case"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 46, Column: 1, Record: "item", ID: 56, Type: "Post"}, Message: "a type in upper case"},
 			`wp.xml:46:1: skipped: item 56 ("Post"): a type in upper case`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 47, Column: 1, Record: "term", ID: 6, Type: "my\ntaxonomy", Name: "T"}, Message: "a taxonomy with a line break"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 47, Column: 1, Record: "term", ID: 6, Type: "my\ntaxonomy", Name: "T"}, Message: "a taxonomy with a line break"},
 			`wp.xml:47:1: skipped: term 6 ("my\ntaxonomy" "T"): a taxonomy with a line break`,
 		},
 		{
-			Entry{Kind: Skipped, Source: Source{File: "wp.xml", Line: 48, Column: 1, Record: "item", ID: 57, Type: "nav_menu_item-2", Name: "N"}, Message: "a type with all the characters that are allowed"},
+			Note{Kind: Skipped, Source: Source{File: "wp.xml", Line: 48, Column: 1, Record: "item", ID: 57, Type: "nav_menu_item-2", Name: "N"}, Message: "a type with all the characters that are allowed"},
 			`wp.xml:48:1: skipped: item 57 (nav_menu_item-2 "N"): a type with all the characters that are allowed`,
 		},
-		{Entry{Kind: Review, Source: Source{File: "wp2.xml", Line: 1, Column: 1, Record: "channel"}, Message: "another file"}, `wp2.xml:1:1: review: channel: another file`},
+		{Note{Kind: Review, Source: Source{File: "wp2.xml", Line: 1, Column: 1, Record: "channel"}, Message: "another file"}, `wp2.xml:1:1: review: channel: another file`},
 	}
 }
 
@@ -197,7 +197,7 @@ func TestReportText(t *testing.T) {
 			t.Fatalf("the order %d is the order of the report", seed)
 		}
 		for _, c := range order {
-			rep.Add(c.entry)
+			rep.Add(c.note)
 		}
 		var got bytes.Buffer
 		if err := rep.WriteText(&got); err != nil {
@@ -206,13 +206,13 @@ func TestReportText(t *testing.T) {
 		if got.String() != want.String() {
 			t.Errorf("WriteText (order %d) =\n%s\nwant\n%s", seed, got.String(), want.String())
 		}
-		entries := rep.Entries()
-		if len(entries) != len(cases) {
-			t.Fatalf("%d entries, want %d", len(entries), len(cases))
+		notes := rep.Notes()
+		if len(notes) != len(cases) {
+			t.Fatalf("%d notes, want %d", len(notes), len(cases))
 		}
 		for i, c := range cases {
-			if entries[i] != c.entry {
-				t.Errorf("Entries()[%d] = %+v, want %+v", i, entries[i], c.entry)
+			if notes[i] != c.note {
+				t.Errorf("Notes()[%d] = %+v, want %+v", i, notes[i], c.note)
 			}
 		}
 	}
@@ -237,12 +237,12 @@ func TestTypeText(t *testing.T) {
 	}
 }
 
-// TestReportTextOneLine checks that whatever the post type, the name and the key of the meta are, an entry is one line.
+// TestReportTextOneLine checks that whatever the post type, the name and the key of the meta are, a note is one line.
 func TestReportTextOneLine(t *testing.T) {
 	for _, odd := range []string{"\n", "a\nb", "\r\n", "x\ry", "\n  post\n", string(rune(0x2028)), string(rune(0x85)), " post", "a-b_c9"} {
 		rep := NewReport(Info{})
-		rep.Add(Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 1, Column: 1, Record: "item", ID: 1, Type: odd, Name: odd, Meta: odd}, Message: "m"})
-		rep.Add(Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: 2, Column: 1, Record: "term", Type: odd}, Message: "m"})
+		rep.Add(Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 1, Column: 1, Record: "item", ID: 1, Type: odd, Name: odd, Meta: odd}, Message: "m"})
+		rep.Add(Note{Kind: Changed, Source: Source{File: "wp.xml", Line: 2, Column: 1, Record: "term", Type: odd}, Message: "m"})
 		var got bytes.Buffer
 		if err := rep.WriteText(&got); err != nil {
 			t.Fatal(err)
@@ -257,8 +257,8 @@ func TestReportTextOneLine(t *testing.T) {
 func TestReportTextOneLineREST(t *testing.T) {
 	for _, odd := range []string{"\n", "a\nb", "\r\n", "x\ry", "\n  post\n", string(rune(0x2028)), string(rune(0x85)), " post", "a-b_c9"} {
 		rep := NewReport(Info{})
-		rep.Add(Entry{Kind: Changed, Source: Source{File: "wp-rest.json", Record: "rest", ID: 1, Type: odd, Name: odd}, Message: "m"})
-		rep.Add(Entry{Kind: Changed, Source: Source{File: "wp-rest.json", Record: "rest", Name: odd}, Message: "m"})
+		rep.Add(Note{Kind: Changed, Source: Source{File: "wp-rest.json", Record: "rest", ID: 1, Type: odd, Name: odd}, Message: "m"})
+		rep.Add(Note{Kind: Changed, Source: Source{File: "wp-rest.json", Record: "rest", Name: odd}, Message: "m"})
 		var got bytes.Buffer
 		if err := rep.WriteText(&got); err != nil {
 			t.Fatal(err)
@@ -281,8 +281,8 @@ func TestReportEmpty(t *testing.T) {
 	if want := "{\n  \"wxr\": {},\n  \"entries\": []\n}\n"; jsonOut.String() != want {
 		t.Errorf("WriteJSON = %q, want %q", jsonOut.String(), want)
 	}
-	if entries := rep.Entries(); len(entries) != 0 {
-		t.Errorf("Entries = %v, want none", entries)
+	if notes := rep.Notes(); len(notes) != 0 {
+		t.Errorf("Notes = %v, want none", notes)
 	}
 }
 
@@ -294,11 +294,11 @@ func TestReportJSON(t *testing.T) {
 		message string
 		kind    Kind
 	}{{"quoted", Changed}, {"m", Review}, {"no source at all", Changed}, {"the author", Skipped}, {"read it", Changed}, {"the channel", Changed}} {
-		i := slices.IndexFunc(cases, func(c reportCase) bool { return c.entry.Message == pick.message && c.entry.Kind == pick.kind })
+		i := slices.IndexFunc(cases, func(c reportCase) bool { return c.note.Message == pick.message && c.note.Kind == pick.kind })
 		if i < 0 {
 			t.Fatalf("no case with the message %q", pick.message)
 		}
-		rep.Add(cases[i].entry)
+		rep.Add(cases[i].note)
 	}
 	var got bytes.Buffer
 	if err := rep.WriteJSON(&got); err != nil {
@@ -392,7 +392,7 @@ func TestReportJSON(t *testing.T) {
 
 func TestReportJSONInvalidUTF8(t *testing.T) {
 	rep := NewReport(Info{})
-	rep.Add(Entry{Kind: Changed, Source: Source{Record: "item", Name: "a\xffb"}, Message: "x"})
+	rep.Add(Note{Kind: Changed, Source: Source{Record: "item", Name: "a\xffb"}, Message: "x"})
 	var got bytes.Buffer
 	if err := rep.WriteJSON(&got); err != nil {
 		t.Fatalf("WriteJSON = %v, want the replacement character for the invalid UTF-8", err)
@@ -413,7 +413,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 func TestReportWriteError(t *testing.T) {
 	boom := errors.New("boom")
 	rep := NewReport(Info{})
-	rep.Add(Entry{Kind: Review, Message: "x"})
+	rep.Add(Note{Kind: Review, Message: "x"})
 	if err := rep.WriteText(failingWriter{boom}); !errors.Is(err, boom) {
 		t.Errorf("WriteText = %v, want %v", err, boom)
 	}
@@ -425,13 +425,13 @@ func TestReportWriteError(t *testing.T) {
 	}
 }
 
-func TestReportEntriesAreACopy(t *testing.T) {
+func TestReportNotesAreACopy(t *testing.T) {
 	rep := NewReport(Info{})
-	rep.Add(Entry{Kind: Review, Message: "b"})
-	rep.Add(Entry{Kind: Review, Message: "a"})
-	rep.Entries()[0].Message = "changed"
-	if got := rep.Entries(); got[0].Message != "a" || got[1].Message != "b" {
-		t.Errorf("Entries() = %+v, want a and b after changing a copy", got)
+	rep.Add(Note{Kind: Review, Message: "b"})
+	rep.Add(Note{Kind: Review, Message: "a"})
+	rep.Notes()[0].Message = "changed"
+	if got := rep.Notes(); got[0].Message != "a" || got[1].Message != "b" {
+		t.Errorf("Notes() = %+v, want a and b after changing a copy", got)
 	}
 }
 
@@ -441,40 +441,40 @@ func TestReportDropFrom(t *testing.T) {
 		t.Errorf("count() = %d for an empty report", rep.count())
 	}
 	for _, m := range []string{"a", "b", "c", "d", "e"} {
-		rep.Add(Entry{Kind: Review, Message: m})
+		rep.Add(Note{Kind: Review, Message: m})
 	}
 	if rep.count() != 5 {
 		t.Errorf("count() = %d, want 5", rep.count())
 	}
 	messages := func() string {
 		var out []string
-		for _, e := range rep.entries {
+		for _, e := range rep.notes {
 			out = append(out, e.Message)
 		}
 		return strings.Join(out, "")
 	}
-	odd := func(e Entry) bool { return e.Message == "b" || e.Message == "d" || e.Message == "a" }
-	// Only the entries after the first n.
+	odd := func(e Note) bool { return e.Message == "b" || e.Message == "d" || e.Message == "a" }
+	// Only the notes after the first n.
 	rep.dropFrom(2, odd)
 	if got := messages(); got != "abce" {
 		t.Errorf("after dropping from the third that are a, b or d: %q, want abce", got)
 	}
-	rep.dropFrom(0, func(e Entry) bool { return e.Message == "a" })
+	rep.dropFrom(0, func(e Note) bool { return e.Message == "a" })
 	if got := messages(); got != "bce" {
 		t.Errorf("after dropping a from the start: %q, want bce", got)
 	}
 	// Nothing after the end; nothing is dropped.
-	rep.dropFrom(3, func(Entry) bool { return true })
-	rep.dropFrom(10, func(Entry) bool { return true })
+	rep.dropFrom(3, func(Note) bool { return true })
+	rep.dropFrom(10, func(Note) bool { return true })
 	if got := messages(); got != "bce" || rep.count() != 3 {
 		t.Errorf("after dropping from the end: %q (%d), want bce", got, rep.count())
 	}
-	if tail := rep.entries[:cap(rep.entries)][3:]; len(tail) > 0 && tail[0] != (Entry{}) {
-		t.Errorf("the entries that were dropped are still held: %+v", tail[0])
+	if tail := rep.notes[:cap(rep.notes)][3:]; len(tail) > 0 && tail[0] != (Note{}) {
+		t.Errorf("the notes that were dropped are still held: %+v", tail[0])
 	}
-	rep.Add(Entry{Kind: Review, Message: "f"})
+	rep.Add(Note{Kind: Review, Message: "f"})
 	if got := messages(); got != "bcef" {
-		t.Errorf("after an entry is added: %q, want bcef", got)
+		t.Errorf("after a note is added: %q, want bcef", got)
 	}
 }
 
@@ -485,22 +485,22 @@ func TestReportConcurrent(t *testing.T) {
 	for w := range workers {
 		wg.Go(func() {
 			for i := range each {
-				rep.Add(Entry{Kind: Changed, Source: Source{File: "wp.xml", Line: i + 1, Column: w + 1, Record: "item"}, Message: fmt.Sprintf("%d/%d", w, i)})
+				rep.Add(Note{Kind: Changed, Source: Source{File: "wp.xml", Line: i + 1, Column: w + 1, Record: "item"}, Message: fmt.Sprintf("%d/%d", w, i)})
 				if i%50 == 0 {
-					_ = rep.Entries()
+					_ = rep.Notes()
 				}
 			}
 		})
 	}
 	wg.Wait()
-	entries := rep.Entries()
-	if len(entries) != workers*each {
-		t.Fatalf("%d entries, want %d", len(entries), workers*each)
+	notes := rep.Notes()
+	if len(notes) != workers*each {
+		t.Fatalf("%d notes, want %d", len(notes), workers*each)
 	}
-	for i, e := range entries {
+	for i, e := range notes {
 		line, column := i/workers+1, i%workers+1
 		if e.Source.Line != line || e.Source.Column != column || e.Message != fmt.Sprintf("%d/%d", column-1, line-1) {
-			t.Fatalf("Entries()[%d] = %+v, want the line %d and the column %d", i, e, line, column)
+			t.Fatalf("Notes()[%d] = %+v, want the line %d and the column %d", i, e, line, column)
 		}
 	}
 }
@@ -542,7 +542,7 @@ func TestTargets(t *testing.T) {
 		}
 	}
 	// A target is the end of a line of the text, after " -> ".
-	e := Entry{Kind: Changed, Source: Source{Record: "term", ID: 5, Type: "category", Name: "News"}, Message: "m", Target: documentTarget(content.RefTerm, id, "/slug")}
+	e := Note{Kind: Changed, Source: Source{Record: "term", ID: 5, Type: "category", Name: "News"}, Message: "m", Target: documentTarget(content.RefTerm, id, "/slug")}
 	if got, want := e.line(), `changed: term 5 (category "News"): m -> terms/`+id+".json#/slug"; got != want {
 		t.Errorf("line = %q, want %q", got, want)
 	}
@@ -589,7 +589,7 @@ func TestAuthorSources(t *testing.T) {
 
 	// The JSON of an author with the ID only has no name.
 	rep := NewReport(Info{})
-	rep.Add(Entry{Kind: Review, Source: at(3, ""), Message: "m"})
+	rep.Add(Note{Kind: Review, Source: at(3, ""), Message: "m"})
 	var got bytes.Buffer
 	if err := rep.WriteJSON(&got); err != nil {
 		t.Fatal(err)

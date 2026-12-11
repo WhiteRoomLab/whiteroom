@@ -592,17 +592,17 @@ func seoRun(t *testing.T, plugin string, items ...wxrEntry) (*Import, *content.S
 	return makeEntries(t, seoSettings(plugin), nil, entriesWXR("", append(seoMedia(), items...)...))
 }
 
-// seoSkipLines lists the entries of the report about the postmeta that are not imported, as "kind: message", and checks that
+// seoSkipLines lists the notes of the report about the postmeta that are not imported, as "kind: message", and checks that
 // each is about the channel, with no place in the documents.
 func seoSkipLines(t *testing.T, imp *Import) []string {
 	t.Helper()
 	var out []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if !strings.HasPrefix(e.Message, "the postmeta ") {
 			continue
 		}
 		if e.Source.Record != recordChannel || e.Source.ID != 0 || e.Target != (Target{}) {
-			t.Errorf("the entry %+v is not about the channel, with no place in the documents", e)
+			t.Errorf("the note %+v is not about the channel, with no place in the documents", e)
 		}
 		out = append(out, string(e.Kind)+": "+e.Message)
 	}

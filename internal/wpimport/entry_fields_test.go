@@ -213,7 +213,7 @@ func (r *fieldsRun) check(t *testing.T, post int64, want string, lines ...string
 func checkFieldSources(t *testing.T, imp *Import, post int64) {
 	t.Helper()
 	it := imp.WXR.Post(post)
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Source.Record != recordItem || e.Source.ID != post || !strings.HasPrefix(e.Target.Pointer, "/fields") {
 			continue
 		}
@@ -864,7 +864,7 @@ func TestEntriesFieldsRecordSources(t *testing.T) {
 		`the sub fields "note", "other" of the custom field "items" are not imported; the field has no such fields in the schema file`:                     metaAt("items_0_note", 0),
 	}
 	found := make(map[string]bool)
-	for _, e := range r.imp.Report.Entries() {
+	for _, e := range r.imp.Report.Notes() {
 		if e.Source.ID != 100 || !strings.HasPrefix(e.Target.Pointer, "/fields") {
 			continue
 		}
@@ -1163,8 +1163,8 @@ func TestEntriesFieldsLarge(t *testing.T) {
 		}
 		want := groupLine(imp, 100, "works", more("works", strings.Join(list, ", ")+fmt.Sprintf(", and %d more", rows-10)))
 		sameSet(t, "the lines about the custom fields that are not imported", fieldsLines(t, imp), []string{want})
-		if n := len(imp.Report.Entries()); n > 5 {
-			t.Errorf("the report has %d entries, want a few", n)
+		if n := len(imp.Report.Notes()); n > 5 {
+			t.Errorf("the report has %d notes, want a few", n)
 		}
 	})
 	t.Run("a number of the parent that is large", func(t *testing.T) {

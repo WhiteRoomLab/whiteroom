@@ -227,7 +227,7 @@ func TestAttachmentFiles(t *testing.T) {
 			if note != nil {
 				t.Errorf("note = %+v, want none", note)
 			}
-			if got := imp.Report.Entries(); len(got) != 0 {
+			if got := imp.Report.Notes(); len(got) != 0 {
 				t.Errorf("the report has %+v, want nothing", got)
 			}
 			if name := attachedName(tt.it); (len(files) == 0) != (name == "") || (len(files) > 0 && name != files[len(files)-1].name) {
@@ -272,7 +272,7 @@ func TestAttachmentFilesMetadataThatCannotBeRead(t *testing.T) {
 			if note.Target != (Target{}) {
 				t.Errorf("the target is %+v, want none", note.Target)
 			}
-			if got := imp.Report.Entries(); len(got) != 0 {
+			if got := imp.Report.Notes(); len(got) != 0 {
 				t.Errorf("the report has %+v, want nothing", got)
 			}
 		})
@@ -510,7 +510,7 @@ func TestPlanMedia(t *testing.T) {
 		if len(imp.refs) != len(want) {
 			t.Errorf("%d records, want %d", len(imp.refs), len(want))
 		}
-		if got := imp.Report.Entries(); len(got) != 0 {
+		if got := imp.Report.Notes(); len(got) != 0 {
 			t.Errorf("the report has %+v, want nothing", got)
 		}
 	}

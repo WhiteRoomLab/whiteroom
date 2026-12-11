@@ -98,8 +98,8 @@ var sampleImages = map[string]struct {
 	"icon.png": {51, testPNG(16, 16, 2), 16, 16, "2026-10-05T09:45:00+09:00"},
 }
 
-// TestImportSample proposes the settings of the sample site, imports what the settings make of the site and its terms,
-// authors and media, and compares the files with the golden files in testdata/out.
+// TestImportSample proposes the settings of the sample site, runs the import with them (Run makes the site, the terms, the
+// authors, the media, the entries, the menus and the redirects), and compares the files with the golden files in testdata/out.
 func TestImportSample(t *testing.T) {
 	golden := make(map[string]string)
 	defs := sampleDefs(t)
@@ -126,29 +126,19 @@ func TestImportSample(t *testing.T) {
 
 	// The import, with another import and another report, as the two runs of the command will have them.
 	imp = sampleImport(t, true)
-	if err := imp.PlanEntries(settings, defs); err != nil {
-		t.Fatal(err)
+	copyOfUploads := make(map[string][]byte)
+	for name, img := range sampleImages {
+		copyOfUploads["2026/10/"+name] = img.data
 	}
-	if err := imp.PlanMedia(); err != nil {
-		t.Fatal(err)
-	}
-	site, err := imp.Site(settings, defs)
+	filesPath := filesDir(t)
+	var docs []*EntryDoc
+	out, err := imp.Run(context.Background(), RunOptions{Settings: settings, Defs: defs,
+		Media: MediaOptions{Files: filesPath, Uploads: uploads(copyOfUploads)}, By: mediaTestBy},
+		func(d *EntryDoc) error { docs = append(docs, d); return nil })
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Run = %v", err)
 	}
-	logo, icon, front, posts := site.Logo, site.Icon, maps.Clone(site.FrontPage), maps.Clone(site.PostsPage)
-	terms, err := imp.Terms(site)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authors, err := imp.Authors(site)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forms, err := imp.Forms(site, settings)
-	if err != nil {
-		t.Fatal(err)
-	}
+	site, terms, authors, forms, media, menus, redirects := out.Site, out.Terms, out.Authors, out.Forms, out.Media, out.Menus, out.Redirects
 	for _, term := range terms {
 		b, err := term.MarshalJSON()
 		if err != nil {
@@ -163,25 +153,12 @@ func TestImportSample(t *testing.T) {
 		}
 		golden["authors/"+a.ID+".json"] = string(b) + "\n"
 	}
-	copyOfUploads := make(map[string][]byte)
-	for name, img := range sampleImages {
-		copyOfUploads["2026/10/"+name] = img.data
-	}
-	filesPath := filesDir(t)
-	media, err := imp.Media(context.Background(), site, MediaOptions{Files: filesPath, Uploads: uploads(copyOfUploads), By: mediaTestBy})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, m := range media {
 		b, err := m.MarshalJSON()
 		if err != nil {
 			t.Fatal(err)
 		}
 		golden["media/"+m.ID+".json"] = string(b) + "\n"
-	}
-	docs, err := collectEntries(context.Background(), imp, settings, site)
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, d := range docs {
 		entryDoc, err := d.Entry.MarshalJSON()
@@ -195,7 +172,6 @@ func TestImportSample(t *testing.T) {
 		golden["entries/"+d.Entry.ID+".json"] = string(entryDoc) + "\n"
 		golden["revisions/"+d.RevisionID+".json"] = string(revisionDoc) + "\n"
 	}
-	// The forms are written after the entries, which can take a link to an entry that it does not import out of a form.
 	for _, f := range forms {
 		b, err := f.MarshalJSON()
 		if err != nil {
@@ -203,11 +179,7 @@ func TestImportSample(t *testing.T) {
 		}
 		golden["forms/"+f.ID+".json"] = string(b) + "\n"
 	}
-	// The menus link to the entries, which Entries has decided; the proposal gives them no location.
-	menus, err := imp.Menus(site, settings)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The proposal gives the menu no location.
 	for _, m := range menus {
 		b, err := m.MarshalJSON()
 		if err != nil {
@@ -228,11 +200,6 @@ func TestImportSample(t *testing.T) {
 	} else if _, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 32}); !ok || menus[0].Items[0].Entry != id {
 		t.Errorf("the item of the menu is %+v, want a link to the entry %q of the page 32", menus[0].Items[0], id)
 	}
-	// The redirects go to what was imported, after the menus.
-	redirects, err := imp.Redirects(site, RedirectOptions{Defs: defs, Terms: terms, Authors: authors, Media: media, Forms: forms})
-	if err != nil {
-		t.Fatalf("Redirects = %v", err)
-	}
 	for _, rd := range redirects {
 		b, err := rd.MarshalJSON()
 		if err != nil {
@@ -246,7 +213,6 @@ func TestImportSample(t *testing.T) {
 	}
 	golden["import.txt"] = reportText(t, imp.Report)
 
-	// The site settings are written after the entries, which can leave the front page and the posts page out of them.
 	settingsDoc, err := site.MarshalSettings()
 	if err != nil {
 		t.Fatal(err)
@@ -279,11 +245,16 @@ func TestImportSample(t *testing.T) {
 		}
 	}
 	checkSampleMedia(t, imp, loaded, media, filesPath, golden)
-	if site.Logo != logo || site.Icon != icon || logo == "" || icon == "" {
-		t.Errorf("the logo and the icon are %q and %q after Media, want %q and %q, which are set", site.Logo, site.Icon, logo, icon)
-	}
-	if !maps.Equal(site.FrontPage, front) || !maps.Equal(site.PostsPage, posts) || front["ja"] == "" || posts["ja"] == "" {
-		t.Errorf("the front page and the posts page are %v and %v after Entries, want %v and %v, which are set", site.FrontPage, site.PostsPage, front, posts)
+	// The logo and the icon are the media of the attachments 50 and 51, and the front page and the posts page the entries of
+	// the pages 30 and 31.
+	for _, c := range []struct {
+		name string
+		got  string
+		post int64
+	}{{"logo", site.Logo, 50}, {"icon", site.Icon, 51}, {"front page", site.FrontPage["ja"], 30}, {"posts page", site.PostsPage["ja"], 31}} {
+		if _, want, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: c.post}); !ok || want == "" || c.got != want {
+			t.Errorf("the %s of the site is %q, want %q, the ID of the item %d", c.name, c.got, want, c.post)
+		}
 	}
 	// The posts 20 and 21 and the pages 30 to 33 are published; the post 22 is a draft.
 	counts := checkSampleEntries(t, imp, loaded, docs, nil)
@@ -577,14 +548,14 @@ func TestImportWithoutREST(t *testing.T) {
 	if !reflect.DeepEqual(*proposed, want) {
 		t.Errorf("ProposeSettings = %+v, want %+v", *proposed, want)
 	}
-	var entries []string
-	for _, e := range imp.Report.Entries() {
+	var notes []string
+	for _, e := range imp.Report.Notes() {
 		if (e.Target.File == "site/settings.json" || e.Target.File == "site/schema.yaml") && e.Message != postsPerPageReview {
-			entries = append(entries, fmt.Sprintf("%s: %s -> %s#%s", e.Kind, e.Message, e.Target.File, e.Target.Pointer))
+			notes = append(notes, fmt.Sprintf("%s: %s -> %s#%s", e.Kind, e.Message, e.Target.File, e.Target.Pointer))
 		}
 	}
 	const missing = `review: the REST API did not give the links of %s; the URL rule is %q, the default of WordPress for the front "/" -> site/schema.yaml#%s`
-	sameSet(t, "the entries about the settings and the rules", entries, []string{
+	sameSet(t, "the notes about the settings and the rules", notes, []string{
 		"review: the REST API did not give the time zone; enter site.timeZone -> site/settings.json#/timeZone",
 		"review: the front page is page 30, whose link is the home page; set site.postsPage if the site had a page of posts -> site/settings.json#/frontPage",
 		"review: set site.logo and site.icon to attachments of the WXR, if the site had them -> site/settings.json#/logo",

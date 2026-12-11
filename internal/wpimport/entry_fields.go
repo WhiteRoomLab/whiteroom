@@ -372,7 +372,7 @@ func (c *entryConv) reportFields() {
 			msg = fmt.Sprintf("the custom field %s of the post type %s is not imported; fields.%s of the settings maps it to a field of the schema file",
 				list, typ, typ)
 		}
-		c.imp.Report.Add(Entry{Kind: Skipped, Source: src, Message: msg})
+		c.imp.Report.Add(Note{Kind: Skipped, Source: src, Message: msg})
 	}
 	c.fields.unread = nil
 }

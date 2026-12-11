@@ -65,7 +65,7 @@ func plGroupKey(imp *Import, post int64) string {
 // plLines returns the lines of the report whose message has the text.
 func plLines(imp *Import, text string) []string {
 	var out []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, text) {
 			out = append(out, string(e.Kind)+": "+e.Message)
 		}

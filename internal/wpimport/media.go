@@ -43,11 +43,11 @@ type mediaJob struct {
 	id         string // of the medium; empty if the attachment is not one that is imported
 	files      []mediaFile
 	editedFrom string
-	note       *Entry
+	note       *Note
 	lang       string // the language code of its alt and caption
-	langNote   *Entry
+	langNote   *Note
 	into       *mediaJob // the job whose medium this attachment is merged into (mergeTranslations), or nil
-	merged     []Entry   // about the alt and the caption that the medium did not take from this attachment
+	merged     []Note    // about the alt and the caption that the medium did not take from this attachment
 	res        mediaResult
 }
 
@@ -149,7 +149,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 		if j.note != nil {
 			imp.Report.Add(*j.note)
 		}
-		for _, e := range j.res.entries {
+		for _, e := range j.res.notes {
 			imp.Report.Add(e)
 		}
 		m := j.res.media
@@ -170,7 +170,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 			}
 			imp.DropRef(j.id)
 			planned[j.id] = j.into
-			imp.Report.Add(Entry{
+			imp.Report.Add(Note{
 				Kind:   Changed,
 				Source: ItemSource(imp.File, it),
 				Message: fmt.Sprintf("the attachment is the same file as attachment %d, its translation in Polylang: they are one medium, which has the alt and the caption of each language",
@@ -205,14 +205,14 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 			continue
 		}
 		*s.id = ""
-		imp.entryAt(Skipped, ItemSource(imp.File, j.it), settingsTarget(s.pointer), "the %s, attachment %d, %s", s.what, j.it.ID, why)
+		imp.addNote(Skipped, ItemSource(imp.File, j.it), settingsTarget(s.pointer), "the %s, attachment %d, %s", s.what, j.it.ID, why)
 	}
 	switch titles {
 	case 0:
 	case 1:
-		imp.channelEntry(Skipped, Target{}, "the title of 1 attachment is not imported; whiteroom media have no titles")
+		imp.channelNote(Skipped, Target{}, "the title of 1 attachment is not imported; whiteroom media have no titles")
 	default:
-		imp.channelEntry(Skipped, Target{}, "the titles of %d attachments are not imported; whiteroom media have no titles", titles)
+		imp.channelNote(Skipped, Target{}, "the titles of %d attachments are not imported; whiteroom media have no titles", titles)
 	}
 
 	slices.SortFunc(media, func(a, b content.Media) int { return strings.Compare(a.ID, b.ID) })
@@ -222,7 +222,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 // attachmentLanguage returns the language code that the alt and the caption of the attachment are in: its language of
 // Polylang, or the default language of site if it has none or the site has not got it. note is for the report if the
 // attachment has one that the site has not got; the caller adds it.
-func (imp *Import) attachmentLanguage(site *content.Site, it *wxr.Item) (code string, note *Entry) {
+func (imp *Import) attachmentLanguage(site *content.Site, it *wxr.Item) (code string, note *Note) {
 	slug := imp.polylang().ItemLanguage(it)
 	if slug == "" {
 		return site.DefaultLanguage, nil
@@ -230,7 +230,7 @@ func (imp *Import) attachmentLanguage(site *content.Site, it *wxr.Item) (code st
 	if code, ok := imp.langCodes[slug]; ok && slices.Contains(site.Languages, code) {
 		return code, nil
 	}
-	return site.DefaultLanguage, &Entry{
+	return site.DefaultLanguage, &Note{
 		Kind:   Review,
 		Source: ItemSource(imp.File, it),
 		Message: fmt.Sprintf("the language %s of Polylang of the attachment is not imported; its alt and caption are in the default language %q",
@@ -269,9 +269,9 @@ func (imp *Import) mergeTranslations(jobs []*mediaJob) {
 			}
 			j.into = lead
 			j.merged = imp.mergeTexts(lead, j)
-			// What the entries say of the file of the attachment is about a medium that is not made.
-			var kept []Entry
-			for _, e := range j.res.entries {
+			// What the notes say of the file of the attachment is about a medium that is not made.
+			var kept []Note
+			for _, e := range j.res.notes {
 				if e.Target.File != "" {
 					if e.Target.Pointer == "/fileName" {
 						continue
@@ -280,14 +280,14 @@ func (imp *Import) mergeTranslations(jobs []*mediaJob) {
 				}
 				kept = append(kept, e)
 			}
-			j.res.entries = kept
+			j.res.notes = kept
 		}
 	}
 }
 
 // mergeTexts adds the alt and the caption of the medium of j to that of lead, and returns what is left out.
-func (imp *Import) mergeTexts(lead, j *mediaJob) []Entry {
-	var out []Entry
+func (imp *Import) mergeTexts(lead, j *mediaJob) []Note {
+	var out []Note
 	for _, t := range []struct {
 		what    string
 		to, add *content.Localized
@@ -302,7 +302,7 @@ func (imp *Import) mergeTexts(lead, j *mediaJob) []Entry {
 				}
 				(*t.to)[lang] = text
 			case have != text:
-				out = append(out, Entry{
+				out = append(out, Note{
 					Kind:   Skipped,
 					Source: ItemSource(imp.File, j.it),
 					Message: fmt.Sprintf("the %s in the language %q is not imported: the medium has the one of attachment %d in that language",
@@ -326,7 +326,7 @@ func (imp *Import) dropAttachment(it *wxr.Item) {
 	if it.Status == "auto-draft" {
 		why = "it is an auto-draft"
 	}
-	imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the attachment is not imported: " + why})
+	imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the attachment is not imported: " + why})
 }
 
 // convertAll converts the jobs, up to opts.Workers at once, and leaves the results in them. If one of them has an error
@@ -402,17 +402,17 @@ func (c *mediaConv) language(it *wxr.Item) string {
 // mediaResult is what convert makes of an attachment: the medium, which is nil if the attachment is not imported, and what
 // the report says about it.
 type mediaResult struct {
-	media   *content.Media
-	entries []Entry
+	media *content.Media
+	notes []Note
 }
 
 // candidate is a file that a medium is made from, or the reason why the file is not used.
 type candidate struct {
-	media   *content.Media
-	orig    *original // the temporary file, until convert keeps it
-	file    mediaFile
-	entries []Entry // about the medium, which are the report's only if the candidate is the one that is imported
-	why     string  // if the file is not used, and then nothing else is set
+	media *content.Media
+	orig  *original // the temporary file, until convert keeps it
+	file  mediaFile
+	notes []Note // about the medium, which are the report's only if the candidate is the one that is imported
+	why   string // if the file is not used, and then nothing else is set
 }
 
 // notUsed is a file of an attachment that was not used, with the reason.
@@ -421,7 +421,7 @@ type notUsed struct{ name, why string }
 // convert makes the medium of the attachment it, which has the ID id, from the first of files that can be read and that
 // makes a valid medium, and writes the original to the directory of the originals. editedFrom is what attachmentFiles
 // returns. The error is only for what stops the import: ctx is done, a file cannot be written, the old site does not
-// answer. Anything wrong with an attachment is in the entries, which have the kind skipped if it is not imported.
+// answer. Anything wrong with an attachment is in the notes, which have the kind skipped if it is not imported.
 func (c *mediaConv) convert(ctx context.Context, it *wxr.Item, id string, files []mediaFile, editedFrom string) (mediaResult, error) {
 	if err := ctx.Err(); err != nil {
 		return mediaResult{}, err
@@ -456,15 +456,15 @@ func (c *mediaConv) convert(ctx context.Context, it *wxr.Item, id string, files 
 	}
 	defer won.orig.discard()
 
-	entries := won.entries
+	notes := won.notes
 	// Only the original image can be tried before another file, so it is the one that was not used.
 	if len(failed) > 0 {
-		entries = append(entries, c.entry(it, id, Review, "",
+		notes = append(notes, c.note(it, id, Review, "",
 			"the original image %q is not imported (%s); the file %q that WordPress made of it is imported",
 			failed[0].name, failed[0].why, won.file.name))
 	}
 	if editedFrom != "" {
-		entries = append(entries, c.entry(it, id, Review, "",
+		notes = append(notes, c.note(it, id, Review, "",
 			"the image was edited in WordPress: the edited file %q is imported, not the original image %q",
 			won.file.name, editedFrom))
 	}
@@ -474,25 +474,25 @@ func (c *mediaConv) convert(ctx context.Context, it *wxr.Item, id string, files 
 			return mediaResult{}, fmt.Errorf("saving an original in %s: %w", won.orig.dir, err)
 		}
 		if _, err := imaging.Inspect(data); err != nil {
-			entries = append(entries, c.entry(it, id, Review, "",
+			notes = append(notes, c.note(it, id, Review, "",
 				"the build cannot make the published files of the image: %v; it fails if something published uses the image", err))
 		}
 	}
 	if err := won.orig.keep(); err != nil {
 		return mediaResult{}, err
 	}
-	return mediaResult{media: won.media, entries: entries}, nil
+	return mediaResult{media: won.media, notes: notes}, nil
 }
 
 // notImported is the result for an attachment that is not imported, for the reason why.
 func (c *mediaConv) notImported(it *wxr.Item, why string) mediaResult {
-	e := Entry{Kind: Skipped, Source: ItemSource(c.imp.File, it), Message: "the attachment is not imported: " + why}
-	return mediaResult{entries: []Entry{e}}
+	e := Note{Kind: Skipped, Source: ItemSource(c.imp.File, it), Message: "the attachment is not imported: " + why}
+	return mediaResult{notes: []Note{e}}
 }
 
-// entry makes an entry about the attachment it at pointer in its medium, which has the ID id.
-func (c *mediaConv) entry(it *wxr.Item, id string, kind Kind, pointer, format string, args ...any) Entry {
-	return Entry{
+// note makes a note about the attachment it at pointer in its medium, which has the ID id.
+func (c *mediaConv) note(it *wxr.Item, id string, kind Kind, pointer, format string, args ...any) Note {
+	return Note{
 		Kind:    kind,
 		Source:  ItemSource(c.imp.File, it),
 		Message: fmt.Sprintf(format, args...),
@@ -510,12 +510,12 @@ func (c *mediaConv) try(ctx context.Context, it *wxr.Item, id, uploadedAt string
 		}
 		return candidate{}, err
 	}
-	m, entries := c.document(it, id, uploadedAt, f, orig)
+	m, notes := c.document(it, id, uploadedAt, f, orig)
 	if err := m.Validate(c.site); err != nil {
 		orig.discard()
 		return candidate{why: errorText(err)}, nil
 	}
-	return candidate{media: &m, orig: orig, file: f, entries: entries}, nil
+	return candidate{media: &m, orig: orig, file: f, notes: notes}, nil
 }
 
 // readFile saves f from the copy of the uploads, or if it is not there, from the old site. The error is a *skipError if f
@@ -561,12 +561,12 @@ func (c *mediaConv) readCopy(ctx context.Context, rel string) (*original, error)
 	return orig, err
 }
 
-// document makes the medium of the attachment it from orig, the file f of it, and the entries about what it left out or
+// document makes the medium of the attachment it from orig, the file f of it, and the notes about what it left out or
 // changed. The medium may not be valid.
-func (c *mediaConv) document(it *wxr.Item, id, uploadedAt string, f mediaFile, orig *original) (content.Media, []Entry) {
-	var entries []Entry
+func (c *mediaConv) document(it *wxr.Item, id, uploadedAt string, f mediaFile, orig *original) (content.Media, []Note) {
+	var notes []Note
 	note := func(kind Kind, pointer, format string, args ...any) {
-		entries = append(entries, c.entry(it, id, kind, pointer, format, args...))
+		notes = append(notes, c.note(it, id, kind, pointer, format, args...))
 	}
 	language := c.language(it)
 	m := content.Media{
@@ -633,5 +633,5 @@ func (c *mediaConv) document(it *wxr.Item, id, uploadedAt string, f mediaFile, o
 	if len(why) > 0 {
 		note(Changed, "/fileName", "the file name %q is %q here: %s", f.name, name, strings.Join(why, "; "))
 	}
-	return m, entries
+	return m, notes
 }

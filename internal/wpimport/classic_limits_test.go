@@ -166,8 +166,8 @@ func TestClassicBodyLimits(t *testing.T) {
 			t.Errorf("the conversion stopped = %v with %d blocks counted and made %d blocks, want true, %d and 0", c.stopped, c.blocks, len(res.Blocks), maxWPBlocks+1)
 		}
 		hasLine(t, imp, stopLine("/body"))
-		if n := len(imp.Report.Entries()); n > maxWPBlocks+2 {
-			t.Errorf("the report has %d entries, want at most %d", n, maxWPBlocks+2)
+		if n := len(imp.Report.Notes()); n > maxWPBlocks+2 {
+			t.Errorf("the report has %d notes, want at most %d", n, maxWPBlocks+2)
 		}
 
 		// A paragraph of nothing but an element that has no text counts as well, and so does a script in one.

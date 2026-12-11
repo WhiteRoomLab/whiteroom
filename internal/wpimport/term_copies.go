@@ -113,7 +113,7 @@ func (imp *Import) TermCopies() []content.Term {
 		for _, lang := range slices.Sorted(maps.Keys(per)) {
 			parts = append(parts, fmt.Sprintf("%s into %q", count(per[lang], "term"), lang))
 		}
-		imp.Report.Add(Entry{
+		imp.Report.Add(Note{
 			Kind: Review, Source: TermSource(imp.File, first),
 			Message: noAt(fmt.Sprintf("the terms of the taxonomy %s are in no language of Polylang; those that entries use are copied into the languages of the entries: %s",
 				typeText(tax), strings.Join(parts, ", "))),

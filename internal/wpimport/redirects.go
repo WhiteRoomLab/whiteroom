@@ -452,7 +452,7 @@ func (rc *redirectSources) languageURLs() []oldURL {
 		}
 		src := imp.languageSource(l)
 		if l.OtherHost > l.Links {
-			imp.Report.Add(Entry{Kind: Review, Source: src, Message: noAt(fmt.Sprintf(
+			imp.Report.Add(Note{Kind: Review, Source: src, Message: noAt(fmt.Sprintf(
 				"the language %s of Polylang had another host than the home in the old site (published items with a link on it: %d), "+
 					"and the new site has one host, so the old addresses of the language have no redirects; the language is at %q here",
 				quotedText(l.Slug), l.OtherHost, rc.site.LanguagePath(code)))})
@@ -547,7 +547,7 @@ func (rc *redirectSources) oldSlugs() []oldURL {
 		out = append(out, rc.entryOldURLs(p, tokens, slugs, dates)...)
 	}
 	for _, n := range skipped {
-		rc.imp.Report.Add(Entry{Kind: Skipped, Source: n.src, Message: noAt(fmt.Sprintf("the old slugs and dates of %s of the post type %s are not used: %s",
+		rc.imp.Report.Add(Note{Kind: Skipped, Source: n.src, Message: noAt(fmt.Sprintf("the old slugs and dates of %s of the post type %s are not used: %s",
 			count(n.items, "item"), typeText(n.typ), n.reason))})
 	}
 	return out
@@ -571,7 +571,7 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 	hasSlug := slices.ContainsFunc(tokens, func(tk token) bool { return tk.tag == tagSlug })
 	hasDate := slices.ContainsFunc(tokens, func(tk token) bool { return tk.tag >= tagYear && tk.tag <= tagDay })
 	skip := func(m wxr.Meta, format string, args ...any) {
-		imp.Report.Add(Entry{Kind: Skipped, Source: MetaSource(itemSrc, m), Message: noAt(fmt.Sprintf(format, args...))})
+		imp.Report.Add(Note{Kind: Skipped, Source: MetaSource(itemSrc, m), Message: noAt(fmt.Sprintf(format, args...))})
 	}
 
 	var base *sample
@@ -728,9 +728,9 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 		canon string
 		id    string
 	}
-	recorded := make(map[Entry]bool)
+	recorded := make(map[Note]bool)
 	record := func(src Source, format string, args ...any) {
-		e := Entry{Kind: Skipped, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
+		e := Note{Kind: Skipped, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
 		if !recorded[e] {
 			recorded[e] = true
 			imp.Report.Add(e)

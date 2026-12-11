@@ -17,13 +17,16 @@
 // gives them; Redirects then makes the redirects from the old addresses of the site to the entries, the terms, the authors
 // and the media that were imported (the links that the new rules do not make, the old slugs and dates, the addresses of the
 // settings Basic, and the files of the media, which MediaURLs, called after Media, gives), leaving out those that overlap
-// a path of the new site or one another; the writing puts the entities into the site directory. Only reading, the settings,
-// the IDs, the languages and translation groups of Polylang (read from the terms and the references of the items, so that
-// the plan gives each entry its language, and the later steps give the terms, media, forms and menus theirs), the report of
-// what was not imported, Import (the state of an import), the conversion of the terms, of the
+// a path of the new site or one another; the writing puts the entities into the site directory. Run does the steps from
+// the plan to Redirects, once each, in this order, so that the order is kept in one place: it gives the entries one at
+// a time to a function, and returns the other documents at the end, which nothing changes again. Only reading, the
+// settings, the IDs, the languages and translation groups of Polylang (read from the terms and the references of the
+// items, so that the plan gives each entry its language, and the later steps give the terms, media, forms and menus
+// theirs), the report of what was not imported, Import (the state of an import), the conversion of the terms, of the
 // authors, of the site settings, of the media (with the Downloader that reads from the old site), of the forms, of the
-// entries, of the menus and of the redirects, the conversion of the content of the block editor and of the classic editor
-// into blocks (Body), and the guess of the permalinks are here so far.
+// entries, of the menus and of the redirects, the conversion of the content of the block editor and of the classic
+// editor into blocks (Body), the guess of the permalinks, and the running of the steps in their order (Run) are here so
+// far.
 package wpimport
 
 import (
@@ -53,7 +56,7 @@ func Read(ctx context.Context, name string, r io.Reader) (*wxr.Export, *Report, 
 	for _, n := range e.Notes {
 		src := noteSource(name, e, n)
 		src.Line, src.Column = n.Line, n.Column
-		rep.Add(Entry{Kind: Changed, Source: src, Message: n.Msg})
+		rep.Add(Note{Kind: Changed, Source: src, Message: n.Msg})
 	}
 	comments, items := 0, 0
 	for i := range e.Items {
@@ -69,7 +72,7 @@ func Read(ctx context.Context, name string, r io.Reader) (*wxr.Export, *Report, 
 		}
 		msg := fmt.Sprintf("%s on %s %s not imported; whiteroom has no comments",
 			count(comments, "comment"), count(items, "item"), verb)
-		rep.Add(Entry{Kind: Skipped, Source: ChannelSource(name, e), Message: msg})
+		rep.Add(Note{Kind: Skipped, Source: ChannelSource(name, e), Message: msg})
 	}
 	return e, rep, nil
 }
@@ -141,7 +144,7 @@ const phpSpace = " \t\n\r\v\x00"
 // if it looks serialized, the value that it serializes, and if not, the string as written. A value that cannot be read
 // is a *content.Error at the place of m, with the byte of the value where reading failed. If it can only be read by
 // counting the LF in a string as CRLF, which an XML parser turned into LF, it is read so, and rep, if it is not nil, has
-// an entry for it.
+// a note for it.
 func Unserialize(rep *Report, src Source, m wxr.Meta) (phpserialize.Value, error) {
 	if !phpserialize.LooksSerialized(m.Value) {
 		return phpserialize.Value{Kind: phpserialize.String, Str: m.Value}, nil
@@ -157,7 +160,7 @@ func Unserialize(rep *Report, src Source, m wxr.Meta) (phpserialize.Value, error
 		if rep != nil {
 			msg := fmt.Sprintf("read the serialized value by counting the LF line breaks in %s as CRLF "+
 				"(XML turns CRLF into LF); the line breaks are kept as LF", count(n, "string"))
-			rep.Add(Entry{Kind: Changed, Source: MetaSource(src, m), Message: msg})
+			rep.Add(Note{Kind: Changed, Source: MetaSource(src, m), Message: msg})
 		}
 		return v, nil
 	}

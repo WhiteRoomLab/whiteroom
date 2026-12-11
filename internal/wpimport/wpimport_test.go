@@ -72,14 +72,14 @@ func place(t *testing.T, s, sub string, nth int) (line, column int) {
 
 func TestRead(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		info    Info
-		entries []Entry
+		name  string
+		info  Info
+		notes []Note
 	}{
 		{
 			name: "wordpress-6.xml",
 			info: Info{File: "wordpress-6.xml", Version: "1.2", WordPress: "6.8.3", Site: "https://example.com"},
-			entries: []Entry{{
+			notes: []Note{{
 				Kind:    Skipped,
 				Source:  Source{File: "wordpress-6.xml", Line: 12, Column: 1, Record: "channel"},
 				Message: "2 comments on 1 item are not imported; whiteroom has no comments",
@@ -92,7 +92,7 @@ func TestRead(t *testing.T) {
 		{
 			name: "wordpress-3.0.xml",
 			info: Info{File: "wordpress-3.0.xml", Version: "1.0", WordPress: "3.0", Site: "http://notes.example.com"},
-			entries: []Entry{{
+			notes: []Note{{
 				Kind:    Skipped,
 				Source:  Source{File: "wordpress-3.0.xml", Line: 12, Column: 1, Record: "channel"},
 				Message: "1 comment on 1 item is not imported; whiteroom has no comments",
@@ -107,13 +107,13 @@ func TestRead(t *testing.T) {
 			if rep.info != tt.info {
 				t.Errorf("Info = %+v, want %+v", rep.info, tt.info)
 			}
-			got := rep.Entries()
-			if len(got) != len(tt.entries) {
-				t.Fatalf("Entries = %+v, want %+v", got, tt.entries)
+			got := rep.Notes()
+			if len(got) != len(tt.notes) {
+				t.Fatalf("Notes = %+v, want %+v", got, tt.notes)
 			}
 			for i := range got {
-				if got[i] != tt.entries[i] {
-					t.Errorf("Entries()[%d] = %+v, want %+v", i, got[i], tt.entries[i])
+				if got[i] != tt.notes[i] {
+					t.Errorf("Notes()[%d] = %+v, want %+v", i, got[i], tt.notes[i])
 				}
 			}
 		})
@@ -139,17 +139,17 @@ func TestReadComments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			in := head + "<link>https://example.com</link>\n" + tt.items + tail
 			_, rep := readString(t, "site.xml", in)
-			entries := rep.Entries()
+			notes := rep.Notes()
 			if tt.want == "" {
-				if len(entries) != 0 {
-					t.Errorf("Entries = %+v, want none", entries)
+				if len(notes) != 0 {
+					t.Errorf("Notes = %+v, want none", notes)
 				}
 				return
 			}
 			line, column := place(t, in, "<channel>", 1)
-			want := Entry{Kind: Skipped, Source: Source{File: "site.xml", Line: line, Column: column, Record: "channel"}, Message: tt.want}
-			if len(entries) != 1 || entries[0] != want {
-				t.Errorf("Entries = %+v, want [%+v]", entries, want)
+			want := Note{Kind: Skipped, Source: Source{File: "site.xml", Line: line, Column: column, Record: "channel"}, Message: tt.want}
+			if len(notes) != 1 || notes[0] != want {
+				t.Errorf("Notes = %+v, want [%+v]", notes, want)
 			}
 		})
 	}
@@ -178,19 +178,19 @@ func TestReadNotes(t *testing.T) {
 	term, teMsg := at(Source{Record: "term", ID: 5, Type: "category", Name: "News"}, stx, 1)
 	item, it1 := at(Source{Record: "item", ID: 45, Type: "post", Name: "Hello"}, etx, 1)
 	_, it2 := at(Source{}, etx, 2)
-	want := []Entry{
+	want := []Note{
 		{Kind: Changed, Source: channel, Message: "removed 1 character that XML does not allow: " + chMsg},
 		{Kind: Changed, Source: author, Message: "removed 1 character that XML does not allow: " + auMsg},
 		{Kind: Changed, Source: term, Message: "removed 1 character that XML does not allow: " + teMsg},
 		{Kind: Changed, Source: item, Message: "removed 2 characters that XML does not allow: " + it1 + ", " + it2},
 	}
-	got := rep.Entries()
+	got := rep.Notes()
 	if len(got) != len(want) {
-		t.Fatalf("Entries = %+v, want %+v", got, want)
+		t.Fatalf("Notes = %+v, want %+v", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Errorf("Entries()[%d] = %+v, want %+v", i, got[i], want[i])
+			t.Errorf("Notes()[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
 
@@ -202,13 +202,13 @@ func TestReadNotes(t *testing.T) {
 		tail
 	_, rep = readString(t, "site.xml", in)
 	line, column := place(t, in, soh, 1)
-	wantEntry := Entry{
+	wantNote := Note{
 		Kind:    Changed,
 		Source:  Source{File: "site.xml", Line: line, Column: column, Record: "author", ID: 3},
 		Message: fmt.Sprintf("removed 1 character that XML does not allow: U+0001 at %d:%d", line, column),
 	}
-	if got := rep.Entries(); len(got) != 1 || got[0] != wantEntry {
-		t.Errorf("Entries = %+v, want [%+v]", got, wantEntry)
+	if got := rep.Notes(); len(got) != 1 || got[0] != wantNote {
+		t.Errorf("Notes = %+v, want [%+v]", got, wantNote)
 	}
 	var text, js strings.Builder
 	if err := rep.WriteText(&text); err != nil {
@@ -217,7 +217,7 @@ func TestReadNotes(t *testing.T) {
 	if err := rep.WriteJSON(&js); err != nil {
 		t.Fatal(err)
 	}
-	if want := fmt.Sprintf("site.xml:%d:%d: changed: author 3: %s\n", line, column, wantEntry.Message); text.String() != want {
+	if want := fmt.Sprintf("site.xml:%d:%d: changed: author 3: %s\n", line, column, wantNote.Message); text.String() != want {
 		t.Errorf("WriteText = %q, want %q", text.String(), want)
 	}
 	if strings.Contains(text.String()+js.String(), "mary@example.org") {
@@ -395,7 +395,7 @@ func TestUnserialize(t *testing.T) {
 	if form.Kind != phpserialize.String || !strings.Contains(form.Str, "[text* your-name]") {
 		t.Errorf("_form = %+v, want the text as written", form)
 	}
-	if got := rep.Entries(); len(got) != 0 {
+	if got := rep.Notes(); len(got) != 0 {
 		t.Errorf("the report has %+v after reading values that are strict, want nothing", got)
 	}
 }
@@ -432,7 +432,7 @@ func TestUnserializeSpaceAndNesting(t *testing.T) {
 			}
 		})
 	}
-	if got := rep.Entries(); len(got) != 0 {
+	if got := rep.Notes(); len(got) != 0 {
 		t.Errorf("the report has %+v, want nothing", got)
 	}
 }
@@ -495,14 +495,14 @@ func TestUnserializeCRLF(t *testing.T) {
 				t.Errorf("footer = %q, want %q", got.Str, tt.footer)
 			}
 			line, column := place(t, in, "<wp:postmeta>", 1)
-			want := Entry{
+			want := Note{
 				Kind:   Changed,
 				Source: Source{File: "site.xml", Line: line, Column: column, Record: "item", ID: 17, Type: "wpcf7_contact_form", Name: "Contact", Meta: "_mail"},
 				Message: "read the serialized value by counting the LF line breaks in " + tt.count +
 					" as CRLF (XML turns CRLF into LF); the line breaks are kept as LF",
 			}
-			if got := rep.Entries(); len(got) != 1 || got[0] != want {
-				t.Errorf("Entries = %+v, want [%+v]", got, want)
+			if got := rep.Notes(); len(got) != 1 || got[0] != want {
+				t.Errorf("Notes = %+v, want [%+v]", got, want)
 			}
 
 			// A nil report only means that nothing is recorded.
@@ -551,8 +551,8 @@ func TestUnserializeErrors(t *testing.T) {
 			if ce.File != "a.xml" || ce.Line != 3 || ce.Column != 5 || ce.Path != "" {
 				t.Errorf("Unserialize error = %+v, want a.xml 3:5 with no path", *ce)
 			}
-			if v.Kind != phpserialize.Null || len(rep.Entries()) != 0 {
-				t.Errorf("Unserialize = %+v with an error and %d entries, want the zero Value and none", v, len(rep.Entries()))
+			if v.Kind != phpserialize.Null || len(rep.Notes()) != 0 {
+				t.Errorf("Unserialize = %+v with an error and %d notes, want the zero Value and none", v, len(rep.Notes()))
 			}
 		})
 	}

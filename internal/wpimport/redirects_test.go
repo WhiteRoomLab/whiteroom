@@ -264,8 +264,8 @@ func runRedirectSite(t *testing.T, w *wpSite, o redirectOpts) *redirectRun {
 			}
 		}
 	}
-	before := make(map[Entry]bool)
-	for _, e := range imp.Report.Entries() {
+	before := make(map[Note]bool)
+	for _, e := range imp.Report.Notes() {
 		before[e] = true
 	}
 	redirects, err := imp.Redirects(site, RedirectOptions{Defs: defs(), Terms: terms, Authors: authors, Forms: o.forms})
@@ -273,7 +273,7 @@ func runRedirectSite(t *testing.T, w *wpSite, o redirectOpts) *redirectRun {
 		t.Fatalf("Redirects = %v", err)
 	}
 	r := &redirectRun{imp: imp, site: site, docs: docs, redirects: redirects}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if before[e] {
 			continue
 		}
@@ -660,25 +660,25 @@ func TestRedirectsSettleSharedAddress(t *testing.T) {
 		if len(got) != 0 || d > 5*time.Second {
 			t.Errorf("%d targets: %d redirects in %v, want none and quickly", n, len(got), d)
 		}
-		var entries []Entry
-		for _, e := range imp.Report.Entries() {
+		var notes []Note
+		for _, e := range imp.Report.Notes() {
 			if e.Source.ID >= int64(base) && e.Source.ID < int64(base+n) {
-				entries = append(entries, e)
+				notes = append(notes, e)
 			}
 		}
-		if len(entries) != n {
-			t.Errorf("%d targets: %d records, want one for each", n, len(entries))
+		if len(notes) != n {
+			t.Errorf("%d targets: %d records, want one for each", n, len(notes))
 			continue
 		}
 		size := 0
-		for _, e := range entries {
+		for _, e := range notes {
 			size += len(e.Message)
 		}
 		if size > n*400 {
 			t.Errorf("%d targets: the records have %d bytes, want at most 400 for each", n, size)
 		}
 		msg := ""
-		for _, e := range entries {
+		for _, e := range notes {
 			if e.Source.ID == int64(base) {
 				msg = e.Message
 			}
@@ -960,13 +960,13 @@ func TestRedirectsSettle(t *testing.T) {
 		{from: "/old/aé", to: to, src: src, origin: "x"},
 		{from: "/old/a%c3%a9/", to: to, src: src, origin: "x"},
 	}
-	before := len(imp.Report.Entries())
+	before := len(imp.Report.Notes())
 	got := imp.settleRedirects(r.site, rp, cands)
 	if want := []string{"/old/aé", "/uploads/a@2x.png"}; !slices.Equal(froms(got), want) {
 		t.Errorf("the froms are %q, want %q", froms(got), want)
 	}
 	var lines []string
-	for _, e := range imp.Report.Entries()[before:] {
+	for _, e := range imp.Report.Notes()[before:] {
 		lines = append(lines, e.Message)
 	}
 	sameSet(t, "the records", lines, []string{
@@ -1024,8 +1024,8 @@ func TestRedirectsErrors(t *testing.T) {
 	if _, err := imp.Redirects(site, RedirectOptions{}); err == nil {
 		t.Error("Redirects without a WXR succeeded")
 	}
-	if n := len(imp.Report.Entries()); n != 0 {
-		t.Errorf("the failures recorded %d entries", n)
+	if n := len(imp.Report.Notes()); n != 0 {
+		t.Errorf("the failures recorded %d notes", n)
 	}
 }
 

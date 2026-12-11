@@ -316,8 +316,8 @@ func TestBodyErrors(t *testing.T) {
 	if res, err := imp.Body(BodyOptions{Site: bodySite(false), Key: bodyKey}); err == nil || res != nil {
 		t.Errorf("Body without an item = %v, %v, want an error", res, err)
 	}
-	if n := len(imp.Report.Entries()); n != 0 {
-		t.Errorf("the report has %d entries after the errors, want none", n)
+	if n := len(imp.Report.Notes()); n != 0 {
+		t.Errorf("the report has %d notes after the errors, want none", n)
 	}
 }
 
@@ -332,7 +332,7 @@ func TestBodyTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got []Target
-		for _, e := range imp.Report.Entries() {
+		for _, e := range imp.Report.Notes() {
 			if e.Source != ItemSource("site.xml", bodyItem("")) {
 				t.Errorf("the source of %+v is %+v, want the item", e, e.Source)
 			}

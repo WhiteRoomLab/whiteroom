@@ -60,7 +60,7 @@ func tryForms(t *testing.T, lang string, tags map[string]string, items ...wxrEnt
 		return nil, err
 	}
 	r := &formRun{imp: imp, site: site, forms: forms}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		line := string(e.Kind) + ": "
 		if e.Source.Meta != "" {
 			line += "[" + e.Source.Meta + "] "
@@ -86,7 +86,7 @@ func tryForms(t *testing.T, lang string, tags map[string]string, items ...wxrEnt
 			t.Errorf("the form %s reads back as %+v, %v; want %+v", f.ID, back, err, f)
 		}
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "@") || strings.Contains(e.Source.Meta, "@") {
 			t.Errorf("the report has an email address: %s", e.Message)
 		}
@@ -332,7 +332,7 @@ func TestFormsPolicyOfDiscardedEntry(t *testing.T) {
 		t.Errorf("the form does not pass Validate after Entries: %v", err)
 	}
 	var found bool
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Message == "the link to the privacy policy is not imported: the page is not imported" {
 			found = true
 			if e.Target.File != "forms/"+forms[0].ID+".json" || e.Target.Pointer != "/fields/1/policy" || e.Kind != Skipped {
@@ -665,7 +665,7 @@ func TestOptionKeysMany(t *testing.T) {
 }
 
 func TestFormsReportHasNoAt(t *testing.T) {
-	// tryForms fails the test if any entry of the report has an @.
+	// tryForms fails the test if any note of the report has an @.
 	r := runForms(t, "en", map[string]string{"_x@y": ""}, formItem(7, `[text a autocomplete@x] [bogus@tag b@c] [acceptance c]<a href="mailto:a@b.jp">x@y</a>[/acceptance] [submit s@t]`,
 		mailMeta("[_x@y], [@bad]")))
 	if len(r.forms) != 1 {
@@ -753,7 +753,7 @@ func TestFormsPolylang(t *testing.T) {
 		t.Errorf("the same texts are recorded %d times, want once for each form: %q", len(got), got)
 	}
 	want := []string{`review: the page of the link to the privacy policy has no translation of Polylang that is imported in "de"; the consent has no policy in it`}
-	sameStrings(t, "the entries about the missing policy", plLines(imp, "no translation of Polylang"), want)
+	sameStrings(t, "the notes about the missing policy", plLines(imp, "no translation of Polylang"), want)
 
 	// A translation that is not imported is not one.
 	imp, _, forms = plForms(t, func(items []wxrEntry) {
@@ -767,7 +767,7 @@ func TestFormsPolylang(t *testing.T) {
 		t.Errorf("the policy with the translation in the trash is %v, want the English page only", p)
 	}
 	if got := plLines(imp, "no translation of Polylang"); len(got) != 1 || !strings.Contains(got[0], `"fr", "de"`) {
-		t.Errorf("the entries about the missing policy: %q", got)
+		t.Errorf("the notes about the missing policy: %q", got)
 	}
 }
 

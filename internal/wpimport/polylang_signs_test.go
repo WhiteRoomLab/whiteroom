@@ -71,7 +71,7 @@ func TestPolylangSignsAbsentSingleLanguage(t *testing.T) {
 	if len(s.Languages) != 0 || s.Site.Language != "en-US" {
 		t.Errorf("languages %+v, site.language %q", s.Languages, s.Site.Language)
 	}
-	for _, e := range settingsEntries(imp.Report) {
+	for _, e := range settingsNotes(imp.Report) {
 		if strings.Contains(e, "Polylang") {
 			t.Errorf("the report says %s", e)
 		}
