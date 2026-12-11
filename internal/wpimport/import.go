@@ -83,7 +83,7 @@ func (imp *Import) postRef(id int64) (kind content.RefKind, to string, ref conte
 
 // bodyEnv returns what the body conversion takes from the import.
 func (imp *Import) bodyEnv() bodyEnv {
-	return bodyEnv{idx: imp.index(), postRef: imp.postRef, lookup: imp.Ref, report: imp.Report}
+	return bodyEnv{idx: imp.index(), postRef: imp.postRef, lookup: imp.Ref}
 }
 
 // entrySummary is an entry that Entries emitted, as siteplan sees it, with the post ID of its item.

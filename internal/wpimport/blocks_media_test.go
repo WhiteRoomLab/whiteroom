@@ -139,7 +139,7 @@ func mediaImport(t testing.TB) *Import {
 // convertMedia converts text with the import imp, and checks what holds for every result, as textBody does.
 func convertMedia(t *testing.T, imp *Import, site *content.Site, settings *Settings, text string) *BodyResult {
 	t.Helper()
-	res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}
@@ -930,7 +930,7 @@ func TestMediaGuardLeavesOutACaptionAndABackground(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			imp := mediaImport(t)
-			res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(tt.text), Target: bodyTarget, Key: bodyKey})
+			res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(tt.text), Target: bodyTarget, Key: bodyKey})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1053,7 +1053,7 @@ func TestMediaBlocksAttributesOfAnyType(t *testing.T) {
 				// Inside columns too, where the blocks that hold columns are groups.
 				for _, in := range []string{text, wpColumns(``, wpColumn(``, text))} {
 					imp := mediaImport(t)
-					res, err := imp.Body(BodyOptions{Site: bodySite(false), Settings: styleSettings(), Item: bodyItem(in), Target: bodyTarget, Key: bodyKey})
+					res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Settings: styleSettings(), Item: bodyItem(in), Target: bodyTarget, Key: bodyKey})
 					if err != nil {
 						t.Fatal(err)
 					}

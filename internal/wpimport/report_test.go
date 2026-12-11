@@ -435,49 +435,6 @@ func TestReportNotesAreACopy(t *testing.T) {
 	}
 }
 
-func TestReportDropFrom(t *testing.T) {
-	rep := NewReport(Info{})
-	if rep.count() != 0 {
-		t.Errorf("count() = %d for an empty report", rep.count())
-	}
-	for _, m := range []string{"a", "b", "c", "d", "e"} {
-		rep.Add(Note{Kind: Review, Message: m})
-	}
-	if rep.count() != 5 {
-		t.Errorf("count() = %d, want 5", rep.count())
-	}
-	messages := func() string {
-		var out []string
-		for _, e := range rep.notes {
-			out = append(out, e.Message)
-		}
-		return strings.Join(out, "")
-	}
-	odd := func(e Note) bool { return e.Message == "b" || e.Message == "d" || e.Message == "a" }
-	// Only the notes after the first n.
-	rep.dropFrom(2, odd)
-	if got := messages(); got != "abce" {
-		t.Errorf("after dropping from the third that are a, b or d: %q, want abce", got)
-	}
-	rep.dropFrom(0, func(e Note) bool { return e.Message == "a" })
-	if got := messages(); got != "bce" {
-		t.Errorf("after dropping a from the start: %q, want bce", got)
-	}
-	// Nothing after the end; nothing is dropped.
-	rep.dropFrom(3, func(Note) bool { return true })
-	rep.dropFrom(10, func(Note) bool { return true })
-	if got := messages(); got != "bce" || rep.count() != 3 {
-		t.Errorf("after dropping from the end: %q (%d), want bce", got, rep.count())
-	}
-	if tail := rep.notes[:cap(rep.notes)][3:]; len(tail) > 0 && tail[0] != (Note{}) {
-		t.Errorf("the notes that were dropped are still held: %+v", tail[0])
-	}
-	rep.Add(Note{Kind: Review, Message: "f"})
-	if got := messages(); got != "bcef" {
-		t.Errorf("after a note is added: %q, want bcef", got)
-	}
-}
-
 func TestReportConcurrent(t *testing.T) {
 	const workers, each = 8, 200
 	rep := NewReport(Info{})

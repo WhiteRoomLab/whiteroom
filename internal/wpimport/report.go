@@ -103,30 +103,6 @@ func (r *Report) Add(e Note) {
 	r.notes = append(r.notes, e)
 }
 
-// count returns the number of notes added so far.
-func (r *Report) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.notes)
-}
-
-// dropFrom removes the notes after the first n that drop says yes to.
-func (r *Report) dropFrom(n int, drop func(Note) bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if n >= len(r.notes) {
-		return
-	}
-	kept := r.notes[:n]
-	for _, e := range r.notes[n:] {
-		if !drop(e) {
-			kept = append(kept, e)
-		}
-	}
-	clear(r.notes[len(kept):])
-	r.notes = kept
-}
-
 // Notes returns a copy of the notes in the order of the report: by the place in the WXR, then the record, the kind
 // (skipped, changed, review), the message, and the target. The same notes make the same list.
 func (r *Report) Notes() []Note {

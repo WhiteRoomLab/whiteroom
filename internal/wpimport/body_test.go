@@ -3,6 +3,7 @@ package wpimport
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -76,11 +77,50 @@ func legacyLine(reason, pointer string) string {
 
 func notConverted(name string) string { return fmt.Sprintf("the block %q is not converted", name) }
 
+// bodyOf is Body, and adds the notes of the blocks it kept to the report as the entry stage does, which the tests read.
+// It checks that the Block of each note is the top-level block that its pointer is in.
+func bodyOf(t testing.TB, imp *Import, opts BodyOptions) (*BodyResult, error) {
+	t.Helper()
+	res, err := imp.Body(opts)
+	if err != nil {
+		return res, err
+	}
+	checkBlockNotes(t, opts.Target.Pointer, res.Notes)
+	addBodyNotes(imp.Report, res.Notes, len(res.Blocks))
+	return res, nil
+}
+
+// flushTo is flush for a conversion that the test runs by hand, in the same way as bodyOf.
+func flushTo(t testing.TB, imp *Import, c *bodyConv, blocks content.Blocks) {
+	t.Helper()
+	notes := c.flush(blocks)
+	checkBlockNotes(t, c.opts.Target.Pointer, notes)
+	addBodyNotes(imp.Report, notes, len(blocks))
+}
+
+// checkBlockNotes checks that the Block of each note is the index that its pointer has after the pointer of the body, or
+// -1 if it has none.
+func checkBlockNotes(t testing.TB, body string, notes []BlockNote) {
+	t.Helper()
+	for _, n := range notes {
+		want := -1
+		if rest, ok := strings.CutPrefix(n.Target.Pointer, body+"/"); ok {
+			index, _, _ := strings.Cut(rest, "/")
+			if i, err := strconv.Atoi(index); err == nil {
+				want = i
+			}
+		}
+		if n.Block != want {
+			t.Errorf("the note %q at %s has the block %d, want %d", n.Message, n.Target.Pointer, n.Block, want)
+		}
+	}
+}
+
 // convertBody converts text as the content of the item that bodyItem makes, and checks what holds for every result.
 func convertBody(t *testing.T, site *content.Site, text string) (*BodyResult, *Import) {
 	t.Helper()
 	imp := bodyImport()
-	res, err := imp.Body(BodyOptions{Site: site, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}
@@ -310,10 +350,10 @@ func TestBody(t *testing.T) {
 
 func TestBodyErrors(t *testing.T) {
 	imp := bodyImport()
-	if res, err := imp.Body(BodyOptions{Item: bodyItem(blockA), Key: bodyKey}); err == nil || res != nil {
+	if res, err := bodyOf(t, imp, BodyOptions{Item: bodyItem(blockA), Key: bodyKey}); err == nil || res != nil {
 		t.Errorf("Body without a site = %v, %v, want an error", res, err)
 	}
-	if res, err := imp.Body(BodyOptions{Site: bodySite(false), Key: bodyKey}); err == nil || res != nil {
+	if res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Key: bodyKey}); err == nil || res != nil {
 		t.Errorf("Body without an item = %v, %v, want an error", res, err)
 	}
 	if n := len(imp.Report.Notes()); n != 0 {
@@ -327,7 +367,7 @@ func TestBodyTarget(t *testing.T) {
 		{File: "doc.json"}, {},
 	} {
 		imp := bodyImport()
-		_, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(blockA + moreBlock + pageBreak), Target: target, Key: bodyKey})
+		_, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(blockA + moreBlock + pageBreak), Target: target, Key: bodyKey})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -366,7 +406,7 @@ func TestBodyIsTheSameAgain(t *testing.T) {
 
 	// Another key makes other IDs, and nothing else changes.
 	imp := bodyImport()
-	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: "rev_other"})
+	res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: "rev_other"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,6 +419,40 @@ func TestBodyIsTheSameAgain(t *testing.T) {
 	for i := range res.Blocks {
 		if res.Blocks[i].ID == first.Blocks[i].ID {
 			t.Errorf("block %d has the ID %s with both keys", i, res.Blocks[i].ID)
+		}
+	}
+}
+
+func TestBodyNotesOfBlocks(t *testing.T) {
+	withConverters(t, map[string]converter{"test/group": testContainer(content.BlockGroup, 1)})
+	imp := bodyImport()
+	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(blockA + groupOpen + blockB + groupClose + pageBreak), Target: bodyTarget, Key: bodyKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]int)
+	for _, n := range res.Notes {
+		got[n.Target.Pointer] = n.Block
+	}
+	want := map[string]int{"/body": -1, "/body/0": 0, "/body/1/content/0": 1}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the blocks of the notes are %v, want %v", got, want)
+	}
+	if n := len(imp.Report.Notes()); n != 0 {
+		t.Errorf("Body added %d notes to the report", n)
+	}
+	for keep, notes := range map[int]int{0: 1, 1: 2, 2: 3} {
+		rep := NewReport(Info{})
+		addBodyNotes(rep, res.Notes, keep)
+		if n := len(rep.Notes()); n != notes {
+			t.Errorf("addBodyNotes with keep %d added %d notes, want %d", keep, n, notes)
+		}
+	}
+	rep := NewReport(Info{})
+	addBodyNotes(rep, res.Notes, 1)
+	for _, n := range rep.Notes() {
+		if n.Target.Pointer == "/body/1/content/0" {
+			t.Errorf("the note at %s was added with keep 1", n.Target.Pointer)
 		}
 	}
 }
@@ -440,7 +514,7 @@ func TestBodyMoreInACopy(t *testing.T) {
 	convert := func(text string) (*BodyResult, *Import) {
 		t.Helper()
 		imp := New("site.xml", export, NewReport(Info{File: "site.xml"}))
-		res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+		res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 		if err != nil {
 			t.Fatalf("Body = %v", err)
 		}
@@ -715,7 +789,7 @@ func TestBodyGuard(t *testing.T) {
 		c.origins[blk.ID] = origin{guard: true}
 		blocks := content.Blocks{blk}
 		c.guard(&blocks)
-		c.flush(blocks)
+		flushTo(t, imp, c, blocks)
 		sameBlocks(t, blocks, nil)
 		wantLines(t, imp.Report, bodyLines("skipped: the block is not imported: /0/attrs/html: missing html -> /body"))
 	})

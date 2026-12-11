@@ -234,7 +234,7 @@ func TestElementor(t *testing.T) {
 		item := bodyItem(content)
 		item.Meta = meta
 		site := bodySite(false)
-		res, err := imp.Body(BodyOptions{Site: site, Item: item, Target: bodyTarget, Key: bodyKey})
+		res, err := bodyOf(t, imp, BodyOptions{Site: site, Item: item, Target: bodyTarget, Key: bodyKey})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -335,7 +335,7 @@ func TestShortcodeGuard(t *testing.T) {
 	convert := func(t *testing.T, text string) *BodyResult {
 		t.Helper()
 		imp := shortcodeImport(t)
-		res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+		res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 		if err != nil {
 			t.Fatal(err)
 		}

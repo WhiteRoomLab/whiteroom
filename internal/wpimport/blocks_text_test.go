@@ -102,7 +102,7 @@ func noGuard(t *testing.T, imp *Import) {
 func textBody(t *testing.T, site *content.Site, settings *Settings, text string) (*BodyResult, *Import) {
 	t.Helper()
 	imp := bodyImport()
-	res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}

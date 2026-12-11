@@ -290,7 +290,7 @@ func TestRefSyncedPatternsAndTheGuard(t *testing.T) {
 		},
 	})
 	imp := mediaImport(t)
-	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(wpPara("x") + wpRef(75)), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(wpPara("x") + wpRef(75)), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestRefSyncedPatternsAndTheGuard(t *testing.T) {
 
 	// Two copies of the pattern are two conversions: each keeps its own legacy block.
 	imp = mediaImport(t)
-	res, err = imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(wpRef(75) + wpRef(75)), Target: bodyTarget, Key: bodyKey})
+	res, err = bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(wpRef(75) + wpRef(75)), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}
