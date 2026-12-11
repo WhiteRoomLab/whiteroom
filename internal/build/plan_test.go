@@ -14,9 +14,9 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
-func pageAt(b *builder, path string) *page {
+func pageAt(b *builder, path string) *siteplan.Page {
 	for _, pg := range b.pages {
-		if pg.path == path {
+		if pg.Path == path {
 			return pg
 		}
 	}
@@ -45,7 +45,7 @@ func outputFiles(t *testing.T, b *builder) map[string]string {
 	return files
 }
 
-func entryIDs(es []*entryDoc) []string {
+func entryIDs(es []*siteplan.Entry) []string {
 	ids := make([]string, len(es))
 	for i, d := range es {
 		ids[i] = d.E.ID
@@ -160,10 +160,10 @@ func TestPlan(t *testing.T) {
 			continue
 		}
 		var entry string
-		if pg.entry != nil {
-			entry = pg.entry.E.ID
+		if pg.Entry != nil {
+			entry = pg.Entry.E.ID
 		}
-		got := fmt.Sprintf("%d %s %d/%d %t %q %q", pg.kind, pg.language, pg.number, pg.total, pg.front, entry, entryIDs(pg.entries))
+		got := fmt.Sprintf("%d %s %d/%d %t %q %q", pg.Kind, pg.Language, pg.Number, pg.Total, pg.Front, entry, entryIDs(pg.Entries))
 		want := fmt.Sprintf("%d %s %d/%d %t %q %q", tt.kind, tt.language, tt.number, tt.total, tt.front, tt.entry, tt.entries)
 		if got != want {
 			t.Errorf("page at %q = %s, want %s", tt.path, got, want)
@@ -172,12 +172,12 @@ func TestPlan(t *testing.T) {
 		if tt.number > 1 {
 			first = strings.TrimSuffix(tt.path, fmt.Sprintf("page/%d/", tt.number))
 		}
-		if pg.first != first || pg.file != files[tt.path] {
-			t.Errorf("page at %q has page 1 at %q and the file %q", tt.path, pg.first, pg.file)
+		if pg.First != first || pg.File != files[tt.path] {
+			t.Errorf("page at %q has page 1 at %q and the file %q", tt.path, pg.First, pg.File)
 		}
 	}
 	for _, x := range []struct {
-		page *page
+		page *siteplan.Page
 		want string
 	}{
 		{pageAt(b, "/category/news/"), newsCategoryID},
@@ -187,15 +187,15 @@ func TestPlan(t *testing.T) {
 	} {
 		var got string
 		switch {
-		case x.page.term != nil:
-			got = x.page.term.V.ID
-		case x.page.author != nil:
-			got = x.page.author.V.ID
+		case x.page.Term != nil:
+			got = x.page.Term.V.ID
+		case x.page.Author != nil:
+			got = x.page.Author.V.ID
 		default:
-			got = x.page.typeName
+			got = x.page.Type
 		}
 		if got != x.want {
-			t.Errorf("the list at %q is of %q, want %q", x.page.path, got, x.want)
+			t.Errorf("the list at %q is of %q, want %q", x.page.Path, got, x.want)
 		}
 	}
 
@@ -303,8 +303,8 @@ func TestPlanSettings(t *testing.T) {
 			},
 			check: func(t *testing.T, b *builder) {
 				for _, pg := range b.pages {
-					if !strings.HasPrefix(pg.path, "/ja/") && !strings.HasPrefix(pg.path, "/en/") {
-						t.Errorf("page at %q", pg.path)
+					if !strings.HasPrefix(pg.Path, "/ja/") && !strings.HasPrefix(pg.Path, "/en/") {
+						t.Errorf("page at %q", pg.Path)
 					}
 				}
 				if got := b.entryPaths[homeID]; got != "/ja/" {
@@ -327,12 +327,12 @@ func TestPlanSettings(t *testing.T) {
 				"/news/":   "news/index.html",
 			},
 			check: func(t *testing.T, b *builder) {
-				if pg := pageAt(b, "/page/2/"); pg.kind != theme.KindPosts || !pg.front || pg.entry != nil || pg.language != "ja" ||
-					pg.number != 2 || pg.first != "/" || len(pg.entries) != 2 {
+				if pg := pageAt(b, "/page/2/"); pg.Kind != theme.KindPosts || !pg.Front || pg.Entry != nil || pg.Language != "ja" ||
+					pg.Number != 2 || pg.First != "/" || len(pg.Entries) != 2 {
 					t.Errorf("page at /page/2/ = %+v", pg)
 				}
 				for _, path := range []string{"/home/", "/news/"} {
-					if pg := pageAt(b, path); pg.kind != theme.KindEntry || pg.front || pg.total != 1 {
+					if pg := pageAt(b, path); pg.Kind != theme.KindEntry || pg.Front || pg.Total != 1 {
 						t.Errorf("page at %q = %+v", path, pg)
 					}
 				}
@@ -351,8 +351,8 @@ func TestPlanSettings(t *testing.T) {
 			want: map[string]string{"/404.html": "-", "/en/404.html": "-", "/feed/": "feed/index.xml"},
 			check: func(t *testing.T, b *builder) {
 				for _, pg := range b.pages {
-					if pg.kind == theme.KindNotFound {
-						t.Errorf("404 page at %q", pg.path)
+					if pg.Kind == theme.KindNotFound {
+						t.Errorf("404 page at %q", pg.Path)
 					}
 				}
 			},
@@ -406,12 +406,12 @@ func TestPlanSettings(t *testing.T) {
 			},
 			want: map[string]string{"/en/": "en/index.html", "/en/about/": "-", "/en/page/2/": "-"},
 			check: func(t *testing.T, b *builder) {
-				if pg := pageAt(b, "/en/"); pg.kind != theme.KindEntry || !pg.front || pg.entry.E.ID != enAboutID {
+				if pg := pageAt(b, "/en/"); pg.Kind != theme.KindEntry || !pg.Front || pg.Entry.E.ID != enAboutID {
 					t.Errorf("page at /en/ = %+v", pg)
 				}
 				for _, pg := range b.pages {
-					if pg.kind == theme.KindPosts && pg.language == "en" {
-						t.Errorf("latest posts at %q", pg.path)
+					if pg.Kind == theme.KindPosts && pg.Language == "en" {
+						t.Errorf("latest posts at %q", pg.Path)
 					}
 				}
 			},

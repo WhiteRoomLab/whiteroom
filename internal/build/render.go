@@ -59,7 +59,7 @@ func (b *builder) renderPages(ctx context.Context, pub *os.Root, workers int) er
 	pageCSS := make([]string, len(b.pages))
 	err = forEach(ctx, len(b.pages), workers, func(i int) error {
 		p := b.pages[i]
-		l := languages[p.language]
+		l := languages[p.Language]
 		data, css, err := b.pageData(p, l.r, l.menus)
 		if err != nil {
 			return err
@@ -75,9 +75,9 @@ func (b *builder) renderPages(ctx context.Context, pub *os.Root, workers int) er
 		}
 		var buf bytes.Buffer
 		if err := l.tr.Execute(&buf, b.pageTemplate(p), data); err != nil {
-			return fmt.Errorf("page %s: %w", p.path, err)
+			return fmt.Errorf("page %s: %w", p.Path, err)
 		}
-		return writeFile(pub, p.file, buf.Bytes())
+		return writeFile(pub, p.File, buf.Bytes())
 	})
 	if err != nil {
 		return err
@@ -92,27 +92,27 @@ func (b *builder) renderPages(ctx context.Context, pub *os.Root, workers int) er
 		if err := writeFile(pub, file, []byte(sheets[path])); err != nil {
 			return err
 		}
-		b.addOutput(path, file, siteplan.Source{What: "the page CSS of " + b.pages[i].path}, siteplan.RankCore)
+		b.addOutput(path, file, siteplan.Source{What: "the page CSS of " + b.pages[i].Path}, siteplan.RankCore)
 	}
 	return nil
 }
 
 // pageTemplate returns the name of the page template of p (theme.Template). If p is a page whose template the theme
 // does not have, which then gets that of a page without one, it warns at its revision.
-func (b *builder) pageTemplate(p *page) string {
-	x := theme.Page{Kind: p.kind}
-	switch p.kind {
+func (b *builder) pageTemplate(p *siteplan.Page) string {
+	x := theme.Page{Kind: p.Kind}
+	switch p.Kind {
 	case theme.KindEntry:
-		x.Type, x.Template = p.entry.E.Type, p.entry.Rev.Template
+		x.Type, x.Template = p.Entry.E.Type, p.Entry.Rev.Template
 	case theme.KindTerm:
-		x.Taxonomy = p.term.V.Taxonomy
+		x.Taxonomy = p.Term.V.Taxonomy
 	case theme.KindArchive:
-		x.Type = p.typeName
+		x.Type = p.Type
 	case theme.KindPosts, theme.KindAuthor, theme.KindNotFound:
 	}
 	name := b.theme.Template(x)
 	if x.Template != "" && name != "page-"+x.Template+".html" {
-		b.warnings.add(p.entry.RevFile, "/template", "the theme has no page template %q; rendered with %s",
+		b.warnings.add(p.Entry.RevFile, "/template", "the theme has no page template %q; rendered with %s",
 			x.Template, name)
 	}
 	return name

@@ -18,36 +18,9 @@ import (
 // as load does, and returns the builder there: whatever the checks across and the planning find, the caller runs them.
 func decodeSite(t *testing.T, src Source) *builder {
 	t.Helper()
-	b := &builder{src: src}
-	b.warnings.read = b.revisionData
-	var err error
-	if b.settings, b.schema, err = src.Settings(); err != nil {
-		t.Fatal(err)
-	}
-	kinds := content.DocumentKinds()
-	files := make(map[content.RefKind]map[string]content.SiteFile, len(kinds))
-	for _, kind := range kinds {
-		if files[kind], err = src.Documents(kind); err != nil {
-			t.Fatal(err)
-		}
-	}
-	themeFS, err := src.Theme()
+	b, err := readSite(src, "")
 	if err != nil {
-		t.Fatal(err)
-	}
-	p := problems{read: b.revisionData}
-	b.decode(files, &p)
-	if p.len() > 0 {
-		t.Fatalf("decode() problems:\n%v", p.sorted())
-	}
-	if err := b.loadSite(themeFS); err != nil {
-		t.Fatalf("loadSite() error:\n%v", err)
-	}
-	if err := b.validate(&p); err != nil {
-		t.Fatal(err)
-	}
-	if p.len() > 0 {
-		t.Fatalf("validate() problems:\n%v", p.sorted())
+		t.Fatalf("readSite() error:\n%v", err)
 	}
 	return b
 }
@@ -544,7 +517,7 @@ func TestSiteplanModel(t *testing.T) {
 		t.Errorf("siteplan has %d entries, the builder %d", len(b.sp.Entries), len(b.entries))
 	}
 	for id, d := range b.entries {
-		if b.sp.Entries[id] != &d.Entry {
+		if b.sp.Entries[id] != d.Entry {
 			t.Errorf("the entry %s of siteplan is not that of the builder", id)
 		}
 		if got, want := b.sp.Published(id) != nil, b.published(id) != nil; got != want || want != (d.Rev != nil) {
@@ -567,12 +540,12 @@ func TestSiteplanModel(t *testing.T) {
 		}
 	}
 	for _, pg := range b.pages {
-		if pg.entry != nil && pg.entry != b.entries[pg.entry.E.ID] {
-			t.Errorf("the page at %q has an entry that is not that of the builder", pg.path)
+		if pg.Entry != nil && pg.Entry != b.entries[pg.Entry.E.ID].Entry {
+			t.Errorf("the page at %q has an entry that is not that of the builder", pg.Path)
 		}
-		for _, d := range pg.entries {
-			if d != b.entries[d.E.ID] {
-				t.Errorf("the page at %q lists an entry that is not that of the builder", pg.path)
+		for _, d := range pg.Entries {
+			if d != b.entries[d.E.ID].Entry {
+				t.Errorf("the page at %q lists an entry that is not that of the builder", pg.Path)
 			}
 		}
 	}

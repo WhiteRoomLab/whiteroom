@@ -103,8 +103,8 @@ func (b *builder) location(r siteplan.Redirect) string {
 func (b *builder) notFoundPages() []notFoundPage {
 	var pages []notFoundPage
 	for _, p := range b.pages {
-		if p.kind == theme.KindNotFound {
-			pages = append(pages, notFoundPage{Prefix: b.site.LanguagePath(p.language), Page: p.path})
+		if p.Kind == theme.KindNotFound {
+			pages = append(pages, notFoundPage{Prefix: b.site.LanguagePath(p.Language), Page: p.Path})
 		}
 	}
 	if b.site.PrefixDefaultLanguage {

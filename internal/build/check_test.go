@@ -416,7 +416,6 @@ func TestCheck(t *testing.T) {
 		// A redirect to a page that is a draft is left out, with a warning.
 		src.addRedirect(t, 1, "/old-draft/", draftID)
 		b := mustLoad(t, src)
-		mustResolve(t, b)
 		if b.warnings.len() == 0 {
 			t.Fatalf("the redirect to a draft has no warning")
 		}

@@ -94,7 +94,6 @@ func TestBuiltinServer(t *testing.T) {
 func fixtureSite(siteURL string, prefix bool) func(t *testing.T) *builder {
 	return func(t *testing.T) *builder {
 		b := mustLoad(t, serverSource(t, siteURL, prefix, basicRedirects, escapingRedirects, leftOutRedirects))
-		mustResolve(t, b)
 		return b
 	}
 }
@@ -106,7 +105,7 @@ func oneLanguageSite(base string) func(t *testing.T) *builder {
 		return &builder{
 			site:    &content.Site{URL: "https://example.com" + base, Languages: []string{"ja"}, DefaultLanguage: "ja"},
 			base:    base,
-			pages:   []*page{{kind: theme.KindNotFound, language: "ja", path: "/404.html", file: "404.html"}},
+			pages:   []*siteplan.Page{{Kind: theme.KindNotFound, Language: "ja", Path: "/404.html", File: "404.html"}},
 			outputs: []siteplan.Output{{Path: "/", File: "index.html"}, {Path: "/404.html", File: "404.html"}, {Path: "/feed/", File: "feed/index.xml"}},
 		}
 	}

@@ -126,20 +126,15 @@ func Build(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	b, err := load(opts.Source, opts.URL)
+	b, err := readSite(opts.Source, opts.URL)
 	if err != nil {
 		return nil, err
 	}
 	b.res = newResolver(b, images, min(workers, 4))
+	if err := b.runStages(b.res); err != nil {
+		return nil, err
+	}
 	p := problems{read: b.revisionData}
-	b.resolveRedirects(b.res.mediaPath, &p)
-	if err := b.res.failure(); err != nil {
-		return nil, fmt.Errorf("inspecting the originals of the redirects: %w", err)
-	}
-	b.checkPaths(&p)
-	if p.len() > 0 {
-		return nil, p.sorted()
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

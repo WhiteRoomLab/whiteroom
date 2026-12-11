@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
 
@@ -40,10 +41,9 @@ func validateDocument(kind content.RefKind, v any, site *content.Site, lookup lo
 	return fmt.Errorf("unsupported kind %q", kind)
 }
 
-// validatePublished validates rev, the published revision of the entry ent, as the build does: for publishing, as an
-// import, which accepts what saving accepted, and without the theme, whose mismatches only warn when rendering.
+// validatePublished validates rev, the published revision of the entry ent, with siteplan.PublishOptions.
 func validatePublished(site *content.Site, ent *content.Entry, rev *content.Revision, lookup lookupFunc) error {
-	return rev.Validate(content.RevisionOptions{Site: site, Entry: ent, Publish: true, Import: true, Lookup: lookup})
+	return rev.Validate(siteplan.PublishOptions(site, ent, lookup))
 }
 
 type decodable interface{ UnmarshalJSON(data []byte) error }
