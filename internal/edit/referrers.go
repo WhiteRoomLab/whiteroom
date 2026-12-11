@@ -93,7 +93,7 @@ const aheadChunk = 256
 
 // locatedIn returns the problems in err, located in f and sorted.
 func locatedIn(err error, f content.SiteFile) content.Errors {
-	return sorted(content.LocateErrors(err, f))
+	return content.LocateErrors(err, f).Sorted()
 }
 
 // documentUnit validates the document of kind with id, whose bytes are data, as the build does: a term, a medium, an
@@ -123,7 +123,7 @@ func (r *run) settingsUnit(data []byte) unit {
 		if err != nil && !errors.As(err, &problems) {
 			return nil, err
 		}
-		return sorted(problems), nil
+		return problems.Sorted(), nil
 	}}
 }
 
@@ -458,7 +458,7 @@ func (r *run) revalidate(units []unit, after, before checkEnv) (errs, warnings c
 			errs = append(errs, now...)
 		}
 	}
-	return sorted(errs), sorted(warnings), nil
+	return errs.Sorted(), warnings.Sorted(), nil
 }
 
 // oldSummary returns the summary of the document of kind with id that lookup finds, which a save compares with the one that

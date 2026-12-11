@@ -1,12 +1,10 @@
 package edit
 
 import (
-	"cmp"
 	"errors"
 	"io/fs"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
@@ -135,7 +133,7 @@ func (r *run) finishWith(res *Result, after *siteplan.Site, before func() (*site
 	if len(problems) > 0 {
 		return problems
 	}
-	res.Warnings = sorted(slices.Concat(res.Warnings, warnings))
+	res.Warnings = slices.Concat(res.Warnings, warnings).Sorted()
 	return nil
 }
 
@@ -156,7 +154,7 @@ func (r *run) locate(es content.Errors) (content.Errors, error) {
 		}
 		located = append(located, content.LocateErrors(byFile[name], content.SiteFile{Name: name, Data: data})...)
 	}
-	return sorted(located), nil
+	return located.Sorted(), nil
 }
 
 // fileData returns the bytes of the file name in which its problems are located: those that the caller gave, the schema
@@ -192,20 +190,4 @@ func (r *run) stored(name string) ([]byte, error) {
 	}
 	d, err := r.tx.Document(kind, id)
 	return d.Data, err
-}
-
-// sorted returns es sorted by file, line, column, JSON Pointer and message, without duplicates, as the build sorts its
-// problems.
-func sorted(es content.Errors) content.Errors {
-	es = slices.Clone(es)
-	slices.SortFunc(es, func(a, b *content.Error) int {
-		return cmp.Or(
-			strings.Compare(a.File, b.File),
-			cmp.Compare(a.Line, b.Line),
-			cmp.Compare(a.Column, b.Column),
-			strings.Compare(a.Path, b.Path),
-			strings.Compare(a.Msg, b.Msg),
-		)
-	})
-	return slices.CompactFunc(es, func(a, b *content.Error) bool { return *a == *b })
 }

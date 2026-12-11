@@ -1,8 +1,11 @@
 package content
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,6 +50,48 @@ func (es Errors) Error() string {
 		msgs[i] = e.Error()
 	}
 	return strings.Join(msgs, "\n")
+}
+
+// ErrorsOf returns the problems in err: those of Errors, an *Error, or else err as one at the root.
+func ErrorsOf(err error) Errors {
+	var es Errors
+	var e *Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &es):
+		return es
+	case errors.As(err, &e):
+		return Errors{e}
+	}
+	return Errors{{Msg: err.Error()}}
+}
+
+// Sorted returns a copy of es sorted by file, line, column, JSON Pointer and message, without duplicates, as the build
+// sorts the problems of each of its stages (4.3).
+func (es Errors) Sorted() Errors {
+	es = slices.Clone(es)
+	slices.SortFunc(es, func(a, b *Error) int {
+		return cmp.Or(
+			strings.Compare(a.File, b.File),
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Column, b.Column),
+			strings.Compare(a.Path, b.Path),
+			strings.Compare(a.Msg, b.Msg),
+		)
+	})
+	return slices.CompactFunc(es, func(a, b *Error) bool { return *a == *b })
+}
+
+// InDir returns copies of es with their files in dir, as the build puts the problems of the theme in theme/.
+func (es Errors) InDir(dir string) Errors {
+	in := make(Errors, len(es))
+	for i, e := range es {
+		c := *e
+		c.File = path.Join(dir, c.File)
+		in[i] = &c
+	}
+	return in
 }
 
 type checker struct {

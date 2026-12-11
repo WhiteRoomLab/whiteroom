@@ -36,7 +36,7 @@ func (t *Tx) AddRevision(entry, id string, data []byte, by string) (Revision, er
 	}
 	file := content.RevisionName(id)
 	rev := new(content.Revision)
-	if err := decodeFile(content.SiteFile{Name: file, Data: data}, rev.UnmarshalJSON); err != nil {
+	if err := content.DecodeDocument(content.SiteFile{Name: file, Data: data}, rev.UnmarshalJSON); err != nil {
 		return Revision{}, err
 	}
 	if _, err := t.current(content.RefEntry, entry); err != nil {

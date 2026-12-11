@@ -292,7 +292,8 @@ func projection(r *content.Revision) *content.Revision {
 // decodeRevisionData decodes data, the JSON of the revision id, as AddRevision does.
 func decodeRevisionData(id string, data []byte) (*content.Revision, error) {
 	rev := new(content.Revision)
-	if err := decodeFile(content.SiteFile{Name: content.RevisionName(id), Data: data}, rev.UnmarshalJSON); err != nil {
+	f := content.SiteFile{Name: content.RevisionName(id), Data: data}
+	if err := content.DecodeDocument(f, rev.UnmarshalJSON); err != nil {
 		return nil, err
 	}
 	return rev, nil

@@ -82,7 +82,7 @@ func (e *Editor) CreateEntry(ctx context.Context, op Op, typ, language string) (
 			return Result{}, err
 		}
 		if err := entry.Validate(site); err != nil {
-			return Result{}, sorted(content.LocateErrors(err, f))
+			return Result{}, content.LocateErrors(err, f).Sorted()
 		}
 		v, err := r.tx.Put(content.RefEntry, entry.ID, f.Data, r.by)
 		if err != nil {
@@ -107,7 +107,7 @@ func (r *run) validateRevision(site *content.Site, ent *content.Entry, rev, prev
 	if r.err != nil {
 		return nil, r.err
 	}
-	return sorted(content.LocateErrors(err, f)), nil
+	return content.LocateErrors(err, f).Sorted(), nil
 }
 
 // checkRevision validates rev as validateRevision does: its problems are the error, except for the missing items that
@@ -318,7 +318,7 @@ func (e *Editor) SaveRevision(ctx context.Context, op Op, entry, base string, da
 		}
 		return Result{
 			Kind: content.RefEntry, ID: entry, Version: doc.Version, Revision: id,
-			Warnings: sorted(slices.Concat(warnings, synced)),
+			Warnings: slices.Concat(warnings, synced).Sorted(),
 		}, nil
 	})
 }
@@ -398,7 +398,7 @@ func (e *Editor) CreateTranslation(ctx context.Context, op Op, source, language 
 			problems = append(problems, problemAt(ef, "/language", fmt.Sprintf("language %q is that of the entry it translates", language))...)
 		}
 		if len(problems) > 0 {
-			return Result{}, sorted(problems)
+			return Result{}, problems.Sorted()
 		}
 		if sum.Latest == "" {
 			return Result{}, content.Errors{{File: docName(content.RefEntry, source), Msg: "has no revision to translate"}}
@@ -470,7 +470,7 @@ func (e *Editor) CreateTranslation(ctx context.Context, op Op, source, language 
 		}
 		return Result{
 			Kind: content.RefEntry, ID: entry.ID, Version: v, Revision: id, Number: entry.Number,
-			Warnings: sorted(slices.Concat(warnings, synced)),
+			Warnings: slices.Concat(warnings, synced).Sorted(),
 		}, nil
 	})
 }

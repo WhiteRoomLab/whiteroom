@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 	"time"
 
@@ -150,9 +149,7 @@ func decodeDocs[T any, P interface {
 		if !decodeFile(p, d.File, P(&d.V).UnmarshalJSON) {
 			continue
 		}
-		if v := id(&d.V); v != "" && v != key {
-			p.add(d.File, "/id", "id %q differs from the ID of the document, %q", v, key)
-		}
+		p.addErr(d.File, content.CheckDocumentID(id(&d.V), key))
 		docs[key] = d
 	}
 	return docs
@@ -198,11 +195,7 @@ func (b *builder) loadSite(fsys fs.FS) error {
 		return nil
 	}
 	var es content.Errors
-	es = append(es, errorsOf(siteErr)...)
-	for _, e := range errorsOf(themeErr) {
-		c := *e
-		c.File = path.Join("theme", c.File)
-		es = append(es, &c)
-	}
+	es = append(es, content.ErrorsOf(siteErr)...)
+	es = append(es, content.ErrorsOf(themeErr).InDir(content.ThemeDir)...)
 	return es
 }

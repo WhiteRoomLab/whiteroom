@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 	"strconv"
 
@@ -193,7 +192,7 @@ func (im *importer) decode() (content.Errors, error) {
 			}
 		}
 	}
-	return sorted(errs), nil
+	return errs.Sorted(), nil
 }
 
 // decodeDoc decodes f, the document of kind with id, and normalizes it. The problems are those of decoding; the error is
@@ -205,18 +204,18 @@ func decodeDoc(kind content.RefKind, id string, f content.SiteFile) (*imported, 
 	if kind == content.RefEntry {
 		ent := new(content.Entry)
 		if err := decodeFile(f, ent.UnmarshalJSON); err != nil {
-			return nil, errorsOf(err), nil
+			return nil, content.ErrorsOf(err), nil
 		}
 		d.v, got = ent, ent.ID
 	} else {
 		doc = docKinds[kind]()
 		if err := decodeFile(f, doc.unmarshal); err != nil {
-			return nil, errorsOf(err), nil
+			return nil, content.ErrorsOf(err), nil
 		}
 		d.v, got = doc.value(), *doc.id()
 	}
-	if got != "" && got != id {
-		return nil, problemAt(f, "/id", fmt.Sprintf("id %q differs from the ID of the document, %q", got, id)), nil
+	if err := content.CheckDocumentID(got, id); err != nil {
+		return nil, content.LocateErrors(err, f), nil
 	}
 	if doc != nil {
 		var err error
@@ -252,12 +251,8 @@ func (im *importer) loadSite() (content.Errors, error) {
 	site, siteErr := content.LoadSite(im.settings, im.schema, im.sp.Ref)
 	th, themeErr := theme.Load(im.themeFS)
 	if siteErr != nil || themeErr != nil {
-		errs := errorsOf(siteErr)
-		for _, e := range errorsOf(themeErr) {
-			c := *e
-			c.File = path.Join("theme", c.File)
-			errs = append(errs, &c)
-		}
+		errs := content.ErrorsOf(siteErr)
+		errs = append(errs, content.ErrorsOf(themeErr).InDir(content.ThemeDir)...)
 		return errs, nil
 	}
 	if im.url != "" {
@@ -309,7 +304,7 @@ func (im *importer) validate() (content.Errors, error) {
 			}
 		}
 	}
-	return sorted(errs), nil
+	return errs.Sorted(), nil
 }
 
 // validateRevision reads the revision id, which ent, the entry in d, publishes or schedules, as pointer says, normalizes
@@ -325,7 +320,7 @@ func (im *importer) validateRevision(d *imported, ent *content.Entry, id, pointe
 	f.Name = revisionName(id)
 	var rev content.Revision
 	if err := decodeFile(f, rev.UnmarshalJSON); err != nil {
-		return errorsOf(err), nil
+		return content.ErrorsOf(err), nil
 	}
 	data, err := normalized(revisionDoc{&rev, im.site.Type(ent.Type)}, f.Data)
 	if err != nil {
@@ -362,7 +357,7 @@ func (im *importer) originals() (content.Errors, error) {
 		}
 		errs = append(errs, problems...)
 	}
-	return sorted(errs), nil
+	return errs.Sorted(), nil
 }
 
 // checkOriginal saves the original of m, the medium in d, in the store, and checks it against m.
@@ -488,19 +483,4 @@ func (im *importer) noteCounts(r *run) {
 		originals[d.v.(*content.Media).Hash] = true
 	}
 	r.note("originals", strconv.Itoa(len(originals)))
-}
-
-// errorsOf returns the problems in err: those of content.Errors, a *content.Error, or else err as one at the root.
-func errorsOf(err error) content.Errors {
-	var es content.Errors
-	var e *content.Error
-	switch {
-	case err == nil:
-		return nil
-	case errors.As(err, &es):
-		return es
-	case errors.As(err, &e):
-		return content.Errors{e}
-	}
-	return content.Errors{{Msg: err.Error()}}
 }
