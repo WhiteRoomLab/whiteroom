@@ -3,7 +3,6 @@ package account
 import (
 	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
-	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
 
@@ -48,64 +46,6 @@ const (
 // ErrNoSession is the error of Authenticate for a text that is no session: not a token, a token without a session, and a
 // session that has ended, whatever the reason.
 var ErrNoSession = errors.New("no valid session")
-
-// sessionRow is the value of a session in the table sessions of the store, under the key that sessionKey makes of its
-// token: JSON that encodeSession writes in one form and decodeSession reads in any form that has the same keys, types
-// and values. It holds no token, and nothing of the request that made the session. Its keys are the stored format,
-// which changes only with a new schema of the table (dbschema.TableVersion).
-type sessionRow struct {
-	Account         string    `json:"account"`
-	CreatedAt       time.Time `json:"createdAt"`
-	AuthenticatedAt time.Time `json:"authenticatedAt"`
-	LastSeenAt      time.Time `json:"lastSeenAt"`
-	// CredentialsChangedAt is the value of the account when the session was made, which the session ends without.
-	CredentialsChangedAt time.Time `json:"credentialsChangedAt,omitzero"`
-	Factors              []Factor  `json:"factors"`
-}
-
-// String and GoString keep what fmt prints of a row to the account.
-func (s sessionRow) String() string {
-	return fmt.Sprintf("session row of %q", s.Account)
-}
-
-func (s sessionRow) GoString() string {
-	return s.String()
-}
-
-// encodeSession writes s in the one form that the operations write, with its times in UTC.
-func encodeSession(s sessionRow) ([]byte, error) {
-	s.CreatedAt = s.CreatedAt.UTC()
-	s.AuthenticatedAt = s.AuthenticatedAt.UTC()
-	s.LastSeenAt = s.LastSeenAt.UTC()
-	s.CredentialsChangedAt = s.CredentialsChangedAt.UTC()
-	return json.Marshal(s)
-}
-
-// decodeSession reads the row of the session with the key. Unknown and duplicate keys, a value of the wrong type,
-// invalid UTF-8 and data after the row fail it, and so does a row that check refuses. Its error shows nothing of data.
-func decodeSession(key string, data []byte) (sessionRow, error) {
-	var s sessionRow
-	if err := json.Unmarshal(data, &s, json.RejectUnknownMembers(true)); err != nil || !s.check() {
-		return sessionRow{}, fmt.Errorf("sessions %q: invalid value", key)
-	}
-	return s, nil
-}
-
-// check reports whether s has the stored format: the ID of a user, three times that are set, at least one factor and no
-// factor that is empty, and times in the years that encodeSession can write, so that a row that is read can be written
-// again. What the factors are, and whether the account exists, are for the operations to see.
-func (s sessionRow) check() bool {
-	if content.CheckID(content.RefUser, s.Account) != nil {
-		return false
-	}
-	if s.CreatedAt.IsZero() || s.AuthenticatedAt.IsZero() || s.LastSeenAt.IsZero() {
-		return false
-	}
-	if len(s.Factors) == 0 || slices.Contains(s.Factors, "") {
-		return false
-	}
-	return inYears(s.CreatedAt) && inYears(s.AuthenticatedAt) && inYears(s.LastSeenAt) && inYears(s.CredentialsChangedAt)
-}
 
 // runOut reports whether the session cannot be used at now: SessionLifetime after the login, or SessionIdleTimeout
 // after the last request. If both have passed, it tells the one that passed first.
@@ -520,82 +460,4 @@ func (m *Manager) Logout(ctx context.Context, c Client, token string) error {
 		}
 		return h.add(sessionRecord(audit.Logout, key, account, c))
 	})
-}
-
-// ChangeOwnPassword changes the password of the account that the session with this token belongs to, to next, if current
-// is its password, as ChangePassword does, and returns the Principal and the token of a new session that goes on in
-// place of the old one: it is authenticated now, and every session of the account ends in the same Update, the one that
-// asked too, so that a Cookie that was stolen does not outlive the change. The new session is recorded with c. A text
-// that is no token, and a session that does not work (see Authenticate), at the first look or in the Update, are
-// ErrNoSession, which comes before every other reason to refuse, since the session and the account are read together; an
-// account that Check does not allow to edit itself is refused with an error that wraps ErrForbidden. The hashes are made
-// outside the Update, and wait for their places as in ChangePassword. A call that is refused writes nothing, and leaves
-// every session as it was.
-func (m *Manager) ChangeOwnPassword(ctx context.Context, c Client, token, current, next string) (Principal, string, error) {
-	oldKey, ok := sessionKey(token)
-	if !ok {
-		return Principal{}, "", ErrNoSession
-	}
-	var stored row
-	err := m.st.View(ctx, func(tx *store.Tx) (err error) {
-		_, stored, _, err = lookAtOwnAccount(tx, oldKey, m.now())
-		return err
-	})
-	if err != nil {
-		return Principal{}, "", err
-	}
-	hash, err := m.hashNewPassword(ctx, stored, current, next)
-	if err != nil {
-		return Principal{}, "", err
-	}
-	fresh, key, err := newSession(m.rand)
-	if err != nil {
-		return Principal{}, "", err
-	}
-	var out Principal
-	err = m.logged(ctx, func(tx *store.Tx, h *history) error {
-		now := m.now()
-		_, r, rows, err := lookAtOwnAccount(tx, oldKey, now)
-		if err != nil {
-			return err
-		}
-		before, changed, err := rewritePassword(tx, rows, r.ID, stored, next, hash, now)
-		if err != nil {
-			return err
-		}
-		if err := removeSessions(h, r.ID, endedPassword); err != nil {
-			return err
-		}
-		if out, err = startSession(h, changed, key, "", now, audit.SessionStart, c, nil); err != nil {
-			return err
-		}
-		return recordAccount(tx, audit.AccountChangePassword, r.ID, r.ID, changeDetail(before, changed))
-	})
-	if err != nil {
-		return Principal{}, "", err
-	}
-	return out, fresh, nil
-}
-
-// lookAtOwnAccount is what ChangeOwnPassword reads, first and again in its Update, from one state of the store: the
-// session with this key and the row of its account, if the session works at now, and every row of the accounts, as an
-// operation that writes reads them. It is ErrNoSession if the session does not work, and else an error that wraps
-// ErrForbidden if Check does not allow the account to edit itself.
-func lookAtOwnAccount(tx *store.Tx, key string, now time.Time) (sessionRow, row, []row, error) {
-	look, err := readSession(tx, key, now)
-	switch {
-	case err != nil:
-		return sessionRow{}, row{}, nil, err
-	case look.state != sessionLive:
-		return sessionRow{}, row{}, nil, ErrNoSession
-	}
-	s, r := look.session, look.account
-	rows, err := loadRows(tx)
-	if err != nil {
-		return sessionRow{}, row{}, nil, err
-	}
-	if err := Check(s.principal(r), EditSelf, Resource{Account: r.ID}); err != nil {
-		return sessionRow{}, row{}, nil, err
-	}
-	return s, r, rows, nil
 }
