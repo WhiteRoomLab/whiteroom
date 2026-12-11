@@ -173,7 +173,7 @@ func (c *bodyConv) formPiece(pc *classicPiece, attrs wpformat.AttrList) ([]conte
 		title, _ = attrs.Get("title")
 		title = phpTrim(title)
 		id = textID(hash)
-		form = c.imp.index().findForm(id, hash, title)
+		form = c.env.idx.findForm(id, hash, title)
 		// The form is the form of the site: how it is shown is up to the theme.
 		for _, name := range []string{"html_id", "html_name", "html_title", "html_class", "output"} {
 			if v, ok := attrs.Get(name); ok && v != "" && (name != "output" || v != "form") {
@@ -183,7 +183,7 @@ func (c *bodyConv) formPiece(pc *classicPiece, attrs wpformat.AttrList) ([]conte
 	} else {
 		first, _ := attrs.First()
 		id = phpToInt(first.Value)
-		form = c.imp.index().findFormByOldID(id)
+		form = c.env.idx.findFormByOldID(id)
 	}
 	blk, err := c.formBlock(form, id, title)
 	if err != nil {
@@ -391,8 +391,8 @@ func (c *bodyConv) galleryEntries(attrs wpformat.AttrList) (entries []galleryEnt
 		for i, id := range idList(include) {
 			rank[id] = i
 			var item *wxr.Item
-			if c.imp.WXR != nil {
-				item = c.imp.WXR.Post(id)
+			if c.env.idx.e != nil {
+				item = c.env.idx.e.Post(id)
 			}
 			entries = append(entries, galleryEntry{id, item})
 		}
@@ -405,7 +405,7 @@ func (c *bodyConv) galleryEntries(attrs wpformat.AttrList) (entries []galleryEnt
 		for _, id := range idList(get("exclude")) {
 			excluded[id] = true
 		}
-		for _, it := range c.imp.index().attachmentsOf(parent) {
+		for _, it := range c.env.idx.attachmentsOf(parent) {
 			if !excluded[it.ID] {
 				entries = append(entries, galleryEntry{it.ID, it})
 			}

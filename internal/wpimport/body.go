@@ -70,7 +70,7 @@ func (imp *Import) Body(opts BodyOptions) (*BodyResult, error) {
 
 func newBodyConv(imp *Import, opts BodyOptions) *bodyConv {
 	return &bodyConv{
-		imp:        imp,
+		env:        imp.bodyEnv(),
 		opts:       opts,
 		ids:        newBlockIDs(opts.Key),
 		anchors:    make(map[string]bool),
@@ -82,9 +82,17 @@ func newBodyConv(imp *Import, opts BodyOptions) *bodyConv {
 	}
 }
 
+// bodyEnv is what the body conversion takes from the import.
+type bodyEnv struct {
+	idx     *wxrIndex
+	postRef func(id int64) (content.RefKind, string, content.Ref, bool)
+	lookup  func(content.RefKind, string) (content.Ref, bool)
+	report  *Report
+}
+
 // bodyConv is the state of the conversion of one body.
 type bodyConv struct {
-	imp  *Import
+	env  bodyEnv
 	opts BodyOptions
 	ids  *blockIDs
 
@@ -630,7 +638,7 @@ var validateBlocks = content.Blocks.Validate
 // no origin or is a legacy block that the guard made. A round mends all the problems that Validate finds, so that the
 // rounds are few however many the problems are.
 func (c *bodyConv) guard(blocks *content.Blocks) {
-	opts := content.ValidateOptions{AllowHTML: c.opts.Site.AllowHTML, Import: true, Lookup: c.imp.Ref}
+	opts := content.ValidateOptions{AllowHTML: c.opts.Site.AllowHTML, Import: true, Lookup: c.env.lookup}
 	for range 2*countBlocks(*blocks) + 2 {
 		err := validateBlocks(*blocks, opts)
 		if err == nil {
@@ -821,7 +829,7 @@ func (c *bodyConv) flush(blocks content.Blocks) {
 			stack = append(stack, item{&it.block.Children[j], it.pointer + "/content/" + strconv.Itoa(j)})
 		}
 	}
-	src := ItemSource(c.imp.File, c.opts.Item)
+	src := ItemSource(c.env.idx.file, c.opts.Item)
 	for _, n := range c.mergedNotes() {
 		p, ok := pointers[n.at.id]
 		sub := n.at.sub
@@ -831,7 +839,7 @@ func (c *bodyConv) flush(blocks content.Blocks) {
 			}
 			p, sub = "", ""
 		}
-		c.imp.Report.Add(Note{
+		c.env.report.Add(Note{
 			Kind: n.kind, Source: src, Message: n.msg,
 			Target: Target{File: c.opts.Target.File, Pointer: c.opts.Target.Pointer + p + sub},
 		})

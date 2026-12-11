@@ -565,12 +565,13 @@ func patternsExport(n int, text func(i int) string) *wxr.Export {
 func TestBodiesLimits(t *testing.T) {
 	t.Run("the conversion of a test is Body", func(t *testing.T) {
 		text := wpPara("a") + moreBlock + wpPara("b") + blockA
-		c, res := limitedBody(t, bodyImport(), text)
+		limited := bodyImport()
+		c, res := limitedBody(t, limited, text)
 		again, imp := convertBody(t, bodySite(false), text)
 		if bodyDocument(t, res) != bodyDocument(t, again) || c.blocks != 4 {
 			t.Errorf("limitedBody gave %s with %d blocks read, Body %s", bodyDocument(t, res), c.blocks, bodyDocument(t, again))
 		}
-		if a, b := reportText(t, c.imp.Report), reportText(t, imp.Report); a != b {
+		if a, b := reportText(t, limited.Report), reportText(t, imp.Report); a != b {
 			t.Errorf("limitedBody gave the report\n%s\nBody\n%s", a, b)
 		}
 	})

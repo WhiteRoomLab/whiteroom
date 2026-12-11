@@ -847,7 +847,7 @@ func (c *bodyConv) linkTo(href string, at noteAt) (*content.Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := c.imp.linkDest(href, ref, abs)
+	d := c.env.linkDest(href, ref, abs)
 	switch d.kind {
 	case content.RefEntry:
 		l := &content.Link{Entry: d.id}
@@ -897,7 +897,7 @@ func (c *bodyConv) itemBase() *url.URL {
 			return it
 		}
 	}
-	if home := c.imp.index().urlIndex().home; home != nil {
+	if home := c.env.idx.urlIndex().home; home != nil {
 		return home
 	}
 	return &url.URL{}

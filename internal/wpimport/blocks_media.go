@@ -69,12 +69,8 @@ func textID(s string) int64 {
 // that is wanted, such as content.MediaImage, or "" for any. why says so if the attachment is imported but of another
 // kind. The caller has its own reason for an ID that is not an imported attachment.
 func (c *bodyConv) attachment(id int64, accept string) (mediaID string, ok bool, why string) {
-	kind, to, found := c.imp.IDs.Lookup(Object{Kind: ObjectPost, ID: id})
+	kind, to, ref, found := c.env.postRef(id)
 	if !found || kind != content.RefMedia {
-		return "", false, ""
-	}
-	ref, found := c.imp.Ref(content.RefMedia, to)
-	if !found {
 		return "", false, ""
 	}
 	if accept != "" && ref.Type != accept {
@@ -102,7 +98,7 @@ func (c *bodyConv) attachmentByURL(src string) (int64, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	id, _, same := c.imp.index().urlIndex().lookup(abs)
+	id, _, same := c.env.idx.urlIndex().lookup(abs)
 	return id, same && id >= 1, nil
 }
 
@@ -144,10 +140,10 @@ func (c *bodyConv) imageMedia(attrID int64, img *html.Node) (post int64, mediaID
 
 // mediaHasAlt reports whether the attachment with the post ID post has an alt, which an image without one shows.
 func (c *bodyConv) mediaHasAlt(post int64) bool {
-	if c.imp.WXR == nil {
+	if c.env.idx.e == nil {
 		return false
 	}
-	it := c.imp.WXR.Post(post)
+	it := c.env.idx.e.Post(post)
 	if it == nil {
 		return false
 	}

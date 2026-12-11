@@ -723,7 +723,7 @@ func (c *menuConv) custom(n *menuNode) menuLink {
 		if base == nil {
 			base = &url.URL{}
 		}
-		d := c.imp.linkDest(raw, ref, base.ResolveReference(ref))
+		d := c.imp.bodyEnv().linkDest(raw, ref, base.ResolveReference(ref))
 		if d.kind == content.RefEntry {
 			if d.fragment != "" {
 				n.note(Changed, src, "", "the anchor %q of the address is not imported: menu items have no anchor", d.fragment)

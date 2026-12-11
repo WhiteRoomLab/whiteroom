@@ -71,6 +71,21 @@ func (imp *Import) index() *wxrIndex {
 	return imp.idx
 }
 
+// postRef finds what the WordPress post with the ID id became, if it is imported and Ref knows it.
+func (imp *Import) postRef(id int64) (kind content.RefKind, to string, ref content.Ref, ok bool) {
+	kind, to, found := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: id})
+	if !found {
+		return "", "", content.Ref{}, false
+	}
+	ref, ok = imp.Ref(kind, to)
+	return kind, to, ref, ok
+}
+
+// bodyEnv returns what the body conversion takes from the import.
+func (imp *Import) bodyEnv() bodyEnv {
+	return bodyEnv{idx: imp.index(), postRef: imp.postRef, lookup: imp.Ref, report: imp.Report}
+}
+
 // entrySummary is an entry that Entries emitted, as siteplan sees it, with the post ID of its item.
 type entrySummary struct {
 	post int64

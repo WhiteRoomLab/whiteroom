@@ -83,10 +83,8 @@ func (x *wxrIndex) findFormByOldID(id int64) *wxr.Item {
 func (c *bodyConv) formBlock(it *wxr.Item, id int64, title string) (content.Block, error) {
 	formID := ""
 	if it != nil {
-		if kind, to, ok := c.imp.IDs.Lookup(PostObject(it)); ok && kind == content.RefForm {
-			if _, ok := c.imp.Ref(content.RefForm, to); ok {
-				formID = to
-			}
+		if kind, to, _, ok := c.env.postRef(it.ID); ok && kind == content.RefForm {
+			formID = to
 		}
 	}
 	if formID == "" {
@@ -106,7 +104,7 @@ func (c *bodyConv) formBlock(it *wxr.Item, id int64, title string) (content.Bloc
 func convertContactForm(c *bodyConv, _ string, b *wpblock.Block, _ bodyPlace, _ noteAt) ([]content.Block, error) {
 	a := b.Attrs
 	id, title := postID(a.Get("id")), str(a.Get("title"))
-	blk, err := c.formBlock(c.imp.index().findForm(id, str(a.Get("hash")), title), id, title)
+	blk, err := c.formBlock(c.env.idx.findForm(id, str(a.Get("hash")), title), id, title)
 	if err != nil {
 		return nil, err
 	}
@@ -149,8 +147,8 @@ func (x *wxrIndex) readPattern(it *wxr.Item) *patternBody {
 func convertSyncedPattern(c *bodyConv, _ string, b *wpblock.Block, p bodyPlace, at noteAt) ([]content.Block, error) {
 	ref := postID(b.Attrs.Get("ref"))
 	var it *wxr.Item
-	if c.imp.WXR != nil {
-		it = c.imp.WXR.Post(ref)
+	if c.env.idx.e != nil {
+		it = c.env.idx.e.Post(ref)
 	}
 	switch {
 	case it == nil || it.Type != "wp_block":
@@ -166,7 +164,7 @@ func convertSyncedPattern(c *bodyConv, _ string, b *wpblock.Block, p bodyPlace, 
 		// A copy is made at the depth of the block that uses the pattern, so the depth of the blocks does not bound a chain.
 		return nil, legacyf("the synced patterns are nested more than %d deep", content.MaxDepth)
 	}
-	body := c.imp.index().readPattern(it)
+	body := c.env.idx.readPattern(it)
 	if body.err != nil {
 		return nil, legacyf("the synced pattern %d has more than %d blocks", ref, maxWPBlocks)
 	}
