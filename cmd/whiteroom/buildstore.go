@@ -16,7 +16,7 @@ import (
 // and the originals from it. From the site directory s.site it reads only the schema file and the theme.
 func buildFromStore(ctx context.Context, stdout io.Writer, p errorPrinter, db string, s buildSettings) int {
 	p.stored = true
-	schema, themeFS, closeSite, err := openAdminSite(s.site, s.theme)
+	schema, themeFS, closeSite, err := openDeveloperFiles(s.site, s.theme)
 	if err != nil {
 		p.printError(ctx, err)
 		return 1

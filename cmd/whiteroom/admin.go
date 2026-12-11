@@ -21,10 +21,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/admin"
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
-	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/publish"
-	"github.com/WhiteRoomLab/whiteroom/internal/sitedir"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 	"github.com/WhiteRoomLab/whiteroom/internal/unixsock"
 )
@@ -376,7 +374,7 @@ func openAdmin(ctx context.Context, e env, s adminSettings, logger *log.Logger) 
 
 // open does what openAdmin says, and leaves what it has opened in closers.
 func (a *adminServer) open(ctx context.Context, e env, s adminSettings, logger *log.Logger) error {
-	schema, themeFS, closeSite, err := openAdminSite(s.site, s.theme)
+	schema, themeFS, closeSite, err := openDeveloperFiles(s.site, s.theme)
 	if err != nil {
 		return err
 	}
@@ -450,32 +448,6 @@ func makeTempDir(dir string) error {
 		}
 	}
 	return admin.RemoveTemps(dir)
-}
-
-// openAdminSite opens the site directory site, of which the server reads only the schema file and the theme: the theme
-// in the directory theme unless it is "". closeSite closes what it has opened.
-func openAdminSite(site, theme string) (schema content.SiteFile, themeFS fs.FS, closeSite func(), err error) {
-	d, err := sitedir.Open(site)
-	if err != nil {
-		return content.SiteFile{}, nil, nil, err
-	}
-	if schema, err = d.Schema(); err != nil {
-		_ = d.Close()
-		return content.SiteFile{}, nil, nil, err
-	}
-	if theme == "" {
-		if themeFS, err = d.Theme(); err != nil {
-			_ = d.Close()
-			return content.SiteFile{}, nil, nil, err
-		}
-		return schema, themeFS, func() { _ = d.Close() }, nil
-	}
-	root, err := os.OpenRoot(theme)
-	if err != nil {
-		_ = d.Close()
-		return content.SiteFile{}, nil, nil, err
-	}
-	return schema, root.FS(), func() { _ = root.Close(); _ = d.Close() }, nil
 }
 
 // flushSuppressed records the failed logins that were counted and not recorded, as the minute and the stop of the server

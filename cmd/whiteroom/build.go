@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -44,14 +43,6 @@ read.
 
 Flags:
 `
-
-// themedSource is a site directory with the theme of another directory.
-type themedSource struct {
-	*sitedir.Dir
-	theme fs.FS
-}
-
-func (s themedSource) Theme() (fs.FS, error) { return s.theme, nil }
 
 // buildFlags are the values of the flags of whiteroom build.
 type buildFlags struct {
@@ -191,25 +182,48 @@ func openSite(site, theme string) (src build.Source, closeSite func(), err error
 	if err != nil {
 		return nil, nil, err
 	}
-	src, closeSite = d, func() { _ = d.Close() }
+	closeSite = func() { _ = d.Close() }
 	if theme != "" {
-		root, err := os.OpenRoot(theme)
-		if err != nil {
+		if err := d.UseTheme(theme); err != nil {
 			closeSite()
 			return nil, nil, err
 		}
-		src, closeSite = themedSource{Dir: d, theme: root.FS()}, func() { _ = root.Close(); _ = d.Close() }
 	}
 	// Not left to Build, which makes the output and the cache directories before it reads the site.
-	if _, _, err := src.Settings(); err != nil {
+	if _, _, err := d.Settings(); err != nil {
 		closeSite()
 		return nil, nil, err
 	}
-	if _, err := src.Theme(); err != nil {
+	if _, err := d.Theme(); err != nil {
 		closeSite()
 		return nil, nil, err
 	}
-	return src, closeSite, nil
+	return d, closeSite, nil
+}
+
+// openDeveloperFiles opens the site directory site, of which it reads only the schema file and the theme, the files of
+// the developer: the theme in the directory theme unless it is "". serve admin, build -db and doctor use it. closeSite
+// closes what it has opened.
+func openDeveloperFiles(site, theme string) (schema content.SiteFile, themeFS fs.FS, closeSite func(), err error) {
+	d, err := sitedir.Open(site)
+	if err != nil {
+		return content.SiteFile{}, nil, nil, err
+	}
+	if schema, err = d.Schema(); err != nil {
+		_ = d.Close()
+		return content.SiteFile{}, nil, nil, err
+	}
+	if theme != "" {
+		if err = d.UseTheme(theme); err != nil {
+			_ = d.Close()
+			return content.SiteFile{}, nil, nil, err
+		}
+	}
+	if themeFS, err = d.Theme(); err != nil {
+		_ = d.Close()
+		return content.SiteFile{}, nil, nil, err
+	}
+	return schema, themeFS, func() { _ = d.Close() }, nil
 }
 
 // usageError prints the message of a usage error and the usage of flags, as flags.Parse does for the errors that it

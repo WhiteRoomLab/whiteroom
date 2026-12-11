@@ -6,9 +6,9 @@
 //	                      forms and the redirects in terms/, media/, authors/, menus/, forms/ and redirects/
 //	revisions/<ID>.json   the revisions of the entries
 //	files/<hex>           the originals of the media, by the 64 lower case hex digits of their SHA-256
-//	theme/                the theme
+//	theme/                the theme, unless UseTheme takes it from another directory
 //
-// It reads nothing outside the directory, and does not follow symbolic links, which are errors. It ignores hidden
+// It reads nothing outside the directory, or the directory of UseTheme, and does not follow symbolic links, which are errors. It ignores hidden
 // entries, whose names start with ".", and the other entries at the root, such as README.md.
 package sitedir
 
@@ -31,7 +31,7 @@ type Dir struct {
 	root *os.Root
 
 	mu    sync.Mutex
-	theme *os.Root // theme/, once Theme has opened it
+	theme *os.Root // theme/, once Theme has opened it, or the directory of UseTheme
 }
 
 func Open(dir string) (*Dir, error) {
@@ -40,6 +40,23 @@ func Open(dir string) (*Dir, error) {
 		return nil, err
 	}
 	return &Dir{root: root}, nil
+}
+
+// UseTheme makes the directory dir, which it opens at once, the theme that Theme returns, instead of theme/, which then
+// need not exist. The error of opening it is that of os.OpenRoot. It is an error to call it after Theme or UseTheme
+// has opened a theme.
+func (d *Dir) UseTheme(dir string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.theme != nil {
+		return errors.New("sitedir: the theme is already open")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	d.theme = root
+	return nil
 }
 
 // Close closes the directory, and the FS that Theme has returned.
@@ -190,7 +207,7 @@ func (d *Dir) OpenMedia(hash string) (fs.File, error) {
 	return f, nil
 }
 
-// Theme returns the directory of the theme, theme/, without checking what is in it. Its ReadDir reports symbolic links
+// Theme returns the directory of the theme, that of UseTheme if it was called, else theme/, without checking what is in it. Its ReadDir reports symbolic links
 // as such, and reading through them cannot leave theme/.
 func (d *Dir) Theme() (fs.FS, error) {
 	d.mu.Lock()
