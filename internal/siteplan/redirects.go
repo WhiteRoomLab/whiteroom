@@ -130,7 +130,8 @@ func (x redirectIndex) match(target string) string {
 	for _, param := range slices.Concat([]string{""}, params) {
 		for _, id := range x.ids[path+"?"+param] {
 			r := x.redirects[id].V
-			if r.Matches(target) && (best == "" || content.ComparePrecedence(r.From, x.redirects[best].V.From) < 0) {
+			if r.Matches(target) &&
+				(best == "" || content.ComparePrecedence(r.From, x.redirects[best].V.From) < 0) {
 				best = id
 			}
 		}

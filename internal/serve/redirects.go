@@ -52,7 +52,8 @@ func (x redirectIndex) match(target string) *serverRedirect {
 	var best *serverRedirect
 	consider := func(rs []*serverRedirect) {
 		for _, r := range rs {
-			if (content.Redirect{From: r.From}).Matches(target) && (best == nil || content.ComparePrecedence(r.From, best.From) < 0) {
+			if (content.Redirect{From: r.From}).Matches(target) &&
+				(best == nil || content.ComparePrecedence(r.From, best.From) < 0) {
 				best = r
 			}
 		}
