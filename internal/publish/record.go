@@ -8,6 +8,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/build"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
 
@@ -110,26 +111,13 @@ func rollbackRecord(by, release, from string) audit.Record {
 		Log: audit.ActivityLog, Actor: by, Action: audit.ReleaseRollback,
 		Detail: map[string]string{"to": audit.Truncate(release, maxReleaseName)},
 	}
-	if isReleaseName(release) {
+	if outdir.IsReleaseName(release) {
 		rec.Target = audit.Target{Kind: audit.KindRelease, ID: release}
 	}
 	if from != "" {
 		rec.Detail["from"] = from
 	}
 	return rec
-}
-
-// isReleaseName reports whether name is 16 lower case hexadecimal digits, as the name of a release is.
-func isReleaseName(name string) bool {
-	if len(name) != 16 {
-		return false
-	}
-	for i := range len(name) {
-		if c := name[i]; c < '0' || c > '9' && c < 'a' || c > 'f' {
-			return false
-		}
-	}
-	return true
 }
 
 // published returns the release that the output directory publishes, "" if there is none or it cannot be told.

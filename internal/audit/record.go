@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // Encode checks r and returns its JSON: one line without spaces, with the keys in the order of Record and the keys of
@@ -136,7 +137,7 @@ func checkTarget(kind, id, prefix string, filter bool) error {
 		return nil
 	case kind == "":
 		if slices.ContainsFunc(targetKinds, func(k content.RefKind) bool { return content.CheckID(k, id) == nil }) ||
-			isHex(id, 16) {
+			outdir.IsReleaseName(id) {
 			return nil
 		}
 		return errors.New(prefix + "id: not the ID of any kind")
@@ -147,7 +148,7 @@ func checkTarget(kind, id, prefix string, filter bool) error {
 			return errors.New(prefix + "id: the settings have no ID")
 		}
 	case KindRelease:
-		if !isHex(id, 16) {
+		if !outdir.IsReleaseName(id) {
 			return errors.New(prefix + "id: use 16 lower case hexadecimal digits")
 		}
 	default:
