@@ -587,7 +587,7 @@ func TestRequestsCheck(t *testing.T) {
 func readOnlyRig(t *testing.T, mod func(*Options)) *rig {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
-	w, err := storetest.Create(dir)
+	w, err := storetest.CreateWith(dir, storetest.Options{Now: fixedClock})
 	if err != nil {
 		t.Fatal(err)
 	}
