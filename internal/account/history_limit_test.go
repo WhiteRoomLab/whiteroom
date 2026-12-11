@@ -494,7 +494,7 @@ func TestFailureLimit(t *testing.T) {
 		e.failures(t, failuresPerMinute+2)
 		before := e.mark(t)
 		// A year that the row cannot hold: the old session is swept, and then the new one cannot be written.
-		e.clock.set(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+		e.m.SetClock(func() time.Time { return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) })
 		if _, _, err := e.m.Login(t.Context(), mgrClient, "yamada", mgrPassword("yamada"), ""); err == nil || errors.Is(err, ErrBadCredentials) {
 			t.Fatalf("Login() = %v, want an error of the store", err)
 		}

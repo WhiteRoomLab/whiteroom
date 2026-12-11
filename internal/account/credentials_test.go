@@ -1935,7 +1935,7 @@ func TestChangeOwnPassword(t *testing.T) {
 	t.Run("a session that cannot be written", func(t *testing.T) {
 		f := newEndFixture(t)
 		e := f.e
-		e.clock.set(time.Time{})
+		e.m.SetClock(func() time.Time { return time.Time{} })
 		before := e.mark(t)
 		p, token, err := e.m.ChangeOwnPassword(t.Context(), mgrClient, f.tokens["yamada"][0], mgrPassword("yamada"), ownNext)
 		if err == nil || errors.Is(err, ErrBadCredentials) || errors.Is(err, ErrNoSession) || !strings.Contains(err.Error(), "cannot write a session of "+f.yamada.ID) ||
