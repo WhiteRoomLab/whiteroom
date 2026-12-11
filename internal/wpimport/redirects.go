@@ -99,8 +99,8 @@ type redirectPlan struct {
 // theme, and reports nothing: what is wrong with them is for the checks of the build.
 func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redirectPlan {
 	s := &siteplan.Site{
-		Settings:  content.SiteFile{Name: "site/settings.json"},
-		Schema:    content.SiteFile{Name: "site/schema.yaml"},
+		Settings:  content.SiteFile{Name: content.SettingsName},
+		Schema:    content.SiteFile{Name: content.SchemaName},
 		Site:      site,
 		Entries:   make(map[string]*siteplan.Entry, len(imp.entrySummaries)),
 		Terms:     make(map[string]*siteplan.Doc[content.Term], len(opts.Terms)),

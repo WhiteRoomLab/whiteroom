@@ -307,7 +307,7 @@ func (c *entryConv) entryNote(kind Kind, ei *entryItem, pointer, format string, 
 
 // revisionNote adds an entry of the report about the item ei, at pointer in the document of the revision.
 func (c *entryConv) revisionNote(kind Kind, ei *entryItem, pointer, format string, args ...any) {
-	target := Target{File: "revisions/" + ei.revID + ".json", Pointer: pointer}
+	target := Target{File: content.RevisionName(ei.revID), Pointer: pointer}
 	c.imp.entryAt(kind, ItemSource(c.imp.File, ei.it), target, format, args...)
 }
 
@@ -683,7 +683,7 @@ func (c *entryConv) emitAll(ctx context.Context, items []*entryItem, emit func(*
 // entry is published.
 func summarize(post int64, entry *content.Entry, revID string, rev *content.Revision) *entrySummary {
 	e := siteplan.Entry{
-		File: content.SiteFile{Name: "entries/" + entry.ID + ".json"},
+		File: content.SiteFile{Name: content.DocumentName(content.RefEntry, entry.ID)},
 		E: content.Entry{
 			ID:               entry.ID,
 			Number:           entry.Number,
@@ -695,7 +695,7 @@ func summarize(post int64, entry *content.Entry, revID string, rev *content.Revi
 		},
 	}
 	if entry.Status == content.StatusPublished {
-		e.RevFile = content.SiteFile{Name: "revisions/" + revID + ".json"}
+		e.RevFile = content.SiteFile{Name: content.RevisionName(revID)}
 		e.Rev = &content.Revision{
 			Slug:   rev.Slug,
 			Parent: rev.Parent,

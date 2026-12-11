@@ -295,13 +295,13 @@ func taxonomySource(file string, t *wxr.Term) Source {
 
 // documentTarget returns the place in the document of the entity with the ID id of kind, such as terms/<ID>.json.
 func documentTarget(kind content.RefKind, id, pointer string) Target {
-	return Target{File: content.DocumentDir(kind) + "/" + id + ".json", Pointer: pointer}
+	return Target{File: content.DocumentName(kind, id), Pointer: pointer}
 }
 
 func settingsTarget(pointer string) Target {
-	return Target{File: "site/settings.json", Pointer: pointer}
+	return Target{File: content.SettingsName, Pointer: pointer}
 }
 
 func schemaTarget(pointer string) Target {
-	return Target{File: "site/schema.yaml", Pointer: pointer}
+	return Target{File: content.SchemaName, Pointer: pointer}
 }

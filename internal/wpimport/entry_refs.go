@@ -13,7 +13,7 @@ import (
 
 // metaNote adds an entry of the report about the postmeta m of the item ei, at pointer in the document of the revision.
 func (c *entryConv) metaNote(kind Kind, ei *entryItem, m wxr.Meta, pointer, format string, args ...any) {
-	target := Target{File: "revisions/" + ei.revID + ".json", Pointer: pointer}
+	target := Target{File: content.RevisionName(ei.revID), Pointer: pointer}
 	c.imp.entryAt(kind, MetaSource(ItemSource(c.imp.File, ei.it), m), target, format, args...)
 }
 
