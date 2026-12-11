@@ -47,7 +47,7 @@ func (imp *Import) PlanEntries(s *Settings, defs *content.Site) error {
 		return errors.New("the settings are needed to plan the entries")
 	}
 	imp.unplanned = make(map[int64]string)
-	m := imp.polylang()
+	m := imp.index().polylang()
 	planned := make(map[int64]struct{})
 	for i := range imp.WXR.Items {
 		it := &imp.WXR.Items[i]
@@ -337,7 +337,7 @@ func (c *entryConv) begin(ei *entryItem) bool {
 	if fromModified {
 		c.entryNote(Changed, ei, "/createdAt", "the post_date %q cannot be read; the entry was created at its post_modified here", it.Date)
 	}
-	if m := c.imp.polylang(); len(m.Languages()) > 0 && m.ItemLanguage(it) == "" {
+	if m := c.imp.index().polylang(); len(m.Languages()) > 0 && m.ItemLanguage(it) == "" {
 		c.tally(groupKey{kind: groupNoLanguage, typ: ei.entry.Type}, it)
 	}
 	return true

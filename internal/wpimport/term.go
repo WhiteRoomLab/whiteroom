@@ -133,7 +133,7 @@ func (it *termItem) groupLead() *wxr.Term {
 // groupTerms finds the translation group of Polylang of each term of items, and records the terms of a translated taxonomy
 // that have no language, once for each taxonomy.
 func (imp *Import) groupTerms(site *content.Site, items []*termItem) {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if len(m.langs) == 0 {
 		return
 	}

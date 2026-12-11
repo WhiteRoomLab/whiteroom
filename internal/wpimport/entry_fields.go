@@ -1051,7 +1051,7 @@ func (c *entryConv) fieldLink(href string) (*content.Link, string) {
 	if !ok {
 		return c.externalLink(outside)
 	}
-	idx := c.imp.urlIndex()
+	idx := c.imp.index().urlIndex()
 	id, sitePath, same := idx.lookup(u)
 	if !same {
 		return c.externalLink(outside)

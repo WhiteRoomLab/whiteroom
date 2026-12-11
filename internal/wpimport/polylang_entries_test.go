@@ -162,7 +162,7 @@ func TestPolylangEntrySameLanguage(t *testing.T) {
 		}
 		seen[k] = true
 	}
-	if got := noteTexts(imp.polylang()); len(got) != 1 || !strings.Contains(got[0], "has the same language") {
+	if got := noteTexts(imp.index().polylang()); len(got) != 1 || !strings.Contains(got[0], "has the same language") {
 		t.Errorf("the notes are %q", got)
 	}
 }
@@ -336,7 +336,7 @@ func TestPolylangNewLinkPath(t *testing.T) {
 		}
 	}
 	// The prefix of a language is that of its links, so the site that had /language/fr/ is told.
-	if p := imp.polylang().Lang("fr").Prefix(); p != "/fr/" {
+	if p := imp.index().polylang().Lang("fr").Prefix(); p != "/fr/" {
 		t.Errorf("the prefix of fr is %q", p)
 	}
 }

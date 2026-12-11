@@ -289,7 +289,7 @@ func (rc *redirectSources) links() []oldURL {
 // it. There is one for each term.
 func (rc *redirectSources) termArchives() []oldURL {
 	imp := rc.imp
-	if len(imp.polylang().Languages()) == 0 {
+	if len(imp.index().polylang().Languages()) == 0 {
 		return nil
 	}
 	given := make(map[string]bool)
@@ -304,7 +304,7 @@ func (rc *redirectSources) termArchives() []oldURL {
 			}
 		}
 	}
-	noLanguage := imp.polylang().noLanguageURLs
+	noLanguage := imp.index().polylang().noLanguageURLs
 	var out []oldURL
 	for i := range imp.WXR.Terms {
 		t := &imp.WXR.Terms[i]
@@ -323,7 +323,7 @@ func (rc *redirectSources) termArchives() []oldURL {
 				}
 			}
 		}
-		l := imp.polylang().Lang(slug)
+		l := imp.index().polylang().Lang(slug)
 		if l == nil {
 			continue
 		}
@@ -352,7 +352,7 @@ func (rc *redirectSources) basics() []oldURL {
 	var out []oldURL
 	for _, p := range rc.published {
 		src := rc.itemSource(p.it)
-		lang := rc.imp.polylang().ItemLanguage(p.it)
+		lang := rc.imp.index().polylang().ItemLanguage(p.it)
 		out = append(out, oldURL{from: "/?p=" + strconv.FormatInt(p.it.ID, 10), to: p.id, src: src,
 			origin: fmt.Sprintf("the address ?p= of item %d", p.it.ID)})
 		if rc.queryLanguage(lang) {
@@ -374,7 +374,7 @@ func (rc *redirectSources) basics() []oldURL {
 		if !ok {
 			continue
 		}
-		lang, _, _ := rc.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+		lang, _, _ := rc.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 		switch {
 		case t.Taxonomy == "category" && t.ID >= 1:
 			out = append(out, oldURL{from: "/?cat=" + strconv.FormatInt(t.ID, 10), to: id, src: TermSource(rc.imp.File, t),
@@ -410,7 +410,7 @@ func (rc *redirectSources) basics() []oldURL {
 // language of the site, also one that has no item with a link. The old addresses of the settings Basic of what is in the language
 // have lang too then, which makes them match more of the request than ?lang= does, so that they win over it.
 func (rc *redirectSources) queryLanguage(slug string) bool {
-	m := rc.imp.polylang()
+	m := rc.imp.index().polylang()
 	return m.Lang(slug) != nil && m.queryURLs
 }
 
@@ -441,7 +441,7 @@ func (rc *redirectSources) files() []oldURL {
 func (rc *redirectSources) languageURLs() []oldURL {
 	imp := rc.imp
 	var out []oldURL
-	for _, l := range imp.polylang().Languages() {
+	for _, l := range imp.index().polylang().Languages() {
 		code, ok := imp.langCodes[l.Slug]
 		if !ok {
 			continue
@@ -655,7 +655,7 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 			}
 			return true
 		}
-		path = imp.withLanguagePrefix(imp.polylang().ItemLanguage(it), path)
+		path = imp.withLanguagePrefix(imp.index().polylang().ItemLanguage(it), path)
 		out = append(out, oldURL{from: path, to: p.id, src: MetaSource(itemSrc, *m), origin: fmt.Sprintf("%s of item %d", what, it.ID)})
 		return true
 	}

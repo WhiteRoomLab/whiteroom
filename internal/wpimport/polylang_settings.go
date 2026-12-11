@@ -82,7 +82,7 @@ func (m *polylangModel) defaultLanguage() (def *plLang, told bool) {
 // the grounds. The language of the channel is the language of the screen of the person who exported the WXR (6.10.5), so it
 // does not tell the language of the site.
 func (imp *Import) proposeLanguages(s *Settings) {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	st := &s.Site
 	slugs := make([]string, len(m.langs))
 	for i, l := range m.langs {
@@ -249,7 +249,7 @@ func (ls *languageSet) saidAbout(path string) bool {
 // WXR, the code, and the default language (6.10.5). Without Polylang, the site has the language of site.language alone.
 func (imp *Import) languageSet(s *Settings, fail func(pointer, format string, args ...any)) languageSet {
 	st := &s.Site
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if imp.WXR == nil || (len(m.langs) == 0 && len(s.Languages) == 0) {
 		return languageSet{codes: []string{st.Language}}
 	}
@@ -343,7 +343,7 @@ func (imp *Import) pages(ls *languageSet, defaultCode string, n int64, pointer, 
 	if it == nil {
 		return nil, ""
 	}
-	m := imp.polylang()
+	m := imp.index().polylang()
 	own = ls.code(m.ItemLanguage(it), defaultCode)
 	pages = content.Localized{}
 	if id != "" && own != "" {

@@ -129,7 +129,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 		if opts.Download != nil {
 			defer opts.Download.close()
 		}
-		conv := &mediaConv{imp: imp, site: site, opts: opts, files: files, home: imp.urlIndex().home, zone: zone, langs: langs}
+		conv := &mediaConv{imp: imp, site: site, opts: opts, files: files, home: imp.index().urlIndex().home, zone: zone, langs: langs}
 		if err := conv.convertAll(ctx, todo); err != nil {
 			return nil, err
 		}
@@ -223,7 +223,7 @@ func (imp *Import) Media(ctx context.Context, site *content.Site, opts MediaOpti
 // Polylang, or the default language of site if it has none or the site has not got it. note is for the report if the
 // attachment has one that the site has not got; the caller adds it.
 func (imp *Import) attachmentLanguage(site *content.Site, it *wxr.Item) (code string, note *Note) {
-	slug := imp.polylang().ItemLanguage(it)
+	slug := imp.index().polylang().ItemLanguage(it)
 	if slug == "" {
 		return site.DefaultLanguage, nil
 	}
@@ -244,7 +244,7 @@ func (imp *Import) attachmentLanguage(site *content.Site, it *wxr.Item) (code st
 // caption in already keeps it. Only the jobs that made a medium count, so an attachment that is not imported is not the one
 // that the others are merged into. The result does not depend on the order in which the jobs were converted.
 func (imp *Import) mergeTranslations(jobs []*mediaJob) {
-	pll := imp.polylang()
+	pll := imp.index().polylang()
 	byGroup := make(map[*plGroup][]*mediaJob)
 	var groups []*plGroup
 	for _, j := range jobs {

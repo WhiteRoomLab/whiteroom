@@ -716,7 +716,7 @@ func (c *menuConv) custom(n *menuNode) menuLink {
 		return link
 	}
 	href := raw
-	home := c.imp.urlIndex().home
+	home := c.imp.index().urlIndex().home
 	if ref, err := url.Parse(raw); err == nil && ((ref.Scheme == "http" || ref.Scheme == "https") && ref.Host != "" ||
 		ref.Scheme == "" && strings.HasPrefix(raw, "/") && home != nil) {
 		base := home

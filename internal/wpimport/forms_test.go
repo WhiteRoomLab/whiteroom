@@ -828,7 +828,7 @@ func TestFormsPolylangPolicyOfGroupWithManyDroppedMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := imp.polylang().PostGroup(1); g == nil || len(g.Members) != 2 || len(imp.unplanned) != dropped {
+	if g := imp.index().polylang().PostGroup(1); g == nil || len(g.Members) != 2 || len(imp.unplanned) != dropped {
 		t.Fatalf("the group is %+v, and %d items are not planned", g, len(imp.unplanned))
 	}
 	start := time.Now()

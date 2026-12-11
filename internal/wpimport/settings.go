@@ -358,10 +358,10 @@ func (imp *Import) ProposeSettings(defs *content.Site) (*Settings, error) {
 		imp.channelNote(Review, settingsTarget("/name"), "the site has no title; enter site.name")
 	}
 	st.URL = imp.proposeURL()
-	for _, n := range imp.polylang().notes {
+	for _, n := range imp.index().polylang().notes {
 		imp.Report.Add(Note{Kind: n.kind, Source: n.src, Message: n.msg})
 	}
-	if len(imp.polylang().langs) > 0 {
+	if len(imp.index().polylang().langs) > 0 {
 		imp.proposeLanguages(s)
 	} else {
 		st.Language = imp.proposeLanguage()
@@ -821,7 +821,7 @@ func (imp *Import) frontPageByLink() int64 {
 	}
 	// With Polylang, every language has a front page, whose link is the home page without the path of its language, so only
 	// those of the default language are counted.
-	m := imp.polylang()
+	m := imp.index().polylang()
 	defSlug := ""
 	if len(m.Languages()) > 0 {
 		def, _ := m.defaultLanguage()
@@ -1222,7 +1222,7 @@ func checkPageTemplates(names map[string]string, fail func(pointer, format strin
 // the person who imports to give them (6.10.1), and records them once for review. It reads the forms that Forms may
 // import: those that are not in the trash nor an automatic draft, and whose additional settings do not stop the mail.
 func (imp *Import) proposeMailTags(s *Settings) {
-	for _, it := range imp.contactForms() {
+	for _, it := range imp.index().contactForms() {
 		if discardedStatus(it.Status) != "" {
 			continue
 		}
@@ -1289,7 +1289,7 @@ func (imp *Import) proposeMenus(s *Settings) {
 				counts[key]++
 			}
 		}
-		if len(imp.polylang().langs) > 0 {
+		if len(imp.index().polylang().langs) > 0 {
 			slug := imp.menuLanguage(members[t.Slug])
 			s.Menus[key] = MenuSettings{Locations: []string{}, Language: slug}
 			languages = append(languages, quotedText(key)+" is "+quotedText(slug))
@@ -1309,7 +1309,7 @@ func (imp *Import) proposeMenus(s *Settings) {
 // entries and the terms that its published items link to are in, the first in the order of the languages of the WXR if
 // two have as many, and the default language if there are none. What has no language of Polylang is in the default language.
 func (imp *Import) menuLanguage(members []*wxr.Item) string {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	def, _ := m.defaultLanguage()
 	votes := make(map[string]int)
 	for _, it := range members {

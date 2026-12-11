@@ -897,7 +897,7 @@ func (c *bodyConv) itemBase() *url.URL {
 			return it
 		}
 	}
-	if home := c.imp.urlIndex().home; home != nil {
+	if home := c.imp.index().urlIndex().home; home != nil {
 		return home
 	}
 	return &url.URL{}

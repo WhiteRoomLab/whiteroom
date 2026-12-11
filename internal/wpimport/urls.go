@@ -22,11 +22,11 @@ type urlIndex struct {
 }
 
 // urlIndex returns the index of the URLs of the WXR, which it makes when it is first needed.
-func (imp *Import) urlIndex() *urlIndex {
-	if imp.urls == nil {
-		imp.urls = newURLIndex(imp.WXR)
+func (x *wxrIndex) urlIndex() *urlIndex {
+	if x.urls == nil {
+		x.urls = newURLIndex(x.e)
 	}
-	return imp.urls
+	return x.urls
 }
 
 func newURLIndex(e *wxr.Export) *urlIndex {
@@ -78,7 +78,7 @@ type MediaURL struct {
 // the first of the others that has it.
 func (imp *Import) MediaURLs() []MediaURL {
 	var urls []MediaURL
-	for p, post := range imp.urlIndex().files {
+	for p, post := range imp.index().urlIndex().files {
 		kind, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: post})
 		if !ok || kind != content.RefMedia {
 			continue
@@ -208,7 +208,7 @@ type linkDest struct {
 // entry or a medium that was imported, else the path in the site if it is an address of the old site, else the address as it
 // is. Whether the address is acceptable as a link is for the caller to check.
 func (imp *Import) linkDest(href string, ref, abs *url.URL) linkDest {
-	id, sitePath, same := imp.urlIndex().lookup(abs)
+	id, sitePath, same := imp.index().urlIndex().lookup(abs)
 	if !same {
 		made := href
 		if ref.Scheme == "" {

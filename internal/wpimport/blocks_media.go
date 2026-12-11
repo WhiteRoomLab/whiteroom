@@ -102,7 +102,7 @@ func (c *bodyConv) attachmentByURL(src string) (int64, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	id, _, same := c.imp.urlIndex().lookup(abs)
+	id, _, same := c.imp.index().urlIndex().lookup(abs)
 	return id, same && id >= 1, nil
 }
 

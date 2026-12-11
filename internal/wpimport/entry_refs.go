@@ -207,7 +207,7 @@ func (c *entryConv) firstCategory(ei *entryItem, cats []termPick) []termPick {
 		return 0
 	})
 	first := byID[0]
-	if want, ok := linkPath(c.imp.urlIndex().home, ei.it.Link); ok {
+	if want, ok := linkPath(c.imp.index().urlIndex().home, ei.it.Link); ok {
 		want = c.imp.newLinkPath(c.site, ei.it, ei.entry.Language, want)
 		for _, cand := range byID {
 			trial := ei.rev
@@ -284,7 +284,7 @@ func (c *entryConv) translatedTerm(t *wxr.Term, language string) *wxr.Term {
 	if t.ID < 1 {
 		return nil
 	}
-	_, g, ok := c.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	_, g, ok := c.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 	if !ok {
 		return nil
 	}

@@ -55,7 +55,7 @@ func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error
 	imp.madeForms = nil
 	var forms []content.Form
 	var items []*wxr.Item
-	for _, it := range imp.contactForms() {
+	for _, it := range imp.index().contactForms() {
 		if why := discardedStatus(it.Status); why != "" {
 			imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
 			continue
@@ -601,7 +601,7 @@ func (f *formFieldConv) policies(from policyLink) content.Localized {
 	policy := content.Localized{from.language: from.id}
 	var group *plGroup
 	if len(c.site.Languages) > 1 {
-		group = c.imp.polylang().PostGroup(from.post)
+		group = c.imp.index().polylang().PostGroup(from.post)
 	}
 	var missing []string
 	for _, code := range c.site.Languages {
@@ -695,7 +695,7 @@ func (c *formConv) policyLink(s string) (entry policyLink, href string) {
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
-	idx := c.imp.urlIndex()
+	idx := c.imp.index().urlIndex()
 	if idx.home == nil {
 		return policyLink{}, ""
 	}

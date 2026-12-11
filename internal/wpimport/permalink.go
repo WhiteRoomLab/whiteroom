@@ -1144,7 +1144,7 @@ func (in *permInference) itemPath(it *wxr.Item) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return in.imp.withoutLanguagePrefix(in.imp.polylang().ItemLanguage(it), path), true
+	return in.imp.withoutLanguagePrefix(in.imp.index().polylang().ItemLanguage(it), path), true
 }
 
 // termPath is itemPath for the term t of the REST API, with the path of the language of the term.
@@ -1153,7 +1153,7 @@ func (in *permInference) termPath(t *wprest.Term) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	lang, _, _ := in.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	lang, _, _ := in.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 	return in.imp.withoutLanguagePrefix(lang, path), true
 }
 
