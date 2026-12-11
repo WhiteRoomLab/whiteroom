@@ -118,7 +118,7 @@ theme: no translation in en for the key "postedBy"; pages in en use its text in 
 - ビルドの作ったものだけ：出力先には、表のものだけを置く。ほかに受け付けるのは、終わらなかったビルドが残したもの（`releases/.tmp-<16進数16桁>/` と `current.tmp-<16進数16桁>`。次に成功したビルドが消す）だけ。ほかのもの（`README` などのファイル、名前が16進数16桁でないリリース、ディレクトリでない `releases`、シンボリックリンクでない `current`、`releases/<16進数16桁>` のほかを指す `current` など）は、それを示すエラーにして（パスの順に1行ずつ）、消さず、変えない。そのときは、ロックより前に止まるので、`.lock` も作らない。そのため、ほかのファイルのあるディレクトリや、`lost+found` のあるファイルシステムの最上位は、出力先にできない。例（出力先が `/srv/site` のとき）：`/srv/site/README: not made by the build; the output directory must hold only .lock, releases and current`、`/srv/site/current: not made by the build; it points to "/var/www", not to a release`。
 - `current` が `releases/<16進数16桁>` を指していても、そのリリースが無ければ、`current` が無いものとして、置き換える。
 - 出力先が無ければ作る。ファイルは0644、ディレクトリは0755で作る（umaskの許す範囲で）。
-- 置き場所：出力先の形のうち、内蔵サーバー（9.5）が読むもの（`releases`・`current`・`public`・`server.json` の名前、リリースの名前（小文字の16進数16桁）の確かめ、`server.json` の型）は、`internal/outdir` に置き、ビルド（`internal/build`）と内蔵サーバー（`internal/serve`）が使う。リリースの名前を確かめる、`Publisher`（`internal/publish`。4.4）・管理 API（`internal/admin`。9.7）・アクティビティログ（`internal/audit`。7.4）も、同じ関数を使う。ロックと一時的な名前（`.lock`・`.tmp-`・`current.tmp-`）、`nginx.conf`、リリースの書き込み・切り替え・一覧・戻すことは、`internal/build` にある。
+- 置き場所：出力先の形のうち、内蔵サーバー（9.5）が読むもの（`releases`・`current`・`public`・`server.json` の名前、リリースの名前（小文字の16進数16桁）と、`current` の指す先（`releases/<名前>`）の確かめ、`server.json` の型）は、`internal/outdir` に置き、ビルド（`internal/build`）と内蔵サーバー（`internal/serve`）が使う。リリースの名前を確かめる、`Publisher`（`internal/publish`。4.4）・管理 API（`internal/admin`。9.7）・アクティビティログ（`internal/audit`。7.4）も、同じ関数を使う。ロックと一時的な名前（`.lock`・`.tmp-`・`current.tmp-`）、`nginx.conf`、リリースの書き込み・切り替え・一覧・戻すことは、`internal/build` にある。
 
 **ロック**
 

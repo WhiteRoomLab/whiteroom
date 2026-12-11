@@ -19,6 +19,15 @@ func IsReleaseName(name string) bool {
 	return len(name) == 16 && strings.Trim(name, "0123456789abcdef") == ""
 }
 
+// ReleaseOf returns the name of the release that target, the target of current, points to if it is releases/<name>
+// with a release name (IsReleaseName).
+func ReleaseOf(target string) (name string, ok bool) {
+	if name, ok := strings.CutPrefix(target, ReleasesDir+"/"); ok && IsReleaseName(name) {
+		return name, true
+	}
+	return "", false
+}
+
 // ServerList is server.json, what the built-in server needs to serve the public directory of a release (6.6.6).
 type ServerList struct {
 	Base      string           `json:"base"` // the path of the site URL in the canonical form of froms; "" at the root

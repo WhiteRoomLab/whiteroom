@@ -98,7 +98,7 @@ func checkLayout(root *os.Root) (*layout, error) {
 			if target, err = root.Readlink(name); err != nil {
 				return nil, outError(root, err)
 			}
-			if r, ok := strings.CutPrefix(target, outdir.ReleasesDir+"/"); !ok || !outdir.IsReleaseName(r) {
+			if _, ok := outdir.ReleaseOf(target); !ok {
 				bad = append(bad, foreign{name, fmt.Sprintf("it points to %q, not to a release", target)})
 			}
 		case isTemp(name, linkPrefix) && e.Type() == fs.ModeSymlink:
@@ -115,7 +115,7 @@ func checkLayout(root *os.Root) (*layout, error) {
 		}
 		return nil, errors.Join(errs...)
 	}
-	if r := strings.TrimPrefix(target, outdir.ReleasesDir+"/"); slices.Contains(l.releases, r) {
+	if r, ok := outdir.ReleaseOf(target); ok && slices.Contains(l.releases, r) {
 		l.current = r
 	}
 	return l, nil

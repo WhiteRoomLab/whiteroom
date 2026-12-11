@@ -25,3 +25,25 @@ func TestIsReleaseName(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseOf checks the targets of current that point to releases.
+func TestReleaseOf(t *testing.T) {
+	t.Parallel()
+	for target, want := range map[string]string{
+		"releases/0123456789abcdef":        "0123456789abcdef",
+		"":                                 "",
+		"releases/":                        "",
+		"0123456789abcdef":                 "",
+		"releases/0123456789ABCDEF":        "",
+		"releases/0123456789abcdef/":       "",
+		"releases/.tmp-0123456789abcdef":   "",
+		"/releases/0123456789abcdef":       "",
+		"./releases/0123456789abcdef":      "",
+		"release/0123456789abcdef":         "",
+		"releases/0123456789abcdef/public": "",
+	} {
+		if got, ok := ReleaseOf(target); got != want || ok != (want != "") {
+			t.Errorf("ReleaseOf(%q) = %q, %v, want %q", target, got, ok, want)
+		}
+	}
+}
