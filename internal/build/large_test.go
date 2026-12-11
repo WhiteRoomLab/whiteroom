@@ -107,13 +107,13 @@ func largeRevision(i int, warn bool) content.SiteFile {
 // largeSource is the sample site with n more posts, made when the build reads them. With warn, each post warns once
 // when it is rendered (largeRevision).
 type largeSource struct {
-	sampleSource
+	*sitedir.Dir
 	n    int
 	warn bool
 }
 
 func (s largeSource) Documents(kind content.RefKind) (map[string]content.SiteFile, error) {
-	docs, err := s.sampleSource.Documents(kind)
+	docs, err := s.Dir.Documents(kind)
 	if err != nil || kind != content.RefEntry {
 		return docs, err
 	}
@@ -127,7 +127,7 @@ func (s largeSource) Revision(id string) (content.SiteFile, error) {
 	if i, ok := largeIndex(id); ok && i >= 1 && i <= s.n {
 		return largeRevision(i, s.warn), nil
 	}
-	return s.sampleSource.Revision(id)
+	return s.Dir.Revision(id)
 }
 
 // writeLargeSite writes the sample site with n more posts, the same as largeSource without warn, into the directory
@@ -146,15 +146,7 @@ func writeLargeSite(t *testing.T, dir string, n int) {
 	}
 }
 
-func openLargeSite(t *testing.T, dir string) sampleSource {
-	t.Helper()
-	d, err := sitedir.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	return sampleSource{Dir: d, theme: openRoot(t, "../theme/testdata/example").FS()}
-}
+func openLargeSite(t *testing.T, dir string) *sitedir.Dir { return openSiteWithExampleTheme(t, dir) }
 
 // liveHeap returns the bytes that the marking of a GC, which it runs, has found live. It runs two, so that what a
 // sync.Pool holds does not count: the first GC only moves it to the victim cache of the pool.

@@ -1470,9 +1470,12 @@ func builtRedirects(t *testing.T, dir string) map[string]builtRedirect {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close() }()
+	if err := d.UseTheme(themeDir); err != nil {
+		t.Fatal(err)
+	}
 	out := t.TempDir()
 	_, err = build.Build(t.Context(), build.Options{
-		Source: source{Dir: d, theme: os.DirFS(themeDir)}, Out: out, CacheDir: t.TempDir(), Workers: 2,
+		Source: d, Out: out, CacheDir: t.TempDir(), Workers: 2,
 	})
 	if err != nil {
 		t.Fatalf("the build refuses the site: %v", err)

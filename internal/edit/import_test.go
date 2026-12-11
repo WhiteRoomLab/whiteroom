@@ -31,22 +31,25 @@ var (
 )
 
 // openSite opens the site directory dir, with the example theme, as the Source of an import; the test closes it.
-func openSite(t *testing.T, dir string) source {
+func openSite(t *testing.T, dir string) *sitedir.Dir {
 	t.Helper()
-	return openSiteWith(t, dir, os.DirFS(themeDir))
+	return openSiteWith(t, dir, themeDir)
 }
 
-func openSiteWith(t *testing.T, dir string, th fs.FS) source {
+func openSiteWith(t *testing.T, dir, theme string) *sitedir.Dir {
 	t.Helper()
 	d, err := sitedir.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return source{Dir: d, theme: th}
+	if err := d.UseTheme(theme); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
-func openSample(t *testing.T) source {
+func openSample(t *testing.T) *sitedir.Dir {
 	t.Helper()
 	return openSite(t, sampleDir)
 }
@@ -494,20 +497,20 @@ func TestImportErrors(t *testing.T) {
 	}
 
 	// brokenTheme is the example theme without the template of lists.
-	brokenTheme := func(t *testing.T) fs.FS {
+	brokenTheme := func(t *testing.T) string {
 		broken := filepath.Join(t.TempDir(), "theme")
 		if err := os.CopyFS(broken, os.DirFS(themeDir)); err != nil {
 			t.Fatal(err)
 		}
 		removeSite(t, broken, "templates/list.html")
-		return os.DirFS(broken)
+		return broken
 	}
 
 	// The problems that the build finds as well, by the same lines.
 	for _, tt := range []struct {
 		name   string
 		msg    string // in a line of the error
-		theme  func(t *testing.T) fs.FS
+		theme  func(t *testing.T) string
 		change func(t *testing.T, dir string)
 	}{
 		{name: "a site without settings", msg: "site/settings.json: missing file", change: func(t *testing.T, dir string) {
@@ -602,7 +605,7 @@ func TestImportErrors(t *testing.T) {
 			if tt.change != nil {
 				tt.change(t, dir)
 			}
-			th := os.DirFS(themeDir)
+			th := themeDir
 			if tt.theme != nil {
 				th = tt.theme(t)
 			}

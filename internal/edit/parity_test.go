@@ -1,7 +1,6 @@
 package edit
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,17 +70,20 @@ func addPage(t *testing.T, dir string, n int, slug string) {
 	writeSite(t, dir, revisionName(rev), `{"schemaVersion":1,"title":"`+slug+`","slug":"`+slug+`"}`)
 }
 
-// buildErrorsWith builds the site directory dir with the theme th into temporary directories and returns the lines of its
+// buildErrorsWith builds the site directory dir with the theme directory theme into temporary directories and returns the lines of its
 // error, as buildErrors does with the example theme.
-func buildErrorsWith(t *testing.T, dir string, th fs.FS) []string {
+func buildErrorsWith(t *testing.T, dir string, theme string) []string {
 	t.Helper()
 	d, err := sitedir.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close() }()
+	if err := d.UseTheme(theme); err != nil {
+		t.Fatal(err)
+	}
 	_, err = build.Build(t.Context(), build.Options{
-		Source: source{Dir: d, theme: th}, Out: t.TempDir(), CacheDir: t.TempDir(), Workers: 2,
+		Source: d, Out: t.TempDir(), CacheDir: t.TempDir(), Workers: 2,
 	})
 	if err == nil {
 		return nil
@@ -94,18 +96,18 @@ func buildErrorsWith(t *testing.T, dir string, th fs.FS) []string {
 // returns the lines.
 func importMatchesBuild(t *testing.T, dir, msg string) []string {
 	t.Helper()
-	return matchBuild(t, dir, os.DirFS(themeDir), msg)
+	return matchBuild(t, dir, themeDir, msg)
 }
 
-// matchBuild is importMatchesBuild for the site directory dir with the theme th.
-func matchBuild(t *testing.T, dir string, th fs.FS, msg string) []string {
+// matchBuild is importMatchesBuild for the site directory dir with the theme directory theme.
+func matchBuild(t *testing.T, dir, theme, msg string) []string {
 	t.Helper()
-	want := buildErrorsWith(t, dir, th)
+	want := buildErrorsWith(t, dir, theme)
 	if len(want) == 0 || !strings.Contains(strings.Join(want, "\n"), msg) {
 		t.Fatalf("the problems of the build:\n%s\nwant a problem with %q", strings.Join(want, "\n"), msg)
 	}
 	s := newStore(t)
-	warnings, err := Import(t.Context(), s, openSiteWith(t, dir, th), userID)
+	warnings, err := Import(t.Context(), s, openSiteWith(t, dir, theme), userID)
 	got := problemLines(t, err)
 	if !slices.Equal(got, want) || warnings != nil {
 		t.Errorf("the problems of Import() (with warnings %v):\n%s\nthe problems of the build:\n%s", warnings, strings.Join(got, "\n"), strings.Join(want, "\n"))
