@@ -363,10 +363,10 @@ func TestHeadNoIndex(t *testing.T) {
 		}
 		switch {
 		case i < 0 || slices.Contains(lines[i+1:], robotsLine):
-			t.Errorf("%s: robots noindex not once in\n%s", p.path, strings.Join(lines, "\n"))
-		case p.kind == theme.KindNotFound && i != 0,
-			p.kind != theme.KindNotFound && !strings.HasPrefix(previous, `<link rel="canonical" `):
-			t.Errorf("%s: robots noindex at line %d of\n%s", p.path, i, strings.Join(lines, "\n"))
+			t.Errorf("%s: robots noindex not once in\n%s", p.Path, strings.Join(lines, "\n"))
+		case p.Kind == theme.KindNotFound && i != 0,
+			p.Kind != theme.KindNotFound && !strings.HasPrefix(previous, `<link rel="canonical" `):
+			t.Errorf("%s: robots noindex at line %d of\n%s", p.Path, i, strings.Join(lines, "\n"))
 		}
 	}
 }

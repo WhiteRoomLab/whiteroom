@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -740,10 +741,10 @@ error_page 404 $whiteroom_not_found;
 			}
 			if tt.pages != nil {
 				for _, l := range tt.languages {
-					b.pages = append(b.pages, &page{kind: theme.KindNotFound, language: l, path: b.site.LanguagePath(l) + "404.html"})
+					b.pages = append(b.pages, &siteplan.Page{Kind: theme.KindNotFound, Language: l, Path: b.site.LanguagePath(l) + "404.html"})
 				}
 			}
-			b.pages = append(b.pages, &page{kind: theme.KindEntry, language: "ja", path: "/about/"})
+			b.pages = append(b.pages, &siteplan.Page{Kind: theme.KindEntry, Language: "ja", Path: "/about/"})
 			pages := b.notFoundPages()
 			if !slices.Equal(pages, tt.pages) {
 				t.Errorf("notFoundPages() = %q, want %q", pages, tt.pages)

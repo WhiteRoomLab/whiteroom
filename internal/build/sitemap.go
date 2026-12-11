@@ -33,7 +33,7 @@ const urlsetEnd = "</urlset>\n"
 // sitemapPage is a page that the sitemap lists.
 type sitemapPage struct {
 	loc string // its URL, absolute and percent-encoded
-	p   *page
+	p   *siteplan.Page
 }
 
 // writeSitemap writes the sitemap of the site into pub as sitemap.xml, unless the site has seo.noindex: the pages of
@@ -118,7 +118,7 @@ func (b *builder) sitemapPages() []sitemapPage {
 		if !b.inSitemap(p) {
 			continue
 		}
-		loc := b.absURL(p.path)
+		loc := b.absURL(p.Path)
 		if len(loc) > maxSitemapLoc {
 			if srcs == nil {
 				srcs = make(map[string]siteplan.Source, len(b.outputs))
@@ -126,10 +126,10 @@ func (b *builder) sitemapPages() []sitemapPage {
 					srcs[o.Path] = o.Src
 				}
 			}
-			src := srcs[p.path]
+			src := srcs[p.Path]
 			b.warnings.add(src.File, src.Pointer,
 				"the URL of the page %s has %d characters, more than a sitemap takes (%d); the page is left out of it",
-				p.path, len(loc), maxSitemapLoc)
+				p.Path, len(loc), maxSitemapLoc)
 			continue
 		}
 		xs = append(xs, sitemapPage{loc: loc, p: p})
@@ -140,12 +140,12 @@ func (b *builder) sitemapPages() []sitemapPage {
 
 // inSitemap reports whether the sitemap lists p: the first page of an entry, or of a list with entries, unless search
 // engines should not index it (noindex), as the 404 pages, or its canonical URL is another (canonical).
-func (b *builder) inSitemap(p *page) bool {
+func (b *builder) inSitemap(p *siteplan.Page) bool {
 	switch {
-	case p.number != 1, b.noindex(p):
+	case p.Number != 1, b.noindex(p):
 		return false
-	case p.kind != theme.KindEntry && len(p.entries) == 0:
+	case p.Kind != theme.KindEntry && len(p.Entries) == 0:
 		return false
 	}
-	return b.canonical(p) == b.absURL(p.path)
+	return b.canonical(p) == b.absURL(p.Path)
 }

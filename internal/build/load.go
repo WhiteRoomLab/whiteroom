@@ -42,7 +42,7 @@ type builder struct {
 
 	base  string         // the path of the site URL as written, such as "/blog"; "" at the root of its host
 	loc   *time.Location // the time zone of the site
-	pages []*page
+	pages []*siteplan.Page
 	// The paths of the published entries, the front pages at their language paths and the posts pages at those of
 	// their lists; of the lists of the terms; and of the author pages by language. All by ID.
 	entryPaths  map[string]string

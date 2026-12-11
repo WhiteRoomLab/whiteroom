@@ -540,12 +540,12 @@ func TestSiteplanModel(t *testing.T) {
 		}
 	}
 	for _, pg := range b.pages {
-		if pg.entry != nil && pg.entry != b.entries[pg.entry.E.ID] {
-			t.Errorf("the page at %q has an entry that is not that of the builder", pg.path)
+		if pg.Entry != nil && pg.Entry != b.entries[pg.Entry.E.ID].Entry {
+			t.Errorf("the page at %q has an entry that is not that of the builder", pg.Path)
 		}
-		for _, d := range pg.entries {
-			if d != b.entries[d.E.ID] {
-				t.Errorf("the page at %q lists an entry that is not that of the builder", pg.path)
+		for _, d := range pg.Entries {
+			if d != b.entries[d.E.ID].Entry {
+				t.Errorf("the page at %q lists an entry that is not that of the builder", pg.Path)
 			}
 		}
 	}

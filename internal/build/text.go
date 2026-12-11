@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -14,12 +15,12 @@ const excerptLength = 120
 
 // pageTitle returns the title of p for <title>: the site name in the language of p alone on the front pages and the
 // 404 pages, else the title format of the language, or content.DefaultTitleFormat, with titleValue(p).
-func (b *builder) pageTitle(p *page) string {
-	name := b.site.Name[p.language]
-	if p.front || p.kind == theme.KindNotFound {
+func (b *builder) pageTitle(p *siteplan.Page) string {
+	name := b.site.Name[p.Language]
+	if p.Front || p.Kind == theme.KindNotFound {
 		return name
 	}
-	format := cmp.Or(b.site.SEO.TitleFormat[p.language], content.DefaultTitleFormat)
+	format := cmp.Or(b.site.SEO.TitleFormat[p.Language], content.DefaultTitleFormat)
 	return formatTitle(format, b.titleValue(p), name)
 }
 
@@ -31,9 +32,9 @@ func formatTitle(format, title, siteName string) string {
 
 // titleValue returns the title of p for {title} in the title format: the seo.title of its entry, else its title;
 // otherwise heading(p).
-func (b *builder) titleValue(p *page) string {
-	if p.entry != nil {
-		return cmp.Or(p.entry.Rev.SEO.Title, p.entry.Rev.Title)
+func (b *builder) titleValue(p *siteplan.Page) string {
+	if p.Entry != nil {
+		return cmp.Or(p.Entry.Rev.SEO.Title, p.Entry.Rev.Title)
 	}
 	return b.heading(p)
 }
@@ -41,18 +42,18 @@ func (b *builder) titleValue(p *page) string {
 // heading returns the title of p itself: the title of its entry, also on the front page and the posts page; the name
 // of its term or its author; the label of its type, else its name; "" for the latest posts at the front and the 404
 // pages.
-func (b *builder) heading(p *page) string {
-	switch p.kind {
+func (b *builder) heading(p *siteplan.Page) string {
+	switch p.Kind {
 	case theme.KindEntry, theme.KindPosts:
-		if p.entry != nil {
-			return p.entry.Rev.Title
+		if p.Entry != nil {
+			return p.Entry.Rev.Title
 		}
 	case theme.KindTerm:
-		return p.term.V.Name
+		return p.Term.V.Name
 	case theme.KindArchive:
-		return b.typeLabel(p.typeName)
+		return b.typeLabel(p.Type)
 	case theme.KindAuthor:
-		return p.author.V.Name
+		return p.Author.V.Name
 	case theme.KindNotFound:
 	}
 	return ""
@@ -67,20 +68,20 @@ func (b *builder) typeLabel(name string) string {
 // the front page and the posts page, the seo.description of the entry, else its excerpt (excerpt); for a term, its
 // description; for an author, the bio in the language of p; for the latest posts at the front, the tagline of the
 // language. Every page of a list has that of its first page.
-func (b *builder) description(p *page) string {
-	switch p.kind {
+func (b *builder) description(p *siteplan.Page) string {
+	switch p.Kind {
 	case theme.KindEntry, theme.KindPosts:
-		if p.entry == nil {
-			return oneLine(b.site.Tagline[p.language])
+		if p.Entry == nil {
+			return oneLine(b.site.Tagline[p.Language])
 		}
-		if s := p.entry.Rev.SEO.Description; s != "" {
+		if s := p.Entry.Rev.SEO.Description; s != "" {
 			return oneLine(s)
 		}
-		return oneLine(p.entry.excerpt)
+		return oneLine(b.docOf(p.Entry).excerpt)
 	case theme.KindTerm:
-		return oneLine(p.term.V.Description)
+		return oneLine(p.Term.V.Description)
 	case theme.KindAuthor:
-		return oneLine(p.author.V.Bio[p.language])
+		return oneLine(p.Author.V.Bio[p.Language])
 	case theme.KindArchive, theme.KindNotFound:
 	}
 	return ""
