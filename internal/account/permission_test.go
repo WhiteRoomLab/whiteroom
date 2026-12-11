@@ -16,8 +16,8 @@ const permOtherAuthorID = "aut_01JB8Y6T2RG7M4XK9P2D5W8NQ4"
 
 // permissionRow is a row of the table that 7.3 prints, written out again here so that the tests do not read the table of
 // the code. Each cell says what a role may do: "all" is anything, "-" nothing, and the others only what the account
-// owns: "owner" by Target.Owner, "author" by Target.Author (the profile that the account is linked to) and "self" by
-// Target.Account.
+// owns: "owner" by Resource.Owner, "author" by Resource.Author (the profile that the account is linked to) and "self"
+// by Resource.Account.
 type permissionRow struct {
 	permission Permission
 	value      string // the value of the constant
@@ -68,7 +68,7 @@ func (r permissionRow) cell(role Role) string {
 	return "-"
 }
 
-// permTableOwns says what a cell that is not "all" or "-" means for the account and the target.
+// permTableOwns says what a cell that is not "all" or "-" means for the account and the resource.
 func permTableOwns(cell string, a Account, resource Resource) bool {
 	switch cell {
 	case "owner":
@@ -94,7 +94,7 @@ func permRefusalText(a Account, phrase string) string {
 	return a.ID + " (" + who + "): not allowed to " + phrase
 }
 
-// want returns whether the table allows the action to the active account, and if not the text of the refusal.
+// want returns whether the table allows the permission to the active account, and if not the text of the refusal.
 func (r permissionRow) want(a Account, resource Resource) (allowed bool, text string) {
 	cell := r.cell(a.Role)
 	if cell == "all" || cell != "-" && permTableOwns(cell, a, resource) {
@@ -116,8 +116,8 @@ func permissionAccount(role Role, linked string) Account {
 	}
 }
 
-// permissionResources returns every target made of an Owner, an Author and an Account that are the account's own, another
-// one's or empty, so that the reading of a wrong field changes the answer.
+// permissionResources returns every resource made of an Owner, an Author and an Account that are the account's own,
+// another one's or empty, so that the reading of a wrong field changes the answer.
 func permissionResources() []Resource {
 	owners := []string{testUserID, testCreatorID, ""}
 	authors := []string{testAuthorID, permOtherAuthorID, ""}
@@ -140,7 +140,7 @@ func permAllRoles() []Role {
 func TestCheckMatrix(t *testing.T) {
 	resources := permissionResources()
 	if len(resources) != 27 {
-		t.Fatalf("permissionTargets() has %d targets, want 27", len(resources))
+		t.Fatalf("permissionResources() has %d resources, want 27", len(resources))
 	}
 	for _, role := range Roles() {
 		for _, linked := range []string{testAuthorID, ""} {
@@ -211,7 +211,7 @@ func TestViaOwns(t *testing.T) {
 }
 
 // TestEditHTML checks html.edit, which the caller reads for Op.EditHTML of internal/edit: only an active administrator has it,
-// on any target.
+// on any resource.
 func TestEditHTML(t *testing.T) {
 	const phrase = "add or change html blocks"
 	for _, role := range permAllRoles() {
@@ -311,13 +311,13 @@ func TestCheckUnknownPermission(t *testing.T) {
 			}
 		}
 	}
-	// An account that is not active gets its status in the text, for an unknown action too.
+	// An account that is not active gets its status in the text, for an unknown permission too.
 	for _, status := range []Status{StatusPending, StatusDisabled} {
 		a := permissionAccount(RoleAdmin, "")
 		a.Status = status
 		err := Check(Principal{Account: a}, "entry.fly", Resource{})
 		if want := a.ID + " (" + string(status) + `): not allowed to do "entry.fly"`; err == nil || err.Error() != want {
-			t.Errorf("Check(%s admin, an unknown action) = %v, want %q", status, err, want)
+			t.Errorf("Check(%s admin, an unknown permission) = %v, want %q", status, err, want)
 		}
 	}
 }
@@ -335,7 +335,7 @@ func TestCheckZeroPrincipal(t *testing.T) {
 		a := Account{Role: role, Status: StatusActive}
 		for _, permission := range []Permission{EditEntry, PublishEntry, DeleteEntry, EditMedia, DeleteMedia, EditAuthor, EditSelf} {
 			if row := findRule(permission); row.grants.of(role) == reachOwn && Allowed(Principal{Account: a}, permission, Resource{}) {
-				t.Errorf("Allowed(a %s without an ID or a link, %s, an empty target) = true", role, permission)
+				t.Errorf("Allowed(a %s without an ID or a link, %s, an empty resource) = true", role, permission)
 			}
 		}
 	}
@@ -346,35 +346,35 @@ func TestPermissions(t *testing.T) {
 	for _, row := range permissionTable {
 		want = append(want, row.permission)
 		if string(row.permission) != row.value {
-			t.Errorf("the action in the table is %q, want %q", row.permission, row.value)
+			t.Errorf("the permission in the table is %q, want %q", row.permission, row.value)
 		}
 	}
 	got := Permissions()
 	if !slices.Equal(got, want) {
-		t.Errorf("Actions() = %v, want %v", got, want)
+		t.Errorf("Permissions() = %v, want %v", got, want)
 	}
 	if len(got) != 21 {
-		t.Errorf("Actions() has %d actions, want 21", len(got))
+		t.Errorf("Permissions() has %d permissions, want 21", len(got))
 	}
 	seen := map[Permission]bool{}
 	for _, permission := range got {
 		if seen[permission] {
-			t.Errorf("%q is in Actions() twice", permission)
+			t.Errorf("%q is in Permissions() twice", permission)
 		}
 		seen[permission] = true
 	}
 	// Each call returns a slice of its own.
 	got[0] = "changed"
 	if again := Permissions(); !slices.Equal(again, want) {
-		t.Errorf("Actions() after a change of an earlier result = %v, want %v", again, want)
+		t.Errorf("Permissions() after a change of an earlier result = %v, want %v", again, want)
 	}
 	if got[0] != "changed" {
-		t.Errorf("a later call of Actions() changed the slice of an earlier call to %q", got[0])
+		t.Errorf("a later call of Permissions() changed the slice of an earlier call to %q", got[0])
 	}
 }
 
-// TestPermissionConstants reads permission.go for its constants of type Action: each is in Actions() once and in the order
-// of the file, so that a constant added without a row in the table of the code is found.
+// TestPermissionConstants reads permission.go for its constants of type Permission: each is in Permissions() once and
+// in the order of the file, so that a constant added without a row in the table of the code is found.
 func TestPermissionConstants(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "permission.go", nil, 0)
 	if err != nil {
@@ -413,10 +413,10 @@ func TestPermissionConstants(t *testing.T) {
 		wantValues = append(wantValues, string(permission))
 	}
 	if !slices.Equal(values, wantValues) {
-		t.Errorf("the constants of type Action in permission.go (%v) have the values %q, but Actions() has %q", names, values, wantValues)
+		t.Errorf("the constants of type Permission in permission.go (%v) have the values %q, but Permissions() has %q", names, values, wantValues)
 	}
 	if len(names) != len(permissionTable) {
-		t.Errorf("permission.go has %d constants of type Action, want %d", len(names), len(permissionTable))
+		t.Errorf("permission.go has %d constants of type Permission, want %d", len(names), len(permissionTable))
 	}
 }
 
@@ -457,7 +457,7 @@ func TestRulesWellFormed(t *testing.T) {
 			t.Errorf("%s reaches nothing only on what is the role's own, but it has own %d and others %q", r.permission, r.own, r.others)
 		}
 		if r.others == r.phrase {
-			t.Errorf("%s has the same phrase %q for a refusal of a role and for a refusal on a target", r.permission, r.phrase)
+			t.Errorf("%s has the same phrase %q for a refusal of a role and for a refusal on a resource", r.permission, r.phrase)
 		}
 	}
 }
@@ -529,10 +529,10 @@ func FuzzPermissionCheck(f *testing.F) {
 			}
 			return
 		}
-		// Whatever was asked, an allowed check means an active account, a known role and a known action, and the
-		// viewer has only two actions.
+		// Whatever was asked, an allowed check means an active account, a known role and a known permission, and the
+		// viewer has only two permissions.
 		if a.Status != StatusActive || !slices.Contains(Roles(), a.Role) || !slices.Contains(Permissions(), perm) {
-			t.Fatalf("Check() allowed the action %q to the %q account of the role %q", perm, a.Status, a.Role)
+			t.Fatalf("Check() allowed the permission %q to the %q account of the role %q", perm, a.Status, a.Role)
 		}
 		if a.Role == RoleViewer && perm != ViewAdmin && perm != EditSelf {
 			t.Fatalf("Check() allowed the viewer %q", perm)

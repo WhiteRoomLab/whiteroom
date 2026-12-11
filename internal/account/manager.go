@@ -258,8 +258,8 @@ func indexOfID(rows []row, id string) int {
 	return slices.IndexFunc(rows, func(r row) bool { return r.ID == id })
 }
 
-// authorize checks that by may do act, which is about the account target, with the accounts as they are in rows:
-// System always; an account if it is one of rows and Check allows it. An Actor made by ByPrincipal also needs its
+// authorize checks that by may use permission, which is about the account target, with the accounts as they are in
+// rows: System always; an account if it is one of rows and Check allows it. An Actor made by ByPrincipal also needs its
 // account to have the credentials that it had (ErrNoSession), before Check is asked.
 func authorize(rows []row, by Actor, permission Permission, target string) error {
 	switch {

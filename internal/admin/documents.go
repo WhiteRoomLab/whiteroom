@@ -27,8 +27,8 @@ const (
 	scopeCreator               // the account that created the entry: an author account may change its own
 )
 
-// docRule is who may do an operation to a kind of document: the action of 7.3, and what it depends on. The zero rule is
-// for an operation that the kind does not have.
+// docRule is who may do an operation to a kind of document: the permission of 7.3, and what it depends on. The zero
+// rule is for an operation that the kind does not have.
 type docRule struct {
 	permission account.Permission
 	scope      scope
@@ -191,9 +191,9 @@ func (s *Server) documentRoutes() {
 }
 
 // allowRule reports whether the principal may do what rule says to the document id, before the body of the request is
-// received and without reading the store: the action that depends on the document is asked as if it were the account's own,
-// and Op.Check of the operation, which is rule.check, decides in the Update. If it may not, the refusal is recorded and
-// answered.
+// received and without reading the store: the permission that depends on the document is asked as if it were the
+// account's own, and Op.Check of the operation, which is rule.check, decides in the Update. If it may not, the refusal
+// is recorded and answered.
 func (s *Server) allowRule(w http.ResponseWriter, r *http.Request, p account.Principal, rule docRule, id string, named audit.Target) bool {
 	var resource account.Resource
 	switch rule.scope {
@@ -207,7 +207,7 @@ func (s *Server) allowRule(w http.ResponseWriter, r *http.Request, p account.Pri
 }
 
 // check returns the check of the permission that an operation of the principal to the document id calls in its Update
-// (edit.Op.Check): that of the rule, and the actions of also, which the principal must have as well.
+// (edit.Op.Check): that of the rule, and the permissions of also, which the principal must have as well.
 func (rule docRule) check(p account.Principal, id string, named audit.Target, also ...account.Permission) func(tx *store.Tx) error {
 	var resourceOf func(tx *store.Tx) (account.Resource, error)
 	switch rule.scope {

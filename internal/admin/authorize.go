@@ -32,8 +32,8 @@ type attempt struct {
 	target     audit.Target
 }
 
-// deniedError is the error of the check of inUpdate that refused: it wraps account.ErrForbidden, and tells the action and
-// the target that the record of the refusal names.
+// deniedError is the error of the check of inUpdate that refused: it wraps account.ErrForbidden, and tells the
+// permission and the target that the record of the refusal names.
 type deniedError struct {
 	permission account.Permission
 	named      audit.Target
@@ -43,9 +43,9 @@ type deniedError struct {
 func (e *deniedError) Error() string { return e.err.Error() }
 func (e *deniedError) Unwrap() error { return e.err }
 
-// allow reports whether the principal may do act to target (account.Check). If not, it has recorded the refusal and
-// answered 403, and returns false. named is what the record of a refusal names as its target, or the zero Target. It reads
-// nothing of the store: a check that needs the owner of a document is inUpdate.
+// allow reports whether the principal may use permission on resource (account.Check). If not, it has recorded the
+// refusal and answered 403, and returns false. named is what the record of a refusal names as its target, or the zero
+// Target. It reads nothing of the store: a check that needs the owner of a document is inUpdate.
 func (s *Server) allow(w http.ResponseWriter, r *http.Request, p account.Principal, permission account.Permission, resource account.Resource, named audit.Target) bool {
 	if account.Check(p, permission, resource) == nil {
 		return true
@@ -59,9 +59,9 @@ func (s *Server) allowView(w http.ResponseWriter, r *http.Request, p account.Pri
 	return s.allow(w, r, p, account.ViewAdmin, account.Resource{}, audit.Target{})
 }
 
-// allowAsOwn is allow for an action that depends on who owns what it is done to, before the body is received and the
-// owner is read (inUpdate does that): it asks as if the target were the account's own, so it refuses only a role that
-// can do the action to nothing.
+// allowAsOwn is allow for a permission that depends on who owns what it is used on, before the body is received and the
+// owner is read (inUpdate does that): it asks as if the resource were the account's own, so it refuses only a role that
+// can use the permission on nothing.
 func (s *Server) allowAsOwn(w http.ResponseWriter, r *http.Request, p account.Principal, permission account.Permission, named audit.Target) bool {
 	own := account.Resource{Owner: p.Account.ID, Author: p.Account.Author, Account: p.Account.ID}
 	return s.allow(w, r, p, permission, own, named)
@@ -76,9 +76,10 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, p account.Princi
 // inUpdate returns the check that an operation calls in its Update (edit.Op.Check, and the check of Rebuild, Rollback and
 // Resume of internal/publish), before it reads or writes anything else, so that the check and the change are one state. It
 // reads the account of the principal again, with the role it has now: the error is errSessionChanged if there is none or
-// its credentials are not those of the session, and else, if the account may not do each of acts to the target that target
-// returns (nil for the zero account.Target) in this transaction, an error that wraps account.ErrForbidden, which names the
-// first act that it may not and, as the target of the record of the refusal, named.
+// its credentials are not those of the session, and else, if the account may not use each of permissions on the
+// resource that resourceOf returns (nil for the zero account.Resource) in this transaction, an error that wraps
+// account.ErrForbidden, which names the first permission that it may not and, as the target of the record of the
+// refusal, named.
 func inUpdate(p account.Principal, named audit.Target, resourceOf func(tx *store.Tx) (account.Resource, error), permissions ...account.Permission) func(tx *store.Tx) error {
 	return func(tx *store.Tx) error {
 		now, err := account.Read(tx, p.Account.ID)

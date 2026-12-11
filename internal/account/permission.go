@@ -56,21 +56,21 @@ const (
 	ViewLogs Permission = "logs.view"
 )
 
-// Resource is what an action is done to; Check reads the field that the action is about.
+// Resource is what a permission is used on; Check reads the field that the permission is about.
 type Resource struct {
 	// Owner is the createdBy of an entry or the uploadedBy of a medium. An empty Owner is nobody's.
 	Owner string
-	// Author is the ID of the author profile that the action changes.
+	// Author is the ID of the author profile that the permission changes.
 	Author string
-	// Account is the ID of the account that the action changes.
+	// Account is the ID of the account that the permission changes.
 	Account string
 }
 
-// Principal is who asks to do an action: the account, as it is, and the session that it asks with. Check reads the
+// Principal is who asks to use a permission: the account, as it is, and the session that it asks with. Check reads the
 // account's ID, role, status and link to an author profile, and nothing of the session yet. The Session tells how the
-// account's session was authenticated, which later rules may require for some actions (7.3 on stronger authentication);
-// callers pass the principal on as it is. A Principal that no session made, as in a test or a command, has the zero
-// Session.
+// account's session was authenticated, which later rules may require for some permissions (7.3 on stronger
+// authentication); callers pass the principal on as it is. A Principal that no session made, as in a test or a command,
+// has the zero Session.
 type Principal struct {
 	Account Account
 	Session Session
@@ -103,14 +103,14 @@ func (g grants) of(role Role) reach {
 	return reachNo
 }
 
-// via says which field of a Target makes it the account's own.
+// via says which field of a Resource makes it the account's own.
 type via uint8
 
 const (
 	viaNothing via = iota
-	viaOwner       // Target.Owner is the ID of the account
-	viaAuthor      // Target.Author is the author profile that the account is linked to
-	viaAccount     // Target.Account is the ID of the account
+	viaOwner       // Resource.Owner is the ID of the account
+	viaAuthor      // Resource.Author is the author profile that the account is linked to
+	viaAccount     // Resource.Account is the ID of the account
 )
 
 // owns reports whether t is the account's own. An empty ID or link is nobody's.
@@ -127,8 +127,8 @@ func (v via) owns(a Account, resource Resource) bool {
 	return false
 }
 
-// rule is the row of an action in the table of 7.3. A stronger authentication that an action needs (7.3) is one more
-// field here, which Check reads next to the grants.
+// rule is the row of a permission in the table of 7.3. A stronger authentication that a permission needs (7.3) is one
+// more field here, which Check reads next to the grants.
 type rule struct {
 	permission Permission
 	// phrase ends the text "not allowed to ..." of a refusal.
@@ -139,7 +139,7 @@ type rule struct {
 	others string
 }
 
-// rules lists the actions in the order of the table of 7.3 and of Actions.
+// rules lists the permissions in the order of the table of 7.3 and of Permissions.
 var rules = []rule{
 	{permission: ViewAdmin, phrase: "view the admin screen", grants: grants{reachAll, reachAll, reachAll, reachAll}},
 	{permission: CreateEntry, phrase: "create entries", grants: grants{reachAll, reachAll, reachAll, reachNo}},
@@ -185,7 +185,7 @@ var rules = []rule{
 	{permission: ViewLogs, phrase: "view the logs", grants: grants{reachAll, reachNo, reachNo, reachNo}},
 }
 
-// Permissions returns the actions in the order of the table of 7.3.
+// Permissions returns the permissions in the order of the table of 7.3.
 func Permissions() []Permission {
 	permissions := make([]Permission, len(rules))
 	for i, r := range rules {
@@ -203,9 +203,9 @@ func findRule(permission Permission) *rule {
 	return nil
 }
 
-// Check returns nil if the principal may do the action to the target, and else an error that wraps ErrForbidden. It
-// allows nothing that it does not know: an account that is not active, a role that is not one of Roles, and an action
-// that is not one of Actions.
+// Check returns nil if the principal may use the permission on the resource, and else an error that wraps ErrForbidden.
+// It allows nothing that it does not know: an account that is not active, a role that is not one of Roles, and a
+// permission that is not one of Permissions.
 func Check(p Principal, permission Permission, resource Resource) error {
 	a := p.Account
 	r := findRule(permission)
@@ -230,7 +230,7 @@ func Allowed(p Principal, permission Permission, resource Resource) bool {
 }
 
 // refuse's text has the ID of the account, its role or, if it is not active, its status, and the phrase: nothing else of
-// the account or the target. A role that is not one of Roles, which a row of another build can have, is quoted.
+// the account or the resource. A role that is not one of Roles, which a row of another build can have, is quoted.
 func refuse(a Account, phrase string) error {
 	who := string(a.Role)
 	if !slices.Contains(Roles(), a.Role) {

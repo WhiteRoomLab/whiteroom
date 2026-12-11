@@ -37,7 +37,7 @@ func (s *Server) entryRoutes() {
 	s.apiHeavy("GET /api/revisions/{id}", s.showRevision)
 }
 
-// entryOwner is the target of inUpdate for the entry id: the account that created it owns it.
+// entryOwner is the resourceOf of inUpdate for the entry id: the account that created it owns it.
 func entryOwner(id string) func(tx *store.Tx) (account.Resource, error) {
 	return func(tx *store.Tx) (account.Resource, error) {
 		sum, err := tx.Summary(content.RefEntry, id)
@@ -48,8 +48,8 @@ func entryOwner(id string) func(tx *store.Tx) (account.Resource, error) {
 	}
 }
 
-// htmlRight returns Op.EditHTML for the principal, and, if it is true, the action that the check in the Update must hold to
-// besides its own, so that an account that has lost the right since the request came saves no html block.
+// htmlRight returns Op.EditHTML for the principal, and, if it is true, the permission that the check in the Update must
+// hold to besides its own, so that an account that has lost the right since the request came saves no html block.
 func htmlRight(p account.Principal) (editHTML bool, also []account.Permission) {
 	if !account.Allowed(p, account.EditHTML, account.Resource{}) {
 		return false, nil

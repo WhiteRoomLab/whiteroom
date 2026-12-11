@@ -69,7 +69,8 @@ func TestAllow(t *testing.T) {
 		t.Errorf("the record of the refusal is %+v, want the actor %s, the permission term.edit and the target %+v", r, rs.people["viewer"].ID, termTarget)
 	}
 
-	// The target of the check is what the role is held against: an author edits what is its own, and not what is another's.
+	// The resource of the check is what the role is held against: an author edits what is its own, and not what is
+	// another's.
 	own := account.Resource{Owner: rs.people["author"].ID}
 	if ok, _ := try("author", account.EditEntry, own, audit.Target{}); !ok {
 		t.Error("an author edits an entry of its own: allow = false")
