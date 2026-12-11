@@ -84,8 +84,8 @@ func (s ckpStatus) plain() string {
 // that it has, so a damaged checkpoint is not used. A version that is not read fails. A checkpoint that it reads has
 // the zero status, for the caller to decide.
 func readCheckpoint(c codec, fsys vfs.FS) (*checkpoint, ckpStatus, error) {
-	p := path.Join(fsys.Name(), "checkpoint")
-	info, err := fsys.Lstat("checkpoint")
+	p := path.Join(fsys.Name(), CheckpointFile)
+	info, err := fsys.Lstat(CheckpointFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, ckpStatus{kind: CheckpointNone}, nil
@@ -95,7 +95,7 @@ func readCheckpoint(c codec, fsys vfs.FS) (*checkpoint, ckpStatus, error) {
 	if err := checkType(p, info.Mode(), false); err != nil {
 		return nil, ckpStatus{}, err
 	}
-	b, err := readFile(fsys, "checkpoint")
+	b, err := readFile(fsys, CheckpointFile)
 	if err != nil {
 		return nil, ckpStatus{}, err
 	}

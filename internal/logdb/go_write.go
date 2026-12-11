@@ -232,7 +232,7 @@ func (db *DB) writeCheckpointFile(st *state) error {
 	if err := db.stopErr(); err != nil {
 		return err
 	}
-	f, tmp, err := createTemp(db.fsys, ".tmp-checkpoint-")
+	f, tmp, err := createTemp(db.fsys, checkpointTempPrefix)
 	if err != nil {
 		return err
 	}
@@ -247,7 +247,7 @@ func (db *DB) writeCheckpointFile(st *state) error {
 		err = db.stopErr()
 	}
 	if err == nil {
-		err = db.fsys.Rename(tmp, "checkpoint")
+		err = db.fsys.Rename(tmp, CheckpointFile)
 	}
 	if err != nil {
 		if db.stopErr() == nil {

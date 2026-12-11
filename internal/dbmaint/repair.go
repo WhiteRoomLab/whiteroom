@@ -180,7 +180,7 @@ type lockedFS struct {
 
 func (l *lockedFS) Lock(name string, mode vfs.LockMode) (func() error, error) {
 	unlock, err := l.FS.Lock(name, mode)
-	if err == nil && name == "lock/writer" {
+	if err == nil && name == logdb.WriterLock {
 		l.locked()
 	}
 	return unlock, err
@@ -202,7 +202,7 @@ func (rr *repairRun) run() error {
 	s, rep := rr.s, rr.rep
 	plan := s.Plan()
 	if plan.CheckpointKind == logdb.CheckpointForeign {
-		plan.Recovery = append(plan.Recovery, logdb.Problem{Path: path.Join(rr.root.Name(), "logdb", "checkpoint"), Offset: -1,
+		plan.Recovery = append(plan.Recovery, logdb.Problem{Path: path.Join(rr.root.Name(), "logdb", logdb.CheckpointFile), Offset: -1,
 			Reason: "it is not a checkpoint of this log: Open does not use it, and reads the log from the start of its generation"})
 	}
 	rep.Plan = plan
