@@ -667,7 +667,10 @@ func TestCompactLargestCommit(t *testing.T) {
 				t.Fatalf("Update: %v", err)
 			}
 			size := maxBody - (n - maxCommit())
-			if err := update(size + 1); err == nil || err.Error() != tooLarge(maxCommit()+1).Error() {
+			err = update(size + 1)
+			var tl *TooLargeError
+			if err == nil || err.Error() != tooLarge(maxCommit()+1).Error() || !errors.As(err, &tl) ||
+				tl.Size != maxCommit()+1 || tl.Max != maxCommit() {
 				t.Fatalf("Update with a byte more than the largest: %v", err)
 			}
 			if err := update(size); err != nil {

@@ -234,7 +234,10 @@ func (c *session) update(expected uint64, ops []dbwire.Op, p *pulser) bool {
 		})
 	}()
 	p.end()
-	var r *refusal
+	var (
+		r  *refusal
+		tl *logdb.TooLargeError
+	)
 	switch {
 	case err == nil:
 		return c.finish(func(e *dbwire.Enc) { e.CommitReply(expected+1, mark) })
@@ -245,7 +248,7 @@ func (c *session) update(expected uint64, ops []dbwire.Op, p *pulser) bool {
 		return c.fail(dbwire.CodeStopped, stoppedText)
 	case c.ctx.Err() != nil:
 		return false
-	case transactionText.MatchString(err.Error()):
+	case errors.As(err, &tl):
 		return c.fail(dbwire.CodeLimit, safeText(err))
 	}
 	return c.fail(dbwire.CodeFailed, safeText(err))

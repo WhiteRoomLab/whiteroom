@@ -178,7 +178,7 @@ func (c *compaction) addObjects(ctx context.Context) error {
 				return false
 			}
 			if got := sha256.Sum256(data); got != hash {
-				err = fmt.Errorf("object %x: the data has the hash %x", hash[:], got[:])
+				err = &HashError{Hash: hash, Got: got}
 				return false
 			}
 			p = op{code: opInline, hash: hash, value: data}

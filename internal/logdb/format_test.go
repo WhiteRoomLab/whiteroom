@@ -105,10 +105,21 @@ func TestErrorTexts(t *testing.T) {
 		{errEnded, "the transaction has ended"},
 		{errClosed, "the store is closed"},
 		{tooLarge(268435457), "the transaction is too large: 268435457 bytes (max 268435446)"},
+		{&TooLargeError{Size: 7, Max: 5}, "the transaction is too large: 7 bytes (max 5)"},
+		{&MissingFileError{Path: segPath}, segPath + ": missing file"},
+		{&HashError{Hash: [32]byte{0xab, 31: 0x01}, Got: [32]byte{0xcd, 31: 0xef}},
+			"object ab00000000000000000000000000000000000000000000000000000000000001: the data has the hash " +
+				"cd000000000000000000000000000000000000000000000000000000000000ef"},
+		{&StateDiffError{Name: "data/logdb", Detail: "events: 1 in the log, 2 in memory"},
+			"data/logdb: the state in memory differs from the log: events: 1 in the log, 2 in memory"},
 	} {
 		if got := c.err.Error(); got != c.want {
 			t.Errorf("%q, want %q", got, c.want)
 		}
+	}
+	if got, want := (&StateDiffError{Name: "data/logdb", Detail: "x"}).WithoutDetail(),
+		"data/logdb: the state in memory differs from the log"; got != want {
+		t.Errorf("WithoutDetail: %q, want %q", got, want)
 	}
 	defer func(n int) { maxBody = n }(maxBody)
 	maxBody = 100

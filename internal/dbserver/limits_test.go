@@ -16,6 +16,8 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
+// TestSizeRefusalTexts pins the whole texts of the refusals of a size, as the daemon sends them: the ones of the decoder
+// of the protocol have the prefix of its errors, and the ones of the daemon have none.
 func TestSizeRefusalTexts(t *testing.T) {
 	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit, o.Limits.Object, o.Limits.Staged = 100, 600, 1000 })
 	f.srv.maxOps, f.srv.maxStagedCount = 3, 2

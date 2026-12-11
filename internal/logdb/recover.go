@@ -56,7 +56,7 @@ func entryError(p string, err error, dir bool) error {
 	case errors.Is(err, fs.ErrNotExist) && dir:
 		return fmt.Errorf("%s: missing directory", p)
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s: missing file", p)
+		return &MissingFileError{Path: p}
 	case errors.As(err, &pe):
 		return fmt.Errorf("%s: cannot read: %w", p, pe.Err)
 	}
