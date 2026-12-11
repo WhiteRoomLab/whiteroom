@@ -3052,9 +3052,6 @@ func TestOtherChangesKeepSessions(t *testing.T) {
 	}
 }
 
-// ownNext is the password that the tests of ChangeOwnPassword change to: it passes every rule.
-const ownNext = "my own new password"
-
 // hashCounter makes the Manager count the hashes it computes, and returns the counter.
 func hashCounter(e *mgrEnv) *int {
 	n := new(int)

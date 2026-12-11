@@ -22,7 +22,7 @@ type permissionRow struct {
 	permission Permission
 	value      string // the value of the constant
 	phrase     string // the end of "not allowed to ..." for a role that may not do it at all
-	others     string // the end for a role that may do it only on its own, on what is not; empty if there is no such role
+	others     string // the end for a role that may do it only on its own, on what is not; empty if no role has that
 	admin      string
 	editor     string
 	author     string

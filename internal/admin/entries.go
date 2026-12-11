@@ -37,7 +37,7 @@ func (s *Server) entryRoutes() {
 	s.apiHeavy("GET /api/revisions/{id}", s.showRevision)
 }
 
-// entryOwner is the resourceOf of inUpdate for the entry id: the account that created it owns it.
+// entryOwner returns, for the entry id, the resourceOf that inUpdate takes: the account that created it owns it.
 func entryOwner(id string) func(tx *store.Tx) (account.Resource, error) {
 	return func(tx *store.Tx) (account.Resource, error) {
 		sum, err := tx.Summary(content.RefEntry, id)

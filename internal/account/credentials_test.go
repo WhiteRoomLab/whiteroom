@@ -1628,6 +1628,9 @@ func TestTypedPasswordBound(t *testing.T) {
 	})
 }
 
+// ownNext is the password that the tests of ChangeOwnPassword change to: it passes every rule.
+const ownNext = "my own new password"
+
 // craftSession writes a live row of a session of the account r under a token that the test makes of the byte b, with the
 // store's own API, and returns the token. A login would sweep the rows that cannot work.
 func (e *mgrEnv) craftSession(t *testing.T, r row, b byte) string {

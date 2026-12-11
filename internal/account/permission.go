@@ -60,9 +60,9 @@ const (
 type Resource struct {
 	// Owner is the createdBy of an entry or the uploadedBy of a medium. An empty Owner is nobody's.
 	Owner string
-	// Author is the ID of the author profile that the permission changes.
+	// Author is the ID of the author profile that the operation changes.
 	Author string
-	// Account is the ID of the account that the permission changes.
+	// Account is the ID of the account that the operation changes.
 	Account string
 }
 
@@ -113,7 +113,7 @@ const (
 	viaAccount     // Resource.Account is the ID of the account
 )
 
-// owns reports whether t is the account's own. An empty ID or link is nobody's.
+// owns reports whether resource is the account's own. An empty ID or link is nobody's.
 func (v via) owns(a Account, resource Resource) bool {
 	switch v {
 	case viaOwner:

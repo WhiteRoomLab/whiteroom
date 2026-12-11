@@ -197,20 +197,20 @@ func TestInUpdate(t *testing.T) {
 		}
 	})
 
-	t.Run("the target is read in the transaction", func(t *testing.T) {
+	t.Run("the resource is read in the transaction", func(t *testing.T) {
 		rs := newRoleServer(t)
 		var called int
 		owner := func(tx *store.Tx) (account.Resource, error) {
 			called++
 			if tx == nil {
-				t.Error("the target function is called without a transaction")
+				t.Error("resourceOf is called without a transaction")
 			}
 			return other, nil
 		}
 		err := rs.check(t, inUpdate(rs.principal("author"), named, owner, account.EditEntry))
 		var denied *deniedError
 		if !errors.Is(err, account.ErrForbidden) || !errors.As(err, &denied) || called != 1 {
-			t.Fatalf("an author edits an entry of another: error = %v, target read %d times, want a refusal and 1", err, called)
+			t.Fatalf("an author edits an entry of another: error = %v, resource read %d times, want a refusal and 1", err, called)
 		}
 		if denied.permission != account.EditEntry || denied.named != named {
 			t.Errorf("the refusal names %q and %+v, want entry.edit and %+v", denied.permission, denied.named, named)
@@ -223,11 +223,11 @@ func TestInUpdate(t *testing.T) {
 			return account.Resource{}, fmt.Errorf("entries/x.json: %w", fs.ErrNotExist)
 		}
 		if err := rs.check(t, inUpdate(rs.principal("editor"), named, missing, account.EditEntry)); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("a target that is missing: error = %v, want the error of the target function", err)
+			t.Errorf("a resource that is missing: error = %v, want the error of resourceOf", err)
 		}
 	})
 
-	t.Run("the first action that is refused is named", func(t *testing.T) {
+	t.Run("the first permission that is refused is named", func(t *testing.T) {
 		rs := newRoleServer(t)
 		err := rs.check(t, inUpdate(rs.principal("editor"), named, nil, account.EditEntry, account.EditHTML, account.EditSettings))
 		var denied *deniedError
@@ -270,7 +270,7 @@ func TestInUpdate(t *testing.T) {
 			t.Errorf("an account that is deleted: error = %v, want errSessionChanged", err)
 		}
 		if called {
-			t.Error("the target was read for an account that is gone")
+			t.Error("the resource was read for an account that is gone")
 		}
 	})
 
