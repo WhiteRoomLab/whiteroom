@@ -39,8 +39,8 @@ func (h *Handler) current() (*release, error) {
 	case err != nil:
 		return nil, fmt.Errorf("%s: %w", h.out.Name(), err)
 	}
-	name, ok := strings.CutPrefix(target, outdir.ReleasesDir+"/")
-	if !ok || !outdir.IsReleaseName(name) {
+	name, ok := outdir.ReleaseOf(target)
+	if !ok {
 		return nil, fmt.Errorf("%s: current points to %q, not to a release", h.out.Name(), target)
 	}
 	h.mu.Lock()
