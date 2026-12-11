@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strconv"
 	"strings"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
 )
 
 // nginxEscaper escapes `"` and "\" in a string in double quotes of the configuration of nginx, where "\" also starts
@@ -48,7 +50,7 @@ func (b *builder) nginxConf(c *serverConfig) []byte {
 			w.WriteString("error_page 404 $whiteroom_not_found;\n")
 		}
 	}
-	w.WriteString("location = " + nginxString(c.base+"/.htaccess") + " {\n    return 404;\n}\n")
+	w.WriteString("location = " + nginxString(c.base+content.HtaccessPath) + " {\n    return 404;\n}\n")
 	for _, g := range c.groups {
 		paths := []string{c.base + g.path}
 		if g.path != "/" {

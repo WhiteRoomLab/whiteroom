@@ -1,6 +1,10 @@
 package build
 
-import "context"
+import (
+	"context"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
+)
 
 // Check does what Build does before it writes a release, but for the paths of the media files, and writes nothing: it
 // reads the settings, the documents and the theme of src, checks what is published (the documents, across the documents,
@@ -28,7 +32,7 @@ func Check(ctx context.Context, src Source, url string) error {
 	}
 	p := problems{read: b.revisionData}
 	// The path of a medium is known only from its original; it does not matter for the checks.
-	b.resolveRedirects(func(id string) (string, error) { return "/media/" + id + "/", nil }, &p)
+	b.resolveRedirects(func(id string) (string, error) { return content.MediaDir(id), nil }, &p)
 	b.checkPaths(&p)
 	if p.len() > 0 {
 		return p.sorted()

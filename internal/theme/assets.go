@@ -60,7 +60,7 @@ func (t *Theme) Assets() []string {
 // need. It fails on a file that exists, and stops at the first error.
 func (t *Theme) WriteAssets(root *os.Root) error {
 	for _, p := range t.Assets() {
-		name := "assets/" + p
+		name := content.AssetFile(p)
 		if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
 			return err
 		}

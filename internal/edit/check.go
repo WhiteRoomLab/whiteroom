@@ -20,7 +20,7 @@ func (c *collector) report(f content.SiteFile, pointer, msg string) {
 
 // mediaPath returns the path that stands for the file of a medium: the names of the files need their originals, which
 // only the build reads.
-func mediaPath(id string) (string, error) { return "/media/" + id + "/", nil }
+func mediaPath(id string) (string, error) { return content.MediaDir(id), nil }
 
 // stages runs the checks of s in the stages of the build (4.3): the checks across entities; the plan of the pages and
 // the other outputs; and the redirects with the duplicates of the output paths. It calls yield with the problems of each

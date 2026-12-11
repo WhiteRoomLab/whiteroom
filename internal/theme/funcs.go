@@ -239,7 +239,7 @@ func (r *Renderer) asset(p string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown asset %q", p)
 	}
-	return r.base + "/assets/" + p + "?v=" + hex.EncodeToString(a.sum[:4]), nil
+	return r.base + content.AssetPath(p) + "?v=" + hex.EncodeToString(a.sum[:4]), nil
 }
 
 // dict returns a map of the keys and values in args, which alternate, to pass several values to a template, as in
