@@ -1,7 +1,7 @@
 with Core.Failures;
 with Core.Write_Model;
 
---  The write order of a compaction (compact.go, segment.go replaceSegment, commit.go writeObjectFile) as a step
+--  The write order of a compaction (go_compact.go with replaceSegment, go_write.go writeObjectFile) as a step
 --  protocol, with a context of its own: the writer's context (Core.Write_Order) is never shared with it. Go decides
 --  what is written: the objects that are kept, the base records, the checkpoint. It tells the core each item when the
 --  core asks for it (an instruction K_Want; Go answers with Offer), and the core orders the I/O of the item. Go keeps

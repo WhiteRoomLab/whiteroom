@@ -1,4 +1,4 @@
---  The list of the segments in log/ (recover.go, listSegments, generations, upTo, beforeGap and consecutive): Go lists
+--  The list of the segments in log/ (recover.go, listSegments, generations and consecutive): Go lists
 --  them, the core decides on the list.
 package Core.Lists with SPARK_Mode, Pure is
    --  The list is far shorter, and the bound keeps every sum of positions in it inside Offset.
@@ -37,7 +37,7 @@ package Core.Lists with SPARK_Mode, Pure is
        and then (for all I in Group_Start'Result .. Hi - 1 => S (I).Gen = S (Hi - 1).Gen)
        and then (if Group_Start'Result > 0 then S (Group_Start'Result - 1).Gen /= S (Hi - 1).Gen);
 
-   --  beforeGap and consecutive: of the Count segments from S (Lo), the first ones have the indexes 1, 2, ...: Kept
+   --  consecutive: of the Count segments from S (Lo), the first ones have the indexes 1, 2, ...: Kept
    --  of them. If one has another index, Gap is the index that is missing; else it is 0.
    procedure Before_Gap (S : Seg_List; Lo : Offset; Count : Offset; Kept : out Offset; Gap : out U64)
    with
