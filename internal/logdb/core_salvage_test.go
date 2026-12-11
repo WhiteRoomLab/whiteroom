@@ -270,21 +270,23 @@ func compareScans(t *testing.T, what string, fsys vfs.FS) {
 	t.Helper()
 	ctx := context.Background()
 	// Go reads the checkpoint through its codec for the scan of Go, and the core through its codec for the scans of the core.
-	readers := []func(vfs.FS) (*checkpoint, string, error){
-		func(fsys vfs.FS) (*checkpoint, string, error) { return readCheckpoint(goCodec{}, fsys) },
-		func(fsys vfs.FS) (*checkpoint, string, error) { return readCheckpoint(coreCodec{}, fsys) },
-		func(fsys vfs.FS) (*checkpoint, string, error) { return readCheckpoint(coreCodec{}, fsys) },
+	readers := []func(vfs.FS) (*checkpoint, ckpStatus, error){
+		func(fsys vfs.FS) (*checkpoint, ckpStatus, error) { return readCheckpoint(goCodec{}, fsys) },
+		func(fsys vfs.FS) (*checkpoint, ckpStatus, error) { return readCheckpoint(coreCodec{}, fsys) },
+		func(fsys vfs.FS) (*checkpoint, ckpStatus, error) { return readCheckpoint(coreCodec{}, fsys) },
 	}
 	cks := make([]*checkpoint, len(readers))
-	var why string
+	var status ckpStatus
 	var errs string
 	for i, read := range readers {
 		ck, w, err := read(fsys)
-		if i > 0 && (errorSummary(err) != errs || w != why || (ck == nil) != (cks[0] == nil)) {
-			t.Fatalf("%s: Go reads the checkpoint as %q and %q, the core as %q and %q", what, why, errs, w, errorSummary(err))
+		if i > 0 && (errorSummary(err) != errs || w != status || w.text() != status.text() || w.plain() != status.plain() ||
+			(ck == nil) != (cks[0] == nil)) {
+			t.Fatalf("%s: Go reads the checkpoint as %+v and %q, the core as %+v and %q", what, status, errs, w,
+				errorSummary(err))
 		}
 		if i == 0 {
-			why, errs = w, errorSummary(err)
+			status, errs = w, errorSummary(err)
 		}
 		if err != nil {
 			return

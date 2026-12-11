@@ -331,10 +331,10 @@ func FuzzCheckpoint(f *testing.F) {
 				if again := appendCkpHeader(nil, h); !bytes.Equal(again, c[:ckpHeaderSize]) {
 					t.Fatalf("header encoded again\n%x, was\n%x", again, c[:ckpHeaderSize])
 				}
-				st, reason := decodeCheckpoint(h, body, new(owner))
-				if reason != "" {
+				st, why := decodeCheckpoint(h, body, new(owner))
+				if why != (ckpWhy{}) {
 					if st != nil {
-						t.Fatalf("a state with the reason %q", reason)
+						t.Fatalf("a state with the reason %q", why.text())
 					}
 					continue
 				}

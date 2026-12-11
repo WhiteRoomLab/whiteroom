@@ -332,6 +332,23 @@ func withoutEvents(lines string, drop ...int) []string {
 	return out
 }
 
+// checkpointKindOf is the kind that the text of a plan names.
+func checkpointKindOf(text string) CheckpointKind {
+	switch {
+	case text == "none":
+		return CheckpointNone
+	case text == "used":
+		return CheckpointUsed
+	case text == "stale":
+		return CheckpointStale
+	case strings.HasPrefix(text, "damaged: "):
+		return CheckpointDamaged
+	case text == "not this log's":
+		return CheckpointForeign
+	}
+	return 0
+}
+
 func checkPlan(t *testing.T, got, want RepairPlan) {
 	t.Helper()
 	if !slices.Equal(got.Spans, want.Spans) {
@@ -348,6 +365,13 @@ func checkPlan(t *testing.T, got, want RepairPlan) {
 	}
 	if tr := got.Truncation; tr != nil && tr.FirstEvent != 0 && tr.FirstEvent < got.NextEvent {
 		t.Errorf("the truncation has the event %d, before the next event of the kept state, %d", tr.FirstEvent, got.NextEvent)
+	}
+	kind := checkpointKindOf(want.Checkpoint)
+	if want.CheckpointKind != 0 && want.CheckpointKind != kind {
+		t.Errorf("the checkpoint %q is not of the kind %v", want.Checkpoint, want.CheckpointKind)
+	}
+	if got.CheckpointKind != kind {
+		t.Errorf("checkpoint kind %v, want %v (%s)", got.CheckpointKind, kind, want.Checkpoint)
 	}
 	if got.Generation != want.Generation || got.Seq != want.Seq || got.Source != want.Source || got.Checkpoint != want.Checkpoint {
 		t.Errorf("generation %d, sequence %d, from %v (%s), want %d, %d, from %v (%s)", got.Generation, got.Seq, got.Source,
@@ -864,7 +888,8 @@ func TestSalvageForeignCheckpoint(t *testing.T) {
 			fsys := s.copy()
 			setCkpHeader(t, fsys, c.fn)
 			got := salvage(t, fsys, o)
-			checkPlan(t, got.plan, RepairPlan{Generation: 1, Seq: 9, Source: FromLog, Checkpoint: "not this log's"})
+			checkPlan(t, got.plan, RepairPlan{Generation: 1, Seq: 9, Source: FromLog, Checkpoint: "not this log's",
+				CheckpointKind: CheckpointForeign})
 			if got.state != s.states[9] || got.eventLines() != s.events[9] {
 				t.Errorf("state:\n%s", got.state)
 			}
@@ -1191,7 +1216,8 @@ func TestSalvageDamagedCheckpoint(t *testing.T) {
 		setFile(t, fsys, "checkpoint", rawCkp(ckpOf(t, fsys), body))
 		got := salvage(t, fsys, s.o)
 		checkPlan(t, got.plan, RepairPlan{Generation: 1, Seq: 9, Source: FromLog, Checkpoint: "damaged: keys out of order",
-			Recovery: recoveryProblemsOf(t, copyFS(fsys))})
+			CheckpointKind: CheckpointDamaged,
+			Recovery:       recoveryProblemsOf(t, copyFS(fsys))})
 		if len(got.plan.Recovery) != 1 || !got.plan.Empty() {
 			t.Errorf("plan %+v", got.plan)
 		}
@@ -1296,7 +1322,8 @@ func TestSalvageBase(t *testing.T) {
 		flipByte(t, fsys, end.name, end.off+9)
 		got := salvage(t, fsys, s.o)
 		sp := Span{Problem: Problem{Path: end.path(), Offset: end.off, Reason: "bad record CRC"}, Length: int64(end.n), FirstSeq: 6, LastSeq: 6}
-		checkPlan(t, got.plan, RepairPlan{Generation: 2, Seq: 9, Source: FromCheckpoint, Checkpoint: "used", Spans: []Span{sp}})
+		checkPlan(t, got.plan, RepairPlan{Generation: 2, Seq: 9, Source: FromCheckpoint, Checkpoint: "used",
+			CheckpointKind: CheckpointUsed, Spans: []Span{sp}})
 		s.checkKept(t, got, 9)
 	})
 	t.Run("a segment of the base is missing, with the checkpoint", func(t *testing.T) {

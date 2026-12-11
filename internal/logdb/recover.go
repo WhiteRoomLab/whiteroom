@@ -246,8 +246,9 @@ type recovery struct {
 	remove string   // a torn last segment, or ""
 	head   headWriter
 	info   RecoveryInfo
-	ckp    ckpMark // the checkpoint that pairs with the log, or zero
-	ckpLog int64   // the size of the log up to the end of the record of that checkpoint
+	status ckpStatus // of the checkpoint, which info.Checkpoint says in full
+	ckp    ckpMark   // the checkpoint that pairs with the log, or zero
+	ckpLog int64     // the size of the log up to the end of the record of that checkpoint
 	read   readFunc
 }
 

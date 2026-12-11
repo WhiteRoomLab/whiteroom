@@ -40,7 +40,7 @@ type codec interface {
 	parseObjHeader(path string, b []byte) (uint32, error)
 	appendObjHeader(dst []byte, version uint32) []byte
 	parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error)
-	decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
+	decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy)
 	appendCkpHeader(dst []byte, h ckpHeader) []byte
 	writeCheckpointBody(f vfs.File, st *state, stop func() error) (int64, uint32, error)
 }

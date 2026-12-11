@@ -3,6 +3,7 @@ package logdb
 import (
 	"bufio"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"maps"
@@ -478,7 +479,7 @@ func parseBody(b []byte) (record, string) {
 
 // decodeCheckpoint returns the state in body, the body of a checkpoint whose header is h, with nodes of own, or says
 // why it cannot. The end, the segments and the size of the log are for the caller to set.
-func decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
+func decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy) {
 	d := &decoder{b: body, short: "truncated body"}
 	st := &state{gen: h.gen, seq: h.seq, seg: h.seg, off: h.off, lastCRC: h.recCRC, tables: tableMap{}}
 	st.nextEvent = d.uvarint()
@@ -506,14 +507,25 @@ func decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
 		d.fail(fmt.Sprintf("bad event counts: %d events, next event %d", st.events, st.nextEvent))
 	}
 	if d.reason != "" {
-		return nil, d.reason
+		return nil, ckpWhy{reason: d.reason, detail: d.detail}
 	}
-	return st, ""
+	return st, ckpWhy{}
 }
 
 // left returns how many bytes d has not read.
 func (d *decoder) left() uint64 {
 	return uint64(len(d.b[d.i:]))
+}
+
+// failSorted fails with the error of fromSorted, keeping the detail of keys that are out of order.
+func (d *decoder) failSorted(err error) {
+	var oe *orderError
+	if d.reason == "" && errors.As(err, &oe) {
+		w := oe.why()
+		d.reason, d.detail = w.reason, w.detail
+		return
+	}
+	d.fail(err.Error())
 }
 
 // ckpTable reads the keys of the table id in a checkpoint body.
@@ -537,7 +549,7 @@ func (d *decoder) ckpTable(id uint32, own *owner) pmap[[]byte] {
 	}
 	m, err := fromSorted(own, keys, vals)
 	if err != nil {
-		d.fail(err.Error())
+		d.failSorted(err)
 	}
 	return m
 }
@@ -579,7 +591,7 @@ func (d *decoder) ckpObjects(h ckpHeader, own *owner) pmap[objLoc] {
 	}
 	m, err := fromSorted(own, keys, locs)
 	if err != nil {
-		d.fail(err.Error())
+		d.failSorted(err)
 	}
 	return m
 }
@@ -694,7 +706,7 @@ func (goCodec) parseCheckpoint(path string, b []byte) (ckpHeader, []byte, error)
 	return parseCheckpoint(path, b)
 }
 
-func (goCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
+func (goCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy) {
 	return decodeCheckpoint(h, body, own)
 }
 

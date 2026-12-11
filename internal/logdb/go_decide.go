@@ -17,7 +17,7 @@ import (
 // the state is: that of the newest complete generation, the first or one whose base-end is valid. Newer ones are left
 // for a compaction to remove; older ones are not read.
 func decide(fsys vfs.FS, read readFunc) (*recovery, error) {
-	ck, why, err := readCheckpoint(goCodec{}, fsys)
+	ck, status, err := readCheckpoint(goCodec{}, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func decide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
+	r := &recovery{cut: -1, info: RecoveryInfo{TruncatedAt: -1}, status: status, read: read}
 	gens := generations(segs)
 	found := false
 	for i := len(gens) - 1; i >= 0 && !found; i-- {
@@ -49,10 +49,11 @@ func decide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	case !found:
 		return nil, corruptFile(path.Join(fsys.Name(), "log"), "no complete generation")
 	case ck != nil && ck.h.gen < r.st.gen:
-		r.info.Checkpoint = "stale"
+		r.status.kind = CheckpointStale
 	case ck != nil:
-		r.info.Checkpoint = "used"
+		r.status.kind = CheckpointUsed
 	}
+	r.info.Checkpoint = r.status.text()
 	slices.Reverse(r.info.IgnoredGenerations)
 	if err := checkFirstSegment(fsys, r.st.gen); err != nil {
 		return nil, err

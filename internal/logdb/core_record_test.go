@@ -429,6 +429,14 @@ func coreCkpState(t *testing.T, h ckpHeader, body []byte, batch int) ([]string, 
 	return out, nil
 }
 
+// coreWhyOf is why the core cursor failed with f, or the zero ckpWhy.
+func coreWhyOf(f *core.Failure, body []byte) ckpWhy {
+	if f == nil {
+		return ckpWhy{}
+	}
+	return coreCkpWhy(f, body)
+}
+
 // compareCheckpoint runs decodeCheckpoint and the cursor of the core on the body of the checkpoint b, if its header is
 // valid, and compares the reason and the state.
 func compareCheckpoint(t *testing.T, b []byte) {
@@ -437,10 +445,17 @@ func compareCheckpoint(t *testing.T, b []byte) {
 	if err != nil {
 		return
 	}
-	st, reason := decodeCheckpoint(h, body, new(owner))
+	st, why := decodeCheckpoint(h, body, new(owner))
+	reason := why.text()
 	got, cf := coreCkpState(t, h, body, 100)
-	if why := coreWhy(cf, body); why != reason {
-		t.Fatalf("checkpoint %x: Go %q, core %q", b, reason, why)
+	if text := coreWhy(cf, body); text != reason {
+		t.Fatalf("checkpoint %x: Go %q, core %q", b, reason, text)
+	}
+	if cw := coreWhyOf(cf, body); cw != why {
+		t.Fatalf("checkpoint %x: Go %+v, core %+v", b, why, cw)
+	}
+	if _, pw := (coreCodec{}).decodeCheckpoint(h, body, new(owner)); pw != why {
+		t.Fatalf("checkpoint %x: Go %+v, the core codec %+v", b, why, pw)
 	}
 	// What the cursor carries from one call of the core to the next gives the same elements and the same failure when
 	// a call has room for one, two, three, 64 and 65 elements, and, in a body that has more than a call of the core
@@ -451,8 +466,8 @@ func compareCheckpoint(t *testing.T, b []byte) {
 	}
 	for _, batch := range batches {
 		again, af := coreCkpState(t, h, body, batch)
-		if why := coreWhy(af, body); why != reason || !slices.Equal(again, got) {
-			t.Fatalf("checkpoint %x with batches of %d: %q, want %q, and\n%s\nwant\n%s", b, batch, why, reason,
+		if text := coreWhy(af, body); text != reason || coreWhyOf(af, body) != why || !slices.Equal(again, got) {
+			t.Fatalf("checkpoint %x with batches of %d: %q, want %q, and\n%s\nwant\n%s", b, batch, text, reason,
 				strings.Join(again, "\n"), strings.Join(got, "\n"))
 		}
 	}
@@ -494,6 +509,35 @@ func TestCoreCheckpointEveryCut(t *testing.T) {
 			eachChange(seed[ckpHeaderSize:], func(_ int, c []byte) {
 				compareCheckpoint(t, signedCkp(slices.Concat(seed[:ckpHeaderSize], c)))
 			})
+		}
+	}
+}
+
+// TestCoreCheckpointStatusKeys reads a checkpoint whose keys are out of order through readCheckpoint with both codecs:
+// the status has the kind, the reason and the quoted keys apart, and its texts are as Open and a plan say them.
+func TestCoreCheckpointStatusKeys(t *testing.T) {
+	fsys, db := newSim(t, Options{CheckpointBytes: -1})
+	putKey(t, db, 1, "k", "v")
+	closeDB(t, db)
+	h := ckpOf(t, fsys)
+	for name, c := range map[string]struct {
+		body   []byte
+		detail string
+	}{
+		"keys":   {slices.Concat(uv(1, 0, 1, 1, 2), kv("KEYB", "V"), kv("KEYA", "V")), `: "KEYA" after "KEYB"`},
+		"equal":  {slices.Concat(uv(1, 0, 1, 1, 3), kv("a", "V"), kv("b", "V"), kv("b", "V")), `: "b" after "b"`},
+		"binary": {slices.Concat(uv(1, 0, 1, 1, 2), kv("\xff\x00", "V"), kv("\x80", "V")), `: "\x80" after "\xff\x00"`},
+	} {
+		setFile(t, fsys, "checkpoint", rawCkp(h, c.body))
+		want := ckpStatus{kind: CheckpointDamaged, why: ckpWhy{reason: "keys out of order", detail: c.detail}}
+		for cname, codec := range map[string]codec{"go": goCodec{}, "core": coreCodec{}} {
+			ck, got, err := readCheckpoint(codec, fsys)
+			if err != nil || ck != nil || got != want {
+				t.Errorf("%s, %s: %v, %+v, %v; want %+v", name, cname, ck, got, err, want)
+			}
+			if got.text() != "damaged: keys out of order"+c.detail || got.plain() != "damaged: keys out of order" {
+				t.Errorf("%s, %s: the texts are %q and %q", name, cname, got.text(), got.plain())
+			}
 		}
 	}
 }
@@ -652,7 +696,7 @@ func TestCoreCheckpointKeyOrder(t *testing.T) {
 		if err != nil {
 			t.Fatalf("header refused: %v", err)
 		}
-		if _, reason := decodeCheckpoint(hh, bb, new(owner)); reason == "" {
+		if _, why := decodeCheckpoint(hh, bb, new(owner)); why == (ckpWhy{}) {
 			inOrder++
 		} else {
 			refused++

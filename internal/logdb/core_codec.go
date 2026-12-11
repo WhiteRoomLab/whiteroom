@@ -163,7 +163,7 @@ func (coreCodec) parseCheckpoint(p string, b []byte) (ckpHeader, []byte, error) 
 	return ckpOfCore(h), b[ckpHeaderSize:], nil
 }
 
-func (coreCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
+func (coreCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy) {
 	return coreDecodeCheckpoint(h, body, own)
 }
 

@@ -3501,7 +3501,8 @@ func TestRepairForeignCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown, _, err := a.repair(RepairOptions{})
-	if err != nil || shown.Plan.Checkpoint != "not this log's" || shown.Things() != 1 || len(shown.Plan.Recovery) != 1 ||
+	if err != nil || shown.Plan.Checkpoint != "not this log's" || shown.Plan.CheckpointKind != logdb.CheckpointForeign ||
+		shown.Things() != 1 || len(shown.Plan.Recovery) != 1 ||
 		shown.Plan.Recovery[0].Path != "data/logdb/checkpoint" || shown.Plan.Recovery[0].Offset != -1 {
 		t.Fatalf("Repair() = %+v, %v, want the checkpoint that is not the log's as the one thing", shown, err)
 	}

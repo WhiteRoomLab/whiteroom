@@ -5,7 +5,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
@@ -29,47 +28,91 @@ type checkpoint struct {
 	own  *owner
 }
 
-// withoutKeys returns why, which readCheckpoint gives, without the keys that the reason of a damaged checkpoint quotes.
-func withoutKeys(why string) string {
-	if strings.HasPrefix(why, "damaged: keys out of order") {
-		return "damaged: keys out of order"
-	}
-	return why
+// CheckpointKind says what a repair or Open makes of the file checkpoint. The zero value is no kind.
+type CheckpointKind int
+
+const (
+	CheckpointNone    CheckpointKind = iota + 1 // there is no file
+	CheckpointUsed                              // it is of the store's generation, and the log has its record
+	CheckpointStale                             // it is of an older generation than the store
+	CheckpointDamaged                           // it cannot be read
+	CheckpointForeign                           // it is of the store's generation, but the log does not have its record
+)
+
+// ckpWhy is why a checkpoint is damaged. detail is what only the full text has: the keys that a body quotes when they
+// are out of order.
+type ckpWhy struct {
+	reason, detail string
 }
 
-// readCheckpoint reads the file checkpoint of the store in fsys. If it is missing or damaged, it returns nil and why:
-// "none" or "damaged: " and the reason. A crash cannot damage it, as it is renamed into place after its Sync, and the
-// log has everything that it has, so a damaged checkpoint is not used. A version that is not read fails.
-func readCheckpoint(c codec, fsys vfs.FS) (*checkpoint, string, error) {
+func (w ckpWhy) text() string { return w.reason + w.detail }
+
+// ckpStatus is what readCheckpoint and a decision make of the checkpoint. The zero value is a checkpoint that was read
+// and is not yet decided, whose texts are "".
+type ckpStatus struct {
+	kind CheckpointKind
+	why  ckpWhy
+}
+
+// text is the text of RecoveryInfo.Checkpoint: for a damaged checkpoint, with the keys of a body that is out of order.
+func (s ckpStatus) text() string {
+	if s.kind == CheckpointDamaged {
+		return "damaged: " + s.why.text()
+	}
+	return s.plain()
+}
+
+// plain is the text of RepairPlan.Checkpoint and of the problems: without those keys.
+func (s ckpStatus) plain() string {
+	switch s.kind {
+	case CheckpointNone:
+		return "none"
+	case CheckpointUsed:
+		return "used"
+	case CheckpointStale:
+		return "stale"
+	case CheckpointDamaged:
+		return "damaged: " + s.why.reason
+	case CheckpointForeign:
+		return "not this log's"
+	}
+	return ""
+}
+
+// readCheckpoint reads the file checkpoint of the store in fsys. If it is missing or damaged, it returns nil and the
+// status that says so. A crash cannot damage it, as it is renamed into place after its Sync, and the log has everything
+// that it has, so a damaged checkpoint is not used. A version that is not read fails. A checkpoint that it reads has
+// the zero status, for the caller to decide.
+func readCheckpoint(c codec, fsys vfs.FS) (*checkpoint, ckpStatus, error) {
 	p := path.Join(fsys.Name(), "checkpoint")
 	info, err := fsys.Lstat("checkpoint")
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, "none", nil
+		return nil, ckpStatus{kind: CheckpointNone}, nil
 	case err != nil:
-		return nil, "", entryError(p, err, false)
+		return nil, ckpStatus{}, entryError(p, err, false)
 	}
 	if err := checkType(p, info.Mode(), false); err != nil {
-		return nil, "", err
+		return nil, ckpStatus{}, err
 	}
 	b, err := readFile(fsys, "checkpoint")
 	if err != nil {
-		return nil, "", err
+		return nil, ckpStatus{}, err
 	}
 	h, body, err := c.parseCheckpoint(p, b)
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
-		return nil, "damaged: " + ce.Reason, nil
+		return nil, ckpStatus{kind: CheckpointDamaged, why: ckpWhy{reason: ce.Reason}}, nil
 	case err != nil:
-		return nil, "", err
+		return nil, ckpStatus{}, err
 	}
 	own := new(owner)
-	st, reason := c.decodeCheckpoint(h, body, own)
-	if reason != "" {
-		return nil, "damaged: " + reason, nil
+	st, why := c.decodeCheckpoint(h, body, own)
+	if why != (ckpWhy{}) {
+		return nil, ckpStatus{kind: CheckpointDamaged, why: why}, nil
 	}
-	return &checkpoint{path: p, h: h, st: st, own: own}, "", nil
+	return &checkpoint{path: p, h: h, st: st, own: own}, ckpStatus{}, nil
 }
 
 // Checkpoint writes a checkpoint of the state that Views see now, unless the last checkpoint has it. It waits for the

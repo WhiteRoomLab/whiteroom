@@ -74,7 +74,8 @@ type RepairPlan struct {
 	Generation, Seq uint64
 	NextEvent       uint64 // the number after the last event of the kept state: the events from it on are of commits that are dropped
 	Source          StateSource
-	Checkpoint      string // "used", "none", "stale", "damaged: " and why, or "not this log's"
+	Checkpoint      string         // "used", "none", "stale", "damaged: " and why, or "not this log's"
+	CheckpointKind  CheckpointKind // what Checkpoint says, as a value to compare
 	Spans           []Span
 	Objects         []LostObject
 	Truncation      *Truncation
@@ -577,7 +578,7 @@ func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
 func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, error) {
 	fsys := rd.fsys
-	ck, why, err := readCheckpoint(im.codec, fsys)
+	ck, status, err := readCheckpoint(im.codec, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -625,15 +626,16 @@ func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, er
 	}
 	switch {
 	case ck == nil:
-		s.plan.Checkpoint = withoutKeys(why)
 	case ck.h.gen < res.st.gen:
-		s.plan.Checkpoint = "stale"
+		status.kind = CheckpointStale
 	case res.useCk:
-		s.plan.Checkpoint = "used"
+		status.kind = CheckpointUsed
 	default:
-		s.plan.Checkpoint = "not this log's"
+		status.kind = CheckpointForeign
 	}
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: s.plan.Checkpoint, IgnoredGenerations: ignored}}
+	s.plan.CheckpointKind, s.plan.Checkpoint = status.kind, status.plain()
+	r := &recovery{cut: -1, status: status,
+		info: RecoveryInfo{Checkpoint: s.plan.Checkpoint, IgnoredGenerations: ignored}}
 	if sc.torn != nil {
 		r.cut, r.seg = sc.torn.off, &segment{name: sc.torn.name}
 	}
