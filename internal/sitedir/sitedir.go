@@ -68,8 +68,8 @@ func (d *Dir) Settings() (settings, schema content.SiteFile, err error) {
 		return content.SiteFile{Name: name, Data: data}
 	}
 	// In the order of the names, which is that of the errors.
-	schema = read("site/schema.yaml")
-	settings = read("site/settings.json")
+	schema = read(content.SchemaName)
+	settings = read(content.SettingsName)
 	if len(errs) > 0 {
 		return content.SiteFile{}, content.SiteFile{}, errs
 	}
@@ -82,12 +82,11 @@ func (d *Dir) Schema() (content.SiteFile, error) {
 	if _, e := d.stat("site", true); e != nil {
 		return content.SiteFile{}, content.Errors{e}
 	}
-	const name = "site/schema.yaml"
-	data, e := d.readFile(name)
+	data, e := d.readFile(content.SchemaName)
 	if e != nil {
 		return content.SiteFile{}, content.Errors{e}
 	}
-	return content.SiteFile{Name: name, Data: data}, nil
+	return content.SiteFile{Name: content.SchemaName, Data: data}, nil
 }
 
 // Documents reads the documents of kind from its directory, such as entries/, and returns them by their IDs; none if
@@ -154,7 +153,7 @@ func (d *Dir) Revision(id string) (content.SiteFile, error) {
 	if err := content.CheckID(content.RefRevision, id); err != nil {
 		return content.SiteFile{}, err
 	}
-	name := "revisions/" + id + ".json"
+	name := content.RevisionName(id)
 	info, e := d.statFile(name)
 	if e != nil {
 		return content.SiteFile{}, content.Errors{e}
@@ -197,17 +196,17 @@ func (d *Dir) Theme() (fs.FS, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.theme == nil {
-		info, e := d.stat("theme", true)
+		info, e := d.stat(content.ThemeDir, true)
 		if e == nil && info == nil {
-			e = errorf("theme", "missing directory")
+			e = errorf(content.ThemeDir, "missing directory")
 		}
 		if e != nil {
 			return nil, content.Errors{e}
 		}
 		// Not fs.Sub: a root of its own keeps the symbolic links in theme/ from reaching the rest of the site.
-		root, err := d.root.OpenRoot("theme")
+		root, err := d.root.OpenRoot(content.ThemeDir)
 		if err != nil {
-			return nil, content.Errors{readError("theme", err)}
+			return nil, content.Errors{readError(content.ThemeDir, err)}
 		}
 		d.theme = root
 	}

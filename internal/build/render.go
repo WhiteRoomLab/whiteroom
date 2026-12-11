@@ -42,7 +42,7 @@ func (b *builder) renderPages(ctx context.Context, pub *os.Root, workers int) er
 		r := render.New(tr, b.res)
 		languages[lang] = &pageLanguage{tr: tr, r: r, menus: b.menusOf(lang, r)}
 		if keys := b.theme.MissingTranslations(lang); len(keys) > 0 {
-			b.warnings.add(content.SiteFile{Name: "theme"}, "", "%s",
+			b.warnings.add(content.SiteFile{Name: content.ThemeDir}, "", "%s",
 				untranslated(lang, keys, b.theme.Settings.DefaultLanguage))
 		}
 	}

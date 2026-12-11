@@ -10,17 +10,17 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
 
-const settingsName = "site/settings.json"
+const settingsName = content.SettingsName
 
 // docName returns the name of the document of kind with id in problems, that of its file in a site directory (4.3).
 func docName(kind content.RefKind, id string) string {
 	if kind == store.SettingsKind {
 		return settingsName
 	}
-	return content.DocumentDir(kind) + "/" + id + ".json"
+	return content.DocumentName(kind, id)
 }
 
-func revisionName(id string) string { return "revisions/" + id + ".json" }
+func revisionName(id string) string { return content.RevisionName(id) }
 
 // reader is what an operation reads of the index of the store: the methods of *store.Tx, which a test can wrap to make
 // them fail.

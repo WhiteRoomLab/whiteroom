@@ -616,7 +616,7 @@ func TestInitUsedStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(closeSite)
-	for _, kind := range newStoreKinds {
+	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, documentKinds) {
 		t.Run(string(kind), func(t *testing.T) {
 			id, data := sampleDocument(t, src, kind)
 			db := newDB(t)

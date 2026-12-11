@@ -88,7 +88,7 @@ type indexState struct {
 func readIndex(t *testing.T, tx *store.Tx) indexState {
 	t.Helper()
 	st := indexState{Summaries: make(map[content.RefKind][]store.Summary), Referrers: make(map[string][]store.Referrer)}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		sums, err := tx.Summaries(kind)
 		if err != nil {
 			t.Fatalf("Summaries(%q) = %v", kind, err)
@@ -128,7 +128,7 @@ func sameIndex(t *testing.T, what string, got, want indexState) {
 	if got.Last != want.Last {
 		t.Errorf("%s: LastNumber() = %d, want %d", what, got.Last, want.Last)
 	}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		if !reflect.DeepEqual(got.Summaries[kind], want.Summaries[kind]) {
 			t.Errorf("%s: the summaries of %s differ:\n%s\nwant\n%s", what, kind, describeSummaries(got.Summaries[kind]),
 				describeSummaries(want.Summaries[kind]))
@@ -197,7 +197,7 @@ func TestImportSampleSite(t *testing.T) {
 	published := make(map[string]string) // the entries by the revisions that they publish
 	largest := 0
 	var media []content.Media
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		files, err := src.Documents(kind)
 		if err != nil {
 			t.Fatal(err)
@@ -224,9 +224,9 @@ func TestImportSampleSite(t *testing.T) {
 			}
 		}
 	}
-	if len(published) == 0 || len(media) == 0 || len(counts) != len(importKinds) {
+	if len(published) == 0 || len(media) == 0 || len(counts) != len(content.DocumentKinds()) {
 		t.Fatalf("the sample site has %d published revisions, %d media and documents of %d kinds, want all of the %d kinds",
-			len(published), len(media), len(counts), len(importKinds))
+			len(published), len(media), len(counts), len(content.DocumentKinds()))
 	}
 	for id, entry := range published {
 		f, err := src.Revision(id)
@@ -292,8 +292,8 @@ func TestImportSampleSite(t *testing.T) {
 	// A second import is refused, and changes nothing.
 	before := snapshot(t, s)
 	again, err := Import(t.Context(), s, src, userID)
-	if err == nil || err.Error() != errNotEmpty.Error() || again != nil || snapshot(t, s) != before {
-		t.Errorf("the second Import() = %v, %v; want the error %q and no change", again, err, errNotEmpty)
+	if err == nil || err.Error() != ErrNotEmpty.Error() || again != nil || snapshot(t, s) != before {
+		t.Errorf("the second Import() = %v, %v; want the error %q and no change", again, err, ErrNotEmpty)
 	}
 	sameIndex(t, "after the second Import", indexOf(t, s), got)
 }
@@ -309,7 +309,7 @@ func storedFiles(t *testing.T, s *store.Store) map[string]string {
 			return err
 		}
 		files[settingsName] = string(settings.Data)
-		for _, kind := range importKinds {
+		for _, kind := range content.DocumentKinds() {
 			docs, err := tx.Documents(kind)
 			if err != nil {
 				return err
@@ -350,7 +350,7 @@ func siteFiles(t *testing.T, dir string) map[string]string {
 		t.Fatal(err)
 	}
 	files := map[string]string{settings.Name: string(settings.Data)}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		docs, err := src.Documents(kind)
 		if err != nil {
 			t.Fatal(err)
@@ -1089,7 +1089,7 @@ func TestImportNotEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, jpegFile := sampleMedium(t, jpegMedium)
-	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, importKinds) {
+	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, content.DocumentKinds()) {
 		t.Run(string(kind), func(t *testing.T) {
 			s := newStore(t)
 			if kind == store.SettingsKind {
@@ -1105,8 +1105,8 @@ func TestImportNotEmpty(t *testing.T) {
 			before := snapshot(t, s)
 			spy := &spySource{Source: src}
 			warnings, err := Import(t.Context(), s, spy, userID)
-			if err == nil || err.Error() != errNotEmpty.Error() || warnings != nil {
-				t.Errorf("Import() = %v, %v; want the error %q", warnings, err, errNotEmpty)
+			if err == nil || err.Error() != ErrNotEmpty.Error() || warnings != nil {
+				t.Errorf("Import() = %v, %v; want the error %q", warnings, err, ErrNotEmpty)
 			}
 			if len(spy.calls) != 0 || snapshot(t, s) != before || hasOriginal(t, s, fileHash(jpegFile)) {
 				t.Errorf("Import() has read the source %v, changed the store or saved an original", spy.calls)
@@ -1138,8 +1138,8 @@ func TestImportNotEmpty(t *testing.T) {
 			put(t, s, content.RefTerm, id, termJSON("tag", "ja", testID(content.RefTranslationGroup, 1), "お祭り", "festival"))
 		}}}
 		warnings, err := Import(t.Context(), s, spy, userID)
-		if err == nil || err.Error() != errNotEmpty.Error() || warnings != nil {
-			t.Errorf("Import() = %v, %v; want the error %q", warnings, err, errNotEmpty)
+		if err == nil || err.Error() != ErrNotEmpty.Error() || warnings != nil {
+			t.Errorf("Import() = %v, %v; want the error %q", warnings, err, ErrNotEmpty)
 		}
 		if got := snapshot(t, s); !strings.HasPrefix(got, "term "+id+" ") || strings.Contains(got, "\n") {
 			t.Errorf("the store has\n%s\nwant only the term that was saved", got)
@@ -1305,8 +1305,8 @@ func TestImportTrial(t *testing.T) {
 		before := trialState(t, s)
 		spy := &spySource{Source: openSample(t)}
 		warnings, err := ImportWith(t.Context(), s, spy, userID, ImportOptions{Trial: true})
-		if err == nil || err.Error() != errNotEmpty.Error() || warnings != nil || len(spy.calls) != 0 {
-			t.Errorf("a trial import = %v, %v after the calls %v; want the error %q and no read", warnings, err, spy.calls, errNotEmpty)
+		if err == nil || err.Error() != ErrNotEmpty.Error() || warnings != nil || len(spy.calls) != 0 {
+			t.Errorf("a trial import = %v, %v after the calls %v; want the error %q and no read", warnings, err, spy.calls, ErrNotEmpty)
 		}
 		if after := trialState(t, s); after != before {
 			t.Errorf("the store has changed:\n%s\nwas:\n%s", after, before)

@@ -81,9 +81,9 @@ func checkKey(kind content.RefKind, id string) error {
 // name returns the name of the document of kind with id in errors, that of its file in a site directory (4.3).
 func name(kind content.RefKind, id string) string {
 	if kind == SettingsKind {
-		return "site/settings.json"
+		return content.SettingsName
 	}
-	return content.DocumentDir(kind) + "/" + id + ".json"
+	return content.DocumentName(kind, id)
 }
 
 // decodeFile checks that f, the JSON of a document or a revision, has at most content.MaxDocumentBytes, and decodes it

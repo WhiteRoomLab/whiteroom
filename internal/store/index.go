@@ -92,10 +92,7 @@ type summaryRow struct {
 }
 
 // indexKinds are the kinds of the documents that have summaries.
-var indexKinds = []content.RefKind{
-	content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu, content.RefForm,
-	content.RefRedirect, SettingsKind,
-}
+var indexKinds = append(content.DocumentKinds(), SettingsKind)
 
 // indexTables are the row tables of the index (3.4), derived from the documents, which RebuildIndex and Check rebuild
 // and compare.
@@ -295,7 +292,7 @@ func projection(r *content.Revision) *content.Revision {
 // decodeRevisionData decodes data, the JSON of the revision id, as AddRevision does.
 func decodeRevisionData(id string, data []byte) (*content.Revision, error) {
 	rev := new(content.Revision)
-	if err := decodeFile(content.SiteFile{Name: revisionName(id), Data: data}, rev.UnmarshalJSON); err != nil {
+	if err := decodeFile(content.SiteFile{Name: content.RevisionName(id), Data: data}, rev.UnmarshalJSON); err != nil {
 		return nil, err
 	}
 	return rev, nil

@@ -922,7 +922,7 @@ func TestAuditFailedOperations(t *testing.T) {
 		}, nil},
 		{"a store that has documents", func(t *testing.T, ed *Editor, s *store.Store) func() error {
 			return func() error { _, err := Import(t.Context(), s, openSample(t), userID); return err }
-		}, errNotEmpty},
+		}, ErrNotEmpty},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ed, s := newSample(t)

@@ -75,13 +75,6 @@ func newInitFlags(stderr io.Writer) (*flag.FlagSet, *initFlags) {
 	return flags, &f
 }
 
-// newStoreKinds are the kinds of the documents that a store has none of when whiteroom init may use it, as edit.Import
-// requires: the settings and the kinds that it imports.
-var newStoreKinds = []content.RefKind{
-	store.SettingsKind, content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu,
-	content.RefForm, content.RefRedirect,
-}
-
 // runInit runs whiteroom init with args, those after init.
 func runInit(ctx context.Context, args []string, e env) int {
 	flags, f := newInitFlags(e.stderr)
@@ -251,16 +244,11 @@ func (r *initRun) checkNew(ctx context.Context) error {
 		case len(rows) > 0:
 			return fmt.Errorf("the store of %s has accounts: init is for a new store", r.db)
 		}
-		for _, kind := range newStoreKinds {
-			docs, err := tx.Documents(kind)
-			switch {
-			case err != nil:
-				return err
-			case len(docs) > 0:
-				return fmt.Errorf("the store of %s has documents: init is for a new store", r.db)
-			}
+		err = edit.CheckEmpty(tx)
+		if errors.Is(err, edit.ErrNotEmpty) {
+			return fmt.Errorf("the store of %s has documents: init is for a new store", r.db)
 		}
-		return nil
+		return err
 	})
 }
 

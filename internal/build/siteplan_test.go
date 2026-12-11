@@ -24,6 +24,7 @@ func decodeSite(t *testing.T, src Source) *builder {
 	if b.settings, b.schema, err = src.Settings(); err != nil {
 		t.Fatal(err)
 	}
+	kinds := content.DocumentKinds()
 	files := make(map[content.RefKind]map[string]content.SiteFile, len(kinds))
 	for _, kind := range kinds {
 		if files[kind], err = src.Documents(kind); err != nil {
@@ -170,7 +171,7 @@ func siteDump(s *siteplan.Site) (dump string, found []string) {
 		content.RefForm:     slices.Sorted(maps.Keys(s.Forms)),
 		content.RefRedirect: slices.Sorted(maps.Keys(s.Redirects)),
 	}
-	for _, kind := range kinds {
+	for _, kind := range content.DocumentKinds() {
 		for _, id := range append(docIDs[kind], missing[kind]) {
 			ref, ok := s.Ref(kind, id)
 			path, pathOK := s.PathRef(kind, id)

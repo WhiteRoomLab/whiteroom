@@ -159,18 +159,6 @@ func (r *run) locate(es content.Errors) (content.Errors, error) {
 	return sorted(located), nil
 }
 
-// kindOfDir are the kinds of the documents by the directory of their files in a site directory.
-var kindOfDir = func() map[string]content.RefKind {
-	m := make(map[string]content.RefKind)
-	for _, kind := range []content.RefKind{
-		content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu, content.RefForm,
-		content.RefRedirect,
-	} {
-		m[content.DocumentDir(kind)] = kind
-	}
-	return m
-}()
-
 // fileData returns the bytes of the file name in which its problems are located: those that the caller gave, the schema
 // file, or those that the store has of a document, a revision or the settings document; nil for any other file.
 func (r *run) fileData(name string) ([]byte, error) {
@@ -194,17 +182,16 @@ func (r *run) stored(name string) ([]byte, error) {
 		d, err := r.tx.Document(store.SettingsKind, "")
 		return d.Data, err
 	}
-	dir, file, _ := strings.Cut(name, "/")
-	id, _ := strings.CutSuffix(file, ".json")
-	if dir == "revisions" && content.CheckID(content.RefRevision, id) == nil {
+	kind, id, ok := content.ParseDocumentName(name)
+	switch {
+	case !ok:
+		return nil, nil
+	case kind == content.RefRevision:
 		rev, err := r.tx.Revision(id)
 		return rev.Data, err
 	}
-	if kind, ok := kindOfDir[dir]; ok && content.CheckID(kind, id) == nil {
-		d, err := r.tx.Document(kind, id)
-		return d.Data, err
-	}
-	return nil, nil
+	d, err := r.tx.Document(kind, id)
+	return d.Data, err
 }
 
 // sorted returns es sorted by file, line, column, JSON Pointer and message, without duplicates, as the build sorts its

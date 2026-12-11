@@ -788,7 +788,7 @@ func benchFactsOf(t *testing.T, bs benchSet) benchFacts {
 			add(string(sv.kind), len(sv.doc))
 			f.Versions++
 			if sv.rev != nil {
-				file := content.SiteFile{Name: revisionName(sv.revID), Data: sv.rev}
+				file := content.SiteFile{Name: content.RevisionName(sv.revID), Data: sv.rev}
 				if err := decodeFile(file, new(content.Revision).UnmarshalJSON); err != nil {
 					t.Fatalf("%s: AddRevision() of %s would fail: %v", bs.name, sv.revID, err)
 				}
