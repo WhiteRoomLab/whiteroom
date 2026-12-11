@@ -211,24 +211,25 @@ func (pl *planner) planOthers() {
 	for _, lang := range languages {
 		path := FeedPath(s.Site, lang)
 		src := Source{What: "the feed in " + lang}
-		if file, ok := pl.outputFile(path, src); ok {
-			pl.addOutput(path, strings.TrimSuffix(file, "index.html")+"index.xml", src, RankCore)
+		if _, ok := pl.outputFile(path, src); ok {
+			pl.addOutput(path, content.FeedFile(path), src, RankCore)
 		}
 	}
 	if !s.Site.SEO.NoIndex {
-		pl.addOutput("/sitemap.xml", "sitemap.xml", Source{What: "the sitemap"}, RankCore)
+		pl.addOutput(content.SitemapPath, content.SitemapFile, Source{What: "the sitemap"}, RankCore)
 	}
-	pl.addOutput("/css/site.css", "css/site.css", Source{What: "the site CSS"}, RankCore)
-	pl.addOutput("/.htaccess", ".htaccess", Source{What: "the .htaccess file for Apache"}, RankCore)
+	pl.addOutput(content.SiteCSSPath, content.SiteCSSFile, Source{What: "the site CSS"}, RankCore)
+	pl.addOutput(content.HtaccessPath, content.HtaccessFile, Source{What: "the .htaccess file for Apache"}, RankCore)
 	if s.Theme != nil {
 		for _, a := range s.Theme.Assets() {
 			name := "theme/assets/" + a
-			pl.addOutput("/assets/"+a, "assets/"+a, Source{File: content.SiteFile{Name: name}, What: name}, RankDeveloper)
+			src := Source{File: content.SiteFile{Name: name}, What: name}
+			pl.addOutput(content.AssetPath(a), content.AssetFile(a), src, RankDeveloper)
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.Forms)) {
 		d := s.Forms[id]
-		pl.addOutput("/_forms/"+id, "", Source{File: d.File, Pointer: "/id", What: d.File.Name}, RankDocument)
+		pl.addOutput(content.FormPath(id), "", Source{File: d.File, Pointer: "/id", What: d.File.Name}, RankDocument)
 	}
 }
 

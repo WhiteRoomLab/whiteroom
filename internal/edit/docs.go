@@ -105,23 +105,16 @@ func documentKind(kind content.RefKind, op string) (func() document, error) {
 	return nil, fmt.Errorf("unsupported kind %q: %s handles %s", kind, op, handledKinds[op])
 }
 
-// decodeFile decodes f, a document, with decode, as the store and the build do: the problems, located in f and sorted,
-// are the error. A file over content.MaxDocumentBytes is not read.
+// decodeFile is content.DecodeDocument with the problems sorted, as the store and the build decode a document.
 func decodeFile(f content.SiteFile, decode func([]byte) error) error {
-	if len(f.Data) > content.MaxDocumentBytes {
-		return content.Errors{{
-			File: f.Name,
-			Msg:  fmt.Sprintf("too large: %d bytes (max %d)", len(f.Data), content.MaxDocumentBytes),
-		}}
-	}
-	return sortedError(content.DecodeFile(f, decode))
+	return sortedError(content.DecodeDocument(f, decode))
 }
 
 // sortedError returns err, sorted if it is content.Errors.
 func sortedError(err error) error {
 	var es content.Errors
 	if errors.As(err, &es) {
-		return sorted(es)
+		return es.Sorted()
 	}
 	return err
 }
@@ -157,7 +150,7 @@ func (r *run) validate(d document, site *content.Site, f content.SiteFile) error
 	case r.err != nil:
 		return r.err
 	case err != nil:
-		return sorted(content.LocateErrors(err, f))
+		return content.LocateErrors(err, f).Sorted()
 	}
 	return nil
 }
@@ -282,8 +275,8 @@ func (e *Editor) Save(ctx context.Context, op Op, kind content.RefKind, id strin
 		if err := decodeFile(given, d.unmarshal); err != nil {
 			return Result{}, err
 		}
-		if got := *d.id(); got != "" && got != id {
-			return Result{}, problemAt(given, "/id", fmt.Sprintf("id %q differs from the ID of the document, %q", got, id))
+		if err := content.CheckDocumentID(*d.id(), id); err != nil {
+			return Result{}, content.LocateErrors(err, given)
 		}
 		stored, err := normalized(d, data)
 		if err != nil {
@@ -530,5 +523,5 @@ func settingsProblems(err error, given, stored content.SiteFile) error {
 		c.Line, c.Column = 0, 0
 		out = append(out, content.LocateErrors(&c, given)...)
 	}
-	return sorted(out)
+	return out.Sorted()
 }

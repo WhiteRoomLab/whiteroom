@@ -18,11 +18,6 @@ type Revision struct {
 	Data    []byte    // the JSON; nil from Revisions
 }
 
-// revisionName returns the name of the revision with id in errors, that of its file in a site directory (4.3).
-func revisionName(id string) string {
-	return "revisions/" + id + ".json"
-}
-
 // AddRevision adds data, the JSON of the revision with id of the entry entry, by the user by, and returns the revision.
 // The entry must exist, and id must be new, even for the same data: revisions never change. data must decode as a
 // revision, but is not validated against the site settings or the entry. It updates the index (Summary).
@@ -39,9 +34,9 @@ func (t *Tx) AddRevision(entry, id string, data []byte, by string) (Revision, er
 	if err := content.CheckID(content.RefUser, by); err != nil {
 		return Revision{}, err
 	}
-	file := revisionName(id)
+	file := content.RevisionName(id)
 	rev := new(content.Revision)
-	if err := decodeFile(content.SiteFile{Name: file, Data: data}, rev.UnmarshalJSON); err != nil {
+	if err := content.DecodeDocument(content.SiteFile{Name: file, Data: data}, rev.UnmarshalJSON); err != nil {
 		return Revision{}, err
 	}
 	if _, err := t.current(content.RefEntry, entry); err != nil {
@@ -86,7 +81,7 @@ func (t *Tx) Revision(id string) (Revision, error) {
 	case err != nil:
 		return Revision{}, err
 	case !ok:
-		return Revision{}, notFoundError(revisionName(id))
+		return Revision{}, notFoundError(content.RevisionName(id))
 	}
 	if err := verify(r.Hash, r.Data); err != nil {
 		return Revision{}, err

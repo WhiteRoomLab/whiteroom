@@ -89,9 +89,9 @@ func (imp *Import) Redirects(site *content.Site, opts RedirectOptions) ([]conten
 // redirectPlan is the outputs of the new site, with what the addresses are compared with.
 type redirectPlan struct {
 	plan *siteplan.Plan
-	// outputs are the outputs of the plan by siteplan.FromKey of their paths: the first of each, in the order of the plan.
+	// outputs are the outputs of the plan by content.FromKey of their paths: the first of each, in the order of the plan.
 	outputs map[string]siteplan.Output
-	// own is siteplan.FromKey of the path of the page of each entry, term and author that has one, by its ID.
+	// own is content.FromKey of the path of the page of each entry, term and author that has one, by its ID.
 	own map[string]string
 }
 
@@ -99,8 +99,8 @@ type redirectPlan struct {
 // theme, and reports nothing: what is wrong with them is for the checks of the build.
 func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redirectPlan {
 	s := &siteplan.Site{
-		Settings:  content.SiteFile{Name: "site/settings.json"},
-		Schema:    content.SiteFile{Name: "site/schema.yaml"},
+		Settings:  content.SiteFile{Name: content.SettingsName},
+		Schema:    content.SiteFile{Name: content.SchemaName},
 		Site:      site,
 		Entries:   make(map[string]*siteplan.Entry, len(imp.entrySummaries)),
 		Terms:     make(map[string]*siteplan.Doc[content.Term], len(opts.Terms)),
@@ -132,20 +132,20 @@ func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redire
 	plan := s.Plan(func(content.SiteFile, string, string) {})
 	rp := &redirectPlan{plan: plan, outputs: make(map[string]siteplan.Output), own: make(map[string]string)}
 	for _, o := range plan.Outputs {
-		key := siteplan.FromKey(o.Path)
+		key := content.FromKey(o.Path)
 		if _, ok := rp.outputs[key]; !ok {
 			rp.outputs[key] = o
 		}
 	}
 	for id, path := range plan.EntryPaths {
-		rp.own[id] = siteplan.FromKey(path)
+		rp.own[id] = content.FromKey(path)
 	}
 	for id, path := range plan.TermPaths {
-		rp.own[id] = siteplan.FromKey(path)
+		rp.own[id] = content.FromKey(path)
 	}
 	for id, paths := range plan.AuthorPaths {
 		if path, ok := paths[site.DefaultLanguage]; ok {
-			rp.own[id] = siteplan.FromKey(path)
+			rp.own[id] = content.FromKey(path)
 		}
 	}
 	return rp
@@ -247,7 +247,7 @@ type importedAuthor struct {
 func (rc *redirectSources) links() []oldURL {
 	imp := rc.imp
 	var out []oldURL
-	differs := func(old, now string) bool { return siteplan.FromKey(old) != siteplan.FromKey(now) }
+	differs := func(old, now string) bool { return content.FromKey(old) != content.FromKey(now) }
 	for _, p := range rc.published {
 		old, ok := linkPath(rc.in.home, p.it.Link)
 		now, made := rc.rp.plan.EntryPaths[p.id]
@@ -332,7 +332,7 @@ func (rc *redirectSources) termArchives() []oldURL {
 			continue
 		}
 		now := rc.site.LanguagePath(code)
-		if !noLanguage && (!l.Known() || l.OtherHost > l.Links || l.Prefix() == "" || siteplan.FromKey(l.Prefix()) == siteplan.FromKey(now)) {
+		if !noLanguage && (!l.Known() || l.OtherHost > l.Links || l.Prefix() == "" || content.FromKey(l.Prefix()) == content.FromKey(now)) {
 			continue
 		}
 		path, made := rc.rp.plan.TermPaths[id]
@@ -463,7 +463,7 @@ func (rc *redirectSources) languageURLs() []oldURL {
 		if to == "" {
 			to = now
 		}
-		if old := l.Prefix(); old != "" && siteplan.FromKey(old) != siteplan.FromKey(now) {
+		if old := l.Prefix(); old != "" && content.FromKey(old) != content.FromKey(now) {
 			out = append(out, oldURL{from: old, to: to, src: src, origin: fmt.Sprintf("the path %s of the language %s", strconv.Quote(old), quotedText(l.Slug))})
 		}
 		out = append(out, oldURL{from: "/?lang=" + queryEscape(l.Slug), to: to, src: src,
@@ -717,11 +717,11 @@ func (rc *redirectSources) category(p publishedEntry, tokens template, base *sam
 	return slugValue(written)
 }
 
-// settleRedirects makes the redirects of the addresses cands, leaving out and recording those that cannot be: a from that
-// content.Redirect.Validate rejects; one that is a path that the new site outputs; and those that share a from (as
-// siteplan.FromKey compares them) with another target. The page of the target itself is left out without a record: an old
-// address that is its path, or differs only by the "/" at its end, needs no redirect. Addresses with the same from and the
-// same target make one redirect, with the smallest from.
+// settleRedirects makes the redirects of the addresses cands, leaving out and recording those that cannot be: a from
+// that content.Redirect.Validate rejects; one that is a path that the new site outputs; and those that share a from (as
+// content.FromKey compares them) with another target. The page of the target itself is left out without a record: an
+// old address that is its path, or differs only by the "/" at its end, needs no redirect. Addresses with the same from
+// and the same target make one redirect, with the smallest from.
 func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands []oldURL) []content.Redirect {
 	type found struct {
 		oldURL
@@ -746,7 +746,7 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 			record(c.src, "the old address %s is not imported as a redirect: %s", strconv.Quote(canon), errorText(err))
 			continue
 		}
-		key := siteplan.FromKey(canon)
+		key := content.FromKey(canon)
 		if own, ok := rp.own[c.to]; ok && own == key {
 			continue
 		}

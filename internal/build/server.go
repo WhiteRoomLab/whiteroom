@@ -86,7 +86,7 @@ func (b *builder) writeServerFiles(rel *os.Root) error {
 	if err := writeFile(rel, "nginx.conf", b.nginxConf(c)); err != nil {
 		return err
 	}
-	return writeFile(rel, "public/.htaccess", b.htaccess(c))
+	return writeFile(rel, "public/"+content.HtaccessFile, b.htaccess(c))
 }
 
 // location returns the Location of the responses of r: the URL of its target, percent-encoded, with the path of the
@@ -144,7 +144,7 @@ func (b *builder) serverConfig(pages []notFoundPage) *serverConfig {
 // after "/a%2Bb".
 func (b *builder) redirectGroups() []redirectGroup {
 	rs := slices.Clone(b.serverRedirects)
-	slices.SortStableFunc(rs, func(x, y siteplan.Redirect) int { return siteplan.ComparePrecedence(x.From, y.From) })
+	slices.SortStableFunc(rs, func(x, y siteplan.Redirect) int { return content.ComparePrecedence(x.From, y.From) })
 	var groups []redirectGroup
 	index := make(map[string]int) // of the groups by path
 	firsts := make(map[string]siteplan.Redirect)
@@ -153,7 +153,7 @@ func (b *builder) redirectGroups() []redirectGroup {
 		path, reason := decodePath(path)
 		if reason != "" {
 			reason = "has " + reason
-		} else if path = siteplan.TrimSlash(path); path == "/.htaccess" {
+		} else if path = content.TrimSlash(path); path == content.HtaccessPath {
 			reason = "is that of .htaccess"
 		}
 		if reason != "" {

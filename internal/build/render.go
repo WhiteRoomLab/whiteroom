@@ -42,7 +42,7 @@ func (b *builder) renderPages(ctx context.Context, pub *os.Root, workers int) er
 		r := render.New(tr, b.res)
 		languages[lang] = &pageLanguage{tr: tr, r: r, menus: b.menusOf(lang, r)}
 		if keys := b.theme.MissingTranslations(lang); len(keys) > 0 {
-			b.warnings.add(content.SiteFile{Name: "theme"}, "", "%s",
+			b.warnings.add(content.SiteFile{Name: content.ThemeDir}, "", "%s",
 				untranslated(lang, keys, b.theme.Settings.DefaultLanguage))
 		}
 	}
@@ -125,11 +125,11 @@ func writeSiteCSS(pub *os.Root, css string) (string, error) {
 	if strings.ContainsFunc(css, func(r rune) bool { return r >= utf8.RuneSelf }) {
 		css = "@charset \"UTF-8\";\n" + css
 	}
-	if err := writeFile(pub, "css/site.css", []byte(css)); err != nil {
+	if err := writeFile(pub, content.SiteCSSFile, []byte(css)); err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(css))
-	return "/css/site.css?v=" + hex.EncodeToString(sum[:4]), nil
+	return content.SiteCSSPath + "?v=" + hex.EncodeToString(sum[:4]), nil
 }
 
 // untranslated returns the warning about keys, those of the texts of the theme that pages in language take from

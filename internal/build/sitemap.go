@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
@@ -75,7 +76,7 @@ func (b *builder) writeSitemap(pub *os.Root) error {
 	}
 	w.WriteString(urlsetEnd)
 	if parts == 0 {
-		return writeFile(pub, "sitemap.xml", w.Bytes())
+		return writeFile(pub, content.SitemapFile, w.Bytes())
 	}
 	parts++
 	if err := b.writeSitemapPart(pub, parts, w.Bytes()); err != nil {
@@ -90,7 +91,7 @@ func (b *builder) writeSitemap(pub *os.Root) error {
 		w.end("sitemap")
 	}
 	w.end("sitemapindex")
-	return writeFile(pub, "sitemap.xml", w.Bytes())
+	return writeFile(pub, content.SitemapFile, w.Bytes())
 }
 
 // sitemapPart returns the file of the part n of a split sitemap, from 1: sitemap-<n>.xml.

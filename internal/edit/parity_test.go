@@ -121,7 +121,7 @@ func checkNoImport(t *testing.T, s *store.Store) {
 	if snap := snapshot(t, s); snap != "" {
 		t.Errorf("Import() has stored documents:\n%s", snap)
 	}
-	if err := s.View(t.Context(), checkEmpty); err != nil {
+	if err := s.View(t.Context(), CheckEmpty); err != nil {
 		t.Errorf("the store is not empty after a failed Import(): %v", err)
 	}
 }

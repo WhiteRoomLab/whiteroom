@@ -262,11 +262,11 @@ func (p errorPrinter) printProblem(e *content.Error) {
 // path returns the path from the working directory of file, a path with "/" in the site directory; for a store, the name
 // of the document in it, which is not a path of the site directory, is the same.
 func (p errorPrinter) path(file string) string {
-	if rest, ok := strings.CutPrefix(file, "theme"); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
+	if rest, ok := strings.CutPrefix(file, content.ThemeDir); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
 		if p.theme != "" {
 			return fspath.Join(p.theme, filepath.FromSlash(rest))
 		}
-	} else if p.stored && file != "site" && file != "site/schema.yaml" {
+	} else if p.stored && file != "site" && file != content.SchemaName {
 		return file
 	}
 	return fspath.Join(p.site, filepath.FromSlash(file))

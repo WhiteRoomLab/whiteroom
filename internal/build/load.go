@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 	"time"
 
@@ -67,12 +66,6 @@ type builder struct {
 	warnings problems
 }
 
-// kinds are the kinds of the documents of a Source, in the order load reads them.
-var kinds = []content.RefKind{
-	content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu, content.RefForm,
-	content.RefRedirect,
-}
-
 // load reads the site in src and checks what is published, in stages that each stop at their errors: decoding the
 // documents of every kind; reading the site settings and the theme; validating what is published; checking across
 // the documents; planning the pages and the other outputs. The error is content.Errors, or an error of src as it is.
@@ -84,6 +77,7 @@ func load(src Source, url string) (*builder, error) {
 	if b.settings, b.schema, err = src.Settings(); err != nil {
 		return nil, err
 	}
+	kinds := content.DocumentKinds()
 	files := make(map[content.RefKind]map[string]content.SiteFile, len(kinds))
 	for _, kind := range kinds {
 		if files[kind], err = src.Documents(kind); err != nil {
@@ -155,9 +149,7 @@ func decodeDocs[T any, P interface {
 		if !decodeFile(p, d.File, P(&d.V).UnmarshalJSON) {
 			continue
 		}
-		if v := id(&d.V); v != "" && v != key {
-			p.add(d.File, "/id", "id %q differs from the ID of the document, %q", v, key)
-		}
+		p.addErr(d.File, content.CheckDocumentID(id(&d.V), key))
 		docs[key] = d
 	}
 	return docs
@@ -203,11 +195,7 @@ func (b *builder) loadSite(fsys fs.FS) error {
 		return nil
 	}
 	var es content.Errors
-	es = append(es, errorsOf(siteErr)...)
-	for _, e := range errorsOf(themeErr) {
-		c := *e
-		c.File = path.Join("theme", c.File)
-		es = append(es, &c)
-	}
+	es = append(es, content.ErrorsOf(siteErr)...)
+	es = append(es, content.ErrorsOf(themeErr).InDir(content.ThemeDir)...)
 	return es
 }

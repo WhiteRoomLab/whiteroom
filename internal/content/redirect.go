@@ -406,7 +406,7 @@ func redirectMatches(from, target string) bool {
 	target, _, _ = strings.Cut(target, "#")
 	fromPath, fromParams := splitRedirectFrom(from)
 	path, params := splitRedirectFrom(target)
-	if trimSlash(fromPath) != trimSlash(path) {
+	if TrimSlash(fromPath) != TrimSlash(path) {
 		return false
 	}
 	for _, p := range fromParams {
@@ -417,10 +417,45 @@ func redirectMatches(from, target string) bool {
 	return true
 }
 
-// trimSlash removes a trailing "/" from path, unless path is "/".
-func trimSlash(path string) string {
+// TrimSlash removes a trailing "/" from path, unless path is "/", as Redirect.Matches compares paths.
+func TrimSlash(path string) string {
 	if path == "/" {
 		return path
 	}
 	return strings.TrimSuffix(path, "/")
+}
+
+// SplitFrom returns s, a from or another path in the site with an optional query and no fragment, such as the path of
+// a page or the target of a redirect, as Redirect.Matches compares it: the path in the canonical form of froms, without
+// a trailing "/" unless it is "/", and the query parameters in the canonical form and order.
+func SplitFrom(s string) (path string, params []string) {
+	path, query, _ := strings.Cut(CanonicalFrom(s), "?")
+	if query != "" {
+		params = strings.Split(query, "&")
+	}
+	return TrimSlash(path), params
+}
+
+// FromKey returns s as SplitFrom does, in one string. Two froms have the same key if and only if they match the same
+// requests; a from with a query never has the key of one without.
+func FromKey(s string) string {
+	path, params := SplitFrom(s)
+	if len(params) == 0 {
+		return path
+	}
+	return path + "?" + strings.Join(params, "&")
+}
+
+// ComparePrecedence orders a and b, froms in the canonical form, by their precedence when both match a request
+// (6.6.6): the one with more query parameters first, and then the smaller one.
+func ComparePrecedence(a, b string) int {
+	return cmp.Or(cmp.Compare(paramCount(b), paramCount(a)), strings.Compare(a, b))
+}
+
+// paramCount returns the number of the query parameters of from, a from in the canonical form.
+func paramCount(from string) int {
+	if _, query, _ := strings.Cut(from, "?"); query != "" {
+		return strings.Count(query, "&") + 1
+	}
+	return 0
 }

@@ -81,21 +81,9 @@ func checkKey(kind content.RefKind, id string) error {
 // name returns the name of the document of kind with id in errors, that of its file in a site directory (4.3).
 func name(kind content.RefKind, id string) string {
 	if kind == SettingsKind {
-		return "site/settings.json"
+		return content.SettingsName
 	}
-	return content.DocumentDir(kind) + "/" + id + ".json"
-}
-
-// decodeFile checks that f, the JSON of a document or a revision, has at most content.MaxDocumentBytes, and decodes it
-// with decode. The error is content.Errors.
-func decodeFile(f content.SiteFile, decode func([]byte) error) error {
-	if len(f.Data) > content.MaxDocumentBytes {
-		return content.Errors{{
-			File: f.Name,
-			Msg:  fmt.Sprintf("too large: %d bytes (max %d)", len(f.Data), content.MaxDocumentBytes),
-		}}
-	}
-	return content.DecodeFile(f, decode)
+	return content.DocumentName(kind, id)
 }
 
 // checkData checks that data, the JSON of the document of kind with id, decodes as the build decodes it, without
@@ -104,15 +92,14 @@ func checkData(kind content.RefKind, id string, data []byte) (any, error) {
 	f := content.SiteFile{Name: name(kind, id), Data: data}
 	var got string
 	var doc any
-	if err := decodeFile(f, func(b []byte) (err error) {
+	if err := content.DecodeDocument(f, func(b []byte) (err error) {
 		got, doc, err = decoders[kind](b)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	if got != "" && got != id {
-		msg := fmt.Sprintf("id %q differs from the ID of the document, %q", got, id)
-		return nil, content.LocateErrors(&content.Error{Path: "/id", Msg: msg}, f)
+	if err := content.CheckDocumentID(got, id); err != nil {
+		return nil, content.LocateErrors(err, f)
 	}
 	return doc, nil
 }

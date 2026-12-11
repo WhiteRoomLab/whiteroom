@@ -141,7 +141,7 @@ func resolveOld(redirects []content.Redirect, target string) (content.Redirect, 
 	var best content.Redirect
 	found := false
 	for _, r := range redirects {
-		if r.Matches(target) && (!found || siteplan.ComparePrecedence(r.From, best.From) < 0) {
+		if r.Matches(target) && (!found || content.ComparePrecedence(r.From, best.From) < 0) {
 			best, found = r, true
 		}
 	}

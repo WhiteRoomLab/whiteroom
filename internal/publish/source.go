@@ -13,15 +13,6 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
 
-// settingsName is the name of the settings document in errors, that of its file in a site directory (4.3).
-const settingsName = "site/settings.json"
-
-// documentKinds are the kinds of the documents of a Source, in the order in which the build reads them.
-var documentKinds = []content.RefKind{
-	content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu, content.RefForm,
-	content.RefRedirect,
-}
-
 // Source is the site of a store at the time of its Snapshot: a build.Source, and so an edit.Source. Its methods may be
 // called concurrently.
 type Source struct {
@@ -59,18 +50,18 @@ func (src *Source) read(tx *store.Tx) error {
 	case err != nil:
 		return err
 	default:
-		src.settings = content.SiteFile{Name: settingsName, Data: d.Data}
+		src.settings = content.SiteFile{Name: content.SettingsName, Data: d.Data}
 	}
-	src.docs = make(map[content.RefKind]map[string]content.SiteFile, len(documentKinds))
-	for _, kind := range documentKinds {
+	kinds := content.DocumentKinds()
+	src.docs = make(map[content.RefKind]map[string]content.SiteFile, len(kinds))
+	for _, kind := range kinds {
 		docs, err := tx.Documents(kind)
 		if err != nil {
 			return err
 		}
-		dir := content.DocumentDir(kind)
 		files := make(map[string]content.SiteFile, len(docs))
 		for _, d := range docs {
-			files[d.ID] = content.SiteFile{Name: dir + "/" + d.ID + ".json", Data: d.Data}
+			files[d.ID] = content.SiteFile{Name: content.DocumentName(kind, d.ID), Data: d.Data}
 		}
 		src.docs[kind] = files
 	}
@@ -106,7 +97,7 @@ func (src *Source) Revision(id string) (content.SiteFile, error) {
 	if err != nil {
 		return content.SiteFile{}, err
 	}
-	return content.SiteFile{Name: "revisions/" + id + ".json", Data: rev.Data}, nil
+	return content.SiteFile{Name: content.RevisionName(id), Data: rev.Data}, nil
 }
 
 func (src *Source) OpenMedia(hash string) (fs.File, error) {

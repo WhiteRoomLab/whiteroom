@@ -1,12 +1,10 @@
 package edit
 
 import (
-	"cmp"
 	"errors"
 	"io/fs"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
@@ -22,7 +20,7 @@ func (c *collector) report(f content.SiteFile, pointer, msg string) {
 
 // mediaPath returns the path that stands for the file of a medium: the names of the files need their originals, which
 // only the build reads.
-func mediaPath(id string) (string, error) { return "/media/" + id + "/", nil }
+func mediaPath(id string) (string, error) { return content.MediaDir(id), nil }
 
 // stages runs the checks of s in the stages of the build (4.3): the checks across entities; the plan of the pages and
 // the other outputs; and the redirects with the duplicates of the output paths. It calls yield with the problems of each
@@ -135,7 +133,7 @@ func (r *run) finishWith(res *Result, after *siteplan.Site, before func() (*site
 	if len(problems) > 0 {
 		return problems
 	}
-	res.Warnings = sorted(slices.Concat(res.Warnings, warnings))
+	res.Warnings = slices.Concat(res.Warnings, warnings).Sorted()
 	return nil
 }
 
@@ -156,20 +154,8 @@ func (r *run) locate(es content.Errors) (content.Errors, error) {
 		}
 		located = append(located, content.LocateErrors(byFile[name], content.SiteFile{Name: name, Data: data})...)
 	}
-	return sorted(located), nil
+	return located.Sorted(), nil
 }
-
-// kindOfDir are the kinds of the documents by the directory of their files in a site directory.
-var kindOfDir = func() map[string]content.RefKind {
-	m := make(map[string]content.RefKind)
-	for _, kind := range []content.RefKind{
-		content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu, content.RefForm,
-		content.RefRedirect,
-	} {
-		m[content.DocumentDir(kind)] = kind
-	}
-	return m
-}()
 
 // fileData returns the bytes of the file name in which its problems are located: those that the caller gave, the schema
 // file, or those that the store has of a document, a revision or the settings document; nil for any other file.
@@ -194,31 +180,14 @@ func (r *run) stored(name string) ([]byte, error) {
 		d, err := r.tx.Document(store.SettingsKind, "")
 		return d.Data, err
 	}
-	dir, file, _ := strings.Cut(name, "/")
-	id, _ := strings.CutSuffix(file, ".json")
-	if dir == "revisions" && content.CheckID(content.RefRevision, id) == nil {
+	kind, id, ok := content.ParseDocumentName(name)
+	switch {
+	case !ok:
+		return nil, nil
+	case kind == content.RefRevision:
 		rev, err := r.tx.Revision(id)
 		return rev.Data, err
 	}
-	if kind, ok := kindOfDir[dir]; ok && content.CheckID(kind, id) == nil {
-		d, err := r.tx.Document(kind, id)
-		return d.Data, err
-	}
-	return nil, nil
-}
-
-// sorted returns es sorted by file, line, column, JSON Pointer and message, without duplicates, as the build sorts its
-// problems.
-func sorted(es content.Errors) content.Errors {
-	es = slices.Clone(es)
-	slices.SortFunc(es, func(a, b *content.Error) int {
-		return cmp.Or(
-			strings.Compare(a.File, b.File),
-			cmp.Compare(a.Line, b.Line),
-			cmp.Compare(a.Column, b.Column),
-			strings.Compare(a.Path, b.Path),
-			strings.Compare(a.Msg, b.Msg),
-		)
-	})
-	return slices.CompactFunc(es, func(a, b *content.Error) bool { return *a == *b })
+	d, err := r.tx.Document(kind, id)
+	return d.Data, err
 }

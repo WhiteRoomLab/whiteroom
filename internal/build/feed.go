@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
@@ -46,7 +47,7 @@ func (b *builder) writeFeeds(ctx context.Context, pub *os.Root) error {
 		if err != nil {
 			return err
 		}
-		if err := writeFile(pub, strings.TrimPrefix(b.feedPath(lang), "/")+"index.xml", data); err != nil {
+		if err := writeFile(pub, content.FeedFile(b.feedPath(lang)), data); err != nil {
 			return err
 		}
 	}

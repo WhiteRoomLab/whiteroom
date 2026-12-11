@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -95,6 +96,24 @@ func DecodeFile(f SiteFile, decode func([]byte) error) error {
 		return nil
 	}
 	return locate(err, f.Name, positions)
+}
+
+// DecodeDocument is DecodeFile for the JSON of a document or a revision that a store or an operation is given: a file
+// over MaxDocumentBytes is not read.
+func DecodeDocument(f SiteFile, decode func([]byte) error) error {
+	if len(f.Data) > MaxDocumentBytes {
+		return Errors{{File: f.Name, Msg: fmt.Sprintf("too large: %d bytes (max %d)", len(f.Data), MaxDocumentBytes)}}
+	}
+	return DecodeFile(f, decode)
+}
+
+// CheckDocumentID returns the problem at /id if got, the id in a document, is neither empty nor the ID id of the
+// document.
+func CheckDocumentID(got, id string) error {
+	if got != "" && got != id {
+		return &Error{Path: "/id", Msg: fmt.Sprintf("id %q differs from the ID of the document, %q", got, id)}
+	}
+	return nil
 }
 
 // LocateErrors returns copies of the errors in err, which are about f, a JSON document or a YAML file such as the

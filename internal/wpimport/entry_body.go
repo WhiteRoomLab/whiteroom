@@ -20,8 +20,6 @@ type bodyMade struct {
 	excerpt bool // the excerpt is the text before the read more tag
 }
 
-func revisionFile(revID string) string { return "revisions/" + revID + ".json" }
-
 // setBody makes the body of ei, and the excerpt of the text before the read more tag if the revision has none, and leaves
 // out the blocks that would make the JSON of the revision larger than maxRevisionBytes. It calls Body, once, for an entry
 // that is about to be given.
@@ -35,7 +33,7 @@ func (c *entryConv) setBody(ei *entryItem) (bodyMade, error) {
 	}
 	res, err := c.imp.Body(BodyOptions{
 		Site: c.site, Settings: c.opts.Settings, Item: ei.it,
-		Target: Target{File: revisionFile(ei.revID), Pointer: "/body"}, Key: ei.revID,
+		Target: Target{File: content.RevisionName(ei.revID), Pointer: "/body"}, Key: ei.revID,
 	})
 	if err != nil {
 		return made, fmt.Errorf("the content of item %d: %w", ei.it.ID, err)

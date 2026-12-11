@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
 	"slices"
 	"sync"
 	"time"
@@ -191,13 +190,7 @@ func themeErrors(err error) error {
 	if !errors.As(err, &es) {
 		return err
 	}
-	out := make(content.Errors, len(es))
-	for i, e := range es {
-		c := *e
-		c.File = path.Join("theme", c.File)
-		out[i] = &c
-	}
-	return out
+	return es.InDir(content.ThemeDir)
 }
 
 // Editor returns the Editor whose operations the Publisher follows. Its clock is Options.Now.

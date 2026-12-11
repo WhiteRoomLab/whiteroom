@@ -1,14 +1,14 @@
 package serve
 
 import (
-	"cmp"
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 )
 
 // redirectIndex finds the redirect that applies to a request (6.6.6), among redirects whose froms are in the canonical
-// form. It has them by the paths of their froms without a trailing "/" (trimSlash), as Redirect.Matches compares paths.
+// form. It has them by the paths of their froms without a trailing "/" (content.TrimSlash), as Redirect.Matches
+// compares paths.
 type redirectIndex map[string]*redirectBucket
 
 // redirectBucket is the redirects whose froms have the same path: those without a query, and the others by their first
@@ -23,7 +23,7 @@ func newRedirectIndex(rs []serverRedirect) redirectIndex {
 	for i := range rs {
 		r := &rs[i]
 		path, query, _ := strings.Cut(r.From, "?")
-		path = trimSlash(path)
+		path = content.TrimSlash(path)
 		b := x[path]
 		if b == nil {
 			b = &redirectBucket{byParam: make(map[string][]*serverRedirect)}
@@ -45,14 +45,15 @@ func newRedirectIndex(rs []serverRedirect) redirectIndex {
 func (x redirectIndex) match(target string) *serverRedirect {
 	t, _, _ := strings.Cut(target, "#")
 	path, query, _ := strings.Cut(content.CanonicalFrom(t), "?")
-	b := x[trimSlash(path)]
+	b := x[content.TrimSlash(path)]
 	if b == nil {
 		return nil
 	}
 	var best *serverRedirect
 	consider := func(rs []*serverRedirect) {
 		for _, r := range rs {
-			if (content.Redirect{From: r.From}).Matches(target) && (best == nil || comparePrecedence(r.From, best.From) < 0) {
+			if (content.Redirect{From: r.From}).Matches(target) &&
+				(best == nil || content.ComparePrecedence(r.From, best.From) < 0) {
 				best = r
 			}
 		}
@@ -64,26 +65,4 @@ func (x redirectIndex) match(target string) *serverRedirect {
 		}
 	}
 	return best
-}
-
-// trimSlash removes a trailing "/" from path, unless path is "/", as Redirect.Matches compares paths.
-func trimSlash(path string) string {
-	if path == "/" {
-		return path
-	}
-	return strings.TrimSuffix(path, "/")
-}
-
-// comparePrecedence orders a and b, froms in the canonical form, by their precedence when both match a request
-// (6.6.6): the one with more query parameters first, and then the smaller one.
-func comparePrecedence(a, b string) int {
-	return cmp.Or(cmp.Compare(paramCount(b), paramCount(a)), strings.Compare(a, b))
-}
-
-// paramCount returns the number of the query parameters of from, a from in the canonical form.
-func paramCount(from string) int {
-	if _, query, _ := strings.Cut(from, "?"); query != "" {
-		return strings.Count(query, "&") + 1
-	}
-	return 0
 }
