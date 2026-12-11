@@ -529,3 +529,11 @@ func BenchmarkGoCRC8K(b *testing.B)  { benchCRC(b, 8<<10, goCRC) }
 func BenchmarkGoCRC16K(b *testing.B) { benchCRC(b, 16<<10, goCRC) }
 func BenchmarkGoCRC64K(b *testing.B) { benchCRC(b, 64<<10, goCRC) }
 func BenchmarkGoCRC1M(b *testing.B)  { benchCRC(b, 1<<20, goCRC) }
+
+func TestReasonNotInLog(t *testing.T) {
+	f := &Failure{Kind: KindCorrupt, Code: ReasonNotInLog, Args: [4]uint64{3, 1, 2, 64}}
+	const want = "the log does not have sequence 3 at segment 2 of generation 1 offset 64"
+	if got := f.Reason(nil); got != want {
+		t.Fatalf("Reason = %q, want %q", got, want)
+	}
+}

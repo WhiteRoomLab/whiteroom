@@ -288,12 +288,6 @@ func writeCheckpoint(c codec, f vfs.File, st *state, stop func() error) error {
 	return f.Sync()
 }
 
-// checkpointHeader is the header of the checkpoint of st, whose body has n bytes and the CRC crc.
-func checkpointHeader(st *state, n int64, crc uint32) ckpHeader {
-	return ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
-		bodyLen: n, bodyCRC: crc}
-}
-
 // apply makes the changes that recovery has decided, and makes durable what Open goes on from: a record that a
 // killed writer left in the page cache, and the name of a segment that it made.
 func (r *recovery) apply(fsys vfs.FS) error {

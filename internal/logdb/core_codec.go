@@ -17,24 +17,6 @@ import (
 // goCodec, byte for byte.
 type coreCodec struct{}
 
-// paramsOf are the parameters that write the version v, or that of the program for 0 (versionOf).
-func paramsOf(v uint32) core.Params {
-	p := coreParams()
-	p.Current = versionOf(v)
-	return p
-}
-
-func segOfCore(h core.SegHeader) segHeader {
-	return segHeader{version: h.Version, gen: genNum(h.Gen), index: segNum(h.Index), firstSeq: seqNum(h.FirstSeq), salt: h.Salt}
-}
-
-func slotOfCore(s core.HeadSlot) headSlot {
-	return headSlot{
-		version: s.Version, counter: s.Counter, gen: genNum(s.Gen), seg: segNum(s.Seg), end: segOff(fromCore64(s.EndOff)),
-		seq: seqNum(s.Seq), crc: s.RecCRC,
-	}
-}
-
 func (coreCodec) parseSegHeader(p string, b []byte, gen genNum, index segNum) (segHeader, error) {
 	h, f := core.ParseSegHeader(coreParams(), b, uint64(gen), uint64(index))
 	if f != nil {
@@ -190,7 +172,7 @@ func (coreCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state,
 }
 
 func (coreCodec) appendCkpHeader(dst []byte, h ckpHeader) []byte {
-	return append(dst, core.PutCkpHeader(paramsOf(h.version), *coreCkpHeader(h))...)
+	return append(dst, core.PutCkpHeader(paramsOf(h.version), coreCkpHeader(h))...)
 }
 
 // ckpChunk is how much of the body of a checkpoint coreCodec encodes before it takes its CRC and passes it on: enough

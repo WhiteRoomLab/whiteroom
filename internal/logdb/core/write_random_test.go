@@ -23,7 +23,7 @@ func (c *checker) drive(w *Writer, first Instr, r *rand.Rand, pf float64) Instr 
 	got := first
 	c.emitted(got)
 	steps := 0
-	for !terminal(got.Kind) {
+	for !got.Kind.Terminal() {
 		steps++
 		if steps > 10000 {
 			c.errorf("an operation of 10000 instructions")
@@ -225,7 +225,7 @@ func (c *checker) closeHead(w *Writer, first Instr, r *rand.Rand, pf float64) {
 		c.errorf("a close begins with %+v", first)
 	}
 	got := first
-	for !terminal(got.Kind) {
+	for !got.Kind.Terminal() {
 		out := OutcomeOK
 		if r.Float64() < pf {
 			out = OutcomeFailed
@@ -386,7 +386,7 @@ func TestGuardsForgedWrite(t *testing.T) {
 			snaps = append(snaps, s)
 		}
 		take()
-		for got := first; !terminal(got.Kind); {
+		for got := first; !got.Kind.Terminal(); {
 			got = w.Next(OutcomeOK)
 			take()
 		}

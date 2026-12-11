@@ -21,17 +21,10 @@ type Salvage struct {
 // record is ckSeq.
 func NewSalvage(gen uint64, useCk bool, ckSeq uint64) *Salvage {
 	s := new(Salvage)
-	if C.wr_salvage_begin(&s.c, C.uint64_t(gen), flag(useCk), C.uint64_t(ckSeq)) != C.WR_OK {
+	if C.wr_salvage_begin(&s.c, C.uint64_t(gen), cFlag(useCk), C.uint64_t(ckSeq)) != C.WR_OK {
 		panic("core: wr_salvage_begin refused a valid call")
 	}
 	return s
-}
-
-func flag(b bool) C.uint32_t {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // Order is the order of the records that the scan follows (salvageSeq): the sequence number of the last record (S in
@@ -64,7 +57,7 @@ func CheckpointFit(p Params, present bool, seg []byte, ck CkpHeader) (use bool, 
 		body_len: C.uint64_t(ck.BodyLen), version: C.uint32_t(ck.Version), rec_crc: C.uint32_t(ck.RecCRC),
 		body_crc: C.uint32_t(ck.BodyCRC),
 	}
-	st := int(C.wr_salvage_fit(flag(present), bytesPtr(seg), C.size_t(len(seg)), &cp, &c, &u, &fl, &cf))
+	st := int(C.wr_salvage_fit(cFlag(present), bytesPtr(seg), C.size_t(len(seg)), &cp, &c, &u, &fl, &cf))
 	if st < 0 {
 		panic("core: wr_salvage_fit refused a valid call")
 	}
@@ -110,7 +103,7 @@ type SegmentInfo struct {
 func (s *Salvage) Segment(p Params, b []byte, index uint64, last bool) SegmentInfo {
 	var seg C.wr_salvage_seg
 	cp := cParams(p)
-	st := int(C.wr_salvage_segment(&s.c, bytesPtr(b), C.size_t(len(b)), &cp, C.uint64_t(index), flag(last), &seg))
+	st := int(C.wr_salvage_segment(&s.c, bytesPtr(b), C.size_t(len(b)), &cp, C.uint64_t(index), cFlag(last), &seg))
 	if st < 0 {
 		panic("core: wr_salvage_segment refused a valid call")
 	}

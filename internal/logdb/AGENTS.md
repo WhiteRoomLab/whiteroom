@@ -39,7 +39,7 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 ## コア
 
 - Ada/SPARK のコア（3.6）：バインディングは `internal/logdb/core`（cgo のファイルは `//go:build linux && cgo && whiteroom_core`。`build.sh` が作る `wrcore_linux_<GOARCH>.syso` を、パッケージの一部としてリンクする。`#cgo LDFLAGS` で `.a` を指すと、コアを作り直しても、テストの結果が `(cached)` のままになる）、Ada のコアは `internal/logdb/core/ada/`（`core.gpr`・`gnat.adc`・`src/`）。
-- `internal/logdb` の、タグ付きのファイル（`core_write.go`・`core_compact.go`・`core_decide.go`・`core_salvage.go`・`core_codec.go`・`impl_core.go`）が、本番のコードとして使い（depguard の規則 `to-core` は、`internal/logdb` のファイルだけに import を許す。テストも）、デーモンの公式ビルド（タグ `whiteroom_core`）は、コア版エンジン（#112）。
+- `internal/logdb` の、タグ付きのファイル（`core_write.go`・`core_compact.go`・`core_decide.go`・`core_salvage.go`・`core_codec.go`・`core_convert.go`・`impl_core.go`）が、本番のコードとして使い（depguard の規則 `to-core` は、`internal/logdb` のファイルだけに import を許す。テストも）、デーモンの公式ビルド（タグ `whiteroom_core`）は、コア版エンジン（#112）。
 - タグなしのビルドは、コアに触れず、Go 版エンジン。
 - `go list -deps ./cmd/whiteroom` に、コアは出ず、`cmd/whiteroom-db` の依存にも、タグなしでは出ない（タグ付きでは、エンジンを通して出る）。
 - Go の、コアと重なる部分（エンコードとデコード・`decide`・チェックポイントの読み・修復の走査・Go の書き込みパス）は、消さずに残し、本番のコードは、エンジンの実装インターフェースだけから呼ぶ（Go の側は `go_*.go` に置く。`TestOverlapOnlyThroughImpl` が、`go_*.go` が宣言する最上位の名前を、`go_*.go` と短い例外の表のほかで使わないことを確かめる。表に無い使用と、使われない項目は、落ちる）。

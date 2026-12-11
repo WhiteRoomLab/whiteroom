@@ -26,7 +26,7 @@ func TestGuardsInvariantsWrite(t *testing.T) {
 	w := openOK(t, stdOpen)
 	w.BeginCommit(commitIn(0, bigLimit), nil)
 	phases := []uint64{w.words()[0]}
-	for got := w.Next(OutcomeOK); !terminal(got.Kind); got = w.Next(OutcomeOK) {
+	for got := w.Next(OutcomeOK); !got.Kind.Terminal(); got = w.Next(OutcomeOK) {
 		phases = append(phases, w.words()[0])
 	}
 	if want := []uint64{15, phCFrame, 29, 30, 31, 32, phCPointPublished, phCHead}; !slices.Equal(phases, want) {
@@ -57,7 +57,7 @@ func TestGuardsInvariantsWrite(t *testing.T) {
 	for _, sh := range shapes() {
 		w := sh.writer(t)
 		first := w.BeginCommit(sh.cin, sh.dirs)
-		for got := first; !terminal(got.Kind); {
+		for got := first; !got.Kind.Terminal(); {
 			words := w.words()
 			ph := words[0]
 			if ph >= phCMkdir && ph <= phClRemove {

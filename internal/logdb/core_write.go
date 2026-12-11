@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"math"
 	"os"
 	"path"
 
@@ -27,36 +26,6 @@ type coreDriver struct {
 
 	// pending is the compaction that has gone on in a new segment, which the writer adopts at its next commit.
 	pending *core.CompactWriter
-}
-
-// driverBug stops the program when the core and the engine mean something else by the same thing: it is a bug of the
-// program, not an error of the store.
-func driverBug(format string, args ...any) {
-	panic("logdb: core driver: " + fmt.Sprintf(format, args...))
-}
-
-// nonNeg returns n, which the core takes as unsigned, and which the engine never makes negative.
-func nonNeg(n int64) uint64 {
-	if n < 0 {
-		driverBug("the negative size %d", n)
-	}
-	return uint64(n)
-}
-
-// smallInt returns u, an index of the core, as an int.
-func smallInt(u uint64) int {
-	if u > math.MaxInt32 {
-		driverBug("the index %d", u)
-	}
-	return int(u)
-}
-
-// coreParams are what Go passes to the core with every call that decodes.
-func coreParams() core.Params {
-	if maxBody < 0 || maxBody > math.MaxUint32 {
-		driverBug("the bound of a body, %d, is no 32-bit size", maxBody)
-	}
-	return core.Params{Current: currentVersion(), MaxBody: uint32(maxBody)}
 }
 
 func (d *coreDriver) open(r *recovery) error {
@@ -739,8 +708,7 @@ func (x *ckptRun) write(ins core.Instr) error {
 		x.n, x.crc = n, crc
 		return err
 	case core.WhatCkpHeader:
-		h := core.PutCkpHeader(coreParams(), core.CkpHeader{Version: currentVersion(), RecCRC: st.lastCRC, Gen: uint64(st.gen),
-			Seq: uint64(st.seq), Seg: uint64(st.seg), Off: nonNeg(int64(st.off)), BodyLen: nonNeg(x.n), BodyCRC: x.crc})
+		h := core.PutCkpHeader(coreParams(), coreCkpHeader(checkpointHeader(st, x.n, x.crc)))
 		if ins.Off != 0 || ins.Size != int64(len(h)) {
 			driverBug("the core writes the header of a checkpoint at %d, %d bytes", ins.Off, ins.Size)
 		}

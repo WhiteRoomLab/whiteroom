@@ -37,19 +37,12 @@ func coreError(p string, f *core.Failure, b []byte) error {
 	return fmt.Errorf("failure %+v", f)
 }
 
-func ckpFitHeader(h ckpHeader) core.CkpHeader {
-	return core.CkpHeader{
-		Version: h.version, RecCRC: h.recCRC, Gen: uint64(h.gen), Seq: uint64(h.seq), Seg: uint64(h.seg), Off: nonNeg(int64(h.off)),
-		BodyLen: nonNeg(h.bodyLen), BodyCRC: h.bodyCRC,
-	}
-}
-
 // coreCheckpointFit is checkpointFit with the decisions of the core: Go reads the segment of the checkpoint.
 func coreCheckpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error) {
 	h := ck.h
 	i := slices.IndexFunc(g.segs, func(s segFile) bool { return s.index == h.seg })
 	if i < 0 {
-		use, n, f := core.CheckpointFit(coreParams(), false, nil, ckpFitHeader(h))
+		use, n, f := core.CheckpointFit(coreParams(), false, nil, coreCkpHeader(h))
 		if f != nil {
 			return false, 0, fmt.Errorf("the core fails without a segment: %+v", f)
 		}
@@ -62,7 +55,7 @@ func coreCheckpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *check
 	if err != nil {
 		return false, 0, err
 	}
-	use, n, f := core.CheckpointFit(coreParams(), true, b, ckpFitHeader(h))
+	use, n, f := core.CheckpointFit(coreParams(), true, b, coreCkpHeader(h))
 	if f != nil {
 		return false, 0, coreError(path.Join(fsys.Name(), g.segs[i].name), f, b)
 	}

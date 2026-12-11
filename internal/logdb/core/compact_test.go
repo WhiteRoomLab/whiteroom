@@ -182,7 +182,7 @@ func (p *cplayer) play(t testing.TB, c *CompactWriter, first Instr) []cev {
 		}
 		ev := cev{ins: ins}
 		switch {
-		case terminal(ins.Kind):
+		case ins.Kind.Terminal():
 			return append(evs, ev)
 		case ins.Kind == InstrWant:
 			ev.offer = p.offerFor(ins)
@@ -607,7 +607,7 @@ func TestCompactCatalog(t *testing.T) {
 			// an instruction that fails: its position among the instructions that are not wants
 			n := 0
 			for at, ins := range happy {
-				if ins.Kind == InstrWant || terminal(ins.Kind) {
+				if ins.Kind == InstrWant || ins.Kind.Terminal() {
 					continue
 				}
 				k := n

@@ -110,7 +110,7 @@ func play(t *testing.T, w *Writer, first Instr, script []step, flip bool) {
 		if got != s.ins {
 			t.Fatalf("instruction %d: %+v, want %+v", i, got, s.ins)
 		}
-		if terminal(s.ins.Kind) {
+		if s.ins.Kind.Terminal() {
 			if i != len(script)-1 {
 				t.Fatalf("the end is at %d of %d", i, len(script))
 			}
@@ -138,7 +138,7 @@ func openOK(t *testing.T, in OpenIn) *Writer {
 // runAll answers Ok to everything until the end, and returns it.
 func runAll(w *Writer, first Instr) InstrKind {
 	got := first
-	for !terminal(got.Kind) {
+	for !got.Kind.Terminal() {
 		got = w.Next(OutcomeOK)
 	}
 	return got.Kind
@@ -486,7 +486,7 @@ func playNamed(t *testing.T, label string, w *Writer, first Instr, script []step
 		if got != s.ins {
 			t.Fatalf("%s (flip %v): instruction %d: %+v, want %+v", label, flip, i, got, s.ins)
 		}
-		if terminal(s.ins.Kind) {
+		if s.ins.Kind.Terminal() {
 			if i != len(script)-1 {
 				t.Fatalf("%s: the end is at %d of %d", label, i, len(script))
 			}
@@ -576,7 +576,7 @@ func TestWriteKnownDirs(t *testing.T) {
 		others := []uint8{b + 64, b + 128, b + 192}
 		got := w.BeginCommit(commitIn(4, bigLimit), []DirEntry{{b, 0}, {others[0], 1}, {others[1], 2}, {others[2], 3}})
 		var made []uint8
-		for ; !terminal(got.Kind); got = w.Next(OutcomeOK) {
+		for ; !got.Kind.Terminal(); got = w.Next(OutcomeOK) {
 			if got.Kind == InstrMkdir {
 				made = append(made, uint8(got.Index))
 			}
@@ -685,7 +685,7 @@ func TestWriteBounds(t *testing.T) {
 	}
 	first := w.BeginCommit(commitIn(256, bigLimit), dirs)
 	n := 0
-	for got := first; !terminal(got.Kind); got = w.Next(OutcomeOK) {
+	for got := first; !got.Kind.Terminal(); got = w.Next(OutcomeOK) {
 		if got.Kind == InstrMkdir {
 			if got.Index != uint64(n) {
 				t.Fatalf("the directory %d is %d", n, got.Index)
