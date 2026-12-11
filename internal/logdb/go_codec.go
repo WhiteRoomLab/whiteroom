@@ -681,6 +681,8 @@ func (goCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	return appendFrame(dst, salt, body)
 }
 
+func (goCodec) crcOfFrame(frame []byte) uint32 { return binary.LittleEndian.Uint32(frame[4:]) }
+
 func (goCodec) parseBody(b []byte) (record, string) { return parseBody(b) }
 
 func (goCodec) appendCommit(dst []byte, seq seqNum, ops []op) []byte {

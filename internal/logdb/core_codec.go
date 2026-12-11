@@ -79,6 +79,8 @@ func (coreCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	return core.AppendFrame(coreParams(), dst, salt, body)
 }
 
+func (coreCodec) crcOfFrame(frame []byte) uint32 { return binary.LittleEndian.Uint32(frame[4:]) }
+
 // bodyScratch is what a decoding of a record body uses, kept between records by a pool or by a scan.
 type bodyScratch struct {
 	cur core.OpsCursor

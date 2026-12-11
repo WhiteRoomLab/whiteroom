@@ -291,6 +291,9 @@ func TestFrame(t *testing.T) {
 		if fault.reason() != "" || gotN != n || !bytes.Equal(got, body) || crc != binary.LittleEndian.Uint32(want[4:]) {
 			t.Fatalf("body of %d bytes: %x, %d, %08x, %q", l, got, gotN, crc, fault.reason())
 		}
+		if c := (goCodec{}).crcOfFrame(f); c != crc {
+			t.Fatalf("body of %d bytes: crcOfFrame %08x, parseFrame %08x", l, c, crc)
+		}
 		next := appendFrame(slices.Clone(f), salt, testBody(20))
 		if got, gotN, nextCRC, fault := parseFrame(next, salt); fault.reason() != "" || gotN != n ||
 			!bytes.Equal(got, body) || nextCRC != crc {

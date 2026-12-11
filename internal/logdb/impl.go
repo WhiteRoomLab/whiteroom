@@ -31,6 +31,7 @@ type codec interface {
 	appendSegHeader(dst []byte, h segHeader) []byte
 	parseFrame(b []byte, salt uint64) (body []byte, n int, crc uint32, fault frameFault)
 	appendFrame(dst []byte, salt uint64, body []byte) []byte
+	crcOfFrame(frame []byte) uint32
 	parseBody(b []byte) (record, string)
 	appendCommit(dst []byte, seq seqNum, ops []op) []byte
 	appendBase(dst []byte, seq seqNum, part uint64, ops []op) []byte

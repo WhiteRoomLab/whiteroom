@@ -53,6 +53,9 @@ func compareFrame(t *testing.T, b []byte, salt uint64) {
 	if !bytes.Equal(got, want) || !bytes.Equal(got, b[:n]) {
 		t.Fatalf("frame of %x: the core writes\n%x, Go\n%x", b, got, want)
 	}
+	if g, c := (goCodec{}).crcOfFrame(want), (coreCodec{}).crcOfFrame(got); g != crc || c != crc {
+		t.Fatalf("frame of %x: CRC %08x from parseFrame, %08x from Go, %08x from the core", b, crc, g, c)
+	}
 	compareFrameRead(t, got, salt, body)
 	with := core.AppendFrame(coreParams(), []byte("prefix"), salt, body)
 	if !bytes.Equal(with[:6], []byte("prefix")) || !bytes.Equal(with[6:], want) {
