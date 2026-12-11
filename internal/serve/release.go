@@ -11,28 +11,8 @@ import (
 	"syscall"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
-
-// serverList is server.json, which the build writes into each release (6.6.6).
-type serverList struct {
-	Base      string           `json:"base"` // the path of the site URL in the canonical form of froms; "" at the root
-	Redirects []serverRedirect `json:"redirects"`
-	NotFound  []notFoundPage   `json:"notFound"`
-	Index     []string         `json:"index"`
-}
-
-// serverRedirect is a redirect in server.json.
-type serverRedirect struct {
-	From   string `json:"from"`
-	To     string `json:"to"` // the Location of the responses
-	Status int    `json:"status"`
-}
-
-// notFoundPage is the 404 page of the paths that start with Prefix, a path from the site URL that ends with "/".
-type notFoundPage struct {
-	Prefix string `json:"prefix"`
-	Page   string `json:"page"` // its path from the site URL
-}
 
 // release is a release of the output directory with its server.json. It does not change once parseRelease has made
 // it, so that requests can share it.
@@ -41,7 +21,7 @@ type release struct {
 	base      string   // as in server.json
 	baseSegs  []string // the segments of base, decoded; none at the root
 	redirects redirectIndex
-	notFound  []notFoundPage // the first one whose prefix starts a path applies to it
+	notFound  []outdir.NotFoundPage // the first one whose prefix starts a path applies to it
 	index     []string
 }
 
@@ -50,7 +30,7 @@ var errNoRelease = errors.New("no release is published")
 // current returns the release that out/current points to, which must be a link to releases/<16 hex digits>. It reads
 // the server.json of the release unless it has loaded that release last, and keeps the release only if it is valid.
 func (h *Handler) current() (*release, error) {
-	target, err := h.out.Readlink("current")
+	target, err := h.out.Readlink(outdir.CurrentLink)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("%w in %s", errNoRelease, h.out.Name())
@@ -59,8 +39,8 @@ func (h *Handler) current() (*release, error) {
 	case err != nil:
 		return nil, fmt.Errorf("%s: %w", h.out.Name(), err)
 	}
-	name, ok := strings.CutPrefix(target, "releases/")
-	if !ok || !isHex16(name) {
+	name, ok := strings.CutPrefix(target, outdir.ReleasesDir+"/")
+	if !ok || !outdir.IsReleaseName(name) {
 		return nil, fmt.Errorf("%s: current points to %q, not to a release", h.out.Name(), target)
 	}
 	h.mu.Lock()
@@ -68,7 +48,7 @@ func (h *Handler) current() (*release, error) {
 	if h.rel != nil && h.rel.name == name {
 		return h.rel, nil
 	}
-	file := "releases/" + name + "/server.json"
+	file := outdir.ReleasesDir + "/" + name + "/" + outdir.ServerFile
 	data, err := h.out.ReadFile(file)
 	// The path of the file comes before the error, so the operation and the relative path are left out.
 	var pe *fs.PathError
@@ -86,14 +66,9 @@ func (h *Handler) current() (*release, error) {
 	return rel, nil
 }
 
-// isHex16 reports whether s is 16 lower case hex digits, as the name of a release.
-func isHex16(s string) bool {
-	return len(s) == 16 && strings.Trim(s, "0123456789abcdef") == ""
-}
-
 // parseRelease returns the release name with data, its server.json, after checking that it is as the build writes it.
 func parseRelease(name string, data []byte) (*release, error) {
-	var list serverList
+	var list outdir.ServerList
 	if err := json.Unmarshal(data, &list, json.RejectUnknownMembers(true)); err != nil {
 		return nil, err
 	}

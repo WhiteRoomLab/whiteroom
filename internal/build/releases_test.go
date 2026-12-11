@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 const (
@@ -608,7 +609,7 @@ func TestRemovalStopped(t *testing.T) {
 	}
 	checkReleases(t, "the first site again", out, a, a, c)
 	current := filepath.Join(out, "current")
-	if _, err := os.Stat(filepath.Join(current, publicDir, "index.html")); err != nil {
+	if _, err := os.Stat(filepath.Join(current, outdir.PublicDir, "index.html")); err != nil {
 		t.Errorf("the front page of the release %s: %v", a, err)
 	}
 	if manifest(t, current) != filesA {

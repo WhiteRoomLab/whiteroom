@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
@@ -22,31 +23,10 @@ import (
 // and those of the feeds.
 var directoryIndex = []string{"index.html", "index.xml"}
 
-// serverList is server.json, what the built-in server needs to serve the public directory of a release.
-type serverList struct {
-	Base      string           `json:"base"` // the path of the site URL in the canonical form of froms; "" at the root
-	Redirects []serverRedirect `json:"redirects"`
-	NotFound  []notFoundPage   `json:"notFound"`
-	Index     []string         `json:"index"`
-}
-
-// serverRedirect is a redirect in server.json.
-type serverRedirect struct {
-	From   string `json:"from"`
-	To     string `json:"to"` // the Location of the responses
-	Status int    `json:"status"`
-}
-
-// notFoundPage is the 404 page of the paths that start with Prefix, a path from the site URL that ends with "/".
-type notFoundPage struct {
-	Prefix string `json:"prefix"`
-	Page   string `json:"page"` // its path from the site URL
-}
-
 // serverConfig is what nginx.conf and .htaccess have apart from the directory index.
 type serverConfig struct {
 	base     string // the path of the site URL as nginx and Apache decode it, such as "/blog"; "" at the root
-	notFound []notFoundPage
+	notFound []outdir.NotFoundPage
 	groups   []redirectGroup
 }
 
@@ -71,22 +51,22 @@ type redirectRule struct {
 // directory index if they cannot have the path of the site URL. The error is one of writing.
 func (b *builder) writeServerFiles(rel *os.Root) error {
 	pages := b.notFoundPages()
-	list := serverList{Base: content.CanonicalFrom(b.base), NotFound: pages, Index: directoryIndex}
+	list := outdir.ServerList{Base: content.CanonicalFrom(b.base), NotFound: pages, Index: directoryIndex}
 	for _, r := range b.serverRedirects {
-		list.Redirects = append(list.Redirects, serverRedirect{From: r.From, To: b.location(r), Status: r.Status})
+		list.Redirects = append(list.Redirects, outdir.ServerRedirect{From: r.From, To: b.location(r), Status: r.Status})
 	}
 	data, err := json.Marshal(list, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}
 	c := b.serverConfig(pages)
-	if err := writeFile(rel, "server.json", append(data, '\n')); err != nil {
+	if err := writeFile(rel, outdir.ServerFile, append(data, '\n')); err != nil {
 		return err
 	}
 	if err := writeFile(rel, "nginx.conf", b.nginxConf(c)); err != nil {
 		return err
 	}
-	return writeFile(rel, "public/"+content.HtaccessFile, b.htaccess(c))
+	return writeFile(rel, outdir.PublicDir+"/"+content.HtaccessFile, b.htaccess(c))
 }
 
 // location returns the Location of the responses of r: the URL of its target, percent-encoded, with the path of the
@@ -100,27 +80,27 @@ func (b *builder) location(r siteplan.Redirect) string {
 
 // notFoundPages returns the 404 pages of the site by the paths of their languages, the longest first; with
 // prefixDefaultLanguage, that of the default language is also the page of the other paths ("/").
-func (b *builder) notFoundPages() []notFoundPage {
-	var pages []notFoundPage
+func (b *builder) notFoundPages() []outdir.NotFoundPage {
+	var pages []outdir.NotFoundPage
 	for _, p := range b.pages {
 		if p.Kind == theme.KindNotFound {
-			pages = append(pages, notFoundPage{Prefix: b.site.LanguagePath(p.Language), Page: p.Path})
+			pages = append(pages, outdir.NotFoundPage{Prefix: b.site.LanguagePath(p.Language), Page: p.Path})
 		}
 	}
 	if b.site.PrefixDefaultLanguage {
 		prefix := b.site.LanguagePath(b.site.DefaultLanguage)
-		if i := slices.IndexFunc(pages, func(x notFoundPage) bool { return x.Prefix == prefix }); i >= 0 {
-			pages = append(pages, notFoundPage{Prefix: "/", Page: pages[i].Page})
+		if i := slices.IndexFunc(pages, func(x outdir.NotFoundPage) bool { return x.Prefix == prefix }); i >= 0 {
+			pages = append(pages, outdir.NotFoundPage{Prefix: "/", Page: pages[i].Page})
 		}
 	}
-	slices.SortStableFunc(pages, func(x, y notFoundPage) int { return cmp.Compare(len(y.Prefix), len(x.Prefix)) })
+	slices.SortStableFunc(pages, func(x, y outdir.NotFoundPage) int { return cmp.Compare(len(y.Prefix), len(x.Prefix)) })
 	return pages
 }
 
 // serverConfig returns what nginx.conf and .htaccess have apart from the directory index: the 404 pages, and the
 // redirects that nginx and Apache can match (redirectGroups). It returns nil, with a warning, if the path of the site
 // URL cannot be written for them.
-func (b *builder) serverConfig(pages []notFoundPage) *serverConfig {
+func (b *builder) serverConfig(pages []outdir.NotFoundPage) *serverConfig {
 	base, reason := decodePath(b.base)
 	switch {
 	case reason != "":

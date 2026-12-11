@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // nginxEscaper escapes `"` and "\" in a string in double quotes of the configuration of nginx, where "\" also starts
@@ -32,7 +33,7 @@ func (b *builder) nginxConf(c *serverConfig) []byte {
 	}
 	if n := len(c.notFound); n > 0 {
 		page := c.notFound[n-1].Page // that of "/", the shortest prefix
-		var others []notFoundPage
+		var others []outdir.NotFoundPage
 		for _, p := range c.notFound[:n-1] {
 			if p.Page != page {
 				others = append(others, p)

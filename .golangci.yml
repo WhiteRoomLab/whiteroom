@@ -256,6 +256,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/render$
             - github.com/WhiteRoomLab/whiteroom/internal/siteplan$
             - github.com/WhiteRoomLab/whiteroom/internal/theme$
@@ -272,6 +273,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/render$
             - github.com/WhiteRoomLab/whiteroom/internal/serve$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
@@ -303,6 +305,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/build$
               desc: serve は build を使わない（build のテストが serve を使うので、循環する）
