@@ -49,7 +49,7 @@ func (imp *Import) Run(ctx context.Context, opts RunOptions, emit func(*EntryDoc
 		return nil, errors.New("a function to take the entries is needed to make entries")
 	}
 	if err := content.CheckID(content.RefUser, opts.By); err != nil {
-		return nil, fmt.Errorf("the account that creates the entries: %w", err)
+		return nil, fmt.Errorf("the account that creates the entries and the media: %w", err)
 	}
 	switch {
 	case opts.Media.Files == "":

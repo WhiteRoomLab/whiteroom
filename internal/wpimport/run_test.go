@@ -30,10 +30,9 @@ func runSampleUploads() map[string][]byte {
 	return files
 }
 
-// runLateNote reports whether the note is one that Menus, Redirects or TermCopies adds in the input of runPolylangInput.
+// runLateNote reports whether the note is one that Redirects or TermCopies adds in the input of runPolylangInput.
 func runLateNote(n Note) bool {
-	return strings.HasPrefix(n.Target.File, "menus/") || strings.Contains(n.Message, "as a redirect") ||
-		strings.Contains(n.Message, "are copied into the languages")
+	return strings.Contains(n.Message, "as a redirect") || strings.Contains(n.Message, "are copied into the languages")
 }
 
 func TestRunEmitError(t *testing.T) {
@@ -146,7 +145,7 @@ func TestRunEmitErrorStopsTheSteps(t *testing.T) {
 		t.Fatalf("Run = %v", err)
 	}
 	if !slices.ContainsFunc(complete.Report.Notes(), runLateNote) {
-		t.Fatal("a Run that completes has no note of Menus, Redirects or TermCopies, which this test looks for")
+		t.Fatal("a Run that completes has no note of Redirects or TermCopies, which this test looks for")
 	}
 
 	imp, opts, _ := runPolylangInput(t)
