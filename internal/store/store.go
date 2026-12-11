@@ -36,6 +36,10 @@ var ErrNoStore = errors.New("not a store of whiteroom (no schema version)")
 // client (dbclient.Options.Stall; 30 seconds). A store whose daemon is back works again with no new Open.
 var ErrUnavailable = dbclient.ErrUnavailable
 
+// ErrWriterBusy is wrapped by the error of Open (and Create) when another process is connected as the writer. It is not
+// ErrUnavailable.
+var ErrWriterBusy = dbclient.ErrWriterBusy
+
 // Store is the Content Store of the data directory of a DB daemon. Its methods may be called concurrently.
 type Store struct {
 	b           backend

@@ -7,7 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"flag"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -62,23 +61,21 @@ var sampleFiles = []string{
 	"nginx.conf",
 }
 
-// sampleSource is the sample site with the example theme of internal/theme, which the site does not copy.
-type sampleSource struct {
-	*sitedir.Dir
-	theme fs.FS
-}
+// openSample opens the sample site with the example theme of internal/theme, which the site does not copy, and
+// closes it at the end of the test.
+func openSample(t *testing.T) *sitedir.Dir { return openSiteWithExampleTheme(t, sampleSite) }
 
-func (s sampleSource) Theme() (fs.FS, error) { return s.theme, nil }
-
-// openSample opens the sample site, which it closes at the end of the test.
-func openSample(t *testing.T) sampleSource {
+func openSiteWithExampleTheme(t *testing.T, dir string) *sitedir.Dir {
 	t.Helper()
-	d, err := sitedir.Open(sampleSite)
+	d, err := sitedir.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return sampleSource{Dir: d, theme: openRoot(t, "../theme/testdata/example").FS()}
+	if err := d.UseTheme("../theme/testdata/example"); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 // manifest returns a line for each file of the release in dir, in the order of their paths: its path in the release,

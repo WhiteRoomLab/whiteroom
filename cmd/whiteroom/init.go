@@ -3,13 +3,11 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/account"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -195,12 +193,8 @@ func (r *initRun) do(ctx context.Context) (account.Account, error) {
 		}
 		defer closeSite()
 		src = opened
-		trialUser, err := content.NewIDSource(rand.Reader).NewID(content.RefUser, time.Now())
-		if err != nil {
-			return account.Account{}, err
-		}
 		// Before the password is read, so that nothing is asked for that cannot be used; its warnings are those of the import.
-		if _, err := edit.ImportWith(ctx, r.store, src, trialUser, edit.ImportOptions{URL: r.url, Trial: true}); err != nil {
+		if _, err := edit.TryImport(ctx, r.store, src, edit.ImportOptions{URL: r.url}); err != nil {
 			return account.Account{}, err
 		}
 	}

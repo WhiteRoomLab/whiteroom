@@ -154,7 +154,7 @@ func TestWriterConnectionKept(t *testing.T) {
 		if err == nil {
 			_ = second.Close()
 		}
-		if err == nil || !strings.HasSuffix(err.Error(), ": another process is connected as the writer") {
+		if err == nil || !strings.HasSuffix(err.Error(), ": another process is connected as the writer") || !errors.Is(err, dbclient.ErrWriterBusy) {
 			t.Errorf("a second writer: %v, want the refusal that says that another process is the writer", err)
 		}
 		if _, _, err := w.PutOriginal(bg, strings.NewReader("an original")); err != nil {

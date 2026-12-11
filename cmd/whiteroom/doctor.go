@@ -171,7 +171,7 @@ func doctor(ctx context.Context, args []string, e env, limit int) int {
 	var themeFS fs.FS
 	if site != "" {
 		var closeSite func()
-		if schema, themeFS, closeSite, err = openAdminSite(site, theme); err != nil {
+		if schema, themeFS, closeSite, err = openDeveloperFiles(site, theme); err != nil {
 			return fail(err)
 		}
 		defer closeSite()

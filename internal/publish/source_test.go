@@ -40,14 +40,6 @@ var siteKinds = []content.RefKind{
 	content.RefRedirect,
 }
 
-// siteDir is a site directory with the example theme, which the directory does not copy.
-type siteDir struct {
-	*sitedir.Dir
-	theme fs.FS
-}
-
-func (s siteDir) Theme() (fs.FS, error) { return s.theme, nil }
-
 // exampleTheme returns the files of the example theme, which the test closes.
 func exampleTheme(t *testing.T) fs.FS {
 	t.Helper()
@@ -60,14 +52,17 @@ func exampleTheme(t *testing.T) fs.FS {
 }
 
 // openSite opens the site directory dir with the example theme, which the test closes.
-func openSite(t *testing.T, dir string) siteDir {
+func openSite(t *testing.T, dir string) *sitedir.Dir {
 	t.Helper()
 	d, err := sitedir.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return siteDir{Dir: d, theme: exampleTheme(t)}
+	if err := d.UseTheme(themeDir); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 func newStore(t *testing.T) *store.Store { return newStoreAt(t, fixedClock) }

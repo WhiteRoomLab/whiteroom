@@ -346,6 +346,9 @@ func TestOpen(t *testing.T) {
 		if want := dir + ": another process is connected as the writer"; err == nil || err.Error() != want {
 			t.Errorf("a second Open() = %v, want %q", err, want)
 		}
+		if !errors.Is(err, ErrWriterBusy) || errors.Is(err, ErrUnavailable) {
+			t.Errorf("a second Open() = %v, want ErrWriterBusy and not ErrUnavailable", err)
+		}
 		if waited := time.Since(start); waited < o.wait || waited >= time.Second {
 			t.Errorf("a second Open() has waited %v, want the wait of %v or more, and less than a second", waited, o.wait)
 		}

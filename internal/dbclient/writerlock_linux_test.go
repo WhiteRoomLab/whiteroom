@@ -25,7 +25,7 @@ func TestWriterLock(t *testing.T) {
 	wantLocked := func(t *testing.T, err error) {
 		t.Helper()
 		if err == nil || !strings.HasSuffix(err.Error(), ": another process is connected as the writer") ||
-			!errors.Is(err, vfs.ErrLocked) || errors.Is(err, dbclient.ErrUnavailable) {
+			!errors.Is(err, vfs.ErrLocked) || !errors.Is(err, dbclient.ErrWriterBusy) || errors.Is(err, dbclient.ErrUnavailable) {
 			t.Errorf("a second writer: %v, want the refusal that says that another process is the writer", err)
 		}
 	}
@@ -90,7 +90,7 @@ func TestWriterLock(t *testing.T) {
 		f.open(dbwire.RoleWriter, dbclient.Options{})
 		_, err := openWriter(dir, 100*time.Millisecond)
 		const want = ": cannot reach the daemon: the last connection of the writer has not ended yet"
-		if err == nil || !strings.HasSuffix(err.Error(), want) || !errors.Is(err, dbclient.ErrUnavailable) {
+		if err == nil || !strings.HasSuffix(err.Error(), want) || !errors.Is(err, dbclient.ErrUnavailable) || errors.Is(err, dbclient.ErrWriterBusy) {
 			t.Errorf("a writer that holds the lock: %v, want an error that ends with %q", err, want)
 		}
 		if re, ok := errors.AsType[*dbwire.RemoteError](err); !ok || re.Code != dbwire.CodeBusy {
