@@ -348,7 +348,7 @@ func (c *entryConv) reportSEO() {
 	for i, n := range c.seoSkips {
 		if n > 0 {
 			c.imp.channelNote(Skipped, Target{}, "the postmeta %q of %s is not imported; whiteroom has no setting for it",
-				p.notImported[i].key, count(n, "item"))
+				p.notImported[i].key, plural(n, "item", "items"))
 		}
 	}
 	c.seoSkips = nil
@@ -750,7 +750,7 @@ func (c *entryConv) seoCanonical(ei *entryItem, v string) string {
 	if !ok {
 		return outside
 	}
-	idx := c.imp.urlIndex()
+	idx := c.imp.index().urlIndex()
 	id, sitePath, same := idx.lookup(u)
 	if !same {
 		return outside
@@ -778,7 +778,7 @@ func (c *entryConv) parseHref(href string) (u *url.URL, outside string, ok bool)
 		return nil, href, false
 	}
 	outside = href
-	if home := c.imp.urlIndex().home; home != nil && u.Host == "" && strings.HasPrefix(href, "/") {
+	if home := c.imp.index().urlIndex().home; home != nil && u.Host == "" && strings.HasPrefix(href, "/") {
 		u = home.ResolveReference(u)
 		outside = u.String()
 	}
@@ -805,7 +805,7 @@ func (c *entryConv) seoImage(ei *entryItem, p *seoPlugin) string {
 	}
 	post := int64(0)
 	if u, _, ok := c.parseHref(content.NormalizeHref(v)); ok {
-		post, _, _ = c.imp.urlIndex().lookup(u)
+		post, _, _ = c.imp.index().urlIndex().lookup(u)
 	}
 	if it := c.imp.WXR.Post(post); it == nil || it.Type != "attachment" {
 		c.metaNote(Skipped, ei, m, pointer, "the image for sharing %q is not a file of an attachment of the WXR", clip(v, maxQuoted))

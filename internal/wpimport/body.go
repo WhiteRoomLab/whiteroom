@@ -45,16 +45,26 @@ type BodyOptions struct {
 
 type BodyResult struct {
 	Blocks content.Blocks
+	// Notes are what Body did not import, changed, or made a legacy block of; the caller adds those it keeps.
+	Notes []BlockNote
 	// More is the number of blocks at the top before the first read more block, or tag in the HTML of the classic editor,
 	// at the top, which is not imported, or -1 if there is none.
 	More int
 }
 
-// Body converts the content of opts.Item, which the block editor or the classic editor wrote, into blocks (6.5, 6.10.2). The
-// conversion of an entry calls it once for each item, after Site and the conversion of the media. It adds to the report what
-// it did not import, changed, or made a legacy block of, each with the place in the document at opts.Target. The blocks pass
-// Validate as those of an import (6.7), also where the conversion made something that does not: that becomes a legacy block
-// of the original text. The error is for a nil Site or Item.
+// BlockNote is a note of Body, with the place of the top-level block it is about.
+type BlockNote struct {
+	Note
+	// Block is the index in BodyResult.Blocks of the top-level block the note is at, or -1 for the body as a whole.
+	Block int
+}
+
+// Body converts the content of opts.Item, which the block editor or the classic editor wrote, into blocks (6.5,
+// 6.10.2). The conversion of an entry calls it once for each item, after Site and the conversion of the media. Notes
+// has what it did not import, changed, or made a legacy block of, each with the place in the document at opts.Target.
+// It adds nothing to the report: the caller adds the notes of the blocks it keeps (addBodyNotes). The blocks pass
+// Validate as those of an import (6.7), also where the conversion made something that does not: that becomes a legacy
+// block of the original text. The error is for a nil Site or Item.
 func (imp *Import) Body(opts BodyOptions) (*BodyResult, error) {
 	if opts.Site == nil {
 		return nil, errors.New("the site is needed to convert the content")
@@ -64,13 +74,21 @@ func (imp *Import) Body(opts BodyOptions) (*BodyResult, error) {
 	}
 	c := newBodyConv(imp, opts)
 	blocks, more := c.run()
-	c.flush(blocks)
-	return &BodyResult{Blocks: blocks, More: more}, nil
+	return &BodyResult{Blocks: blocks, More: more, Notes: c.flush(blocks)}, nil
+}
+
+// addBodyNotes adds to rep the notes of the body as a whole and those of the first keep top-level blocks.
+func addBodyNotes(rep *Report, notes []BlockNote, keep int) {
+	for _, n := range notes {
+		if n.Block < keep {
+			rep.Add(n.Note)
+		}
+	}
 }
 
 func newBodyConv(imp *Import, opts BodyOptions) *bodyConv {
 	return &bodyConv{
-		imp:        imp,
+		env:        imp.bodyEnv(),
 		opts:       opts,
 		ids:        newBlockIDs(opts.Key),
 		anchors:    make(map[string]bool),
@@ -82,9 +100,16 @@ func newBodyConv(imp *Import, opts BodyOptions) *bodyConv {
 	}
 }
 
+// bodyEnv is what the body conversion takes from the import.
+type bodyEnv struct {
+	idx     *wxrIndex
+	postRef func(id int64) (content.RefKind, string, content.Ref, bool)
+	lookup  func(content.RefKind, string) (content.Ref, bool)
+}
+
 // bodyConv is the state of the conversion of one body.
 type bodyConv struct {
-	imp  *Import
+	env  bodyEnv
 	opts BodyOptions
 	ids  *blockIDs
 
@@ -312,7 +337,7 @@ func (c *bodyConv) run() (content.Blocks, int) {
 		if n == 1 {
 			verb = "is"
 		}
-		c.note(body, Skipped, "%s %s removed; whiteroom has no page breaks", count(n, "page break"), verb)
+		c.note(body, Skipped, "%s %s removed; whiteroom has no page breaks", plural(n, "page break", "page breaks"), verb)
 	}
 	blocks = c.limit(blocks)
 	blocks.Normalize()
@@ -630,7 +655,7 @@ var validateBlocks = content.Blocks.Validate
 // no origin or is a legacy block that the guard made. A round mends all the problems that Validate finds, so that the
 // rounds are few however many the problems are.
 func (c *bodyConv) guard(blocks *content.Blocks) {
-	opts := content.ValidateOptions{AllowHTML: c.opts.Site.AllowHTML, Import: true, Lookup: c.imp.Ref}
+	opts := content.ValidateOptions{AllowHTML: c.opts.Site.AllowHTML, Import: true, Lookup: c.env.lookup}
 	for range 2*countBlocks(*blocks) + 2 {
 		err := validateBlocks(*blocks, opts)
 		if err == nil {
@@ -800,40 +825,50 @@ func (c *bodyConv) repair(blocks *content.Blocks, errs content.Errors) {
 	}
 }
 
-// flush adds the notes of the blocks that are in the result to the report, at the places of the blocks.
-func (c *bodyConv) flush(blocks content.Blocks) {
-	pointers := map[string]string{"": ""}
-	type item struct {
-		block   *content.Block
+// flush returns the notes of the blocks that are in the result, at the places of the blocks.
+func (c *bodyConv) flush(blocks content.Blocks) []BlockNote {
+	type place struct {
 		pointer string
+		top     int
+	}
+	places := map[string]place{"": {"", -1}}
+	type item struct {
+		block *content.Block
+		place place
 	}
 	var stack []item
 	for i := range blocks {
-		stack = append(stack, item{&blocks[i], "/" + strconv.Itoa(i)})
+		stack = append(stack, item{&blocks[i], place{"/" + strconv.Itoa(i), i}})
 	}
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if it.block.ID != "" {
-			pointers[it.block.ID] = it.pointer
+			places[it.block.ID] = it.place
 		}
 		for j := range it.block.Children {
-			stack = append(stack, item{&it.block.Children[j], it.pointer + "/content/" + strconv.Itoa(j)})
+			child := place{it.place.pointer + "/content/" + strconv.Itoa(j), it.place.top}
+			stack = append(stack, item{&it.block.Children[j], child})
 		}
 	}
-	src := ItemSource(c.imp.File, c.opts.Item)
+	src := ItemSource(c.env.idx.file, c.opts.Item)
+	var out []BlockNote
 	for _, n := range c.mergedNotes() {
-		p, ok := pointers[n.at.id]
+		pl, ok := places[n.at.id]
 		sub := n.at.sub
 		if !ok {
 			if !n.stop {
 				continue
 			}
-			p, sub = "", ""
+			pl, sub = place{"", -1}, ""
 		}
-		c.imp.Report.Add(Note{
-			Kind: n.kind, Source: src, Message: n.msg,
-			Target: Target{File: c.opts.Target.File, Pointer: c.opts.Target.Pointer + p + sub},
+		out = append(out, BlockNote{
+			Note: Note{
+				Kind: n.kind, Source: src, Message: n.msg,
+				Target: Target{File: c.opts.Target.File, Pointer: c.opts.Target.Pointer + pl.pointer + sub},
+			},
+			Block: pl.top,
 		})
 	}
+	return out
 }

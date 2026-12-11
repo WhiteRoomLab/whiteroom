@@ -104,7 +104,7 @@ func TestRefFindForm(t *testing.T) {
 		{"nothing that is there", 9, "ccccccc", "C", 0},
 	} {
 		got := int64(0)
-		if it := imp.findForm(tt.id, tt.hash, tt.title); it != nil {
+		if it := imp.index().findForm(tt.id, tt.hash, tt.title); it != nil {
 			got = it.ID
 		}
 		if got != tt.want {
@@ -121,21 +121,21 @@ func TestRefFindFormCollectsTheFormsOnce(t *testing.T) {
 		{ID: 2, Type: formType, Title: "A", Meta: wxr.MetaList{{Key: "_hash", Value: "bbbbbbb2"}}},
 		{ID: 3, Type: formType, Title: "B", Meta: wxr.MetaList{{Key: "_hash", Value: "ccccccc3"}}},
 	}}, NewReport(Info{File: "site.xml"}))
-	if imp.forms != nil || imp.formsRead {
+	if imp.index().forms != nil || imp.index().formsRead {
 		t.Fatal("the forms are collected before they are needed")
 	}
-	form := imp.findForm(0, "bbbbbbb", "")
+	form := imp.index().findForm(0, "bbbbbbb", "")
 	if form == nil || form.ID != 2 {
 		t.Fatalf("findForm = %+v, want the form 2", form)
 	}
-	if len(imp.forms) != 2 || imp.forms[0].ID != 2 || imp.forms[1].ID != 3 {
-		t.Errorf("the forms are %+v, want the items 2 and 3", imp.forms)
+	if len(imp.index().forms) != 2 || imp.index().forms[0].ID != 2 || imp.index().forms[1].ID != 3 {
+		t.Errorf("the forms are %+v, want the items 2 and 3", imp.index().forms)
 	}
 	imp.WXR.Items = nil
-	if again := imp.findForm(0, "ccccccc", ""); again == nil || again.ID != 3 {
+	if again := imp.index().findForm(0, "ccccccc", ""); again == nil || again.ID != 3 {
 		t.Errorf("findForm after the items were taken away = %+v, want the form 3, from the forms that were collected", again)
 	}
-	if again := imp.findForm(0, "", "A"); again != form {
+	if again := imp.index().findForm(0, "", "A"); again != form {
 		t.Errorf("findForm by the title = %+v, want the form 2", again)
 	}
 }
@@ -240,11 +240,11 @@ func TestRefSyncedPatterns(t *testing.T) {
 func TestRefSyncedPatternsAreRead(t *testing.T) {
 	imp := mediaImport(t)
 	convertMedia(t, imp, bodySite(false), nil, wpRef(60)+wpRef(60)+wpRef(61))
-	body := imp.patternBodies[60]
-	if body == nil || len(imp.patternBodies) != 2 || imp.patternBodies[61] == nil {
-		t.Fatalf("the patterns that are read are %v", imp.patternBodies)
+	body := imp.index().patternBodies[60]
+	if body == nil || len(imp.index().patternBodies) != 2 || imp.index().patternBodies[61] == nil {
+		t.Fatalf("the patterns that are read are %v", imp.index().patternBodies)
 	}
-	if again := imp.readPattern(imp.WXR.Post(60)); again != body {
+	if again := imp.index().readPattern(imp.WXR.Post(60)); again != body {
 		t.Error("the pattern is read again")
 	}
 	// The blocks of the pattern are not changed by the conversion of the second body.
@@ -259,7 +259,7 @@ func TestRefClassicPatternHasItsHTML(t *testing.T) {
 	imp := mediaImport(t)
 	for _, id := range []int64{66, 76} {
 		it := imp.WXR.Post(id)
-		body := imp.readPattern(it)
+		body := imp.index().readPattern(it)
 		if len(body.blocks) != 1 || body.blocks[0].HTML() != it.Content {
 			t.Errorf("the pattern %d is read as %+v, want one block with the HTML %q", id, body.blocks, it.Content)
 		}
@@ -290,7 +290,7 @@ func TestRefSyncedPatternsAndTheGuard(t *testing.T) {
 		},
 	})
 	imp := mediaImport(t)
-	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(wpPara("x") + wpRef(75)), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(wpPara("x") + wpRef(75)), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestRefSyncedPatternsAndTheGuard(t *testing.T) {
 
 	// Two copies of the pattern are two conversions: each keeps its own legacy block.
 	imp = mediaImport(t)
-	res, err = imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(wpRef(75) + wpRef(75)), Target: bodyTarget, Key: bodyKey})
+	res, err = bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(wpRef(75) + wpRef(75)), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}

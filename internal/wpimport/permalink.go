@@ -743,8 +743,6 @@ func taxonomyURL(name string) func(*content.Site, string) {
 
 func setAuthorURL(s *content.Site, v string) { s.AuthorURL = v }
 
-var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
-
 // permInference is the state of one InferPermalinks.
 type permInference struct {
 	imp      *Import
@@ -768,10 +766,7 @@ func parseHome(s string) *url.URL {
 func newPermInference(imp *Import, defs *content.Site) *permInference {
 	e := imp.WXR
 	in := &permInference{imp: imp, defs: defs, known: newCategories(e), front: "/"}
-	in.home = parseHome(e.Channel.Link)
-	if in.home == nil {
-		in.home = parseHome(e.Channel.BaseBlogURL)
-	}
+	in.home = oldHome(e)
 	in.restHome = in.home
 	if r := imp.REST; r != nil {
 		if h := parseHome(r.Index.Home); h != nil {
@@ -922,7 +917,7 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 	if err == nil {
 		p.Rule, p.RuleMatched = rule, best.n
 		msg := fmt.Sprintf("inferred the permalink structure %q of %s from %d of %s; the URL rule is %q",
-			p.Structure, tg.what, p.Matched, count(p.Links, "link"), p.Rule)
+			p.Structure, tg.what, p.Matched, plural(p.Links, "link", "links"), p.Rule)
 		if p.Matched < p.Links {
 			msg += "; " + notFollowing(p.Links-p.Matched)
 		}
@@ -943,7 +938,7 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 		end = fmt.Sprintf("the URL rule is %q, which %d of them %s", p.Rule, p.RuleMatched, follow(p.RuleMatched))
 	}
 	in.note(tg.pointer, "the permalink structure %q of %s, which %d of %s %s, cannot be a URL rule: %v; %s",
-		p.Structure, tg.what, p.Matched, count(p.Links, "link"), follow(p.Matched), err, end)
+		p.Structure, tg.what, p.Matched, plural(p.Links, "link", "links"), follow(p.Matched), err, end)
 	return p
 }
 
@@ -1144,7 +1139,7 @@ func (in *permInference) itemPath(it *wxr.Item) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return in.imp.withoutLanguagePrefix(in.imp.polylang().ItemLanguage(it), path), true
+	return in.imp.withoutLanguagePrefix(in.imp.index().polylang().ItemLanguage(it), path), true
 }
 
 // termPath is itemPath for the term t of the REST API, with the path of the language of the term.
@@ -1153,7 +1148,7 @@ func (in *permInference) termPath(t *wprest.Term) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	lang, _, _ := in.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	lang, _, _ := in.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 	return in.imp.withoutLanguagePrefix(lang, path), true
 }
 

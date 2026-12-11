@@ -610,7 +610,7 @@ func seoSkipLines(t *testing.T, imp *Import) []string {
 }
 
 func seoSkipLine(key string, items int) string {
-	return fmt.Sprintf("skipped: the postmeta %q of %s is not imported; whiteroom has no setting for it", key, count(items, "item"))
+	return fmt.Sprintf("skipped: the postmeta %q of %s is not imported; whiteroom has no setting for it", key, plural(items, "item", "items"))
 }
 
 func TestEntriesSEO(t *testing.T) {

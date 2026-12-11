@@ -601,7 +601,7 @@ func TestClassicShortcodeGallery(t *testing.T) {
 		return fmt.Sprintf("skipped: the image %d of the gallery is not imported: it is not an imported image -> /body", post)
 	}
 	gallery := func(images int, pointer string) string {
-		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", count(images, "image"), pointer)
+		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", plural(images, "image", "images"), pointer)
 	}
 	noAlt := func(pointer string) string { return noAltLine + pointer }
 	lostOrder := "skipped: lost orderby of the shortcode [gallery]; whiteroom has no such settings -> /body/0"

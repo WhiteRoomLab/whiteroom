@@ -17,16 +17,6 @@ func (c *entryConv) metaNote(kind Kind, ei *entryItem, m wxr.Meta, pointer, form
 	c.imp.addNote(kind, MetaSource(ItemSource(c.imp.File, ei.it), m), target, format, args...)
 }
 
-// firstMeta returns the first of the postmeta l that has the key.
-func firstMeta(l wxr.MetaList, key string) (wxr.Meta, bool) {
-	for _, m := range l {
-		if m.Key == key {
-			return m, true
-		}
-	}
-	return wxr.Meta{}, false
-}
-
 // lookup returns the ID of the entity of kind that the object o of WordPress became, if it is one that Ref knows.
 func (c *entryConv) lookup(o Object, kind content.RefKind) (string, bool) {
 	k, id, ok := c.imp.IDs.Lookup(o)
@@ -82,7 +72,7 @@ func (c *entryConv) reportGroups() {
 	for _, k := range c.groupKeys {
 		g := c.groups[k]
 		src := Source{File: c.imp.File, Line: g.first.Line, Column: g.first.Column, Record: recordItem, Type: g.first.Type}
-		items, typ := count(g.n, "item"), typeText(k.typ)
+		items, typ := plural(g.n, "item", "items"), typeText(k.typ)
 		var msg string
 		kind := Skipped
 		switch k.kind {
@@ -207,7 +197,7 @@ func (c *entryConv) firstCategory(ei *entryItem, cats []termPick) []termPick {
 		return 0
 	})
 	first := byID[0]
-	if want, ok := linkPath(c.imp.urlIndex().home, ei.it.Link); ok {
+	if want, ok := linkPath(c.imp.index().urlIndex().home, ei.it.Link); ok {
 		want = c.imp.newLinkPath(c.site, ei.it, ei.entry.Language, want)
 		for _, cand := range byID {
 			trial := ei.rev
@@ -284,7 +274,7 @@ func (c *entryConv) translatedTerm(t *wxr.Term, language string) *wxr.Term {
 	if t.ID < 1 {
 		return nil
 	}
-	_, g, ok := c.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	_, g, ok := c.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 	if !ok {
 		return nil
 	}

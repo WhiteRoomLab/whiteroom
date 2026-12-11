@@ -103,30 +103,6 @@ func (r *Report) Add(e Note) {
 	r.notes = append(r.notes, e)
 }
 
-// count returns the number of notes added so far.
-func (r *Report) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.notes)
-}
-
-// dropFrom removes the notes after the first n that drop says yes to.
-func (r *Report) dropFrom(n int, drop func(Note) bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if n >= len(r.notes) {
-		return
-	}
-	kept := r.notes[:n]
-	for _, e := range r.notes[n:] {
-		if !drop(e) {
-			kept = append(kept, e)
-		}
-	}
-	clear(r.notes[len(kept):])
-	r.notes = kept
-}
-
 // Notes returns a copy of the notes in the order of the report: by the place in the WXR, then the record, the kind
 // (skipped, changed, review), the message, and the target. The same notes make the same list.
 func (r *Report) Notes() []Note {
@@ -306,4 +282,104 @@ func settingsTarget(pointer string) Target {
 
 func schemaTarget(pointer string) Target {
 	return Target{File: content.SchemaName, Pointer: pointer}
+}
+
+// noteSource returns the source of the record that the note is about.
+func noteSource(file string, e *wxr.Export, n wxr.Note) Source {
+	switch n.Record {
+	case wxr.RecordChannel:
+		return ChannelSource(file, e)
+	case wxr.RecordAuthor:
+		return AuthorSource(file, &e.Authors[n.Index])
+	case wxr.RecordTerm:
+		return TermSource(file, &e.Terms[n.Index])
+	case wxr.RecordItem:
+		return ItemSource(file, &e.Items[n.Index])
+	}
+	return Source{File: file}
+}
+
+func ChannelSource(file string, e *wxr.Export) Source {
+	return Source{File: file, Line: e.Channel.Line, Column: e.Channel.Column, Record: recordChannel}
+}
+
+func AuthorSource(file string, a *wxr.Author) Source {
+	return authorSource(file, a.Pos, a.ID, a.Login, a.Email)
+}
+
+// authorSource returns the source of the author with the login, at pos. A login that is an email address, or is the email
+// address of the author, is not named: the ID tells the author, or, if there is none, the slug that the login makes.
+func authorSource(file string, pos wxr.Pos, id int64, login, email string) Source {
+	s := Source{File: file, Line: pos.Line, Column: pos.Column, Record: recordAuthor}
+	switch {
+	case !hidesLogin(login, email):
+		s.ID, s.Name = id, login
+	case id >= 1:
+		s.ID = id
+	default:
+		s.Name = nicename(login)
+	}
+	return s
+}
+
+func TermSource(file string, t *wxr.Term) Source {
+	return Source{File: file, Line: t.Line, Column: t.Column, Record: recordTerm, ID: t.ID, Type: t.Taxonomy, Name: t.Name}
+}
+
+func ItemSource(file string, it *wxr.Item) Source {
+	return Source{File: file, Line: it.Line, Column: it.Column, Record: recordItem, ID: it.ID, Type: it.Type, Name: it.Title}
+}
+
+// MetaSource returns the source of the postmeta or termmeta m of the record s, at the place of m.
+func MetaSource(s Source, m wxr.Meta) Source {
+	s.Meta = m.Key
+	s.Line, s.Column = m.Line, m.Column
+	return s
+}
+
+// addNote adds a note about src that goes to target.
+func (imp *Import) addNote(kind Kind, src Source, target Target, format string, args ...any) {
+	imp.Report.Add(Note{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...), Target: target})
+}
+
+// channelNote adds a note about the whole site, at the channel of the WXR.
+func (imp *Import) channelNote(kind Kind, target Target, format string, args ...any) {
+	imp.addNote(kind, ChannelSource(imp.File, imp.WXR), target, format, args...)
+}
+
+// postSource returns the source of a note about the post with the ID id in WordPress: the item of the WXR, or the
+// channel if there is none.
+func (imp *Import) postSource(id int64) Source {
+	if it := imp.WXR.Post(id); it != nil {
+		return ItemSource(imp.File, it)
+	}
+	return ChannelSource(imp.File, imp.WXR)
+}
+
+// idsText lists the first IDs of ids.
+func idsText(ids []int64) string {
+	const shown = 5
+	parts := make([]string, 0, shown)
+	for _, id := range ids[:min(len(ids), shown)] {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	list := strings.Join(parts, ", ")
+	if len(ids) > shown {
+		list += fmt.Sprintf(", and %d more", len(ids)-shown)
+	}
+	return list
+}
+
+// noAt writes the @ in a text of the WXR that a report quotes as %40: an address may have one, as a file name does, but a
+// record must not have an @ that can be taken for an email address (6.10.1).
+func noAt(s string) string {
+	return strings.ReplaceAll(s, "@", "%40")
+}
+
+// plural writes n and the noun in the singular or the plural.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }

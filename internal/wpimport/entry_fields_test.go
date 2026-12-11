@@ -279,7 +279,7 @@ func runFieldCases(t *testing.T, s *Settings, cases []fieldCase) *fieldsRun {
 		slices.SortStableFunc(keys, func(a, b string) int { return counts[b] - counts[a] })
 		list := make([]string, len(keys))
 		for i, key := range keys {
-			list[i] = fmt.Sprintf("%q (%s)", key, count(counts[key], "item"))
+			list[i] = fmt.Sprintf("%q (%s)", key, plural(counts[key], "item", "items"))
 		}
 		want = append(want, groupLine(r.imp, first, "works", more("works", strings.Join(list, ", "))))
 	}

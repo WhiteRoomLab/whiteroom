@@ -505,7 +505,7 @@ func TestFormsNotMade(t *testing.T) {
 		}
 	}
 	form7 := r.imp.WXR.Post(7)
-	c := &bodyConv{imp: r.imp}
+	c := &bodyConv{env: r.imp.bodyEnv()}
 	if _, err := c.formBlock(form7, 7, "Form 7"); err == nil || err.Error() != `the form "Form 7" is not imported` {
 		t.Errorf("formBlock for the form that is not made = %v, want a legacy error", err)
 	}
@@ -610,7 +610,7 @@ func TestFormsDoNotPassValidation(t *testing.T) {
 	if len(r.imp.madeForms) != 1 || r.imp.madeForms[0].form.ID == would {
 		t.Errorf("the forms that are kept for the policy fix-up are %d, want only the form 8", len(r.imp.madeForms))
 	}
-	c := &bodyConv{imp: r.imp}
+	c := &bodyConv{env: r.imp.bodyEnv()}
 	if _, err := c.formBlock(form7, 7, "Form 7"); err == nil || err.Error() != `the form "Form 7" is not imported` {
 		t.Errorf("formBlock for the form that is not imported = %v, want a legacy error", err)
 	}
@@ -828,7 +828,7 @@ func TestFormsPolylangPolicyOfGroupWithManyDroppedMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := imp.polylang().PostGroup(1); g == nil || len(g.Members) != 2 || len(imp.unplanned) != dropped {
+	if g := imp.index().polylang().PostGroup(1); g == nil || len(g.Members) != 2 || len(imp.unplanned) != dropped {
 		t.Fatalf("the group is %+v, and %d items are not planned", g, len(imp.unplanned))
 	}
 	start := time.Now()

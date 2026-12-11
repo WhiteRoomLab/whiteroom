@@ -227,22 +227,3 @@ func cutFileName(s string) string {
 	}
 	return out
 }
-
-// PlanMedia is the part of the plan (6.10.5) that is for the media: it gives the ID of a medium to each attachment that
-// is imported, and records it with the kind that the name of its file tells, as AddRef does. Call it before Site, which
-// finds the logo and the icon among the records. The kind is a guess: the conversion of the media corrects it from the
-// content of the file, and drops from the table what it cannot import.
-func (imp *Import) PlanMedia() error {
-	for i := range imp.WXR.Items {
-		it := &imp.WXR.Items[i]
-		if !importsAttachment(it) {
-			continue
-		}
-		id, err := imp.IDs.Assign(PostObject(it), content.RefMedia)
-		if err != nil {
-			return err
-		}
-		imp.AddRef(content.RefMedia, id, content.Ref{Type: guessMediaKind(attachedName(it))})
-	}
-	return nil
-}

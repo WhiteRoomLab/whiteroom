@@ -456,7 +456,7 @@ func TestRichText(t *testing.T) {
 				w, _ := want.MarshalJSON()
 				t.Errorf("richText(%q) =\n%s\nwant\n%s", tt.in, g, w)
 			}
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var lines []string
 			for _, n := range tt.notes {
 				lines = append(lines, bodyLine(n))
@@ -503,7 +503,7 @@ func TestRichTextOfTheClassicEditor(t *testing.T) {
 			if !slices.Equal(c.targets, tt.targets) {
 				t.Errorf("the places are %q, want %q", c.targets, tt.targets)
 			}
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var lines []string
 			for _, n := range tt.notes {
 				lines = append(lines, bodyLine(n))
@@ -521,7 +521,7 @@ func TestRichTextOfTheClassicEditor(t *testing.T) {
 		if _, err := c.richText(richRoot(t, markup), false, noteAt{}); err != nil {
 			t.Fatal(err)
 		}
-		c.flush(nil)
+		flushTo(t, imp, c, nil)
 		var notes []string
 		for _, e := range imp.Report.Notes() {
 			if strings.HasPrefix(e.Message, "lost ") {
@@ -613,7 +613,7 @@ func TestPlainText(t *testing.T) {
 			if err != nil || got != tt.want {
 				t.Errorf("plainText(%q) = %q, %v, want %q", tt.in, got, err, tt.want)
 			}
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var lines []string
 			for _, n := range tt.notes {
 				lines = append(lines, bodyLine(n))
@@ -645,7 +645,7 @@ func TestCodeText(t *testing.T) {
 			if got := c.codeText(richRoot(t, tt.in), noteAt{}); got != tt.want {
 				t.Errorf("codeText(%q) = %q, want %q", tt.in, got, tt.want)
 			}
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var lines []string
 			for _, n := range tt.notes {
 				lines = append(lines, bodyLine(n))
@@ -689,7 +689,7 @@ func TestLinkWithoutTheHome(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("link(%q) = %+v, %v, want %+v", tt.href, got, err, tt.want)
 			}
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var lines []string
 			if tt.note != "" {
 				lines = append(lines, bodyLine("skipped: "+tt.note+" -> /body"))
@@ -740,7 +740,7 @@ func TestLinkToTheHomeWithAQuery(t *testing.T) {
 
 	// The same in the paragraph of a body: the list stays a path with its query, and the home is the front page.
 	text := wpPara(`<a href="https://example.com/?cat=3">News</a> <a href="/">Home</a>`)
-	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -802,7 +802,7 @@ func TestLinkToAddressesWithMoreThanOneSlash(t *testing.T) {
 		text.WriteString(wpPara(`<a href="` + h.href + `">x</a>`))
 		want = append(want, content.Block{Type: content.BlockParagraph, ID: bodyIDs[i], Text: content.RichText{rtText("x", rtLink(h.link))}})
 	}
-	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(text.String()), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(text.String()), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -896,7 +896,8 @@ func TestLinkBaseCountsAsHTML(t *testing.T) {
 		{"a page of another site", "https://old.example.net" + path, "https://old.example.net" + path},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			c, res := linkBytesBody(t, linkImport(t), tt.itemLink, len(tt.itemLink), para)
+			lim := linkImport(t)
+			c, res := linkBytesBody(t, lim, tt.itemLink, len(tt.itemLink), para)
 			linked := func(n int) content.RichText {
 				return content.RichText{rtText("y", rtLink(content.Link{Href: fmt.Sprintf("%s%d", tt.made, n)}))}
 			}
@@ -907,7 +908,7 @@ func TestLinkBaseCountsAsHTML(t *testing.T) {
 				{Type: content.BlockParagraph, ID: bodyIDs[1], Text: linked(2)},
 				legacyBlock(bodyIDs[3], para(3), reason),
 			})
-			wantLines(t, c.imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
+			wantLines(t, lim.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
 			if !c.stopped {
 				t.Error("the conversion did not stop")
 			}
@@ -945,11 +946,12 @@ func TestLinkBaseCountsAsHTML(t *testing.T) {
 				extra = len(tt.itemLink)
 			}
 			// The limit leaves room for all the blocks.
-			c, res := linkBytesBody(t, linkImport(t), tt.itemLink, 10*len(tt.itemLink)+100, unit)
+			lim := linkImport(t)
+			c, res := linkBytesBody(t, lim, tt.itemLink, 10*len(tt.itemLink)+100, unit)
 			if want := 6 * (blockHTMLBytes(t, unit(1)) + extra); len(res.Blocks) != 6 || c.stopped || c.htmlBytes != want {
 				t.Errorf("the conversion gave %d blocks, stopped = %v and read %d bytes of HTML, want 6, false and %d", len(res.Blocks), c.stopped, c.htmlBytes, want)
 			}
-			wantLines(t, c.imp.Report, nil)
+			wantLines(t, lim.Report, nil)
 		})
 	}
 
@@ -958,7 +960,7 @@ func TestLinkBaseCountsAsHTML(t *testing.T) {
 		imp := linkImport(t)
 		itemLink := "https://example.com" + path
 		pop := func(int) string { return wpPara(`<a href="../about/">y</a>`) }
-		c, res := linkBytesBody(t, imp, itemLink, len(itemLink), pop)
+		_, res := linkBytesBody(t, imp, itemLink, len(itemLink), pop)
 		linked := content.RichText{rtText("y", rtLink(content.Link{Entry: linkTarget(t, imp, 12)}))}
 		reason := fmt.Sprintf("the conversion has read more than %d bytes of HTML", maxHTMLBytes)
 		sameBlocks(t, res.Blocks, []content.Block{
@@ -966,7 +968,7 @@ func TestLinkBaseCountsAsHTML(t *testing.T) {
 			{Type: content.BlockParagraph, ID: bodyIDs[1], Text: linked},
 			legacyBlock(bodyIDs[3], pop(3), reason),
 		})
-		wantLines(t, c.imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
+		wantLines(t, imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
 	})
 
 	// A link that is removed counts as the others do, and its note has the address as it is written, not the long one that it
@@ -1204,7 +1206,7 @@ func TestBodyWithRichText(t *testing.T) {
 		`<!-- wp:paragraph --><p id="intro">Third <mark class="has-inline-color has-gone-color">z</mark></p><!-- /wp:paragraph -->`,
 	}, "\n")
 	site := bodySite(false)
-	res, err := imp.Body(BodyOptions{Site: site, Settings: styleSettings(), Item: item, Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: styleSettings(), Item: item, Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatal(err)
 	}

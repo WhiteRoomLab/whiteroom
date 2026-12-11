@@ -114,7 +114,7 @@ func TestStray(t *testing.T) {
 			imp := bodyImport()
 			c := richConv(imp, "", nil)
 			c.stray(richRoot(t, tt.in), tt.keep, "core/group", noteAt{})
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var want []string
 			if tt.note {
 				want = bodyLines(`skipped: the HTML of the block "core/group" outside its inner blocks is not imported -> /body`)

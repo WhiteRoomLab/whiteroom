@@ -1691,10 +1691,10 @@ func (c *cancelOnRead) Read([]byte) (int, error) {
 }
 
 func TestNewTransport(t *testing.T) {
-	tr := newTransport()
+	tr := NewTransport()
 	if tr.Proxy == nil || tr.DialContext == nil || tr.TLSClientConfig == nil || tr.TLSClientConfig.MinVersion != 0x0303 ||
 		tr.TLSHandshakeTimeout != 10*time.Second || tr.ResponseHeaderTimeout != 30*time.Second || tr.MaxResponseHeaderBytes != 64<<10 || !tr.ForceAttemptHTTP2 {
-		t.Errorf("newTransport() = %+v", tr)
+		t.Errorf("NewTransport() = %+v", tr)
 	}
 }
 
@@ -1860,8 +1860,8 @@ func TestSameSite(t *testing.T) {
 		if err1 != nil || err2 != nil {
 			t.Fatal(err1, err2)
 		}
-		if got := sameSite(from, to); got != tt.want {
-			t.Errorf("sameSite(%s, %s) = %v, want %v", tt.from, tt.to, got, tt.want)
+		if got := SameSite(from, to); got != tt.want {
+			t.Errorf("SameSite(%s, %s) = %v, want %v", tt.from, tt.to, got, tt.want)
 		}
 	}
 }

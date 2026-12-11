@@ -55,7 +55,7 @@ func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error
 	imp.madeForms = nil
 	var forms []content.Form
 	var items []*wxr.Item
-	for _, it := range imp.contactForms() {
+	for _, it := range imp.index().contactForms() {
 		if why := discardedStatus(it.Status); why != "" {
 			imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
 			continue
@@ -119,7 +119,7 @@ type formConv struct {
 func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 	src := c.src
 	if key != "" {
-		if m, ok := findMeta(c.it, key); ok {
+		if m, ok := firstMeta(c.it.Meta, key); ok {
 			src = MetaSource(src, m)
 		}
 	}
@@ -133,7 +133,7 @@ func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 // array reads the postmeta key as a PHP array. ok is false if there is none, and also if the value cannot be read, which it
 // records, with what the form has instead.
 func (c *formConv) array(key, instead string) (v phpserialize.Value, ok, unreadable bool) {
-	m, found := findMeta(c.it, key)
+	m, found := firstMeta(c.it.Meta, key)
 	if !found {
 		return phpserialize.Value{}, false, false
 	}
@@ -601,7 +601,7 @@ func (f *formFieldConv) policies(from policyLink) content.Localized {
 	policy := content.Localized{from.language: from.id}
 	var group *plGroup
 	if len(c.site.Languages) > 1 {
-		group = c.imp.polylang().PostGroup(from.post)
+		group = c.imp.index().polylang().PostGroup(from.post)
 	}
 	var missing []string
 	for _, code := range c.site.Languages {
@@ -695,7 +695,7 @@ func (c *formConv) policyLink(s string) (entry policyLink, href string) {
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
-	idx := c.imp.urlIndex()
+	idx := c.imp.index().urlIndex()
 	if idx.home == nil {
 		return policyLink{}, ""
 	}
@@ -864,7 +864,7 @@ func (c *formConv) message() string {
 		}
 	}
 	if others > 0 {
-		c.note(Skipped, "_messages", "", "%s other than mail_sent_ok are not imported; whiteroom has no such settings", count(others, "message"))
+		c.note(Skipped, "_messages", "", "%s other than mail_sent_ok are not imported; whiteroom has no such settings", plural(others, "message", "messages"))
 	}
 	text, _, err := htmlText(phpField(v, "mail_sent_ok"))
 	if err != nil {

@@ -415,7 +415,7 @@ func checkSampleEntries(t *testing.T, imp *Import, site *content.Site, docs []*E
 	t.Helper()
 	checkEntries(t, imp, site, docs)
 	var n sampleEntryCounts
-	home := imp.urlIndex().home
+	home := imp.index().urlIndex().home
 	compared := make(map[int64]bool)
 	for _, d := range docs {
 		it := imp.WXR.Post(d.Post)

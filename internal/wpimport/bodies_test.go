@@ -261,7 +261,7 @@ func convertBodiesWith(t *testing.T, imp *Import, settings *Settings, keep func(
 		}
 		revision := imp.IDs.NewID(content.RefRevision, PostObject(it).key())
 		target := Target{File: "revisions/" + revision + ".json", Pointer: "/body"}
-		res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: it, Target: target, Key: revision})
+		res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: it, Target: target, Key: revision})
 		if err != nil {
 			t.Fatalf("Body of the post %d = %v", it.ID, err)
 		}
@@ -530,7 +530,7 @@ func limitedItem(t *testing.T, imp *Import, item *wxr.Item) (*bodyConv, *BodyRes
 	site := bodySite(false)
 	c := newBodyConv(imp, BodyOptions{Site: site, Item: item, Target: bodyTarget, Key: bodyKey})
 	blocks, more := c.run()
-	c.flush(blocks)
+	flushTo(t, imp, c, blocks)
 	res := &BodyResult{Blocks: blocks, More: more}
 	checkBody(t, imp, site, res)
 	checkNoPieces(t, item.Content, imp, res)
@@ -565,12 +565,13 @@ func patternsExport(n int, text func(i int) string) *wxr.Export {
 func TestBodiesLimits(t *testing.T) {
 	t.Run("the conversion of a test is Body", func(t *testing.T) {
 		text := wpPara("a") + moreBlock + wpPara("b") + blockA
-		c, res := limitedBody(t, bodyImport(), text)
+		limited := bodyImport()
+		c, res := limitedBody(t, limited, text)
 		again, imp := convertBody(t, bodySite(false), text)
 		if bodyDocument(t, res) != bodyDocument(t, again) || c.blocks != 4 {
 			t.Errorf("limitedBody gave %s with %d blocks read, Body %s", bodyDocument(t, res), c.blocks, bodyDocument(t, again))
 		}
-		if a, b := reportText(t, c.imp.Report), reportText(t, imp.Report); a != b {
+		if a, b := reportText(t, limited.Report), reportText(t, imp.Report); a != b {
 			t.Errorf("limitedBody gave the report\n%s\nBody\n%s", a, b)
 		}
 	})
@@ -1016,7 +1017,7 @@ func convertText(t *testing.T, e *wxr.Export, text string, allowHTML, mapped boo
 	}
 	item := *e.Post(20)
 	item.Content = text
-	res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: &item, Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: &item, Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}

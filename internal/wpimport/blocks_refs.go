@@ -20,11 +20,11 @@ const formType = "wpcf7_contact_form"
 // findForm finds the form of Contact Form 7 that a shortcode or a block with the hash, the ID and the title means, as
 // Contact Form 7 does: the form whose hash starts with hash, if it has 7 or more hexadecimal digits in lower case, else the
 // one with the post ID id, else the first one with the title. It returns nil if there is none.
-func (imp *Import) findForm(id int64, hash, title string) *wxr.Item {
-	if imp.WXR == nil {
+func (x *wxrIndex) findForm(id int64, hash, title string) *wxr.Item {
+	if x.e == nil {
 		return nil
 	}
-	forms := imp.contactForms()
+	forms := x.contactForms()
 	if len(hash) >= 7 && strings.IndexFunc(hash, func(r rune) bool { return !lowerHex(r) }) < 0 {
 		for _, it := range forms {
 			// The database matches without regard to case.
@@ -33,7 +33,7 @@ func (imp *Import) findForm(id int64, hash, title string) *wxr.Item {
 			}
 		}
 	}
-	if it := imp.WXR.Post(id); it != nil && it.Type == formType {
+	if it := x.e.Post(id); it != nil && it.Type == formType {
 		return it
 	}
 	if title != "" {
@@ -48,16 +48,16 @@ func (imp *Import) findForm(id int64, hash, title string) *wxr.Item {
 
 // contactForms returns the forms of Contact Form 7 in the WXR, in its order. It looks for them on the first call, so that
 // the bodies that use forms do not look at every item of the WXR for each form.
-func (imp *Import) contactForms() []*wxr.Item {
-	if !imp.formsRead {
-		imp.formsRead = true
-		for i := range imp.WXR.Items {
-			if it := &imp.WXR.Items[i]; it.Type == formType {
-				imp.forms = append(imp.forms, it)
+func (x *wxrIndex) contactForms() []*wxr.Item {
+	if !x.formsRead {
+		x.formsRead = true
+		for i := range x.e.Items {
+			if it := &x.e.Items[i]; it.Type == formType {
+				x.forms = append(x.forms, it)
 			}
 		}
 	}
-	return imp.forms
+	return x.forms
 }
 
 func lowerHex(r rune) bool {
@@ -66,11 +66,11 @@ func lowerHex(r rune) bool {
 
 // findFormByOldID finds the first form of Contact Form 7 in the WXR that has the number id as the one that Contact Form 7
 // before 4 gave it, which [contact-form 123 "Title"] has.
-func (imp *Import) findFormByOldID(id int64) *wxr.Item {
-	if imp.WXR == nil {
+func (x *wxrIndex) findFormByOldID(id int64) *wxr.Item {
+	if x.e == nil {
 		return nil
 	}
-	for _, it := range imp.contactForms() {
+	for _, it := range x.contactForms() {
 		if v, ok := it.Meta.Get("_old_cf7_unit_id"); ok && textID(v) == id {
 			return it
 		}
@@ -83,10 +83,8 @@ func (imp *Import) findFormByOldID(id int64) *wxr.Item {
 func (c *bodyConv) formBlock(it *wxr.Item, id int64, title string) (content.Block, error) {
 	formID := ""
 	if it != nil {
-		if kind, to, ok := c.imp.IDs.Lookup(PostObject(it)); ok && kind == content.RefForm {
-			if _, ok := c.imp.Ref(content.RefForm, to); ok {
-				formID = to
-			}
+		if kind, to, _, ok := c.env.postRef(it.ID); ok && kind == content.RefForm {
+			formID = to
 		}
 	}
 	if formID == "" {
@@ -106,7 +104,7 @@ func (c *bodyConv) formBlock(it *wxr.Item, id int64, title string) (content.Bloc
 func convertContactForm(c *bodyConv, _ string, b *wpblock.Block, _ bodyPlace, _ noteAt) ([]content.Block, error) {
 	a := b.Attrs
 	id, title := postID(a.Get("id")), str(a.Get("title"))
-	blk, err := c.formBlock(c.imp.findForm(id, str(a.Get("hash")), title), id, title)
+	blk, err := c.formBlock(c.env.idx.findForm(id, str(a.Get("hash")), title), id, title)
 	if err != nil {
 		return nil, err
 	}
@@ -126,8 +124,8 @@ type patternBody struct {
 }
 
 // readPattern reads the content of the synced pattern it, once.
-func (imp *Import) readPattern(it *wxr.Item) *patternBody {
-	if body, ok := imp.patternBodies[it.ID]; ok {
+func (x *wxrIndex) readPattern(it *wxr.Item) *patternBody {
+	if body, ok := x.patternBodies[it.ID]; ok {
 		return body
 	}
 	body := &patternBody{}
@@ -137,10 +135,10 @@ func (imp *Import) readPattern(it *wxr.Item) *patternBody {
 			body.blocks = withClassic(body.blocks, it.Content)
 		}
 	}
-	if imp.patternBodies == nil {
-		imp.patternBodies = make(map[int64]*patternBody)
+	if x.patternBodies == nil {
+		x.patternBodies = make(map[int64]*patternBody)
 	}
-	imp.patternBodies[it.ID] = body
+	x.patternBodies[it.ID] = body
 	return body
 }
 
@@ -149,8 +147,8 @@ func (imp *Import) readPattern(it *wxr.Item) *patternBody {
 func convertSyncedPattern(c *bodyConv, _ string, b *wpblock.Block, p bodyPlace, at noteAt) ([]content.Block, error) {
 	ref := postID(b.Attrs.Get("ref"))
 	var it *wxr.Item
-	if c.imp.WXR != nil {
-		it = c.imp.WXR.Post(ref)
+	if c.env.idx.e != nil {
+		it = c.env.idx.e.Post(ref)
 	}
 	switch {
 	case it == nil || it.Type != "wp_block":
@@ -166,7 +164,7 @@ func convertSyncedPattern(c *bodyConv, _ string, b *wpblock.Block, p bodyPlace, 
 		// A copy is made at the depth of the block that uses the pattern, so the depth of the blocks does not bound a chain.
 		return nil, legacyf("the synced patterns are nested more than %d deep", content.MaxDepth)
 	}
-	body := c.imp.readPattern(it)
+	body := c.env.idx.readPattern(it)
 	if body.err != nil {
 		return nil, legacyf("the synced pattern %d has more than %d blocks", ref, maxWPBlocks)
 	}

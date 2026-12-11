@@ -133,7 +133,7 @@ func (it *termItem) groupLead() *wxr.Term {
 // groupTerms finds the translation group of Polylang of each term of items, and records the terms of a translated taxonomy
 // that have no language, once for each taxonomy.
 func (imp *Import) groupTerms(site *content.Site, items []*termItem) {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if len(m.langs) == 0 {
 		return
 	}
@@ -175,7 +175,7 @@ func (imp *Import) groupTerms(site *content.Site, items []*termItem) {
 		imp.Report.Add(Note{
 			Kind: Review, Source: TermSource(imp.File, firsts[tax].t),
 			Message: noAt(fmt.Sprintf("%s of the taxonomy %s %s no language of Polylang; in the default language %q here",
-				count(counts[tax], "term"), typeText(tax), verb, site.DefaultLanguage)),
+				plural(counts[tax], "term", "terms"), typeText(tax), verb, site.DefaultLanguage)),
 		})
 	}
 }
@@ -208,7 +208,7 @@ func (imp *Import) reportSkippedTaxonomies(site *content.Site) {
 		if sk.n == 1 {
 			verb, pronoun = "is", "it"
 		}
-		msg := fmt.Sprintf("%s of the taxonomy %s %s not imported; ", count(sk.n, "term"), typeText(wp), verb)
+		msg := fmt.Sprintf("%s of the taxonomy %s %s not imported; ", plural(sk.n, "term", "terms"), typeText(wp), verb)
 		switch {
 		case unusedTaxonomies[wp]:
 			msg += "whiteroom does not use it"

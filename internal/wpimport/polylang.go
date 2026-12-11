@@ -125,11 +125,11 @@ type polylangModel struct {
 }
 
 // polylang returns what the WXR says of Polylang, reading it when it is first needed.
-func (imp *Import) polylang() *polylangModel {
-	if imp.pll == nil {
-		imp.pll = readPolylang(imp)
+func (x *wxrIndex) polylang() *polylangModel {
+	if x.pll == nil {
+		x.pll = readPolylang(x)
 	}
-	return imp.pll
+	return x.pll
 }
 
 // Languages returns the languages in the order that the WXR gives them: those of the language terms, and then those that only
@@ -182,7 +182,7 @@ func quotedText(s string) string { return noAt(strconv.Quote(s)) }
 
 // readPolylang reads the WXR once. Every loop goes through the items or the terms once, and what it looks up it looks up in a
 // map, so the time is in proportion to the size of the WXR.
-func readPolylang(imp *Import) *polylangModel {
+func readPolylang(x *wxrIndex) *polylangModel {
 	m := &polylangModel{
 		bySlug:    make(map[string]*plLang),
 		over:      make(map[string]struct{}),
@@ -192,7 +192,7 @@ func readPolylang(imp *Import) *polylangModel {
 
 		translatedTax: make(map[string]bool),
 	}
-	e := imp.WXR
+	e := x.e
 	if e == nil || !seesPolylang(e) {
 		return m
 	}
@@ -200,16 +200,16 @@ func readPolylang(imp *Import) *polylangModel {
 		if t := &e.Terms[i]; t.Taxonomy == plLanguageTax && t.Slug != "" && m.bySlug[t.Slug] == nil {
 			if l := m.addLanguage(t.Slug, t.Name); l != nil {
 				l.Term = t
-				l.Locale = m.readLocale(imp, t)
+				l.Locale = m.readLocale(x, t)
 			}
 		}
 	}
-	m.readItems(imp)
-	m.checkPostGroups(imp)
-	m.readTermGroups(imp)
-	m.readPrefixes(imp)
+	m.readItems(x)
+	m.checkPostGroups(x)
+	m.readTermGroups(x)
+	m.readPrefixes(x)
 	if n := len(m.over); n > 0 {
-		m.note(Skipped, ChannelSource(imp.File, e),
+		m.note(Skipped, ChannelSource(x.file, e),
 			"the WXR has %s of Polylang over the limit of %d; the others are not imported, and nor are their items and terms",
 			plural(n+len(m.langs), "language", "languages"), maxPolylangLanguages)
 	}
@@ -291,11 +291,11 @@ func (m *polylangModel) addLanguage(slug, name string) *plLang {
 
 // readDescription reads the description of the term t, a serialized array of Polylang, or reports false, with a note if the
 // description is there and cannot be read.
-func (m *polylangModel) readDescription(imp *Import, t *wxr.Term) (phpserialize.Value, bool) {
+func (m *polylangModel) readDescription(x *wxrIndex, t *wxr.Term) (phpserialize.Value, bool) {
 	if strings.TrimSpace(t.Description) == "" {
 		return phpserialize.Value{}, false
 	}
-	src := TermSource(imp.File, t)
+	src := TermSource(x.file, t)
 	v, err := Unserialize(nil, src, wxr.Meta{Pos: t.Pos, Key: "description", Value: t.Description})
 	if err != nil {
 		var ce *content.Error
@@ -314,8 +314,8 @@ func (m *polylangModel) readDescription(imp *Import, t *wxr.Term) (phpserialize.
 }
 
 // readLocale reads the locale of the language that the term t is, from its description.
-func (m *polylangModel) readLocale(imp *Import, t *wxr.Term) string {
-	v, ok := m.readDescription(imp, t)
+func (m *polylangModel) readLocale(x *wxrIndex, t *wxr.Term) string {
+	v, ok := m.readDescription(x, t)
 	if !ok {
 		return ""
 	}
@@ -326,15 +326,15 @@ func (m *polylangModel) readLocale(imp *Import, t *wxr.Term) string {
 }
 
 // readItems reads the language of each item, and the groups of the items.
-func (m *polylangModel) readItems(imp *Import) {
+func (m *polylangModel) readItems(x *wxrIndex) {
 	groupOf := make(map[string]int)
 	type slot struct {
 		group int
 		lang  string
 	}
 	taken := make(map[slot]int64)
-	for i := range imp.WXR.Items {
-		it := &imp.WXR.Items[i]
+	for i := range x.e.Items {
+		it := &x.e.Items[i]
 		if it.ID < 1 {
 			continue
 		}
@@ -349,14 +349,14 @@ func (m *polylangModel) readItems(imp *Import) {
 				if lang == nil {
 					lang = r
 				} else if r.Slug != lang.Slug {
-					m.note(Review, ItemSource(imp.File, it), "the item has the languages %s and %s of Polylang; the first is used",
+					m.note(Review, ItemSource(x.file, it), "the item has the languages %s and %s of Polylang; the first is used",
 						quotedText(lang.Slug), quotedText(r.Slug))
 				}
 			case plPostGroupTax:
 				if group == nil {
 					group = r
 				} else if r.Slug != group.Slug {
-					m.note(Review, ItemSource(imp.File, it), "the item is in the translation groups %s and %s of Polylang; the first is used",
+					m.note(Review, ItemSource(x.file, it), "the item is in the translation groups %s and %s of Polylang; the first is used",
 						quotedText(group.Slug), quotedText(r.Slug))
 				}
 			}
@@ -364,7 +364,7 @@ func (m *polylangModel) readItems(imp *Import) {
 		m.postLang[it.ID] = ""
 		if lang == nil {
 			if group != nil {
-				m.note(Review, ItemSource(imp.File, it), "the item is in the translation group %s of Polylang, but has no language; it is in no group",
+				m.note(Review, ItemSource(x.file, it), "the item is in the translation group %s of Polylang, but has no language; it is in no group",
 					quotedText(group.Slug))
 			}
 			continue
@@ -380,7 +380,7 @@ func (m *polylangModel) readItems(imp *Import) {
 			m.groups = append(m.groups, plGroup{Name: group.Slug})
 		}
 		if first, dup := taken[slot{g, lang.Slug}]; dup {
-			m.note(Review, ItemSource(imp.File, it), "the item is in the translation group %s of Polylang with the item %d, which has the same language %s; it is in no group",
+			m.note(Review, ItemSource(x.file, it), "the item is in the translation group %s of Polylang with the item %d, which has the same language %s; it is in no group",
 				quotedText(group.Slug), first, quotedText(lang.Slug))
 			continue
 		}
@@ -409,13 +409,13 @@ func plID(v phpserialize.Value) (int64, bool) {
 
 // checkPostGroups compares the descriptions of the terms of the groups of posts, which name the posts by language, with
 // the items: the items are what the groups are made of, and a description is only checked against them.
-func (m *polylangModel) checkPostGroups(imp *Import) {
-	for i := range imp.WXR.Terms {
-		t := &imp.WXR.Terms[i]
+func (m *polylangModel) checkPostGroups(x *wxrIndex) {
+	for i := range x.e.Terms {
+		t := &x.e.Terms[i]
 		if t.Taxonomy != plPostGroupTax {
 			continue
 		}
-		v, ok := m.readDescription(imp, t)
+		v, ok := m.readDescription(x, t)
 		if !ok {
 			continue
 		}
@@ -438,7 +438,7 @@ func (m *polylangModel) checkPostGroups(imp *Import) {
 				differs = append(differs, id)
 			}
 		}
-		src := TermSource(imp.File, t)
+		src := TermSource(x.file, t)
 		if bad > 0 {
 			m.note(Review, src, "the translation group of posts names %s with an ID that is not a number; they are left out", plural(bad, "language", "languages"))
 		}
@@ -454,8 +454,8 @@ func (m *polylangModel) checkPostGroups(imp *Import) {
 
 // readTermGroups finds the language of each term, from the descriptions of the terms of the groups of terms, which name the
 // terms by language: the items of a WXR do not say which term is in which language (6.10.5).
-func (m *polylangModel) readTermGroups(imp *Import) {
-	e := imp.WXR
+func (m *polylangModel) readTermGroups(x *wxrIndex) {
+	e := x.e
 	var byID map[int64][]*wxr.Term
 	claimed := make(map[int64]struct{})
 	for i := range e.Terms {
@@ -463,7 +463,7 @@ func (m *polylangModel) readTermGroups(imp *Import) {
 		if t.Taxonomy != plTermGroupTax {
 			continue
 		}
-		v, ok := m.readDescription(imp, t)
+		v, ok := m.readDescription(x, t)
 		if !ok {
 			continue
 		}
@@ -507,7 +507,7 @@ func (m *polylangModel) readTermGroups(imp *Import) {
 				members[o.Taxonomy] = append(members[o.Taxonomy], plTermMember{Lang: en.Key.Str, Term: plTermKey{o.Taxonomy, id}})
 			}
 		}
-		src := TermSource(imp.File, t)
+		src := TermSource(x.file, t)
 		if bad > 0 {
 			m.note(Review, src, "the translation group of terms names %s with an ID that is not a number; they are left out", plural(bad, "language", "languages"))
 		}
@@ -539,12 +539,9 @@ func (m *polylangModel) readTermGroups(imp *Import) {
 
 // readPrefixes counts, for each language, the links of its published items by what the path of the old site begins with
 // (6.10.5): the language of Polylang, when the code is in the URL, comes first in the path of the posts and the pages.
-func (m *polylangModel) readPrefixes(imp *Import) {
-	e := imp.WXR
-	home := parseHome(e.Channel.Link)
-	if home == nil {
-		home = parseHome(e.Channel.BaseBlogURL)
-	}
+func (m *polylangModel) readPrefixes(x *wxrIndex) {
+	e := x.e
+	home := oldHome(e)
 	if home == nil {
 		return
 	}
@@ -618,7 +615,7 @@ func otherHost(home *url.URL, link string) bool {
 // if the language of the term is not imported: it has no good code in the settings, or is over the limit. Site must be called
 // first, which tells the codes.
 func (imp *Import) termLanguage(site *content.Site, t *wxr.Term) (code, slug string, ok bool) {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if t.ID < 1 || len(m.langs) == 0 {
 		return site.DefaultLanguage, "", true
 	}
@@ -636,7 +633,7 @@ func (imp *Import) termLanguage(site *content.Site, t *wxr.Term) (code, slug str
 // group (the model leaves the others out of it), so the group has at most one entry in a language.
 func (imp *Import) planEntryGroups(planned map[int64]struct{}) {
 	imp.entryLead = make(map[int64]int64)
-	groups := imp.polylang().groups
+	groups := imp.index().polylang().groups
 	for i := range groups {
 		var members []int64
 		lead := int64(0)
@@ -672,7 +669,7 @@ func (imp *Import) entryGroupKey(it *wxr.Item) string {
 // site (Polylang's /<slug>/ or /language/<slug>/) is replaced by that of its language in the new one (6.6.8). It is path
 // itself if the item has no language of Polylang, or its path does not begin with the path of the language in the old site.
 func (imp *Import) newLinkPath(site *content.Site, it *wxr.Item, language, path string) string {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	l := m.Lang(m.ItemLanguage(it))
 	if l == nil {
 		return path
@@ -703,7 +700,7 @@ func dropLanguagePrefix(prefix, path string) (rest string, ok bool) {
 // if it has none), as the permalink structure of WordPress makes it: without the path of the language, if it has one and path
 // begins with it.
 func (imp *Import) withoutLanguagePrefix(slug, path string) string {
-	l := imp.polylang().Lang(slug)
+	l := imp.index().polylang().Lang(slug)
 	if l == nil || l.Prefix() == "" {
 		return path
 	}
@@ -714,7 +711,7 @@ func (imp *Import) withoutLanguagePrefix(slug, path string) string {
 // withLanguagePrefix returns path, a path that the permalink structure of WordPress makes, with the path of the language of
 // Polylang slug in the old site before it, as its address was there.
 func (imp *Import) withLanguagePrefix(slug, path string) string {
-	l := imp.polylang().Lang(slug)
+	l := imp.index().polylang().Lang(slug)
 	if l == nil || l.Prefix() == "" {
 		return path
 	}

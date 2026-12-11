@@ -2,7 +2,6 @@ package wpimport
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -16,15 +15,16 @@ var validateRevision = content.Revision.Validate
 
 // bodyMade is what setBody made of the body, which checkRevision takes back if the revision does not pass.
 type bodyMade struct {
-	reports int  // the notes of the report before the conversion of the body added its own
-	excerpt bool // the excerpt is the text before the read more tag
+	notes   []BlockNote // the notes of Body, which checkRevision adds to the report
+	keep    int         // the top-level blocks of the body that are kept, whose notes are added
+	excerpt bool        // the excerpt is the text before the read more tag
 }
 
 // setBody makes the body of ei, and the excerpt of the text before the read more tag if the revision has none, and leaves
 // out the blocks that would make the JSON of the revision larger than maxRevisionBytes. It calls Body, once, for an entry
 // that is about to be given.
 func (c *entryConv) setBody(ei *entryItem) (bodyMade, error) {
-	made := bodyMade{reports: c.imp.Report.count()}
+	made := bodyMade{}
 	if !c.site.Type(ei.entry.Type).Body {
 		if !blank(ei.it.Content) {
 			c.revisionNote(Skipped, ei, "", "the content is not imported; the type %s has no body", typeText(ei.entry.Type))
@@ -45,7 +45,8 @@ func (c *entryConv) setBody(ei *entryItem) (bodyMade, error) {
 	if ei.rev.Excerpt == "" && res.More > 0 {
 		made.excerpt = c.setMoreExcerpt(ei, res.Blocks[:min(res.More, len(res.Blocks))])
 	}
-	c.fitBody(ei, made.reports)
+	made.notes, made.keep = res.Notes, len(res.Blocks)
+	c.fitBody(ei, &made)
 	return made, nil
 }
 
@@ -125,8 +126,8 @@ func (w *excerptLines) text(rt content.RichText) {
 }
 
 // fitBody keeps the blocks of the body of ei from the start that leave the JSON of the revision at most maxRevisionBytes
-// by the count of revisionBound, and records the others. reports is the number of notes of the report before Body.
-func (c *entryConv) fitBody(ei *entryItem, reports int) {
+// by the count of revisionBound, and records the others, which it takes out of made.keep.
+func (c *entryConv) fitBody(ei *entryItem, made *bodyMade) {
 	rest, bounds := revisionBound(&ei.rev)
 	total, keep := rest, len(bounds)
 	for i, n := range bounds {
@@ -138,7 +139,7 @@ func (c *entryConv) fitBody(ei *entryItem, reports int) {
 	if keep == len(bounds) {
 		return
 	}
-	c.dropBodyNotes(reports, keep)
+	made.keep = keep
 	body := ei.rev.Body
 	clear(body[keep:])
 	ei.rev.Body = body[:keep:keep]
@@ -149,34 +150,22 @@ func (c *entryConv) fitBody(ei *entryItem, reports int) {
 		keep, maxRevisionBytes)
 }
 
-// dropBodyNotes takes out of the report the notes about the blocks from the index first on of the body, among those added
-// after the first reports: Body noted them before it was known that the blocks are left out.
-func (c *entryConv) dropBodyNotes(reports, first int) {
-	c.imp.Report.dropFrom(reports, func(e Note) bool {
-		rest, ok := strings.CutPrefix(e.Target.Pointer, "/body/")
-		if !ok {
-			return false
-		}
-		index, _, _ := strings.Cut(rest, "/")
-		n, err := strconv.Atoi(index)
-		return err == nil && n >= first
-	})
-}
-
-// checkRevision checks the revision of ei as one of entry. The body is what the revision got after tidy checked it, so if
-// it does not pass, the body is not imported, nor the excerpt that was made of it, and the revision is checked again.
+// checkRevision checks the revision of ei as one of entry, and adds the notes of Body that stay to the report. The body
+// is what the revision got after tidy checked it, so if it does not pass, the body is not imported, nor the excerpt
+// that was made of it, nor the notes of its blocks, and the revision is checked again.
 func (c *entryConv) checkRevision(ei *entryItem, entry *content.Entry, made bodyMade) error {
 	opts := c.revisionOptions(entry, publishing(ei.status))
 	err := validateRevision(ei.rev, opts)
 	if err != nil && (len(ei.rev.Body) > 0 || made.excerpt) {
 		c.revisionNote(Skipped, ei, "/body", "the content is not imported: it does not pass validation: %s", firstError(err).Error())
-		c.dropBodyNotes(made.reports, 0)
+		made.keep = 0
 		ei.rev.Body = nil
 		if made.excerpt {
 			ei.rev.Excerpt = ""
 		}
 		err = validateRevision(ei.rev, opts)
 	}
+	addBodyNotes(c.imp.Report, made.notes, made.keep)
 	if err != nil {
 		return fmt.Errorf("the entry of item %d does not pass validation: %s", ei.it.ID, errorText(err))
 	}

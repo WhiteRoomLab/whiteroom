@@ -487,7 +487,7 @@ func TestPlanEntriesLanguages(t *testing.T) {
 			t.Errorf("the item %d has no ID", post)
 		}
 	}
-	if n := imp.Report.count(); n != 0 {
+	if n := len(imp.Report.Notes()); n != 0 {
 		t.Errorf("planning added %d notes to the report", n)
 	}
 	// A second plan starts again.

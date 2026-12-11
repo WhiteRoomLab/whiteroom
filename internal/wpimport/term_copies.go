@@ -23,7 +23,7 @@ type termCopyKey struct{ id, language string }
 // is imported, is not category or post_tag, and none of its terms is in a translation group of terms. The terms of such a
 // taxonomy belong to every language there, and whiteroom has one language for each term.
 func (imp *Import) sharedTaxonomy(wp string) bool {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	return len(m.langs) > 0 && wp != "category" && wp != "post_tag" && !m.translatedTax[wp]
 }
 
@@ -111,7 +111,7 @@ func (imp *Import) TermCopies() []content.Term {
 		per := imp.copyLangs[tax]
 		var parts []string
 		for _, lang := range slices.Sorted(maps.Keys(per)) {
-			parts = append(parts, fmt.Sprintf("%s into %q", count(per[lang], "term"), lang))
+			parts = append(parts, fmt.Sprintf("%s into %q", plural(per[lang], "term", "terms"), lang))
 		}
 		imp.Report.Add(Note{
 			Kind: Review, Source: TermSource(imp.File, first),
