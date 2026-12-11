@@ -8,8 +8,8 @@
 //	files/<hex>           the originals of the media, by the 64 lower case hex digits of their SHA-256
 //	theme/                the theme, unless UseTheme takes it from another directory
 //
-// It reads nothing outside the directory, or the directory of UseTheme, and does not follow symbolic links, which are errors. It ignores hidden
-// entries, whose names start with ".", and the other entries at the root, such as README.md.
+// It reads nothing outside the directory, or the directory of UseTheme, and does not follow symbolic links, which are
+// errors. It ignores hidden entries, whose names start with ".", and the other entries at the root, such as README.md.
 package sitedir
 
 import (
@@ -207,8 +207,8 @@ func (d *Dir) OpenMedia(hash string) (fs.File, error) {
 	return f, nil
 }
 
-// Theme returns the directory of the theme, that of UseTheme if it was called, else theme/, without checking what is in it. Its ReadDir reports symbolic links
-// as such, and reading through them cannot leave theme/.
+// Theme returns the directory of the theme, that of UseTheme if it was called, else theme/, without checking what is in
+// it. Its ReadDir reports symbolic links as such, and reading through them cannot leave that directory.
 func (d *Dir) Theme() (fs.FS, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

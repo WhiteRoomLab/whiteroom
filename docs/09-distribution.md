@@ -1149,8 +1149,8 @@ Content-Security-Policy: script-src 'self'; style-src 'self'; object-src 'none';
 | 次のリクエストを待つ、使い回す接続（`IdleTimeout`） | 120秒 |
 | 応答を送り終えるまで（`WriteTimeout`） | なし |
 
-- これらの値は `internal/serve` の `NewHTTPServer` にある（管理サーバーの値は `internal/admin` の `NewHTTPServer`。9.6）。表の値を変えると、この関数とそのテストが変わる。
 - ヘッダーと本文の上限は、少しずつ送るクライアントや、送ると言った本文を送らないクライアント（本文は使わないが、Goの `net/http` は、応答の前に読む）が、接続を持ち続けないため。応答の送信には上限を付けない。遅い回線での大きいファイルのダウンロード（30秒を超えるものも）を切らないため。受け取らないクライアントも接続を持ち続けられることは、6.12の124。
+- 時間の上限は、`internal/serve` の `NewHTTPServer` が決め、その値を、テストが確かめる（管理サーバーの上限は、`internal/admin` の `NewHTTPServer`。9.6）。
 
 **エラーの記録**
 
