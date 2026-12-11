@@ -1,6 +1,8 @@
 // Package siteplan finds the paths of the pages and the other outputs of a site (6.6.8) and checks what the documents
 // of a site must agree on: the checks across entities of 6.7 and the duplicates of output paths (4.1). The build and
-// the save operations run it on a Site that each fills.
+// the save operations run it on a Site that each fills. It also reads a site as the build and the import of a site
+// directory (edit.Import) both do, in stages 2 to 4 of the build (4.3), with the options of validating a published
+// revision, and runs stages 6 to 8 in their order.
 package siteplan
 
 import (
