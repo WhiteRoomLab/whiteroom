@@ -205,7 +205,6 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 	for _, a := range authors {
 		r.document(t, "authors/"+a.ID+".json", a.MarshalJSON)
 	}
-	// The forms are written after the entries, which take out of them the links to entries that they do not import.
 	for _, f := range forms {
 		r.document(t, "forms/"+f.ID+".json", f.MarshalJSON)
 		var back content.Form
@@ -221,7 +220,6 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 		r.document(t, "entries/"+d.Entry.ID+".json", d.Entry.MarshalJSON)
 		r.document(t, "revisions/"+d.RevisionID+".json", d.Revision.MarshalJSON)
 	}
-	// The menus link to the entries, which Entries has decided.
 	r.menus = menus
 	for _, m := range menus {
 		r.document(t, "menus/"+m.ID+".json", m.MarshalJSON)
@@ -230,7 +228,6 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 			t.Errorf("menu %s reads back as %+v, %v, want %+v", m.ID, back, err, m)
 		}
 	}
-	// The redirects go to what was imported, after the menus.
 	r.redirects = redirects
 	for _, rd := range redirects {
 		r.document(t, "redirects/"+rd.ID+".json", rd.MarshalJSON)
@@ -241,7 +238,6 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 	}
 	r.golden["import.txt"] = reportText(t, imp.Report)
 
-	// The site settings are written after the entries, which can leave the front page and the posts page out of them.
 	settingsDoc, err := site.MarshalSettings()
 	if err != nil {
 		t.Fatal(err)

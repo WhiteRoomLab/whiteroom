@@ -2,6 +2,8 @@ package wpimport
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 )
@@ -35,8 +37,29 @@ type Documents struct {
 //
 // What it returns is not changed again by this import, so the forms and the site settings can be written after the
 // entries as they are. Call it once, on an Import that New has just made (not the one that ProposeSettings was called on),
-// and do not call the steps with it. An error of a step, and of emit, is returned as it is, with no Documents.
+// and do not call the steps with it. An error of a step, and of emit, is returned as it is, with no Documents. No
+// settings, no emit, a wrong By, no Files, neither Uploads nor Download, and a ctx that is done are errors before any step
+// is called: the report, the table and the references are not changed, and nothing is written to opts.Media.Files. What
+// else is wrong, such as a value of the settings, is an error of the step that reads it, after the steps before it.
 func (imp *Import) Run(ctx context.Context, opts RunOptions, emit func(*EntryDoc) error) (*Documents, error) {
+	switch {
+	case opts.Settings == nil:
+		return nil, errors.New("the settings are needed to import")
+	case emit == nil:
+		return nil, errors.New("a function to take the entries is needed to make entries")
+	}
+	if err := content.CheckID(content.RefUser, opts.By); err != nil {
+		return nil, fmt.Errorf("the account that creates the entries: %w", err)
+	}
+	switch {
+	case opts.Media.Files == "":
+		return nil, errors.New("the directory of the originals is needed to make media")
+	case opts.Media.Uploads == nil && opts.Media.Download == nil:
+		return nil, errors.New("a copy of the uploads or a download is needed to make media")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := imp.PlanEntries(opts.Settings, opts.Defs); err != nil {
 		return nil, err
 	}

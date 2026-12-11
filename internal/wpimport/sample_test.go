@@ -172,7 +172,6 @@ func TestImportSample(t *testing.T) {
 		golden["entries/"+d.Entry.ID+".json"] = string(entryDoc) + "\n"
 		golden["revisions/"+d.RevisionID+".json"] = string(revisionDoc) + "\n"
 	}
-	// The forms are written after the entries, which can take a link to an entry that it does not import out of a form.
 	for _, f := range forms {
 		b, err := f.MarshalJSON()
 		if err != nil {
@@ -180,7 +179,7 @@ func TestImportSample(t *testing.T) {
 		}
 		golden["forms/"+f.ID+".json"] = string(b) + "\n"
 	}
-	// The menus link to the entries, which Entries has decided; the proposal gives them no location.
+	// The proposal gives the menu no location.
 	for _, m := range menus {
 		b, err := m.MarshalJSON()
 		if err != nil {
@@ -201,7 +200,6 @@ func TestImportSample(t *testing.T) {
 	} else if _, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 32}); !ok || menus[0].Items[0].Entry != id {
 		t.Errorf("the item of the menu is %+v, want a link to the entry %q of the page 32", menus[0].Items[0], id)
 	}
-	// The redirects go to what was imported, after the menus.
 	for _, rd := range redirects {
 		b, err := rd.MarshalJSON()
 		if err != nil {
@@ -215,7 +213,6 @@ func TestImportSample(t *testing.T) {
 	}
 	golden["import.txt"] = reportText(t, imp.Report)
 
-	// The site settings are written after the entries, which can leave the front page and the posts page out of them.
 	settingsDoc, err := site.MarshalSettings()
 	if err != nil {
 		t.Fatal(err)

@@ -157,7 +157,8 @@ func (r *Report) Notes() []Note {
 func (r *Report) WriteJSON(w io.Writer) error {
 	// The strings of a report come from a file that is UTF-8, but it should not fail for one that is not.
 	b, err := json.Marshal(struct {
-		WXR   Info   `json:"wxr"`
+		WXR Info `json:"wxr"`
+		// The key stays "entries", as in the reports written before.
 		Notes []Note `json:"entries"`
 	}{r.info, r.Notes()}, jsontext.WithIndent("  "), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
