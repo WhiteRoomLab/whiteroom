@@ -92,7 +92,16 @@ func testEditor(t *testing.T, s *store.Store) *Editor {
 // Editor for it.
 func newSample(t *testing.T) (*Editor, *store.Store) {
 	t.Helper()
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	return newSampleAt(t, testStoreNow)
+}
+
+// testStoreNow is the clock of the stores that go with testEditor.
+func testStoreNow() time.Time { return testNow }
+
+// newSampleAt is newSample with the clock of the store.
+func newSampleAt(t *testing.T, now func() time.Time) (*Editor, *store.Store) {
+	t.Helper()
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
