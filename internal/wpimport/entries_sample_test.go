@@ -177,7 +177,7 @@ func (r *entriesRun) document(t *testing.T, name string, marshal func() ([]byte,
 }
 
 // runEntriesSample imports entries.xml with settings, the corrected settings, and the schema file defs, as a new import
-// with a new report: the plan, the site, the terms, the author profiles, the media, and the entries.
+// with a new report: Run makes the site, the terms, the author profiles, the media, the entries, the menus and the redirects.
 func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *entriesRun {
 	t.Helper()
 	return runEntries(t, entriesSampleInput(), settings, defs)
@@ -187,40 +187,17 @@ func runEntriesSample(t *testing.T, settings *Settings, defs *content.Site) *ent
 func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content.Site) *entriesRun {
 	t.Helper()
 	imp := entriesImport(t, in.wxr)
-	if err := imp.PlanEntries(settings, defs); err != nil {
-		t.Fatal(err)
-	}
-	if err := imp.PlanMedia(); err != nil {
-		t.Fatal(err)
-	}
-	site, err := imp.Site(settings, defs)
+	var docs []*EntryDoc
+	out, err := imp.Run(context.Background(), RunOptions{Settings: settings, Defs: defs,
+		Media: MediaOptions{Files: filesDir(t), Uploads: uploads(in.files)}, By: mediaTestBy},
+		func(d *EntryDoc) error { docs = append(docs, d); return nil })
 	if err != nil {
-		t.Fatalf("Site = %v", err)
+		t.Fatalf("runEntries: Run = %v", err)
 	}
-	terms, err := imp.Terms(site)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authors, err := imp.Authors(site)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forms, err := imp.Forms(site, settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	media, err := imp.Media(context.Background(), site, MediaOptions{Files: filesDir(t), Uploads: uploads(in.files), By: mediaTestBy})
-	if err != nil {
-		t.Fatal(err)
-	}
+	site, terms, authors, forms, media, menus, redirects := out.Site, out.Terms, out.Authors, out.Forms, out.Media, out.Menus, out.Redirects
 	if len(media) != in.media {
 		t.Fatalf("Media gave %d documents, want %d", len(media), in.media)
 	}
-	docs, err := collectEntries(context.Background(), imp, settings, site)
-	if err != nil {
-		t.Fatalf("Entries = %v", err)
-	}
-	terms = append(terms, imp.TermCopies()...)
 	r := &entriesRun{imp: imp, docs: docs, golden: make(map[string]string)}
 	for _, term := range terms {
 		r.document(t, "terms/"+term.ID+".json", term.MarshalJSON)
@@ -245,10 +222,6 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 		r.document(t, "revisions/"+d.RevisionID+".json", d.Revision.MarshalJSON)
 	}
 	// The menus link to the entries, which Entries has decided.
-	menus, err := imp.Menus(site, settings)
-	if err != nil {
-		t.Fatalf("Menus = %v", err)
-	}
 	r.menus = menus
 	for _, m := range menus {
 		r.document(t, "menus/"+m.ID+".json", m.MarshalJSON)
@@ -258,10 +231,6 @@ func runEntries(t *testing.T, in entriesInput, settings *Settings, defs *content
 		}
 	}
 	// The redirects go to what was imported, after the menus.
-	redirects, err := imp.Redirects(site, RedirectOptions{Defs: defs, Terms: terms, Authors: authors, Media: media, Forms: forms})
-	if err != nil {
-		t.Fatalf("Redirects = %v", err)
-	}
 	r.redirects = redirects
 	for _, rd := range redirects {
 		r.document(t, "redirects/"+rd.ID+".json", rd.MarshalJSON)
