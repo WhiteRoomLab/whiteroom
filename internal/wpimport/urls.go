@@ -29,15 +29,21 @@ func (x *wxrIndex) urlIndex() *urlIndex {
 	return x.urls
 }
 
+// oldHome is the home of the old site: the link of the channel, else wp:base_blog_url (Seed has the other order on
+// purpose).
+func oldHome(e *wxr.Export) *url.URL {
+	if h := parseHome(e.Channel.Link); h != nil {
+		return h
+	}
+	return parseHome(e.Channel.BaseBlogURL)
+}
+
 func newURLIndex(e *wxr.Export) *urlIndex {
 	x := &urlIndex{paths: make(map[string]int64), files: make(map[string]int64)}
 	if e == nil {
 		return x
 	}
-	x.home = parseHome(e.Channel.Link)
-	if x.home == nil {
-		x.home = parseHome(e.Channel.BaseBlogURL)
-	}
+	x.home = oldHome(e)
 	if x.home == nil {
 		return x
 	}

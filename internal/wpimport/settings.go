@@ -815,10 +815,7 @@ func (imp *Import) proposeFrontPage() (front, posts int64) {
 // frontPageByLink finds the front page among the published pages of the WXR: WordPress gives it the home page for its
 // link. It returns 0 if there is not exactly one, and records it.
 func (imp *Import) frontPageByLink() int64 {
-	home := parseHome(imp.WXR.Channel.Link)
-	if home == nil {
-		home = parseHome(imp.WXR.Channel.BaseBlogURL)
-	}
+	home := oldHome(imp.WXR)
 	// With Polylang, every language has a front page, whose link is the home page without the path of its language, so only
 	// those of the default language are counted.
 	m := imp.index().polylang()

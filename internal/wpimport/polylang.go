@@ -541,10 +541,7 @@ func (m *polylangModel) readTermGroups(x *wxrIndex) {
 // (6.10.5): the language of Polylang, when the code is in the URL, comes first in the path of the posts and the pages.
 func (m *polylangModel) readPrefixes(x *wxrIndex) {
 	e := x.e
-	home := parseHome(e.Channel.Link)
-	if home == nil {
-		home = parseHome(e.Channel.BaseBlogURL)
-	}
+	home := oldHome(e)
 	if home == nil {
 		return
 	}

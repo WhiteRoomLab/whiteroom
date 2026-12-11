@@ -768,10 +768,7 @@ func parseHome(s string) *url.URL {
 func newPermInference(imp *Import, defs *content.Site) *permInference {
 	e := imp.WXR
 	in := &permInference{imp: imp, defs: defs, known: newCategories(e), front: "/"}
-	in.home = parseHome(e.Channel.Link)
-	if in.home == nil {
-		in.home = parseHome(e.Channel.BaseBlogURL)
-	}
+	in.home = oldHome(e)
 	in.restHome = in.home
 	if r := imp.REST; r != nil {
 		if h := parseHome(r.Index.Home); h != nil {

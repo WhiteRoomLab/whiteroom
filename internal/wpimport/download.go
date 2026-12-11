@@ -2,11 +2,9 @@ package wpimport
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -207,7 +205,7 @@ func (d *Downloader) refuse(home, u *url.URL) error {
 
 // allowed reports whether u, an http or https URL, is on the site of home or on one of the hosts.
 func (d *Downloader) allowed(home, u *url.URL) bool {
-	if home != nil && sameSite(home, u) {
+	if home != nil && wprest.SameSite(home, u) {
 		return true
 	}
 	for _, h := range d.Hosts {
@@ -244,7 +242,8 @@ func (d *Downloader) transport() http.RoundTripper {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.own == nil {
-		d.own = newDownloadTransport()
+		// The time of the body is limited by the attempt.
+		d.own = wprest.NewTransport()
 	}
 	return d.own
 }
@@ -256,37 +255,4 @@ func (d *Downloader) close() {
 	if d.own != nil {
 		d.own.CloseIdleConnections()
 	}
-}
-
-// newDownloadTransport has the limits of the transport of wprest; the time of the body is limited by the attempt.
-func newDownloadTransport() *http.Transport {
-	return &http.Transport{
-		Proxy:                  http.ProxyFromEnvironment,
-		DialContext:            (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSHandshakeTimeout:    10 * time.Second,
-		ResponseHeaderTimeout:  30 * time.Second,
-		MaxResponseHeaderBytes: 64 << 10,
-		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
-		ForceAttemptHTTP2:      true,
-	}
-}
-
-func sameSite(from, to *url.URL) bool {
-	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
-		return false
-	}
-	if from.Scheme == to.Scheme && port(from) == port(to) {
-		return true
-	}
-	return from.Scheme == "http" && to.Scheme == "https" && port(to) == "443"
-}
-
-func port(u *url.URL) string {
-	switch {
-	case u.Port() != "":
-		return u.Port()
-	case u.Scheme == "https":
-		return "443"
-	}
-	return "80"
 }
