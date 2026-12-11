@@ -31,8 +31,8 @@ type madeForm struct {
 // legacy. s gives the addresses of the special mail tags in the recipients (Settings.MailTags), and may be nil. What it
 // leaves out or changes is recorded in the report, which has no email address.
 //
-// Call it once, after PlanEntries, Site, Terms and Authors and before Media and Entries, because Body looks the forms up
-// and a consent can link to an entry. Entries takes the link out of a consent if it does not import the entry (it can
+// Call it once, after PlanEntries and Site and before Entries, because Body looks the forms up and a consent can link to
+// an entry. Entries takes the link out of a consent if it does not import the entry (it can
 // still leave out an entry that PlanEntries planned), so write the forms after Entries: the slice that Forms returns
 // is the one that Entries changes. Entries takes the policy that it leaves out from the maps of the fields in place, and
 // those maps are shared by the copies of a form, so a caller that copies the forms still gets what Entries changes. A form
