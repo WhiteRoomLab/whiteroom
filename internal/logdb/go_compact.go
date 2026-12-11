@@ -2,8 +2,6 @@ package logdb
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"path"
 	"slices"
 )
@@ -265,17 +263,11 @@ func (db *DB) removeGeneration(gen genNum) (int, error) {
 // that Open refuses. The old file stays open for the Views that read it.
 func (db *DB) replaceSegment() error {
 	old := db.seg
-	var salt [8]byte
-	if _, err := rand.Read(salt[:]); err != nil {
-		return err
-	}
-	seg := &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
-		salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
-	f, tmp, err := createTempSegment(db.fsys)
+	seg, tmp, err := newReplacement(db.fsys, old)
 	if err != nil {
 		return err
 	}
-	seg.f = f
+	f := seg.f
 	h := segHeader{version: seg.version, gen: seg.gen, index: seg.index, firstSeq: seg.firstSeq, salt: seg.salt}
 	if err := writeAt(f, db.codec.appendSegHeader(nil, h), 0); err != nil {
 		_ = f.Close()

@@ -3,12 +3,9 @@
 package logdb
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
@@ -410,32 +407,20 @@ func (x *writeRun) create(ins core.Instr) error {
 			driverBug("the core makes the segment %d/%d from %d after %d/%d, in the commit %d", ins.Gen, ins.Seg, ins.FirstSeq,
 				db.seg.gen, db.seg.index, x.tx.st.seq+1)
 		}
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		s := &segment{name: segName(genNum(ins.Gen), segNum(ins.Seg)), version: currentVersion(), gen: genNum(ins.Gen),
-			index: segNum(ins.Seg), firstSeq: seqNum(ins.FirstSeq), salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
-		f, err := db.fsys.OpenFile(s.name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		s, err := newSegmentFile(db.fsys, genNum(ins.Gen), segNum(ins.Seg), seqNum(ins.FirstSeq))
 		if err != nil {
 			return err
 		}
-		s.f, x.newSeg = f, s
+		x.newSeg = s
 		return nil
 	case core.RoleSegTemp:
 		old := db.seg
 		sameSegment(ins, old)
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		f, tmp, err := createTempSegment(db.fsys)
+		s, tmp, err := newReplacement(db.fsys, old)
 		if err != nil {
 			return err
 		}
-		x.segTemp = &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
-			salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize, f: f}
-		x.tempName = tmp
+		x.segTemp, x.tempName = s, tmp
 		return nil
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleTornSeg, core.RoleLog, core.RoleRoot,
 		core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleGenSeg, core.RoleOldSeg:

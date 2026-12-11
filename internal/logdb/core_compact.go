@@ -4,10 +4,7 @@ package logdb
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
-	"os"
 	"path"
 	"slices"
 
@@ -411,32 +408,20 @@ func (x *compactRun) create(ins core.Instr) error {
 				ins.FirstSeq, len(c.segs), x.old.gen+1, x.old.seq)
 		}
 		x.work = nil
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		s := &segment{name: segName(genNum(ins.Gen), segNum(ins.Seg)), version: currentVersion(), gen: genNum(ins.Gen),
-			index: segNum(ins.Seg), firstSeq: seqNum(ins.FirstSeq), salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize}
-		f, err := db.fsys.OpenFile(s.name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		s, err := newSegmentFile(db.fsys, genNum(ins.Gen), segNum(ins.Seg), seqNum(ins.FirstSeq))
 		if err != nil {
 			return err
 		}
-		s.f, x.work = f, s
+		x.work = s
 		return nil
 	case core.RoleSegTemp:
 		old := db.seg
 		sameSegment(ins, old)
-		var salt [8]byte
-		if _, err := rand.Read(salt[:]); err != nil {
-			return err
-		}
-		f, tmp, err := createTempSegment(db.fsys)
+		s, tmp, err := newReplacement(db.fsys, old)
 		if err != nil {
 			return err
 		}
-		x.repl = &segment{name: old.name, version: currentVersion(), gen: old.gen, index: old.index, firstSeq: old.firstSeq,
-			salt: binary.LittleEndian.Uint64(salt[:]), end: segHeaderSize, f: f}
-		x.tempName = tmp
+		x.repl, x.tempName = s, tmp
 		return nil
 	case core.RoleNone, core.RoleObjDir, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg, core.RoleTornSeg, core.RoleLog,
 		core.RoleRoot, core.RoleHead, core.RoleCkpTemp, core.RoleOtherSeg, core.RoleOldSeg:
