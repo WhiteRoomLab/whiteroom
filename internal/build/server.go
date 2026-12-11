@@ -144,7 +144,7 @@ func (b *builder) serverConfig(pages []notFoundPage) *serverConfig {
 // after "/a%2Bb".
 func (b *builder) redirectGroups() []redirectGroup {
 	rs := slices.Clone(b.serverRedirects)
-	slices.SortStableFunc(rs, func(x, y siteplan.Redirect) int { return siteplan.ComparePrecedence(x.From, y.From) })
+	slices.SortStableFunc(rs, func(x, y siteplan.Redirect) int { return content.ComparePrecedence(x.From, y.From) })
 	var groups []redirectGroup
 	index := make(map[string]int) // of the groups by path
 	firsts := make(map[string]siteplan.Redirect)
@@ -153,7 +153,7 @@ func (b *builder) redirectGroups() []redirectGroup {
 		path, reason := decodePath(path)
 		if reason != "" {
 			reason = "has " + reason
-		} else if path = siteplan.TrimSlash(path); path == "/.htaccess" {
+		} else if path = content.TrimSlash(path); path == "/.htaccess" {
 			reason = "is that of .htaccess"
 		}
 		if reason != "" {

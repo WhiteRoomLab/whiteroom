@@ -118,7 +118,7 @@ func scan(rs []serverRedirect, target string) *serverRedirect {
 	var best *serverRedirect
 	for i := range rs {
 		r := &rs[i]
-		if (content.Redirect{From: r.From}).Matches(target) && (best == nil || comparePrecedence(r.From, best.From) < 0) {
+		if (content.Redirect{From: r.From}).Matches(target) && (best == nil || content.ComparePrecedence(r.From, best.From) < 0) {
 			best = r
 		}
 	}

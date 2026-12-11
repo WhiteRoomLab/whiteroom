@@ -302,11 +302,11 @@ func (r *run) updateRedirects(res *Result, ent content.Entry, rf content.SiteFil
 		return nil
 	}
 	from := content.CanonicalFrom(now)
-	key := siteplan.FromKey(from)
+	key := content.FromKey(from)
 	slices.Sort(toEntry)
 	var deleted []string
 	for _, id := range toEntry {
-		if siteplan.FromKey(after.Redirects[id].V.From) != key {
+		if content.FromKey(after.Redirects[id].V.From) != key {
 			continue
 		}
 		if _, err := r.tx.Delete(content.RefRedirect, id, r.by); err != nil {
@@ -322,7 +322,7 @@ func (r *run) updateRedirects(res *Result, ent content.Entry, rf content.SiteFil
 	if len(deleted) > 0 {
 		r.note("redirectsDeleted", listed(deleted))
 	}
-	if old == "" || siteplan.FromKey(old) == key {
+	if old == "" || content.FromKey(old) == key {
 		return nil
 	}
 	return r.registerRedirect(res, ent.ID, old, rf, site, after)
@@ -333,10 +333,10 @@ func (r *run) updateRedirects(res *Result, ent content.Entry, rf content.SiteFil
 // saves nothing, and the warning says so unless that redirect goes to the entry.
 func (r *run) registerRedirect(res *Result, entry, old string, rf content.SiteFile, site *content.Site, after *siteplan.Site) error {
 	from := content.CanonicalFrom(old)
-	key := siteplan.FromKey(from)
+	key := content.FromKey(from)
 	same := ""
 	for id, d := range after.Redirects {
-		if siteplan.FromKey(d.V.From) == key && (same == "" || id < same) {
+		if content.FromKey(d.V.From) == key && (same == "" || id < same) {
 			same = id
 		}
 	}
