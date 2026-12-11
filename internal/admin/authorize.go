@@ -28,16 +28,16 @@ var errSessionChanged = errors.New("the session has changed since the request wa
 
 // attempt is what a request tried, for the record of a refusal whose error does not say what it refused.
 type attempt struct {
-	action account.Action
-	target audit.Target
+	permission account.Permission
+	target     audit.Target
 }
 
 // deniedError is the error of the check of inUpdate that refused: it wraps account.ErrForbidden, and tells the action and
 // the target that the record of the refusal names.
 type deniedError struct {
-	action account.Action
-	named  audit.Target
-	err    error
+	permission account.Permission
+	named      audit.Target
+	err        error
 }
 
 func (e *deniedError) Error() string { return e.err.Error() }
@@ -46,25 +46,25 @@ func (e *deniedError) Unwrap() error { return e.err }
 // allow reports whether the principal may do act to target (account.Check). If not, it has recorded the refusal and
 // answered 403, and returns false. named is what the record of a refusal names as its target, or the zero Target. It reads
 // nothing of the store: a check that needs the owner of a document is inUpdate.
-func (s *Server) allow(w http.ResponseWriter, r *http.Request, p account.Principal, act account.Action, target account.Target, named audit.Target) bool {
-	if account.Check(p, act, target) == nil {
+func (s *Server) allow(w http.ResponseWriter, r *http.Request, p account.Principal, permission account.Permission, resource account.Resource, named audit.Target) bool {
+	if account.Check(p, permission, resource) == nil {
 		return true
 	}
-	s.refuse(w, r, p, attempt{action: act, target: named})
+	s.refuse(w, r, p, attempt{permission: permission, target: named})
 	return false
 }
 
 // allowView is allow for the reading of documents and definitions.
 func (s *Server) allowView(w http.ResponseWriter, r *http.Request, p account.Principal) bool {
-	return s.allow(w, r, p, account.ViewAdmin, account.Target{}, audit.Target{})
+	return s.allow(w, r, p, account.ViewAdmin, account.Resource{}, audit.Target{})
 }
 
 // allowAsOwn is allow for an action that depends on who owns what it is done to, before the body is received and the
 // owner is read (inUpdate does that): it asks as if the target were the account's own, so it refuses only a role that
 // can do the action to nothing.
-func (s *Server) allowAsOwn(w http.ResponseWriter, r *http.Request, p account.Principal, act account.Action, named audit.Target) bool {
-	own := account.Target{Owner: p.Account.ID, Author: p.Account.Author, Account: p.Account.ID}
-	return s.allow(w, r, p, act, own, named)
+func (s *Server) allowAsOwn(w http.ResponseWriter, r *http.Request, p account.Principal, permission account.Permission, named audit.Target) bool {
+	own := account.Resource{Owner: p.Account.ID, Author: p.Account.Author, Account: p.Account.ID}
+	return s.allow(w, r, p, permission, own, named)
 }
 
 // refuse records the refusal of tried and answers 403.
@@ -79,7 +79,7 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, p account.Princi
 // its credentials are not those of the session, and else, if the account may not do each of acts to the target that target
 // returns (nil for the zero account.Target) in this transaction, an error that wraps account.ErrForbidden, which names the
 // first act that it may not and, as the target of the record of the refusal, named.
-func inUpdate(p account.Principal, named audit.Target, target func(tx *store.Tx) (account.Target, error), acts ...account.Action) func(tx *store.Tx) error {
+func inUpdate(p account.Principal, named audit.Target, resourceOf func(tx *store.Tx) (account.Resource, error), permissions ...account.Permission) func(tx *store.Tx) error {
 	return func(tx *store.Tx) error {
 		now, err := account.Read(tx, p.Account.ID)
 		switch {
@@ -90,16 +90,16 @@ func inUpdate(p account.Principal, named audit.Target, target func(tx *store.Tx)
 		case !now.CredentialsChangedAt.Equal(p.Account.CredentialsChangedAt):
 			return errSessionChanged
 		}
-		var t account.Target
-		if target != nil {
-			if t, err = target(tx); err != nil {
+		var resource account.Resource
+		if resourceOf != nil {
+			if resource, err = resourceOf(tx); err != nil {
 				return err
 			}
 		}
 		current := account.Principal{Account: now, Session: p.Session}
-		for _, act := range acts {
-			if err := account.Check(current, act, t); err != nil {
-				return &deniedError{action: act, named: named, err: err}
+		for _, permission := range permissions {
+			if err := account.Check(current, permission, resource); err != nil {
+				return &deniedError{permission: permission, named: named, err: err}
 			}
 		}
 		return nil
@@ -151,8 +151,8 @@ func (s *Server) recordDenied(ctx context.Context, p account.Principal, tried at
 	}
 	rec := audit.Record{Log: audit.ActivityLog, Actor: p.Account.ID, Action: audit.AccessDenied, Target: tried.target}
 	detail := make(map[string]string, 2)
-	if tried.action != "" {
-		detail["permission"] = string(tried.action)
+	if tried.permission != "" {
+		detail["permission"] = string(tried.permission)
 	}
 	if taken > 0 {
 		detail["suppressed"] = strconv.Itoa(taken)

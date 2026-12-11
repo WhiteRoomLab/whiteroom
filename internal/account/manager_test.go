@@ -1261,7 +1261,7 @@ func TestRead(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			return Check(Principal{Account: got}, EditSettings, Target{})
+			return Check(Principal{Account: got}, EditSettings, Resource{})
 		})
 		if err != nil {
 			t.Errorf("Update() = %v, want the administrator to be allowed", err)

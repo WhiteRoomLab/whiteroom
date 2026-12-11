@@ -43,18 +43,18 @@ func (rs *roleServer) refusals(t *testing.T) []audit.Record { return rs.records(
 func TestAllow(t *testing.T) {
 	rs := newRoleServer(t)
 	termTarget := audit.Target{Kind: "term", ID: someTerm}
-	try := func(login string, act account.Action, target account.Target, named audit.Target) (bool, *http.Response) {
+	try := func(login string, permission account.Permission, resource account.Resource, named audit.Target) (bool, *http.Response) {
 		rec := httptest.NewRecorder()
-		ok := rs.allow(rec, rs.request(http.MethodPut, "/api/test", ""), rs.principal(login), act, target, named)
+		ok := rs.allow(rec, rs.request(http.MethodPut, "/api/test", ""), rs.principal(login), permission, resource, named)
 		return ok, rec.Result()
 	}
 
-	ok, res := try("editor", account.EditTerms, account.Target{}, termTarget)
+	ok, res := try("editor", account.EditTerms, account.Resource{}, termTarget)
 	if !ok || res.StatusCode != http.StatusOK || len(rs.refusals(t)) != 0 {
 		t.Errorf("an editor edits terms: %v, status %d, %d refusals, want true, nothing written and none", ok, res.StatusCode, len(rs.refusals(t)))
 	}
 
-	ok, res = try("viewer", account.EditTerms, account.Target{}, termTarget)
+	ok, res = try("viewer", account.EditTerms, account.Resource{}, termTarget)
 	if ok {
 		t.Error("a viewer edits terms: allow = true")
 	}
@@ -70,11 +70,11 @@ func TestAllow(t *testing.T) {
 	}
 
 	// The target of the check is what the role is held against: an author edits what is its own, and not what is another's.
-	own := account.Target{Owner: rs.people["author"].ID}
+	own := account.Resource{Owner: rs.people["author"].ID}
 	if ok, _ := try("author", account.EditEntry, own, audit.Target{}); !ok {
 		t.Error("an author edits an entry of its own: allow = false")
 	}
-	ok, res = try("author", account.EditEntry, account.Target{Owner: rs.people["editor"].ID}, audit.Target{Kind: "entry", ID: someEntry})
+	ok, res = try("author", account.EditEntry, account.Resource{Owner: rs.people["editor"].ID}, audit.Target{Kind: "entry", ID: someEntry})
 	if ok {
 		t.Error("an author edits an entry of another account: allow = true")
 	}
@@ -85,7 +85,7 @@ func TestAllow(t *testing.T) {
 	}
 
 	// A target that is not an ID is left out of the record, which is still written.
-	ok, res = try("viewer", account.EditEntry, account.Target{}, audit.Target{Kind: "entry", ID: "../../etc/passwd"})
+	ok, res = try("viewer", account.EditEntry, account.Resource{}, audit.Target{Kind: "entry", ID: "../../etc/passwd"})
 	checkProblem(t, "a viewer who edits an entry that is not an ID", res, "forbidden")
 	got = rs.refusals(t)
 	if ok || len(got) != 3 || got[2].Target != (audit.Target{}) || got[2].Detail["permission"] != "entry.edit" {
@@ -121,10 +121,10 @@ func TestAllowAsOwn(t *testing.T) {
 	linked := rs.principal("author")
 	linked.Account.Author = someAuthor
 	for _, tt := range []struct {
-		login string
-		p     account.Principal
-		act   account.Action
-		ok    bool
+		login      string
+		p          account.Principal
+		permission account.Permission
+		ok         bool
 	}{
 		{"admin", rs.principal("admin"), account.EditEntry, true},
 		{"editor", rs.principal("editor"), account.PublishEntry, true},
@@ -141,12 +141,12 @@ func TestAllowAsOwn(t *testing.T) {
 		{"an editor", rs.principal("editor"), account.EditSettings, false},
 	} {
 		rec := httptest.NewRecorder()
-		ok := rs.allowAsOwn(rec, rs.request(http.MethodPost, "/api/test", ""), tt.p, tt.act, audit.Target{})
+		ok := rs.allowAsOwn(rec, rs.request(http.MethodPost, "/api/test", ""), tt.p, tt.permission, audit.Target{})
 		if ok != tt.ok {
-			t.Errorf("%s asks for %s as if it were the owner: allowAsOwn = %v, want %v", tt.login, tt.act, ok, tt.ok)
+			t.Errorf("%s asks for %s as if it were the owner: allowAsOwn = %v, want %v", tt.login, tt.permission, ok, tt.ok)
 		}
 		if !ok {
-			checkProblem(t, tt.login+" asks for "+string(tt.act), rec.Result(), "forbidden")
+			checkProblem(t, tt.login+" asks for "+string(tt.permission), rec.Result(), "forbidden")
 		}
 	}
 }
@@ -175,14 +175,14 @@ func (rs *roleServer) check(t *testing.T, check func(*store.Tx) error) error {
 
 func TestInUpdate(t *testing.T) {
 	named := audit.Target{Kind: "entry", ID: someEntry}
-	other := account.Target{Owner: "usr_01JB8T7H4MA2C5E8G1J4K7N3P6"}
+	other := account.Resource{Owner: "usr_01JB8T7H4MA2C5E8G1J4K7N3P6"}
 
 	t.Run("allowed", func(t *testing.T) {
 		rs := newRoleServer(t)
 		if err := rs.check(t, inUpdate(rs.principal("editor"), named, nil, account.EditEntry)); err != nil {
 			t.Errorf("an editor edits entries: error = %v, want nil", err)
 		}
-		own := func(*store.Tx) (account.Target, error) { return account.Target{Owner: rs.people["author"].ID}, nil }
+		own := func(*store.Tx) (account.Resource, error) { return account.Resource{Owner: rs.people["author"].ID}, nil }
 		if err := rs.check(t, inUpdate(rs.principal("author"), named, own, account.EditEntry, account.PublishEntry)); err != nil {
 			t.Errorf("an author edits and publishes its own entry: error = %v, want nil", err)
 		}
@@ -199,7 +199,7 @@ func TestInUpdate(t *testing.T) {
 	t.Run("the target is read in the transaction", func(t *testing.T) {
 		rs := newRoleServer(t)
 		var called int
-		owner := func(tx *store.Tx) (account.Target, error) {
+		owner := func(tx *store.Tx) (account.Resource, error) {
 			called++
 			if tx == nil {
 				t.Error("the target function is called without a transaction")
@@ -211,15 +211,15 @@ func TestInUpdate(t *testing.T) {
 		if !errors.Is(err, account.ErrForbidden) || !errors.As(err, &denied) || called != 1 {
 			t.Fatalf("an author edits an entry of another: error = %v, target read %d times, want a refusal and 1", err, called)
 		}
-		if denied.action != account.EditEntry || denied.named != named {
-			t.Errorf("the refusal names %q and %+v, want entry.edit and %+v", denied.action, denied.named, named)
+		if denied.permission != account.EditEntry || denied.named != named {
+			t.Errorf("the refusal names %q and %+v, want entry.edit and %+v", denied.permission, denied.named, named)
 		}
 		if !strings.Contains(err.Error(), rs.people["author"].ID) {
 			t.Errorf("the text of the refusal is %q, want that of account.Check", err)
 		}
 
-		missing := func(*store.Tx) (account.Target, error) {
-			return account.Target{}, fmt.Errorf("entries/x.json: %w", fs.ErrNotExist)
+		missing := func(*store.Tx) (account.Resource, error) {
+			return account.Resource{}, fmt.Errorf("entries/x.json: %w", fs.ErrNotExist)
 		}
 		if err := rs.check(t, inUpdate(rs.principal("editor"), named, missing, account.EditEntry)); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("a target that is missing: error = %v, want the error of the target function", err)
@@ -230,7 +230,7 @@ func TestInUpdate(t *testing.T) {
 		rs := newRoleServer(t)
 		err := rs.check(t, inUpdate(rs.principal("editor"), named, nil, account.EditEntry, account.EditHTML, account.EditSettings))
 		var denied *deniedError
-		if !errors.As(err, &denied) || denied.action != account.EditHTML {
+		if !errors.As(err, &denied) || denied.permission != account.EditHTML {
 			t.Errorf("an editor who needs html.edit: error = %v, want a refusal of html.edit", err)
 		}
 		if err := rs.check(t, inUpdate(rs.principal("admin"), named, nil, account.EditEntry, account.EditHTML, account.EditSettings)); err != nil {
@@ -249,7 +249,7 @@ func TestInUpdate(t *testing.T) {
 		rs.changeAccount(t, "editor", account.Change{Role: &role})
 		err := rs.check(t, check)
 		var denied *deniedError
-		if !errors.Is(err, account.ErrForbidden) || !errors.As(err, &denied) || denied.action != account.EditEntry {
+		if !errors.Is(err, account.ErrForbidden) || !errors.As(err, &denied) || denied.permission != account.EditEntry {
 			t.Errorf("an editor who has become a viewer edits entries: error = %v, want a refusal of entry.edit", err)
 		}
 		if p.Account.Role != account.RoleEditor {
@@ -260,7 +260,7 @@ func TestInUpdate(t *testing.T) {
 	t.Run("the account is gone", func(t *testing.T) {
 		rs := newRoleServer(t)
 		called := false
-		owner := func(*store.Tx) (account.Target, error) { called = true; return account.Target{}, nil }
+		owner := func(*store.Tx) (account.Resource, error) { called = true; return account.Resource{}, nil }
 		check := inUpdate(rs.principal("viewer"), named, owner, account.ViewAdmin)
 		if err := rs.accounts.Delete(t.Context(), account.System, rs.people["viewer"].ID); err != nil {
 			t.Fatal(err)
@@ -302,7 +302,7 @@ func TestDenialLimit(t *testing.T) {
 	refuse := func(i int) {
 		rec := httptest.NewRecorder()
 		target := audit.Target{Kind: "term", ID: someTerm}
-		if rs.allow(rec, rs.request(http.MethodPut, "/api/test", ""), rs.principal("viewer"), account.EditTerms, account.Target{}, target) {
+		if rs.allow(rec, rs.request(http.MethodPut, "/api/test", ""), rs.principal("viewer"), account.EditTerms, account.Resource{}, target) {
 			t.Fatalf("refusal %d: allow = true", i)
 		}
 		if rec.Code != http.StatusForbidden {
@@ -358,7 +358,7 @@ func TestDenialLimit(t *testing.T) {
 func TestDenialRecordFails(t *testing.T) {
 	refuse := func(rs *roleServer) *http.Response {
 		rec := httptest.NewRecorder()
-		ok := rs.allow(rec, rs.request(http.MethodPut, "/api/test", ""), rs.principal("viewer"), account.EditTerms, account.Target{},
+		ok := rs.allow(rec, rs.request(http.MethodPut, "/api/test", ""), rs.principal("viewer"), account.EditTerms, account.Resource{},
 			audit.Target{Kind: "term", ID: someTerm})
 		if ok {
 			t.Fatal("allow = true")

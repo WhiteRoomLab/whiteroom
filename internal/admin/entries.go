@@ -21,7 +21,7 @@ import (
 // who created it.
 var entryKind = docKind{
 	path: "entries", kind: content.RefEntry,
-	create: docRule{action: account.CreateEntry},
+	create: docRule{permission: account.CreateEntry},
 	save:   docRule{account.EditEntry, scopeCreator},
 	remove: docRule{account.DeleteEntry, scopeCreator},
 }
@@ -38,23 +38,23 @@ func (s *Server) entryRoutes() {
 }
 
 // entryOwner is the target of inUpdate for the entry id: the account that created it owns it.
-func entryOwner(id string) func(tx *store.Tx) (account.Target, error) {
-	return func(tx *store.Tx) (account.Target, error) {
+func entryOwner(id string) func(tx *store.Tx) (account.Resource, error) {
+	return func(tx *store.Tx) (account.Resource, error) {
 		sum, err := tx.Summary(content.RefEntry, id)
 		if err != nil {
-			return account.Target{}, err
+			return account.Resource{}, err
 		}
-		return account.Target{Owner: sum.Entry.CreatedBy}, nil
+		return account.Resource{Owner: sum.Entry.CreatedBy}, nil
 	}
 }
 
 // htmlRight returns Op.EditHTML for the principal, and, if it is true, the action that the check in the Update must hold to
 // besides its own, so that an account that has lost the right since the request came saves no html block.
-func htmlRight(p account.Principal) (editHTML bool, also []account.Action) {
-	if !account.Allowed(p, account.EditHTML, account.Target{}) {
+func htmlRight(p account.Principal) (editHTML bool, also []account.Permission) {
+	if !account.Allowed(p, account.EditHTML, account.Resource{}) {
 		return false, nil
 	}
-	return true, []account.Action{account.EditHTML}
+	return true, []account.Permission{account.EditHTML}
 }
 
 // The sorts of a list of entries.

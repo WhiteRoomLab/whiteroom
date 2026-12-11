@@ -19,14 +19,14 @@ const permOtherAuthorID = "aut_01JB8Y6T2RG7M4XK9P2D5W8NQ4"
 // owns: "owner" by Target.Owner, "author" by Target.Author (the profile that the account is linked to) and "self" by
 // Target.Account.
 type permissionRow struct {
-	action Action
-	value  string // the value of the constant
-	phrase string // the end of "not allowed to ..." for a role that may not do it at all
-	others string // the end for a role that may do it only on its own, on what is not; empty if there is no such role
-	admin  string
-	editor string
-	author string
-	viewer string
+	permission Permission
+	value      string // the value of the constant
+	phrase     string // the end of "not allowed to ..." for a role that may not do it at all
+	others     string // the end for a role that may do it only on its own, on what is not; empty if there is no such role
+	admin      string
+	editor     string
+	author     string
+	viewer     string
 }
 
 var permissionTable = []permissionRow{
@@ -69,14 +69,14 @@ func (r permissionRow) cell(role Role) string {
 }
 
 // permTableOwns says what a cell that is not "all" or "-" means for the account and the target.
-func permTableOwns(cell string, a Account, t Target) bool {
+func permTableOwns(cell string, a Account, resource Resource) bool {
 	switch cell {
 	case "owner":
-		return t.Owner != "" && t.Owner == a.ID
+		return resource.Owner != "" && resource.Owner == a.ID
 	case "author":
-		return a.Author != "" && t.Author == a.Author
+		return a.Author != "" && resource.Author == a.Author
 	case "self":
-		return t.Account != "" && t.Account == a.ID
+		return resource.Account != "" && resource.Account == a.ID
 	}
 	return false
 }
@@ -95,9 +95,9 @@ func permRefusalText(a Account, phrase string) string {
 }
 
 // want returns whether the table allows the action to the active account, and if not the text of the refusal.
-func (r permissionRow) want(a Account, t Target) (allowed bool, text string) {
+func (r permissionRow) want(a Account, resource Resource) (allowed bool, text string) {
 	cell := r.cell(a.Role)
-	if cell == "all" || cell != "-" && permTableOwns(cell, a, t) {
+	if cell == "all" || cell != "-" && permTableOwns(cell, a, resource) {
 		return true, ""
 	}
 	if cell != "-" {
@@ -116,21 +116,21 @@ func permissionAccount(role Role, linked string) Account {
 	}
 }
 
-// permissionTargets returns every target made of an Owner, an Author and an Account that are the account's own, another
+// permissionResources returns every target made of an Owner, an Author and an Account that are the account's own, another
 // one's or empty, so that the reading of a wrong field changes the answer.
-func permissionTargets() []Target {
+func permissionResources() []Resource {
 	owners := []string{testUserID, testCreatorID, ""}
 	authors := []string{testAuthorID, permOtherAuthorID, ""}
 	accounts := []string{testUserID, testCreatorID, ""}
-	var targets []Target
+	var resources []Resource
 	for _, o := range owners {
 		for _, au := range authors {
 			for _, ac := range accounts {
-				targets = append(targets, Target{Owner: o, Author: au, Account: ac})
+				resources = append(resources, Resource{Owner: o, Author: au, Account: ac})
 			}
 		}
 	}
-	return targets
+	return resources
 }
 
 func permAllRoles() []Role {
@@ -138,19 +138,19 @@ func permAllRoles() []Role {
 }
 
 func TestCheckMatrix(t *testing.T) {
-	targets := permissionTargets()
-	if len(targets) != 27 {
-		t.Fatalf("permissionTargets() has %d targets, want 27", len(targets))
+	resources := permissionResources()
+	if len(resources) != 27 {
+		t.Fatalf("permissionTargets() has %d targets, want 27", len(resources))
 	}
 	for _, role := range Roles() {
 		for _, linked := range []string{testAuthorID, ""} {
 			a := permissionAccount(role, linked)
 			p := Principal{Account: a}
 			for _, row := range permissionTable {
-				for _, tg := range targets {
-					allowed, text := row.want(a, tg)
-					name := string(role) + " linked to " + strconv.Quote(linked) + " " + string(row.action) + " " + strconv.Quote(tg.Owner+" "+tg.Author+" "+tg.Account)
-					err := Check(p, row.action, tg)
+				for _, resource := range resources {
+					allowed, text := row.want(a, resource)
+					name := string(role) + " linked to " + strconv.Quote(linked) + " " + string(row.permission) + " " + strconv.Quote(resource.Owner+" "+resource.Author+" "+resource.Account)
+					err := Check(p, row.permission, resource)
 					switch {
 					case allowed && err != nil:
 						t.Errorf("%s: Check() = %v, want nil", name, err)
@@ -161,7 +161,7 @@ func TestCheckMatrix(t *testing.T) {
 					case !allowed && !errors.Is(err, ErrForbidden):
 						t.Errorf("%s: Check() = %v, which does not wrap ErrForbidden", name, err)
 					}
-					if got := Allowed(p, row.action, tg); got != allowed {
+					if got := Allowed(p, row.permission, resource); got != allowed {
 						t.Errorf("%s: Allowed() = %v, want %v", name, got, allowed)
 					}
 				}
@@ -174,36 +174,36 @@ func TestViaOwns(t *testing.T) {
 	a := Account{ID: testUserID, Author: testAuthorID}
 	unlinked := Account{ID: testUserID}
 	nobody := Account{}
-	mine := Target{Owner: testUserID, Author: testAuthorID, Account: testUserID}
-	others := Target{Owner: testCreatorID, Author: permOtherAuthorID, Account: testCreatorID}
+	mine := Resource{Owner: testUserID, Author: testAuthorID, Account: testUserID}
+	others := Resource{Owner: testCreatorID, Author: permOtherAuthorID, Account: testCreatorID}
 	tests := []struct {
-		name string
-		v    via
-		a    Account
-		t    Target
-		want bool
+		name     string
+		v        via
+		a        Account
+		resource Resource
+		want     bool
 	}{
 		{"nothing is owned", viaNothing, a, mine, false},
 		{"a via that is not defined owns nothing", via(200), a, mine, false},
-		{"owner", viaOwner, a, Target{Owner: testUserID}, true},
+		{"owner", viaOwner, a, Resource{Owner: testUserID}, true},
 		{"owner of another", viaOwner, a, others, false},
-		{"owner is not read from the other fields", viaOwner, a, Target{Author: testAuthorID, Account: testUserID}, false},
-		{"empty owner", viaOwner, a, Target{}, false},
-		{"empty owner of an account without an ID", viaOwner, nobody, Target{}, false},
-		{"author", viaAuthor, a, Target{Author: testAuthorID}, true},
+		{"owner is not read from the other fields", viaOwner, a, Resource{Author: testAuthorID, Account: testUserID}, false},
+		{"empty owner", viaOwner, a, Resource{}, false},
+		{"empty owner of an account without an ID", viaOwner, nobody, Resource{}, false},
+		{"author", viaAuthor, a, Resource{Author: testAuthorID}, true},
 		{"author of another", viaAuthor, a, others, false},
-		{"author is not read from the other fields", viaAuthor, a, Target{Owner: testUserID, Account: testUserID}, false},
-		{"empty author of an unlinked account", viaAuthor, unlinked, Target{}, false},
-		{"a profile for an unlinked account", viaAuthor, unlinked, Target{Author: testAuthorID}, false},
-		{"account", viaAccount, a, Target{Account: testUserID}, true},
+		{"author is not read from the other fields", viaAuthor, a, Resource{Owner: testUserID, Account: testUserID}, false},
+		{"empty author of an unlinked account", viaAuthor, unlinked, Resource{}, false},
+		{"a profile for an unlinked account", viaAuthor, unlinked, Resource{Author: testAuthorID}, false},
+		{"account", viaAccount, a, Resource{Account: testUserID}, true},
 		{"account of another", viaAccount, a, others, false},
-		{"account is not read from the other fields", viaAccount, a, Target{Owner: testUserID, Author: testAuthorID}, false},
-		{"empty account", viaAccount, a, Target{}, false},
-		{"empty account of an account without an ID", viaAccount, nobody, Target{}, false},
+		{"account is not read from the other fields", viaAccount, a, Resource{Owner: testUserID, Author: testAuthorID}, false},
+		{"empty account", viaAccount, a, Resource{}, false},
+		{"empty account of an account without an ID", viaAccount, nobody, Resource{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.v.owns(tt.a, tt.t); got != tt.want {
+			if got := tt.v.owns(tt.a, tt.resource); got != tt.want {
 				t.Errorf("owns() = %v, want %v", got, tt.want)
 			}
 		})
@@ -215,24 +215,24 @@ func TestViaOwns(t *testing.T) {
 func TestEditHTML(t *testing.T) {
 	const phrase = "add or change html blocks"
 	for _, role := range permAllRoles() {
-		for _, tg := range permissionTargets() {
+		for _, resource := range permissionResources() {
 			a := permissionAccount(role, testAuthorID)
-			err := Check(Principal{Account: a}, EditHTML, tg)
+			err := Check(Principal{Account: a}, EditHTML, resource)
 			if role == RoleAdmin {
 				if err != nil {
-					t.Errorf("Check(admin, html.edit, %+v) = %v, want nil", tg, err)
+					t.Errorf("Check(admin, html.edit, %+v) = %v, want nil", resource, err)
 				}
 				continue
 			}
 			if want := permRefusalText(a, phrase); err == nil || err.Error() != want || !errors.Is(err, ErrForbidden) {
-				t.Errorf("Check(%q, html.edit, %+v) = %v, want %q", role, tg, err, want)
+				t.Errorf("Check(%q, html.edit, %+v) = %v, want %q", role, resource, err, want)
 			}
 		}
 	}
 	for _, status := range []Status{StatusPending, StatusDisabled} {
 		a := permissionAccount(RoleAdmin, "")
 		a.Status = status
-		err := Check(Principal{Account: a}, EditHTML, Target{})
+		err := Check(Principal{Account: a}, EditHTML, Resource{})
 		if want := permRefusalText(a, phrase); err == nil || err.Error() != want || !errors.Is(err, ErrForbidden) {
 			t.Errorf("Check(%s admin, html.edit) = %v, want %q", status, err, want)
 		}
@@ -241,7 +241,7 @@ func TestEditHTML(t *testing.T) {
 
 func TestCheckInactive(t *testing.T) {
 	statuses := []Status{StatusPending, StatusDisabled, "", "locked", "Active", "active "}
-	targets := []Target{
+	resources := []Resource{
 		{Owner: testUserID, Author: testAuthorID, Account: testUserID},
 		{Owner: testCreatorID, Author: permOtherAuthorID, Account: testCreatorID},
 		{},
@@ -251,14 +251,14 @@ func TestCheckInactive(t *testing.T) {
 			a := permissionAccount(role, testAuthorID)
 			a.Status = status
 			for _, row := range permissionTable {
-				for _, tg := range targets {
-					err := Check(Principal{Account: a}, row.action, tg)
+				for _, resource := range resources {
+					err := Check(Principal{Account: a}, row.permission, resource)
 					want := a.ID + " (" + string(status) + "): not allowed to " + row.phrase
 					if err == nil || err.Error() != want || !errors.Is(err, ErrForbidden) {
-						t.Errorf("Check(%q account of the role %q, %s, %+v) = %v, want %q", status, role, row.action, tg, err, want)
+						t.Errorf("Check(%q account of the role %q, %s, %+v) = %v, want %q", status, role, row.permission, resource, err, want)
 					}
-					if Allowed(Principal{Account: a}, row.action, tg) {
-						t.Errorf("Allowed(%q account of the role %q, %s, %+v) = true", status, role, row.action, tg)
+					if Allowed(Principal{Account: a}, row.permission, resource) {
+						t.Errorf("Allowed(%q account of the role %q, %s, %+v) = true", status, role, row.permission, resource)
 					}
 				}
 			}
@@ -267,7 +267,7 @@ func TestCheckInactive(t *testing.T) {
 }
 
 func TestCheckUnknownRole(t *testing.T) {
-	targets := permissionTargets()
+	resources := permissionResources()
 	roles := []Role{
 		"", "root", "Admin", "ADMIN", "admin ", " admin", "viewer2", "admin,editor", "*",
 		"a\nb", "a\r\nb", "a\x00b", `a"b`, Role("a" + lineSeparator + "b"),
@@ -275,39 +275,39 @@ func TestCheckUnknownRole(t *testing.T) {
 	for _, role := range roles {
 		a := permissionAccount(role, testAuthorID)
 		for _, row := range permissionTable {
-			for _, tg := range targets {
-				err := Check(Principal{Account: a}, row.action, tg)
+			for _, resource := range resources {
+				err := Check(Principal{Account: a}, row.permission, resource)
 				// A role that is not one of ours is quoted, so that it cannot put a line break or a quote into the text.
 				want := a.ID + " (" + strconv.Quote(string(role)) + "): not allowed to " + row.phrase
 				if err == nil || err.Error() != want || !errors.Is(err, ErrForbidden) {
-					t.Fatalf("Check(role %q, %s, %+v) = %v, want %q", role, row.action, tg, err, want)
+					t.Fatalf("Check(role %q, %s, %+v) = %v, want %q", role, row.permission, resource, err, want)
 				}
 				if strings.ContainsAny(err.Error(), "\n\r\x00"+lineSeparator) {
-					t.Fatalf("Check(role %q, %s, %+v) = %q, which has a line break or a NUL", role, row.action, tg, err)
+					t.Fatalf("Check(role %q, %s, %+v) = %q, which has a line break or a NUL", role, row.permission, resource, err)
 				}
 			}
 		}
 	}
 }
 
-func TestCheckUnknownAction(t *testing.T) {
-	actions := []Action{
+func TestCheckUnknownPermission(t *testing.T) {
+	permissions := []Permission{
 		"", "entry", "entry.fly", "VIEW", "view ", " view", "entry.edit ", "Entry.Edit", "entries.edit", "accounts", "a\"b", "a\nb",
 		"\x00", "view\x00", "logs.view,view", "*", "all",
 	}
-	own := Target{Owner: testUserID, Author: testAuthorID, Account: testUserID}
+	own := Resource{Owner: testUserID, Author: testAuthorID, Account: testUserID}
 	for _, role := range Roles() {
 		a := permissionAccount(role, testAuthorID)
-		for _, act := range actions {
-			err := Check(Principal{Account: a}, act, own)
-			want := a.ID + " (" + string(role) + "): not allowed to do " + strconv.Quote(string(act))
+		for _, permission := range permissions {
+			err := Check(Principal{Account: a}, permission, own)
+			want := a.ID + " (" + string(role) + "): not allowed to do " + strconv.Quote(string(permission))
 			if err == nil || err.Error() != want || !errors.Is(err, ErrForbidden) {
-				t.Errorf("Check(%s, %q) = %v, want %q", role, act, err, want)
+				t.Errorf("Check(%s, %q) = %v, want %q", role, permission, err, want)
 			} else if strings.ContainsAny(err.Error(), "\n\x00") {
-				t.Errorf("Check(%s, %q) = %q, which has a line break or a NUL", role, act, err)
+				t.Errorf("Check(%s, %q) = %q, which has a line break or a NUL", role, permission, err)
 			}
-			if Allowed(Principal{Account: a}, act, own) {
-				t.Errorf("Allowed(%s, %q) = true", role, act)
+			if Allowed(Principal{Account: a}, permission, own) {
+				t.Errorf("Allowed(%s, %q) = true", role, permission)
 			}
 		}
 	}
@@ -315,7 +315,7 @@ func TestCheckUnknownAction(t *testing.T) {
 	for _, status := range []Status{StatusPending, StatusDisabled} {
 		a := permissionAccount(RoleAdmin, "")
 		a.Status = status
-		err := Check(Principal{Account: a}, "entry.fly", Target{})
+		err := Check(Principal{Account: a}, "entry.fly", Resource{})
 		if want := a.ID + " (" + string(status) + `): not allowed to do "entry.fly"`; err == nil || err.Error() != want {
 			t.Errorf("Check(%s admin, an unknown action) = %v, want %q", status, err, want)
 		}
@@ -324,48 +324,48 @@ func TestCheckUnknownAction(t *testing.T) {
 
 func TestCheckZeroPrincipal(t *testing.T) {
 	for _, row := range permissionTable {
-		err := Check(Principal{}, row.action, Target{})
+		err := Check(Principal{}, row.permission, Resource{})
 		want := " (): not allowed to " + row.phrase
 		if err == nil || err.Error() != want || !errors.Is(err, ErrForbidden) {
-			t.Errorf("Check(Principal{}, %s) = %v, want %q", row.action, err, want)
+			t.Errorf("Check(Principal{}, %s) = %v, want %q", row.permission, err, want)
 		}
 	}
 	// An active account without an ID or a link owns nothing, not even what has an empty owner, profile or account.
 	for _, role := range Roles() {
 		a := Account{Role: role, Status: StatusActive}
-		for _, act := range []Action{EditEntry, PublishEntry, DeleteEntry, EditMedia, DeleteMedia, EditAuthor, EditSelf} {
-			if row := findRule(act); row.grants.of(role) == reachOwn && Allowed(Principal{Account: a}, act, Target{}) {
-				t.Errorf("Allowed(a %s without an ID or a link, %s, an empty target) = true", role, act)
+		for _, permission := range []Permission{EditEntry, PublishEntry, DeleteEntry, EditMedia, DeleteMedia, EditAuthor, EditSelf} {
+			if row := findRule(permission); row.grants.of(role) == reachOwn && Allowed(Principal{Account: a}, permission, Resource{}) {
+				t.Errorf("Allowed(a %s without an ID or a link, %s, an empty target) = true", role, permission)
 			}
 		}
 	}
 }
 
-func TestActions(t *testing.T) {
-	var want []Action
+func TestPermissions(t *testing.T) {
+	var want []Permission
 	for _, row := range permissionTable {
-		want = append(want, row.action)
-		if string(row.action) != row.value {
-			t.Errorf("the action in the table is %q, want %q", row.action, row.value)
+		want = append(want, row.permission)
+		if string(row.permission) != row.value {
+			t.Errorf("the action in the table is %q, want %q", row.permission, row.value)
 		}
 	}
-	got := Actions()
+	got := Permissions()
 	if !slices.Equal(got, want) {
 		t.Errorf("Actions() = %v, want %v", got, want)
 	}
 	if len(got) != 21 {
 		t.Errorf("Actions() has %d actions, want 21", len(got))
 	}
-	seen := map[Action]bool{}
-	for _, act := range got {
-		if seen[act] {
-			t.Errorf("%q is in Actions() twice", act)
+	seen := map[Permission]bool{}
+	for _, permission := range got {
+		if seen[permission] {
+			t.Errorf("%q is in Actions() twice", permission)
 		}
-		seen[act] = true
+		seen[permission] = true
 	}
 	// Each call returns a slice of its own.
 	got[0] = "changed"
-	if again := Actions(); !slices.Equal(again, want) {
+	if again := Permissions(); !slices.Equal(again, want) {
 		t.Errorf("Actions() after a change of an earlier result = %v, want %v", again, want)
 	}
 	if got[0] != "changed" {
@@ -373,9 +373,9 @@ func TestActions(t *testing.T) {
 	}
 }
 
-// TestActionConstants reads permission.go for its constants of type Action: each is in Actions() once and in the order
+// TestPermissionConstants reads permission.go for its constants of type Action: each is in Actions() once and in the order
 // of the file, so that a constant added without a row in the table of the code is found.
-func TestActionConstants(t *testing.T) {
+func TestPermissionConstants(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "permission.go", nil, 0)
 	if err != nil {
 		t.Fatalf("parsing permission.go: %v", err)
@@ -388,7 +388,7 @@ func TestActionConstants(t *testing.T) {
 		}
 		for _, spec := range gen.Specs {
 			vs := spec.(*ast.ValueSpec)
-			if typ, ok := vs.Type.(*ast.Ident); !ok || typ.Name != "Action" {
+			if typ, ok := vs.Type.(*ast.Ident); !ok || typ.Name != "Permission" {
 				continue
 			}
 			for i, name := range vs.Names {
@@ -409,8 +409,8 @@ func TestActionConstants(t *testing.T) {
 		}
 	}
 	var wantValues []string
-	for _, act := range Actions() {
-		wantValues = append(wantValues, string(act))
+	for _, permission := range Permissions() {
+		wantValues = append(wantValues, string(permission))
 	}
 	if !slices.Equal(values, wantValues) {
 		t.Errorf("the constants of type Action in permission.go (%v) have the values %q, but Actions() has %q", names, values, wantValues)
@@ -426,19 +426,19 @@ func TestRulesWellFormed(t *testing.T) {
 	if len(rules) != len(permissionTable) {
 		t.Fatalf("the code has %d rules, the test table %d", len(rules), len(permissionTable))
 	}
-	phrases := map[string]Action{}
+	phrases := map[string]Permission{}
 	for i, r := range rules {
 		row := permissionTable[i]
-		if r.action != row.action {
-			t.Errorf("rule %d is %q, want %q", i, r.action, row.action)
+		if r.permission != row.permission {
+			t.Errorf("rule %d is %q, want %q", i, r.permission, row.permission)
 		}
 		if r.phrase == "" {
-			t.Errorf("%s has no phrase", r.action)
+			t.Errorf("%s has no phrase", r.permission)
 		}
 		if prev, ok := phrases[r.phrase]; ok {
-			t.Errorf("%s and %s have the same phrase %q", prev, r.action, r.phrase)
+			t.Errorf("%s and %s have the same phrase %q", prev, r.permission, r.phrase)
 		}
-		phrases[r.phrase] = r.action
+		phrases[r.phrase] = r.permission
 		cells := []reach{r.grants.admin, r.grants.editor, r.grants.author, r.grants.viewer}
 		hasOwn := false
 		for _, c := range cells {
@@ -447,17 +447,17 @@ func TestRulesWellFormed(t *testing.T) {
 			case reachOwn:
 				hasOwn = true
 			default:
-				t.Errorf("%s has the reach %d, which is not defined", r.action, c)
+				t.Errorf("%s has the reach %d, which is not defined", r.permission, c)
 			}
 		}
 		if hasOwn && (r.own == viaNothing || r.others == "") {
-			t.Errorf("%s reaches only what is the role's own, but it has own %d and others %q", r.action, r.own, r.others)
+			t.Errorf("%s reaches only what is the role's own, but it has own %d and others %q", r.permission, r.own, r.others)
 		}
 		if !hasOwn && (r.own != viaNothing || r.others != "") {
-			t.Errorf("%s reaches nothing only on what is the role's own, but it has own %d and others %q", r.action, r.own, r.others)
+			t.Errorf("%s reaches nothing only on what is the role's own, but it has own %d and others %q", r.permission, r.own, r.others)
 		}
 		if r.others == r.phrase {
-			t.Errorf("%s has the same phrase %q for a refusal of a role and for a refusal on a target", r.action, r.phrase)
+			t.Errorf("%s has the same phrase %q for a refusal of a role and for a refusal on a target", r.permission, r.phrase)
 		}
 	}
 }
@@ -465,7 +465,7 @@ func TestRulesWellFormed(t *testing.T) {
 // TestCheckReadsOnlyThePrincipalsRoleStatusAndLinks checks that the other fields of the account, and the session of the
 // principal, change no answer.
 func TestCheckReadsOnlyThePrincipalsRoleStatusAndLinks(t *testing.T) {
-	targets := permissionTargets()
+	resources := permissionResources()
 	sessions := []Session{
 		{},
 		{AuthenticatedAt: testTime, ExpiresAt: testTime.Add(SessionLifetime), Factors: []Factor{FactorPassword}},
@@ -480,14 +480,14 @@ func TestCheckReadsOnlyThePrincipalsRoleStatusAndLinks(t *testing.T) {
 				bare := Account{ID: full.ID, Role: full.Role, Status: full.Status, Author: full.Author}
 				for _, session := range sessions {
 					for _, row := range permissionTable {
-						for _, tg := range targets {
-							a, b := Check(Principal{Account: full, Session: session}, row.action, tg), Check(Principal{Account: bare}, row.action, tg)
+						for _, resource := range resources {
+							a, b := Check(Principal{Account: full, Session: session}, row.permission, resource), Check(Principal{Account: bare}, row.permission, resource)
 							if (a == nil) != (b == nil) || a != nil && a.Error() != b.Error() {
 								t.Fatalf("%s %s linked to %q, %s, %+v, session %+v: %v with every field, %v with only the ID, role, status and link",
-									status, role, linked, row.action, tg, session, a, b)
+									status, role, linked, row.permission, resource, session, a, b)
 							}
-							if Allowed(Principal{Account: full, Session: session}, row.action, tg) != (b == nil) {
-								t.Fatalf("%s %s, %s, %+v, session %+v: Allowed() is not whether Check() allows", status, role, row.action, tg, session)
+							if Allowed(Principal{Account: full, Session: session}, row.permission, resource) != (b == nil) {
+								t.Fatalf("%s %s, %s, %+v, session %+v: Allowed() is not whether Check() allows", status, role, row.permission, resource, session)
 							}
 						}
 					}
@@ -508,12 +508,12 @@ func FuzzPermissionCheck(f *testing.F) {
 	f.Add("", "admin", "active", "", "account.self", "", "", "")
 	f.Add("", "", "", "", "", "", "", "")
 	f.Add("a (b): not allowed to c", "Admin", "pending", "x", "view\n", "x", "x", "x")
-	f.Fuzz(func(t *testing.T, id, role, status, linked, action, owner, author, account string) {
+	f.Fuzz(func(t *testing.T, id, role, status, linked, permission, owner, author, account string) {
 		a := Account{ID: id, Role: Role(role), Status: Status(status), Author: linked}
-		act := Action(action)
-		tg := Target{Owner: owner, Author: author, Account: account}
-		err := Check(Principal{Account: a}, act, tg)
-		if allowed := Allowed(Principal{Account: a}, act, tg); allowed != (err == nil) {
+		perm := Permission(permission)
+		resource := Resource{Owner: owner, Author: author, Account: account}
+		err := Check(Principal{Account: a}, perm, resource)
+		if allowed := Allowed(Principal{Account: a}, perm, resource); allowed != (err == nil) {
 			t.Fatalf("Allowed() = %v, but Check() = %v", allowed, err)
 		}
 		if err != nil {
@@ -531,17 +531,17 @@ func FuzzPermissionCheck(f *testing.F) {
 		}
 		// Whatever was asked, an allowed check means an active account, a known role and a known action, and the
 		// viewer has only two actions.
-		if a.Status != StatusActive || !slices.Contains(Roles(), a.Role) || !slices.Contains(Actions(), act) {
-			t.Fatalf("Check() allowed the action %q to the %q account of the role %q", act, a.Status, a.Role)
+		if a.Status != StatusActive || !slices.Contains(Roles(), a.Role) || !slices.Contains(Permissions(), perm) {
+			t.Fatalf("Check() allowed the action %q to the %q account of the role %q", perm, a.Status, a.Role)
 		}
-		if a.Role == RoleViewer && act != ViewAdmin && act != EditSelf {
-			t.Fatalf("Check() allowed the viewer %q", act)
+		if a.Role == RoleViewer && perm != ViewAdmin && perm != EditSelf {
+			t.Fatalf("Check() allowed the viewer %q", perm)
 		}
-		if act == EditSelf && (a.ID == "" || account != a.ID) {
+		if perm == EditSelf && (a.ID == "" || account != a.ID) {
 			t.Fatalf("Check() allowed EditSelf on the account %q to %q", account, a.ID)
 		}
-		if slices.Contains([]Action{EditHTML, EditSettings, ManageBuilds, ManageAccounts, ViewLogs}, act) && a.Role != RoleAdmin {
-			t.Fatalf("Check() allowed %q to the role %q", act, a.Role)
+		if slices.Contains([]Permission{EditHTML, EditSettings, ManageBuilds, ManageAccounts, ViewLogs}, perm) && a.Role != RoleAdmin {
+			t.Fatalf("Check() allowed %q to the role %q", perm, a.Role)
 		}
 	})
 }

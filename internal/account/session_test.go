@@ -3174,8 +3174,8 @@ func TestRoleChangeEndsSessions(t *testing.T) {
 		e, ctx := f.e, t.Context()
 		_, token := f.e.login(t, "yamada")
 		p, err := e.m.Authenticate(ctx, mgrClient, token)
-		if err != nil || Allowed(p, EditSettings, Target{}) {
-			t.Fatalf("an editor before the change: Authenticate() = %v, allowed to edit the settings = %v", err, Allowed(p, EditSettings, Target{}))
+		if err != nil || Allowed(p, EditSettings, Resource{}) {
+			t.Fatalf("an editor before the change: Authenticate() = %v, allowed to edit the settings = %v", err, Allowed(p, EditSettings, Resource{}))
 		}
 		if _, err := e.m.Update(ctx, By(f.admin.ID), f.yamada.ID, Change{Role: ptr(RoleAdmin)}); err != nil {
 			t.Fatal(err)
@@ -3184,7 +3184,7 @@ func TestRoleChangeEndsSessions(t *testing.T) {
 			t.Errorf("Authenticate() of the session before the change = %v, want ErrNoSession", err)
 		}
 		p, _ = e.login(t, "yamada")
-		if !Allowed(p, EditSettings, Target{}) {
+		if !Allowed(p, EditSettings, Resource{}) {
 			t.Error("an administrator after the change is not allowed to edit the settings")
 		}
 	})

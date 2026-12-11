@@ -22,11 +22,11 @@ func (m *Manager) Update(ctx context.Context, by Actor, id string, c Change) (Ac
 		if err != nil {
 			return err
 		}
-		act := ManageAccounts
+		permission := ManageAccounts
 		if by.id == id && c.Login == nil && c.Role == nil && c.Author == nil {
-			act = EditSelf
+			permission = EditSelf
 		}
-		if err := authorize(rows, by, act, id); err != nil {
+		if err := authorize(rows, by, permission, id); err != nil {
 			return err
 		}
 		i := indexOfID(rows, id)
@@ -68,7 +68,7 @@ func (m *Manager) Update(ctx context.Context, by Actor, id string, c Change) (Ac
 		if next.Author != cur.Author {
 			author = next.Author
 		}
-		if err := rowProblems(tx, rows, id, login, email, author, act != EditSelf); err != nil {
+		if err := rowProblems(tx, rows, id, login, email, author, permission != EditSelf); err != nil {
 			return err
 		}
 		if err := put(tx, rows, next, "its role cannot be changed"); err != nil {

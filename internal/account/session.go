@@ -594,7 +594,7 @@ func lookAtOwnAccount(tx *store.Tx, key string, now time.Time) (sessionRow, row,
 	if err != nil {
 		return sessionRow{}, row{}, nil, err
 	}
-	if err := Check(s.principal(r), EditSelf, Target{Account: r.ID}); err != nil {
+	if err := Check(s.principal(r), EditSelf, Resource{Account: r.ID}); err != nil {
 		return sessionRow{}, row{}, nil, err
 	}
 	return s, r, rows, nil
