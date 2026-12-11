@@ -212,7 +212,9 @@ func TestLogsFilters(t *testing.T) {
 	a := newAPIServer(t)
 	editor, admin := a.people["editor"].account.ID, a.people["admin"].account.ID
 	e1 := a.newEntry(t, "editor", "post", "ja").ID
+	a.clock.advance(time.Second)
 	e2 := a.newEntry(t, "admin", "post", "ja").ID
+	a.clock.advance(time.Second)
 	a.newEntry(t, "editor", "page", "ja")
 	a.addWrites(t, admin, 3)
 

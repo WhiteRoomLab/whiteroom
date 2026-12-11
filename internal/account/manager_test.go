@@ -74,23 +74,30 @@ type mgrEnv struct {
 func newMgr(t *testing.T) *mgrEnv {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
-	s, err := storetest.Create(dir)
+	// The store reads this clock too: a time that the store cannot hold goes to m.SetClock only.
+	clock := &mgrClock{t: mgrTime}
+	s, err := storetest.CreateWith(dir, storetest.Options{Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	return newMgrOn(t, s, dir)
+	return newMgrWith(t, s, dir, clock)
 }
 
-// newMgrOn makes a Manager of the store s whose hashes have pwLow iterations, the hash for nobody too, so that, of the
-// tests of a Manager, only TestNew and TestDefaultIterations pay for a hash of the real count.
+// newMgrOn is newMgrWith with a new clock, which is not the clock of the store s.
 func newMgrOn(t *testing.T, s *store.Store, dir string) *mgrEnv {
+	t.Helper()
+	return newMgrWith(t, s, dir, &mgrClock{t: mgrTime})
+}
+
+// newMgrWith makes a Manager of the store s with the clock, whose hashes have pwLow iterations, the hash for nobody
+// too, so that, of the tests of a Manager, only TestNew and TestDefaultIterations pay for a hash of the real count.
+func newMgrWith(t *testing.T, s *store.Store, dir string, clock *mgrClock) *mgrEnv {
 	t.Helper()
 	m, err := newManager(s, pwLow, rand.Reader)
 	if err != nil {
 		t.Fatalf("newManager() = %v", err)
 	}
-	clock := &mgrClock{t: mgrTime}
 	m.SetClock(clock.now)
 	m.ids = content.NewIDSource(mathrand.NewChaCha8(mgrSeed))
 	return &mgrEnv{m: m, s: s, dir: dir, clock: clock}
@@ -824,7 +831,7 @@ func TestCreateFirstFailures(t *testing.T) {
 	})
 	t.Run("a clock in the year 10000", func(t *testing.T) {
 		e := newMgr(t)
-		e.clock.set(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+		e.m.SetClock(func() time.Time { return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) })
 		if _, err := e.m.CreateFirst(t.Context(), mgrInput("admin", RoleAdmin), mgrPassword("admin")); err == nil {
 			t.Error("CreateFirst() with a clock in the year 10000 = nil, want an error that the row cannot be written")
 		}
@@ -1134,7 +1141,7 @@ func TestInviteFailures(t *testing.T) {
 	})
 	t.Run("a clock in the year 10000", func(t *testing.T) {
 		e := newMgr(t)
-		e.clock.set(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+		e.m.SetClock(func() time.Time { return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) })
 		if _, _, err := e.m.Invite(t.Context(), System, mgrInput("yamada", RoleViewer)); err == nil {
 			t.Error("Invite() with a clock in the year 10000 = nil, want an error that the row cannot be written")
 		}
@@ -2069,11 +2076,12 @@ func mgrReplaceTwice(t *testing.T, s, old, new string) string {
 
 func TestPersistence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
-	s, err := storetest.Create(dir)
+	clock := &mgrClock{t: mgrTime}
+	s, err := storetest.CreateWith(dir, storetest.Options{Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := newMgrOn(t, s, dir)
+	e := newMgrWith(t, s, dir, clock)
 	admin := e.first(t)
 	pending, token := e.invite(t, "pending", RoleEditor)
 	author := e.add(t, "author", RoleAuthor)
@@ -2094,12 +2102,13 @@ func TestPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s2, err := storetest.Open(dir)
+	clock2 := &mgrClock{t: mgrTime}
+	s2, err := storetest.OpenWith(dir, storetest.Options{Now: clock2.now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = s2.Close() }()
-	e2 := newMgrOn(t, s2, dir)
+	e2 := newMgrWith(t, s2, dir, clock2)
 	e2.clock.set(mgrTime.Add(time.Hour))
 	if got := e2.raw(t); !maps.Equal(got, rows) {
 		t.Error("the rows are not those that were closed")

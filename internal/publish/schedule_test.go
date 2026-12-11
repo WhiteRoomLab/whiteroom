@@ -146,7 +146,8 @@ type clockRig struct {
 // it is not nil, changes the options.
 func newClockRig(t *testing.T, mod func(*Options)) *clockRig {
 	t.Helper()
-	return newClockRigOn(t, importSample(t), &clock{t: fixedNow}, mod)
+	clk := &clock{t: fixedNow}
+	return newClockRigOn(t, importSampleAt(t, clk.Now), clk, mod)
 }
 
 // newClockRigOn returns a clockRig of the store s with the clock clk, which another Publisher can share.
@@ -366,6 +367,9 @@ func TestScheduledPublish(t *testing.T) {
 		t.Errorf("the request of the scheduled publish is %+v, want the entry %s published with %s at %v", q, draftEN, rev, at)
 	}
 	r.wantPublished(draftEN, rev, otherUser)
+	if v := r.doc(content.RefEntry, draftEN).Version; !v.SavedAt.Equal(at) {
+		t.Errorf("the version of %s is saved at %v, want %v, the clock of the store", draftEN, v.SavedAt, at)
+	}
 	if len(r.file(careersPage)) == 0 {
 		t.Errorf("%s is not published", careersPage)
 	}

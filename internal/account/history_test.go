@@ -148,12 +148,13 @@ func TestLoginRecord(t *testing.T) {
 	})
 
 	t.Run("the time is the time of the store", func(t *testing.T) {
-		// The clock of the store is the system clock here, and the one of the Manager stands still in 2026.
+		// The Manager is a second ahead of the store: the record has the time of the store.
+		e.m.SetClock(func() time.Time { return e.clock.now().Add(time.Second) })
 		before := e.mark(t)
 		e.login(t, "yamada")
 		records := e.records(t, before)
-		if len(records) != 1 || time.Since(records[0].At) > time.Minute || records[0].At.After(time.Now()) {
-			t.Errorf("the login has made the records %+v, want one that is a moment old by the clock of the store", records)
+		if len(records) != 1 || !records[0].At.Equal(e.clock.now()) {
+			t.Errorf("the login has made the records %+v, want one at %v, the time of the store", records, e.clock.now())
 		}
 	})
 }

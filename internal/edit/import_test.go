@@ -53,7 +53,7 @@ func openSample(t *testing.T) source {
 
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}

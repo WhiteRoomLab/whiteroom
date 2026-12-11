@@ -141,14 +141,15 @@ func newAPIServerAt(t *testing.T, origin string) *apiServer {
 // newAPIServerIn is newAPIServerAt for the image cache in the directory cache.
 func newAPIServerIn(t *testing.T, origin, cache string) *apiServer {
 	t.Helper()
-	db, dir := testStore(t)
-	return newAPIServerOn(t, origin, cache, db, dir)
+	ts := newTestBase()
+	db, dir := testStoreAt(t, ts.clock.now)
+	return newAPIServerOn(t, ts, origin, cache, db, dir)
 }
 
-// newAPIServerOn is newAPIServerIn for the new store db, which is in the data directory dir.
-func newAPIServerOn(t *testing.T, origin, cache string, db *store.Store, dir string) *apiServer {
+// newAPIServerOn is newAPIServerIn for the new store db, which is in the data directory dir and reads the time from the
+// clock of ts.
+func newAPIServerOn(t *testing.T, ts *testServer, origin, cache string, db *store.Store, dir string) *apiServer {
 	t.Helper()
-	ts := newTestBase()
 	importSample(t, db)
 	m := testManager(t, db)
 	gate := newBuildGate()

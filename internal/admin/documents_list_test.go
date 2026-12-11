@@ -270,7 +270,7 @@ func TestMediaDocuments(t *testing.T) {
 func newEmptySiteServer(t *testing.T) *apiServer {
 	t.Helper()
 	ts := newTestBase()
-	db, dir := testStore(t)
+	db, dir := testStoreAt(t, ts.clock.now)
 	m := testManager(t, db)
 	p, out := newTestPublisher(t, ts, db)
 	ts.serve(t, Config{Origin: httpsOrigin, Accounts: m, Publisher: p}, db, dir)

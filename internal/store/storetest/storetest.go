@@ -1,6 +1,7 @@
 // Package storetest opens stores by their data directories, for the tests of other packages: each function starts the
 // DB daemon of the directory inside the process (internal/dbserver/dbtest), or joins the one that runs, and connects a
-// store to it. The daemon ends when the last store of it is closed. It is for tests only.
+// store to it. The daemon ends when the last store of it is closed. Options gives the store a clock and the daemon its
+// options. It is for tests only.
 package storetest
 
 import (
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
@@ -24,26 +26,51 @@ import (
 // Engine returns the name of the engine of the daemons that this package starts, as logdb.Engine gives it.
 func Engine() string { return dbtest.Engine() }
 
+// DaemonOptions are the options of the daemon, for the tests that cannot import dbtest.
+type DaemonOptions = dbtest.Options
+
+// Options are the options of CreateWith and OpenWith.
+type Options struct {
+	// Now is the clock of the store; nil: time.Now.
+	Now func() time.Time
+	// Daemon are the options of dbtest.Init and of the daemon that the call starts. A call that joins the daemon that
+	// runs for the data directory does not look at them, as dbtest.Acquire.
+	Daemon DaemonOptions
+}
+
+func (o Options) clock() func() time.Time {
+	if o.Now == nil {
+		return time.Now
+	}
+	return o.Now
+}
+
 // Create makes the data directory dir, which must be missing or an empty directory, as whiteroom-db init does, and the
 // store in it, as store.Create does.
-func Create(dir string) (*store.Store, error) {
-	if err := dbtest.Init(dir, dbtest.Options{}); err != nil {
+func Create(dir string) (*store.Store, error) { return CreateWith(dir, Options{}) }
+
+// CreateWith is Create with the options o.
+func CreateWith(dir string, o Options) (*store.Store, error) {
+	if err := dbtest.Init(dir, o.Daemon); err != nil {
 		return nil, err
 	}
-	d, err := Dialer(dir)
+	d, err := dialer(dir, o.Daemon)
 	if err != nil {
 		return nil, err
 	}
-	return store.Create(context.Background(), d)
+	return store.CreateWithClock(context.Background(), d, o.clock())
 }
 
 // Open opens the store of the data directory dir as its writer, as store.Open does.
-func Open(dir string) (*store.Store, error) {
-	d, err := Dialer(dir)
+func Open(dir string) (*store.Store, error) { return OpenWith(dir, Options{}) }
+
+// OpenWith is Open with the options o.
+func OpenWith(dir string, o Options) (*store.Store, error) {
+	d, err := dialer(dir, o.Daemon)
 	if err != nil {
 		return nil, err
 	}
-	return store.Open(context.Background(), d)
+	return store.OpenWithClock(context.Background(), d, o.clock())
 }
 
 // OpenReader opens the store of the data directory dir to read it, as store.OpenReader does.
@@ -66,8 +93,10 @@ func Backup(ctx context.Context, srcDir, dstDir string) ([]audit.Head, error) {
 
 // Dialer returns the Dialer of the daemon of the data directory dir, which it starts or joins. Closing it, which a
 // store or a client that was opened with it does, gives up the place that it has in the daemon.
-func Dialer(dir string) (dbclient.Dialer, error) {
-	h, err := dbtest.Acquire(dir, dbtest.Options{})
+func Dialer(dir string) (dbclient.Dialer, error) { return dialer(dir, DaemonOptions{}) }
+
+func dialer(dir string, o DaemonOptions) (dbclient.Dialer, error) {
+	h, err := dbtest.Acquire(dir, o)
 	if err != nil {
 		return nil, err
 	}

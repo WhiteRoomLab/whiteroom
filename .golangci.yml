@@ -712,6 +712,9 @@ linters:
         - pattern: ^store\.DropIndexRow$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
           msg: テストだけが使う（わざとインデックスの行を消す）
+        - pattern: ^store\.(CreateWithClock|OpenWithClock)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
+          msg: テストと storetest だけが使う（保存先の時計を決める。本番のコードは store.Create・store.Open で、時計は time.Now）
         - pattern: ^logdb\.formatOverride$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが変える（フォーマットバージョンの移行のテストの版。本番の版は formatVersion）
@@ -777,6 +780,11 @@ linters:
       - path: _test\.go
         linters:
           - forbidigo
+      # storetest gives the stores of the tests of other packages a clock.
+      - path: internal/store/storetest/
+        linters:
+          - forbidigo
+        text: store\.(CreateWithClock|OpenWithClock)
       # Tests walk only their own temporary directories.
       - path: _test\.go
         linters:

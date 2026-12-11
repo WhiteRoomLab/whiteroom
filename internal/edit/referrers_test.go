@@ -237,7 +237,7 @@ func newSmallSite(t *testing.T, settings string, files map[string]string) *small
 	for name, data := range all {
 		writeSite(t, x.dir, name, data)
 	}
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1054,7 +1054,7 @@ func newCountedSite(t *testing.T, posts int) (*Editor, *store.Store, *storetest.
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	dialer, count := storetest.CountWrites(d.Dialer())
-	s, err := store.Create(context.Background(), dialer)
+	s, err := store.CreateWithClock(context.Background(), dialer, testStoreNow)
 	if err != nil {
 		t.Fatal(err)
 	}

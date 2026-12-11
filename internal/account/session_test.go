@@ -392,7 +392,7 @@ func TestLoginFailures(t *testing.T) {
 			"no time":        {},
 		} {
 			e := setup(t).e
-			e.clock.set(at)
+			e.m.SetClock(func() time.Time { return at })
 			before := e.mark(t)
 			p, token, err := e.m.Login(t.Context(), mgrClient, "active", mgrPassword("active"), "")
 			if err == nil || errors.Is(err, ErrBadCredentials) || !reflect.DeepEqual(p, Principal{}) || token != "" {
@@ -516,7 +516,7 @@ func TestLoginPasswordCompared(t *testing.T) {
 			return login(t.Context(), f, "yamada", right)
 		}, true, nil, "cannot make a session: the token is already in use"},
 		{"a clock the row cannot hold", func(f fixture) error {
-			f.e.clock.set(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+			f.e.m.SetClock(func() time.Time { return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) })
 			return login(t.Context(), f, "yamada", right)
 		}, true, nil, "~year outside of range"},
 		{"a password that changes after the match", func(f fixture) error {
@@ -2120,11 +2120,12 @@ func TestNewWithIterations(t *testing.T) {
 // server does, with the time of its last request.
 func TestSessionsPersist(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
-	s, err := storetest.Create(dir)
+	clock := &mgrClock{t: mgrTime}
+	s, err := storetest.CreateWith(dir, storetest.Options{Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := newMgrOn(t, s, dir)
+	e := newMgrWith(t, s, dir, clock)
 	e.first(t)
 	e.add(t, "yamada", RoleEditor)
 	p, token := e.login(t, "yamada")
@@ -2141,12 +2142,13 @@ func TestSessionsPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s2, err := storetest.Open(dir)
+	clock2 := &mgrClock{t: mgrTime}
+	s2, err := storetest.OpenWith(dir, storetest.Options{Now: clock2.now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = s2.Close() }()
-	e2 := newMgrOn(t, s2, dir)
+	e2 := newMgrWith(t, s2, dir, clock2)
 	e2.clock.set(mgrTime.Add(sessionTouch + time.Minute))
 	if got := e2.rawSessions(t); !maps.Equal(got, rows) || len(got) != 1 {
 		t.Errorf("the session rows are %d, not the one that was closed", len(got))
@@ -3478,7 +3480,7 @@ func TestRemoveSessions(t *testing.T) {
 func TestChangePasswordWithAClockTheRowCannotHold(t *testing.T) {
 	f := newEndFixture(t)
 	e := f.e
-	e.clock.set(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+	e.m.SetClock(func() time.Time { return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) })
 	before := e.mark(t)
 	err := e.m.ChangePassword(t.Context(), f.taro.ID, mgrPassword("taro"), endPassword)
 	if err == nil || errors.Is(err, ErrBadCredentials) || !strings.Contains(err.Error(), "year outside of range") {

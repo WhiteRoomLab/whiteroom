@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/build"
@@ -69,9 +70,13 @@ func openSite(t *testing.T, dir string) siteDir {
 	return siteDir{Dir: d, theme: exampleTheme(t)}
 }
 
-func newStore(t *testing.T) *store.Store {
+func newStore(t *testing.T) *store.Store { return newStoreAt(t, fixedClock) }
+
+func fixedClock() time.Time { return fixedNow }
+
+func newStoreAt(t *testing.T, now func() time.Time) *store.Store {
 	t.Helper()
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +85,11 @@ func newStore(t *testing.T) *store.Store {
 }
 
 // importSample returns a new store that has the sample site, imported.
-func importSample(t *testing.T) *store.Store {
+func importSample(t *testing.T) *store.Store { return importSampleAt(t, fixedClock) }
+
+func importSampleAt(t *testing.T, now func() time.Time) *store.Store {
 	t.Helper()
-	s := newStore(t)
+	s := newStoreAt(t, now)
 	if _, err := edit.Import(t.Context(), s, openSite(t, sampleDir), userID); err != nil {
 		t.Fatalf("Import() error = %v", err)
 	}
