@@ -22,11 +22,14 @@ const (
 )
 
 // requestKeys are the keys of the detail of a build record that count the requests of each reason.
-var requestKeys = []struct{ reason, key string }{
-	{reasonStart, "requestsStart"},
-	{reasonOperation, "requestsOperation"},
-	{reasonRebuild, "requestsRebuild"},
-	{reasonResume, "requestsResume"},
+var requestKeys = []struct {
+	reason Reason
+	key    string
+}{
+	{ReasonStart, "requestsStart"},
+	{ReasonOperation, "requestsOperation"},
+	{ReasonRebuild, "requestsRebuild"},
+	{ReasonResume, "requestsResume"},
 }
 
 // record adds r to the activity log in an Update of its own (7.4), which writes nothing else. check, if it is not nil, is

@@ -241,10 +241,10 @@ func (r *clockRig) drain() int {
 func requested(p *Publisher) []string {
 	var out []string
 	for _, q := range p.wanted {
-		if q.Reason == reasonOperation {
-			out = append(out, q.Reason+":"+q.Result.ID)
+		if q.Reason == ReasonOperation {
+			out = append(out, string(q.Reason)+":"+q.Result.ID)
 		} else {
-			out = append(out, q.Reason)
+			out = append(out, string(q.Reason))
 		}
 	}
 	return out
@@ -1126,7 +1126,7 @@ func TestScheduleReadFailure(t *testing.T) {
 	// It is tried again at the next step, here the one that Rebuild asks for, and Run goes on. Rebuild would not ask: it cannot
 	// record the request in a store that is closed.
 	tried = r.clock.add(time.Second)
-	r.request(reasonRebuild, edit.Result{}, true)
+	r.request(ReasonRebuild, edit.Result{}, true)
 	r.idle()
 	if got := r.Status().Schedules; len(got) != 1 || got[0].Entry != "" || !got[0].Tried.Equal(tried) {
 		t.Errorf("Status().Schedules = %+v, want the failure to read, tried at %v", got, tried)

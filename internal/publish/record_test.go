@@ -221,7 +221,7 @@ func TestBuildRecordsCoalesced(t *testing.T) {
 func TestBuildRecordOf(t *testing.T) {
 	t.Parallel()
 	const release = "0123456789abcdef"
-	requests := func(reasons ...string) []Request {
+	requests := func(reasons ...Reason) []Request {
 		var out []Request
 		for _, r := range reasons {
 			out = append(out, Request{Reason: r})
@@ -750,9 +750,9 @@ func TestWaitForRecord(t *testing.T) {
 
 	release := holdStore(t, r.s)
 	// The request asks for no Update, so that the build runs while the store is held.
-	r.request(reasonRebuild, edit.Result{}, true)
+	r.request(ReasonRebuild, edit.Result{}, true)
 	r.until("the build has ended and its record waits for the store", func() bool {
-		return r.recording && r.running == nil && r.last != nil && len(r.last.Requests) == 1 && r.last.Requests[0].Reason == reasonRebuild
+		return r.recording && r.running == nil && r.last != nil && len(r.last.Requests) == 1 && r.last.Requests[0].Reason == ReasonRebuild
 	})
 
 	st := r.Status()

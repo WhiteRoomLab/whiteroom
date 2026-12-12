@@ -17,12 +17,14 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
-// The reasons of a Request.
+// Reason is why a Request was made.
+type Reason string
+
 const (
-	reasonStart     = "start"
-	reasonOperation = "operation"
-	reasonRebuild   = "rebuild"
-	reasonResume    = "resume"
+	ReasonStart     Reason = "start"     // the Publisher has started
+	ReasonOperation Reason = "operation" // an operation of the Editor, whose result the Request has
+	ReasonRebuild   Reason = "rebuild"   // Rebuild
+	ReasonResume    Reason = "resume"    // Resume
 )
 
 // ErrRollbackRunning is the error of a Rollback that finds another one running.
@@ -51,8 +53,8 @@ type Options struct {
 // Request asks for a build.
 type Request struct {
 	At     time.Time   // when it was made
-	Reason string      // "start", "operation", "rebuild" or "resume"
-	Result edit.Result // of the operation, if the reason is "operation"
+	Reason Reason      // why it was made
+	Result edit.Result // of the operation, if the reason is ReasonOperation
 }
 
 // Build is a build of the site of the store. While it runs, only Started and Requests are set.
@@ -180,7 +182,7 @@ func New(o Options) (*Publisher, error) {
 	p.ed.SetClock(p.now)
 	p.ed.SetURL(o.URL)
 	p.ed.Notify(p.notify)
-	p.request(reasonStart, edit.Result{}, true)
+	p.request(ReasonStart, edit.Result{}, true)
 	return p, nil
 }
 
@@ -206,14 +208,14 @@ func (p *Publisher) notify(res edit.Result) {
 	switch {
 	case res.Publishes:
 		res.Warnings = slices.Clone(res.Warnings) // the caller of the operation gets the same result
-		p.request(reasonOperation, res, step)
+		p.request(ReasonOperation, res, step)
 	case step:
 		p.wake()
 	}
 }
 
 // request records a request for a build, and for a step of the scheduler if step.
-func (p *Publisher) request(reason string, res edit.Result, step bool) {
+func (p *Publisher) request(reason Reason, res edit.Result, step bool) {
 	r := Request{At: p.now(), Reason: reason, Result: res}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -341,7 +343,7 @@ func (p *Publisher) Rebuild(ctx context.Context, by string, check func(*store.Tx
 	if err := p.recordRequest(ctx, rec, check); err != nil {
 		return err
 	}
-	p.request(reasonRebuild, edit.Result{}, true)
+	p.request(ReasonRebuild, edit.Result{}, true)
 	return nil
 }
 
@@ -489,7 +491,7 @@ func (p *Publisher) Resume(ctx context.Context, by string, check func(*store.Tx)
 	if !paused {
 		return nil
 	}
-	r := Request{At: p.now(), Reason: reasonResume}
+	r := Request{At: p.now(), Reason: ReasonResume}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.paused = false

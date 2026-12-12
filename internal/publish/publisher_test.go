@@ -407,7 +407,7 @@ func quietPublisher(t *testing.T) *Publisher {
 func reasons(requests []Request) []string {
 	var got []string
 	for _, q := range requests {
-		got = append(got, q.Reason)
+		got = append(got, string(q.Reason))
 	}
 	return got
 }
@@ -1308,7 +1308,7 @@ func TestSnapshotFailure(t *testing.T) {
 	r.idle()
 	failed("start")
 	// Rebuild would not ask: it cannot record the request in a store that is closed.
-	r.request(reasonRebuild, edit.Result{}, true)
+	r.request(ReasonRebuild, edit.Result{}, true)
 	r.idle()
 	failed("rebuild")
 	if h.builds() != 0 {

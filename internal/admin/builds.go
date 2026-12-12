@@ -17,8 +17,6 @@ import (
 const (
 	// maxRequests is the most requests of a build that an answer lists; the others are counted.
 	maxRequests = 100
-	// reasonOperation is the reason of a request that an operation of the Editor made, whose result the request has.
-	reasonOperation = "operation"
 
 	// The sentences that an answer gives for a build or a scheduled publish that failed for a reason other than the
 	// problems of the site: the error itself may name paths of the server, and stays in the activity log (7.4).
@@ -114,8 +112,8 @@ func buildOf(b *publish.Build, ended bool) *buildAnswer {
 	n := min(len(b.Requests), maxRequests)
 	a := &buildAnswer{StartedAt: b.Started.UTC(), Requests: make([]buildRequestAnswer, 0, n), OmittedRequests: len(b.Requests) - n}
 	for _, q := range b.Requests[:n] {
-		item := buildRequestAnswer{At: q.At.UTC(), Reason: q.Reason}
-		if q.Reason == reasonOperation {
+		item := buildRequestAnswer{At: q.At.UTC(), Reason: string(q.Reason)}
+		if q.Reason == publish.ReasonOperation {
 			item.Kind, item.ID, item.Status = q.Result.Kind, q.Result.ID, q.Result.Status
 		}
 		a.Requests = append(a.Requests, item)
