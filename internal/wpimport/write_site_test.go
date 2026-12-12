@@ -207,19 +207,26 @@ func (c *cancelFS) Open(name string) (fs.File, error) {
 	return c.FS.Open(name)
 }
 
-// TestWriteSiteCancel cancels the context while Run reads the media, after the entries are written: WriteSite removes
-// what it wrote, and not a file that something else made in the directory meanwhile.
+// TestWriteSiteCancel cancels the context while Run reads the media, before the entries are written: WriteSite removes
+// files/ and what Media wrote into it, and not the files that something else made in dir and in files/ meanwhile.
 func TestWriteSiteCancel(t *testing.T) {
 	opts := sampleWriteOptions(t)
 	dir := t.TempDir()
 	foreign := filepath.Join(dir, "foreign.txt")
+	foreignOriginal := filepath.Join(dir, "files", "foreign.txt")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	wrote := false
 	opts.Media.Uploads = &cancelFS{FS: opts.Media.Uploads, cancel: cancel, do: func() {
 		_, err := os.Stat(filepath.Join(dir, "files"))
 		wrote = err == nil
-		if err := os.WriteFile(foreign, []byte("keep"), 0o644); err != nil {
+		for _, f := range []string{foreign, foreignOriginal} {
+			if err := os.WriteFile(f, []byte("keep"), 0o644); err != nil {
+				t.Error(err)
+			}
+		}
+		// What Media would have written: the cleanup removes it.
+		if err := os.WriteFile(filepath.Join(dir, "files", strings.Repeat("ab", 32)), nil, 0o644); err != nil {
 			t.Error(err)
 		}
 	}}
@@ -230,12 +237,9 @@ func TestWriteSiteCancel(t *testing.T) {
 	if !wrote {
 		t.Errorf("files/ was not made before the media were read: the test does not test the removal")
 	}
-	got := treeFiles(t, dir)
-	if len(got) != 1 || got["foreign.txt"] != "keep" {
-		t.Errorf("dir has %v after the error, want only the file that another process made", got)
-	}
-	if names, err := os.ReadDir(dir); err != nil || len(names) != 1 {
-		t.Errorf("dir holds %v, %v, want only foreign.txt: the directories are removed too", names, err)
+	want := map[string]string{"foreign.txt": "keep", "files/foreign.txt": "keep"}
+	if got := treeFiles(t, dir); !maps.Equal(got, want) {
+		t.Errorf("dir has %v after the error, want only the files that another process made, %v", got, want)
 	}
 }
 

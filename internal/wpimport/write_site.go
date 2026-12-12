@@ -19,9 +19,9 @@ type jsonDoc interface{ MarshalJSON() ([]byte, error) }
 // dir as a site directory (4.3): the entries and their revisions, drafts included, the terms, authors, forms, media,
 // menus and redirects, site/settings.json and site/schema.yaml. dir must be an existing empty directory; nothing in it
 // is ever overwritten. It sets opts.Media.Files to the files directory of dir. On an error after it began to write, it
-// removes what it created in dir (the files, the directories of the documents, and files/), and nothing else: a name
-// that something else created in dir meanwhile stays, and so does dir. An error before that, such as a dir that is not
-// empty, removes nothing.
+// removes what it created in dir (the files, the directories of the documents, files/ and the originals in it), and
+// nothing else: a name that something else created in dir or in those directories meanwhile stays, and so does dir. An
+// error before that, such as a dir that is not empty, removes nothing.
 //
 // The content of a draft is only in its revision, which no entry points to, so whiteroom init imports the draft without
 // it: WriteSite adds a Review note for each draft that names its revision file.
@@ -43,6 +43,13 @@ func (imp *Import) WriteSite(ctx context.Context, dir string, opts RunOptions) e
 	opts.Media.Files = filepath.Join(dir, "files")
 
 	w := &siteWriter{dir: dir}
+	switch err := os.Mkdir(opts.Media.Files, 0o755); {
+	case err == nil:
+		w.created = append(w.created, "files")
+		w.files = true
+	case !errors.Is(err, fs.ErrExist):
+		return err
+	}
 	if err := imp.writeSite(ctx, w, opts); err != nil {
 		w.remove()
 		return err
@@ -139,6 +146,12 @@ func (imp *Import) AccountID() string {
 type siteWriter struct {
 	dir     string
 	created []string // slash paths in dir, in the order of their creation: files and the directories of the documents
+	files   bool     // whether w made files/
+}
+
+// isOriginalName reports whether name is that of an original in files/: the 64 lower case hex digits of its SHA-256.
+func isOriginalName(name string) bool {
+	return len(name) == 64 && strings.Trim(name, "0123456789abcdef") == ""
 }
 
 func (w *siteWriter) writeDoc(name string, doc jsonDoc) error {
@@ -171,9 +184,17 @@ func (w *siteWriter) writeNew(name string, data []byte) error {
 	return err
 }
 
-// remove removes what w created, and files/, which Media creates.
+// remove removes what w created, and in files/, if w made it, the originals and the temporary files that Media writes.
 func (w *siteWriter) remove() {
-	_ = os.RemoveAll(filepath.Join(w.dir, "files"))
+	if w.files {
+		files := filepath.Join(w.dir, "files")
+		names, _ := os.ReadDir(files)
+		for _, n := range names {
+			if isOriginalName(n.Name()) || strings.HasPrefix(n.Name(), tempPrefix) {
+				_ = os.Remove(filepath.Join(files, n.Name()))
+			}
+		}
+	}
 	for _, name := range slices.Backward(w.created) {
 		_ = os.Remove(filepath.Join(w.dir, filepath.FromSlash(name)))
 	}

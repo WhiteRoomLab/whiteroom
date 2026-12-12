@@ -660,9 +660,9 @@ func runWithFIFO(t *testing.T, ctx context.Context, args []string, fifo string, 
 	return <-done, o.String(), e.String()
 }
 
-// TestWordPressForeignFiles checks that propose does not remove or replace a file that something else made in WORK while
-// it ran. The same for import and SITE is checked on WriteSite in internal/wpimport: the media cannot be read from a
-// named pipe, so nothing here stops import between the making of SITE and the end of its writing.
+// TestWordPressForeignFiles checks that propose and import do not remove or replace a file that something else made in
+// WORK or SITE while they ran. A file made while WriteSite writes is checked in internal/wpimport: the media cannot be
+// read from a named pipe, so nothing here stops import between the making of SITE and the end of its writing.
 func TestWordPressForeignFiles(t *testing.T) {
 	snapshot, err := os.ReadFile(wpSampleSnapshot)
 	if err != nil {
@@ -727,6 +727,32 @@ func TestWordPressForeignFiles(t *testing.T) {
 			t.Errorf("whiteroom wordpress propose = %d, with stderr:\n%s", code, stderr)
 		}
 		wantOnly(t, work, "propose.json")
+	})
+
+	t.Run("import into an empty SITE that gets a file", func(t *testing.T) {
+		base := t.TempDir()
+		work, site := filepath.Join(base, "work"), filepath.Join(base, "site")
+		wpProposeSample(t, work)
+		if err := os.Mkdir(site, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		wxr, err := os.ReadFile(wpSampleXML)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The WXR is read after SITE is checked, and before it is written.
+		fifo := filepath.Join(base, "site.fifo")
+		args := wpImportArgs(t, fifo, work, site, "-theme", exampleTheme, "-uploads", wpUploads(t))
+		code, _, stderr := runWithFIFO(t, t.Context(), args, fifo, func(w io.Writer) {
+			foreign(t, site, "keep.txt")
+			if _, err := w.Write(wxr); err != nil {
+				t.Error(err)
+			}
+		})
+		if code != 1 || !strings.Contains(stderr, "is not empty") {
+			t.Errorf("whiteroom wordpress import = %d, with stderr:\n%s", code, stderr)
+		}
+		wantOnly(t, site, "keep.txt")
 	})
 }
 
