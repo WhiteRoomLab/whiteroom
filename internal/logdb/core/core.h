@@ -155,10 +155,20 @@ typedef struct {
 	uint32_t has_prev_hash;
 } wr_ckp_cursor;
 
+/* The kinds of wr_ckp_item. */
+#define WR_ITEM_TABLE 1
+#define WR_ITEM_ENTRY 2
+#define WR_ITEM_OBJECT 3
+#define WR_ITEM_OBJECTS 4
+
+/* The placements of an object (WR_ITEM_OBJECT). */
+#define WR_PLACE_INLINE 1
+#define WR_PLACE_FILE 2
+
 /*
- * What the walk yields. kind is 1 for the head of a table (id, count: its keys), 2 for an entry (the key and the value,
- * by position in the body and length), 4 for the number of the objects (count), and 3 for an object (hash_off; the
- * placement: 1 in a record, by seg, off and size, 2 in a file, by size).
+ * What the walk yields. kind is a WR_ITEM_*: WR_ITEM_TABLE has id and count (its keys), WR_ITEM_ENTRY the key and the
+ * value (by position in the body and length), WR_ITEM_OBJECTS count (the number of the objects), WR_ITEM_OBJECT
+ * hash_off and the placement (a WR_PLACE_*: WR_PLACE_INLINE by seg, off and size, WR_PLACE_FILE by size).
  */
 typedef struct {
 	uint64_t id;

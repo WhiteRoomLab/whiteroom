@@ -11,25 +11,25 @@ import "unsafe"
 
 // What an InstrWant (its Index) asks Go for.
 const (
-	WantObject uint64 = iota
-	WantDir
-	WantFrame
-	WantEnd
-	WantOld
+	WantObject uint64 = C.WR_WANT_OBJECT
+	WantDir    uint64 = C.WR_WANT_DIR
+	WantFrame  uint64 = C.WR_WANT_FRAME
+	WantEnd    uint64 = C.WR_WANT_END
+	WantOld    uint64 = C.WR_WANT_OLD
 )
 
 // OfferKind is what Go answers to an InstrWant.
 type OfferKind uint32
 
 const (
-	OfferObject OfferKind = iota
-	OfferObjectsEnd
-	OfferDir
-	OfferFrame
-	OfferBaseDone
-	OfferEndFrame
-	OfferOld
-	OfferAbort
+	OfferObject     OfferKind = C.WR_OFFER_OBJECT
+	OfferObjectsEnd OfferKind = C.WR_OFFER_OBJECTS_END
+	OfferDir        OfferKind = C.WR_OFFER_DIR
+	OfferFrame      OfferKind = C.WR_OFFER_FRAME
+	OfferBaseDone   OfferKind = C.WR_OFFER_BASE_DONE
+	OfferEndFrame   OfferKind = C.WR_OFFER_END_FRAME
+	OfferOld        OfferKind = C.WR_OFFER_OLD
+	OfferAbort      OfferKind = C.WR_OFFER_ABORT
 )
 
 // CompactIn is what a compaction starts from: the generation that it makes the next of, the first sequence number of the
@@ -161,26 +161,6 @@ func abiCompact() []abiSize {
 		{"wr_compact", abi(C.WR_ABI_COMPACT), uint64(C.sizeof_wr_compact)},
 		{"wr_compact_in", abi(C.WR_ABI_COMPACT_IN), uint64(C.sizeof_wr_compact_in)},
 		{"wr_offer", abi(C.WR_ABI_OFFER), uint64(C.sizeof_wr_offer)},
-	}
-}
-
-// compactCodes pairs the codes of core.h that the offers and the wants of a compaction use (WR_WANT_ and WR_OFFER_) with
-// the constants of the binding.
-func compactCodes() []codePair {
-	return []codePair{
-		{"WR_WANT_OBJECT", uint64(C.WR_WANT_OBJECT), WantObject},
-		{"WR_WANT_DIR", uint64(C.WR_WANT_DIR), WantDir},
-		{"WR_WANT_FRAME", uint64(C.WR_WANT_FRAME), WantFrame},
-		{"WR_WANT_END", uint64(C.WR_WANT_END), WantEnd},
-		{"WR_WANT_OLD", uint64(C.WR_WANT_OLD), WantOld},
-		{"WR_OFFER_OBJECT", uint64(C.WR_OFFER_OBJECT), uint64(OfferObject)},
-		{"WR_OFFER_OBJECTS_END", uint64(C.WR_OFFER_OBJECTS_END), uint64(OfferObjectsEnd)},
-		{"WR_OFFER_DIR", uint64(C.WR_OFFER_DIR), uint64(OfferDir)},
-		{"WR_OFFER_FRAME", uint64(C.WR_OFFER_FRAME), uint64(OfferFrame)},
-		{"WR_OFFER_BASE_DONE", uint64(C.WR_OFFER_BASE_DONE), uint64(OfferBaseDone)},
-		{"WR_OFFER_END_FRAME", uint64(C.WR_OFFER_END_FRAME), uint64(OfferEndFrame)},
-		{"WR_OFFER_OLD", uint64(C.WR_OFFER_OLD), uint64(OfferOld)},
-		{"WR_OFFER_ABORT", uint64(C.WR_OFFER_ABORT), uint64(OfferAbort)},
 	}
 }
 

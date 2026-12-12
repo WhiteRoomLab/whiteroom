@@ -18,34 +18,34 @@ type SegName struct{ Gen, Index uint64 }
 type EventKind uint32
 
 const (
-	EventRead EventKind = iota + 1
-	EventGeneration
-	EventFromCheckpoint
-	EventRecord
-	EventSegmentEnd
-	EventIgnored
-	EventDone
-	EventFail
+	EventRead           EventKind = C.WR_EV_READ
+	EventGeneration     EventKind = C.WR_EV_GENERATION
+	EventFromCheckpoint EventKind = C.WR_EV_FROM_CHECKPOINT
+	EventRecord         EventKind = C.WR_EV_RECORD
+	EventSegmentEnd     EventKind = C.WR_EV_SEGMENT_END
+	EventIgnored        EventKind = C.WR_EV_IGNORED
+	EventDone           EventKind = C.WR_EV_DONE
+	EventFail           EventKind = C.WR_EV_FAIL
 )
 
 // PathKind says which file the failure of an event names.
 type PathKind uint32
 
 const (
-	PathNone PathKind = iota
-	PathSegment
-	PathCheckpoint
-	PathHead
-	PathLog
+	PathNone       PathKind = C.WR_PATH_NONE
+	PathSegment    PathKind = C.WR_PATH_SEGMENT
+	PathCheckpoint PathKind = C.WR_PATH_CHECKPOINT
+	PathHead       PathKind = C.WR_PATH_HEAD
+	PathLog        PathKind = C.WR_PATH_LOG
 )
 
 // CkpStatus is what the checkpoint came to in a decision.
 type CkpStatus uint32
 
 const (
-	CkpAsRead CkpStatus = iota
-	CkpUsed
-	CkpStale
+	CkpAsRead CkpStatus = C.WR_CKP_AS_READ
+	CkpUsed   CkpStatus = C.WR_CKP_USED
+	CkpStale  CkpStatus = C.WR_CKP_STALE
 )
 
 // Event is what the core asks Go to do, or tells it, in a decision (wr_decide_event; the fields that the kind does
@@ -202,7 +202,7 @@ func eventOf(e *C.wr_decide_event) Event {
 		Crc: uint32(e.crc), Records: uint64(e.records), Cut: int64(e.cut), Remove: uint64(e.remove), Ckp: CkpStatus(e.ckp),
 		Path: PathKind(e.path),
 	}
-	if e.kind == C.WR_EV_FAIL {
+	if EventKind(e.kind) == EventFail {
 		out.Fail = failureOf(int(e.fail.kind), &e.fail)
 	}
 	return out

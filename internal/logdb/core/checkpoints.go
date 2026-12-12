@@ -19,16 +19,16 @@ type CkpHead struct {
 
 // The kinds of the elements of a checkpoint body that a CkpCursor yields.
 const (
-	CkpTable   = 1 // the head of a table: Id and Count, its keys
-	CkpEntry   = 2 // a key and a value: KeyOff, KeyLen, ValOff, ValLen
-	CkpObject  = 3 // an object: HashOff, Placement, and Seg, Off, Size or Size
-	CkpObjects = 4 // the number of the objects: Count
+	CkpTable   = C.WR_ITEM_TABLE   // the head of a table: Id and Count, its keys
+	CkpEntry   = C.WR_ITEM_ENTRY   // a key and a value: KeyOff, KeyLen, ValOff, ValLen
+	CkpObject  = C.WR_ITEM_OBJECT  // an object: HashOff, Placement, and Seg, Off, Size or Size
+	CkpObjects = C.WR_ITEM_OBJECTS // the number of the objects: Count
 )
 
 // The places of an object in a checkpoint.
 const (
-	PlaceInline = 1 // in a record: Seg, Off, Size
-	PlaceFile   = 2 // in a file: Size
+	PlaceInline = C.WR_PLACE_INLINE // in a record: Seg, Off, Size
+	PlaceFile   = C.WR_PLACE_FILE   // in a file: Size
 )
 
 // CkpItem is an element of a checkpoint body. Positions are in the body.

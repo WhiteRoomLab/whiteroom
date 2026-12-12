@@ -349,7 +349,16 @@ func TestABI(t *testing.T) {
 	if got := abiReasons(); got != uint64(reasonCount) {
 		t.Errorf("Ada has %d reasons, the binding %d", got, reasonCount)
 	}
-	for _, what := range []uint32{0, 34, 1000, 1 << 31, ^uint32(0)} {
+	first := int64(-1)
+	for name, v := range coreDefines(t) {
+		if strings.HasPrefix(name, "WR_ABI_") {
+			first = max(first, v)
+		}
+	}
+	if first < 0 {
+		t.Fatal("core.h has no WR_ABI_ code")
+	}
+	for _, what := range []uint32{0, uint32(first) + 1, 1000, 1 << 31, ^uint32(0)} {
 		if got := abi(what); got != 0 {
 			t.Errorf("wr_abi(%d) = %d, want 0 for an unknown code", what, got)
 		}

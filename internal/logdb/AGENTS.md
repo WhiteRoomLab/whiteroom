@@ -58,12 +58,12 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 - `TestSymbols` が、.syso の未定義のシンボルを、libc の名前の表と照らす（表は、コンパイラーが呼びうる `memcpy`・`__stack_chk_fail` も許す。実際の未定義は、`abort`・`write`・`memcmp`・`memmove`・`memset`・GOT だけで、x86-64 の SSE4.2 の C を足した後も、変わらない。aarch64 は、`getauxval` も使い、表は、これも許す）。
 - SPARK の外は、C API のエントリーポイント（`Core.C_API` と、その子の `Decide`・`Formats`・`Salvage`・`Write`・`Compact`）・`Core.Checks`・`Core.Crc.Hw` の本体（仕様は SPARK。C の `crc_hw.c` を呼ぶ）だけで、ほかのユニットは、すべて証明する（SPARK の外のファイルを足すときは、`source_test.go` の一覧にも足す）。
 
-- 失敗理由コード（`Core.Failures.Reason`）は、末尾に足すだけで、並べ替えない（位置が符号。Go の `ReasonXxx` と、文（`(*Failure).Reason`）を、同じ順に足す）。
-- 新しい構造体は、`core.h` と、Ada の `wr_abi` の符号と、Go の `abiSizes` に足す（`TestABI` が、大きさと理由の数を比べる）。
+- 失敗理由コード（`Core.Failures.Reason`）は、末尾に足すだけで、並べ替えない（位置が符号。Go の `ReasonXxx` と、文（`(*Failure).Reason`）を、同じ順に足す。`TestCodes` が、名前を、`Core.Failures.Reason` と、同じ順に照らす）。
+- 新しい構造体は、`core.h` と、Ada の `wr_abi` の符号と、Go の `abiSizes` と、`TestStructs` の表（`codes_test.go`）に足す（`TestABI` が、大きさと理由の数を比べ、`TestStructs` が、欄の型を順に比べる：型の違う欄の入れ替えは見えるが、同じ型の欄どうしの入れ替えは見えない）。
 
 - 書き込み順序の指示（構想書の 3.2・3.3。3.5 の「書き込み順序の指示」）は、書き手（`Core.Write_Order`。型は `Core.Write_Model`）と、チェックポイント（`Core.Ckpt_Order`）と、コンパクション（`Core.Compact_Order`）の、別のコンテキストで、バインディングは `write.go` と、コンパクションの `compact.go`。
 - 指示を `vfs` で実行する Go の部分（実行側。`coreDriver`）は、`internal/logdb` の、タグ付きの本番のコード `core_write.go`（コンパクションは `core_compact.go`）にある。
-- 指示・役割・書く中身・フックの種類・結果は、末尾に足すだけ（`core.h` の `WR_I_*`・`WR_R_*`・`WR_W_*`・`WR_P_*`・`WR_O_*` と、バインディングの定数は、同じ値（位置が値）で、`TestWriteCodes` が、`write.go` の `writeCodes` と照らし、`core.h` の定義の数も数えるので、新しい符号は、`writeCodes` にも足す。`wr_abi` の 26〜29 が数えるのは、指示の種類・役割・書く中身・フックの種類だけで、結果〔`WR_O_*`〕は数えない。コンパクションの構造体は、`wr_abi` の 31〜33〔`wr_compact`・`wr_compact_in`・`wr_offer`〕で数える。コンパクションが項目を求める符号〔`WR_WANT_*`〕と、Go が渡す項目の種類〔`WR_OFFER_*`〕も、末尾に足すだけで、`compact.go` の `compactCodes` に足し、`TestCompactCodes` が照らす。新しい段階は、書き手は `Phase_Kind` の、チェックポイントは `Ckpt_Phase` の、コンパクションは `Compact_Phase` の、末尾に足す）。
+- 指示・役割・書く中身・フックの種類・結果は、末尾に足すだけ（バインディングの定数は、`core.h` の定義から取り（`C.WR_I_*` など）、`TestCodes` が、`core.h` の符号の族を、Ada の列挙（`WR_WANT_*` と `WR_PLACE_*` は、名前付きの数）と、位置と名前で照らし、`core.h` のすべての `WR_` の定義が、族に属し、バインディングが使うことも確かめる。新しい族は、`TestCodes` の表に足す。`wr_abi` の 26〜29 が数えるのは、指示の種類・役割・書く中身・フックの種類だけで、結果〔`WR_O_*`〕は数えない。コンパクションの構造体は、`wr_abi` の 31〜33〔`wr_compact`・`wr_compact_in`・`wr_offer`〕で数える。コンパクションが項目を求める符号〔`WR_WANT_*`〕と、Go が渡す項目の種類〔`WR_OFFER_*`〕も、末尾に足すだけ。新しい段階は、書き手は `Phase_Kind` の、チェックポイントは `Ckpt_Phase` の、コンパクションは `Compact_Phase` の、末尾に足す）。
 
 コンテキストの規則：
 

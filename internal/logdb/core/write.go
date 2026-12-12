@@ -13,28 +13,28 @@ import "unsafe"
 type InstrKind uint32
 
 const (
-	InstrNone InstrKind = iota
-	InstrCreate
-	InstrWrite
-	InstrSync
-	InstrClose
-	InstrRename
-	InstrRemove
-	InstrTruncate
-	InstrMkdir
-	InstrSyncDir
-	InstrHeadWrite
-	InstrHeadSync
-	InstrPoint
-	InstrSwitch
-	InstrPublish
-	InstrDone
-	InstrFail
-	InstrStop
-	InstrMark
-	InstrCheckpoint
-	InstrWant
-	instrKindCount
+	InstrNone       InstrKind = C.WR_I_NONE
+	InstrCreate     InstrKind = C.WR_I_CREATE
+	InstrWrite      InstrKind = C.WR_I_WRITE
+	InstrSync       InstrKind = C.WR_I_SYNC
+	InstrClose      InstrKind = C.WR_I_CLOSE
+	InstrRename     InstrKind = C.WR_I_RENAME
+	InstrRemove     InstrKind = C.WR_I_REMOVE
+	InstrTruncate   InstrKind = C.WR_I_TRUNCATE
+	InstrMkdir      InstrKind = C.WR_I_MKDIR
+	InstrSyncDir    InstrKind = C.WR_I_SYNC_DIR
+	InstrHeadWrite  InstrKind = C.WR_I_HEAD_WRITE
+	InstrHeadSync   InstrKind = C.WR_I_HEAD_SYNC
+	InstrPoint      InstrKind = C.WR_I_POINT
+	InstrSwitch     InstrKind = C.WR_I_SWITCH
+	InstrPublish    InstrKind = C.WR_I_PUBLISH
+	InstrDone       InstrKind = C.WR_I_DONE
+	InstrFail       InstrKind = C.WR_I_FAIL
+	InstrStop       InstrKind = C.WR_I_STOP
+	InstrMark       InstrKind = C.WR_I_MARK
+	InstrCheckpoint InstrKind = C.WR_I_CHECKPOINT
+	InstrWant       InstrKind = C.WR_I_WANT
+	instrKindCount            = InstrWant + 1
 )
 
 // Terminal reports whether k ends an operation.
@@ -44,64 +44,64 @@ func (k InstrKind) Terminal() bool { return k == InstrDone || k == InstrFail || 
 type Role uint32
 
 const (
-	RoleNone Role = iota
-	RoleObjTemp
-	RoleObjDir
-	RoleObjects
-	RoleCurSeg
-	RoleNewSeg
-	RoleSegTemp
-	RoleTornSeg
-	RoleLog
-	RoleRoot
-	RoleHead
-	RoleCkpTemp
-	RoleOtherSeg
-	RoleGenSeg
-	RoleOldSeg
-	roleCount
+	RoleNone     Role = C.WR_R_NONE
+	RoleObjTemp  Role = C.WR_R_OBJ_TEMP
+	RoleObjDir   Role = C.WR_R_OBJ_DIR
+	RoleObjects  Role = C.WR_R_OBJECTS
+	RoleCurSeg   Role = C.WR_R_CUR_SEG
+	RoleNewSeg   Role = C.WR_R_NEW_SEG
+	RoleSegTemp  Role = C.WR_R_SEG_TEMP
+	RoleTornSeg  Role = C.WR_R_TORN_SEG
+	RoleLog      Role = C.WR_R_LOG
+	RoleRoot     Role = C.WR_R_ROOT
+	RoleHead     Role = C.WR_R_HEAD
+	RoleCkpTemp  Role = C.WR_R_CKP_TEMP
+	RoleOtherSeg Role = C.WR_R_OTHER_SEG
+	RoleGenSeg   Role = C.WR_R_GEN_SEG
+	RoleOldSeg   Role = C.WR_R_OLD_SEG
+	roleCount         = RoleOldSeg + 1
 )
 
 // What says what a write writes.
 type What uint32
 
 const (
-	WhatNone What = iota
-	WhatObjData
-	WhatSegHeader
-	WhatFrame
-	WhatCkpBody
-	WhatCkpHeader
-	WhatBaseFrame
-	whatCount
+	WhatNone      What = C.WR_W_NONE
+	WhatObjData   What = C.WR_W_OBJ_DATA
+	WhatSegHeader What = C.WR_W_SEG_HEADER
+	WhatFrame     What = C.WR_W_FRAME
+	WhatCkpBody   What = C.WR_W_CKP_BODY
+	WhatCkpHeader What = C.WR_W_CKP_HEADER
+	WhatBaseFrame What = C.WR_W_BASE_FRAME
+	whatCount          = WhatBaseFrame + 1
 )
 
 // Point is the hook that a point instruction calls.
 type Point uint32
 
 const (
-	PointNone Point = iota
-	PointObjects
-	PointWritten
-	PointSynced
-	PointPublished
-	PointCkpSynced
-	PointCkpRenamed
-	PointCkpDone
-	PointCompactBase
-	PointCompactBaseEnd
-	PointCompactCheckpoint
-	PointCompactDelete
-	pointCount
+	PointNone              Point = C.WR_P_NONE
+	PointObjects           Point = C.WR_P_OBJECTS
+	PointWritten           Point = C.WR_P_WRITTEN
+	PointSynced            Point = C.WR_P_SYNCED
+	PointPublished         Point = C.WR_P_PUBLISHED
+	PointCkpSynced         Point = C.WR_P_CKP_SYNCED
+	PointCkpRenamed        Point = C.WR_P_CKP_RENAMED
+	PointCkpDone           Point = C.WR_P_CKP_DONE
+	PointCompactBase       Point = C.WR_P_COMPACT_BASE
+	PointCompactBaseEnd    Point = C.WR_P_COMPACT_BASE_END
+	PointCompactCheckpoint Point = C.WR_P_COMPACT_CHECKPOINT
+	PointCompactDelete     Point = C.WR_P_COMPACT_DELETE
+	pointCount                   = PointCompactDelete + 1
 )
 
 // Outcome is what Go answers to an instruction.
 type Outcome uint32
 
 const (
-	OutcomeOK Outcome = iota
-	OutcomeFailed
-	OutcomeAborted
+	OutcomeOK      Outcome = C.WR_O_OK
+	OutcomeFailed  Outcome = C.WR_O_FAILED
+	OutcomeAborted Outcome = C.WR_O_ABORTED
 )
 
 // Instr is what the core asks Go to do (wr_instr): the fields that the kind does not use are zero. Ignore says that Go
@@ -367,77 +367,6 @@ func abiWrite() []abiSize {
 		{"writes", abi(C.WR_ABI_WHATS), uint64(whatCount)},
 		{"points", abi(C.WR_ABI_POINTS), uint64(pointCount)},
 		{"wr_checkpoint", abi(C.WR_ABI_CHECKPOINT), uint64(C.sizeof_wr_checkpoint)},
-	}
-}
-
-// codePair is a code of core.h and the binding's constant for it.
-type codePair struct {
-	name          string
-	header, goVal uint64
-}
-
-// writeCodes pairs every code of core.h that the instructions use (WR_I_, WR_R_, WR_W_, WR_P_, WR_O_: the positions in
-// Core.Write_Model) with the constant of the binding.
-func writeCodes() []codePair {
-	return []codePair{
-		{"WR_I_NONE", uint64(C.WR_I_NONE), uint64(InstrNone)},
-		{"WR_I_CREATE", uint64(C.WR_I_CREATE), uint64(InstrCreate)},
-		{"WR_I_WRITE", uint64(C.WR_I_WRITE), uint64(InstrWrite)},
-		{"WR_I_SYNC", uint64(C.WR_I_SYNC), uint64(InstrSync)},
-		{"WR_I_CLOSE", uint64(C.WR_I_CLOSE), uint64(InstrClose)},
-		{"WR_I_RENAME", uint64(C.WR_I_RENAME), uint64(InstrRename)},
-		{"WR_I_REMOVE", uint64(C.WR_I_REMOVE), uint64(InstrRemove)},
-		{"WR_I_TRUNCATE", uint64(C.WR_I_TRUNCATE), uint64(InstrTruncate)},
-		{"WR_I_MKDIR", uint64(C.WR_I_MKDIR), uint64(InstrMkdir)},
-		{"WR_I_SYNC_DIR", uint64(C.WR_I_SYNC_DIR), uint64(InstrSyncDir)},
-		{"WR_I_HEAD_WRITE", uint64(C.WR_I_HEAD_WRITE), uint64(InstrHeadWrite)},
-		{"WR_I_HEAD_SYNC", uint64(C.WR_I_HEAD_SYNC), uint64(InstrHeadSync)},
-		{"WR_I_POINT", uint64(C.WR_I_POINT), uint64(InstrPoint)},
-		{"WR_I_SWITCH", uint64(C.WR_I_SWITCH), uint64(InstrSwitch)},
-		{"WR_I_PUBLISH", uint64(C.WR_I_PUBLISH), uint64(InstrPublish)},
-		{"WR_I_DONE", uint64(C.WR_I_DONE), uint64(InstrDone)},
-		{"WR_I_FAIL", uint64(C.WR_I_FAIL), uint64(InstrFail)},
-		{"WR_I_STOP", uint64(C.WR_I_STOP), uint64(InstrStop)},
-		{"WR_I_MARK", uint64(C.WR_I_MARK), uint64(InstrMark)},
-		{"WR_I_CHECKPOINT", uint64(C.WR_I_CHECKPOINT), uint64(InstrCheckpoint)},
-		{"WR_I_WANT", uint64(C.WR_I_WANT), uint64(InstrWant)},
-		{"WR_R_NONE", uint64(C.WR_R_NONE), uint64(RoleNone)},
-		{"WR_R_OBJ_TEMP", uint64(C.WR_R_OBJ_TEMP), uint64(RoleObjTemp)},
-		{"WR_R_OBJ_DIR", uint64(C.WR_R_OBJ_DIR), uint64(RoleObjDir)},
-		{"WR_R_OBJECTS", uint64(C.WR_R_OBJECTS), uint64(RoleObjects)},
-		{"WR_R_CUR_SEG", uint64(C.WR_R_CUR_SEG), uint64(RoleCurSeg)},
-		{"WR_R_NEW_SEG", uint64(C.WR_R_NEW_SEG), uint64(RoleNewSeg)},
-		{"WR_R_SEG_TEMP", uint64(C.WR_R_SEG_TEMP), uint64(RoleSegTemp)},
-		{"WR_R_TORN_SEG", uint64(C.WR_R_TORN_SEG), uint64(RoleTornSeg)},
-		{"WR_R_LOG", uint64(C.WR_R_LOG), uint64(RoleLog)},
-		{"WR_R_ROOT", uint64(C.WR_R_ROOT), uint64(RoleRoot)},
-		{"WR_R_HEAD", uint64(C.WR_R_HEAD), uint64(RoleHead)},
-		{"WR_R_CKP_TEMP", uint64(C.WR_R_CKP_TEMP), uint64(RoleCkpTemp)},
-		{"WR_R_OTHER_SEG", uint64(C.WR_R_OTHER_SEG), uint64(RoleOtherSeg)},
-		{"WR_R_GEN_SEG", uint64(C.WR_R_GEN_SEG), uint64(RoleGenSeg)},
-		{"WR_R_OLD_SEG", uint64(C.WR_R_OLD_SEG), uint64(RoleOldSeg)},
-		{"WR_W_NONE", uint64(C.WR_W_NONE), uint64(WhatNone)},
-		{"WR_W_OBJ_DATA", uint64(C.WR_W_OBJ_DATA), uint64(WhatObjData)},
-		{"WR_W_SEG_HEADER", uint64(C.WR_W_SEG_HEADER), uint64(WhatSegHeader)},
-		{"WR_W_FRAME", uint64(C.WR_W_FRAME), uint64(WhatFrame)},
-		{"WR_W_CKP_BODY", uint64(C.WR_W_CKP_BODY), uint64(WhatCkpBody)},
-		{"WR_W_CKP_HEADER", uint64(C.WR_W_CKP_HEADER), uint64(WhatCkpHeader)},
-		{"WR_W_BASE_FRAME", uint64(C.WR_W_BASE_FRAME), uint64(WhatBaseFrame)},
-		{"WR_P_NONE", uint64(C.WR_P_NONE), uint64(PointNone)},
-		{"WR_P_OBJECTS", uint64(C.WR_P_OBJECTS), uint64(PointObjects)},
-		{"WR_P_WRITTEN", uint64(C.WR_P_WRITTEN), uint64(PointWritten)},
-		{"WR_P_SYNCED", uint64(C.WR_P_SYNCED), uint64(PointSynced)},
-		{"WR_P_PUBLISHED", uint64(C.WR_P_PUBLISHED), uint64(PointPublished)},
-		{"WR_P_CKP_SYNCED", uint64(C.WR_P_CKP_SYNCED), uint64(PointCkpSynced)},
-		{"WR_P_CKP_RENAMED", uint64(C.WR_P_CKP_RENAMED), uint64(PointCkpRenamed)},
-		{"WR_P_CKP_DONE", uint64(C.WR_P_CKP_DONE), uint64(PointCkpDone)},
-		{"WR_P_COMPACT_BASE", uint64(C.WR_P_COMPACT_BASE), uint64(PointCompactBase)},
-		{"WR_P_COMPACT_BASE_END", uint64(C.WR_P_COMPACT_BASE_END), uint64(PointCompactBaseEnd)},
-		{"WR_P_COMPACT_CHECKPOINT", uint64(C.WR_P_COMPACT_CHECKPOINT), uint64(PointCompactCheckpoint)},
-		{"WR_P_COMPACT_DELETE", uint64(C.WR_P_COMPACT_DELETE), uint64(PointCompactDelete)},
-		{"WR_O_OK", uint64(C.WR_O_OK), uint64(OutcomeOK)},
-		{"WR_O_FAILED", uint64(C.WR_O_FAILED), uint64(OutcomeFailed)},
-		{"WR_O_ABORTED", uint64(C.WR_O_ABORTED), uint64(OutcomeAborted)},
 	}
 }
 
