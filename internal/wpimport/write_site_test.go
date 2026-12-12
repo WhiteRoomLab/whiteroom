@@ -1,0 +1,206 @@
+package wpimport
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
+)
+
+func sampleWriteOptions(t *testing.T) RunOptions {
+	t.Helper()
+	defs := sampleDefs(t)
+	proposed, err := sampleImport(t, true).ProposeSettings(defs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file bytes.Buffer
+	if err := proposed.WriteJSON(&file); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := ReadSettings("settings.json", file.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string][]byte)
+	for name, img := range sampleImages {
+		files["2026/10/"+name] = img.data
+	}
+	return RunOptions{Settings: settings, Defs: defs, Media: MediaOptions{Uploads: uploads(files)}, By: mediaTestBy}
+}
+
+// treeFiles returns the contents of the files under dir by slash path.
+func treeFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := make(map[string]string)
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		out[filepath.ToSlash(rel)] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestWriteSiteSample(t *testing.T) {
+	opts := sampleWriteOptions(t)
+	dir := t.TempDir()
+	imp := sampleImport(t, true)
+	if err := imp.WriteSite(context.Background(), dir, opts); err != nil {
+		t.Fatalf("WriteSite = %v", err)
+	}
+	got := treeFiles(t, dir)
+
+	var want, originals []string
+	for _, name := range goldenFiles(t, sampleOut) {
+		if name != "settings.json" && name != "propose.txt" && name != "import.txt" {
+			want = append(want, name)
+		}
+	}
+	var docs []string
+	for name, text := range got {
+		if rest, ok := strings.CutPrefix(name, "files/"); ok {
+			originals = append(originals, rest)
+			continue
+		}
+		docs = append(docs, name)
+		if golden := string(readTestdata(t, "out/"+name)); text != golden {
+			t.Errorf("%s differs from its golden file", name)
+		}
+	}
+	slices.Sort(docs)
+	if !slices.Equal(docs, want) {
+		t.Errorf("WriteSite wrote %q, want %q", docs, want)
+	}
+	hex := regexp.MustCompile(`^[0-9a-f]{64}$`)
+	if len(originals) != 2 || !hex.MatchString(originals[0]) || !hex.MatchString(originals[1]) {
+		t.Errorf("files/ has %q, want two files named by their hashes", originals)
+	}
+
+	dir2 := t.TempDir()
+	if err := sampleImport(t, true).WriteSite(context.Background(), dir2, opts); err != nil {
+		t.Fatalf("second WriteSite = %v", err)
+	}
+	got2 := treeFiles(t, dir2)
+	if len(got2) != len(got) {
+		t.Errorf("the second site has %d files, want %d", len(got2), len(got))
+	}
+	for name, text := range got {
+		if got2[name] != text {
+			t.Errorf("%s differs between two writes", name)
+		}
+	}
+
+	// The note of the draft: site.xml has one draft, the post 22.
+	var notes []Note
+	for _, n := range imp.Report.Notes() {
+		if strings.Contains(n.Message, "only in its revision") {
+			notes = append(notes, n)
+		}
+	}
+	if len(notes) != 1 {
+		t.Fatalf("the report has %d notes of the draft, want 1: %+v", len(notes), notes)
+	}
+	n := notes[0]
+	file, ok := strings.CutPrefix(n.Target.File, "revisions/")
+	if n.Kind != Review || n.Source.Record != recordItem || n.Source.ID != 22 || !ok || n.Target.Pointer != "" {
+		t.Errorf("the note of the draft is %+v, want a review at the item 22 with a revision file", n)
+	}
+	revID := strings.TrimSuffix(file, ".json")
+	if _, found := got[n.Target.File]; !found {
+		t.Errorf("the note names %q, which was not written", n.Target.File)
+	}
+	for name, text := range got {
+		if strings.HasPrefix(name, "entries/") && strings.Contains(text, revID) {
+			t.Errorf("%s points to the revision %s of the draft", name, revID)
+		}
+	}
+	if _, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: 22}); !ok || !strings.Contains(got[content.DocumentName(content.RefEntry, id)], `"draft"`) {
+		t.Errorf("the entry of the post 22 is not a draft")
+	}
+
+	// Run alone adds the other notes: the same count without the note of the draft.
+	plain := sampleImport(t, true)
+	plainOpts := opts
+	plainOpts.Media.Files = filepath.Join(t.TempDir(), "files")
+	if _, err := plain.Run(context.Background(), plainOpts, func(*EntryDoc) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := len(imp.Report.Notes()), len(plain.Report.Notes()); a != b+1 {
+		t.Errorf("WriteSite's report has %d notes, Run's has %d, want one more", a, b)
+	}
+}
+
+func TestWriteSiteDir(t *testing.T) {
+	opts := sampleWriteOptions(t)
+	base := t.TempDir()
+	file := filepath.Join(base, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(base, "full")
+	if err := os.Mkdir(full, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(full, ".keep"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, dir string }{
+		{"missing", filepath.Join(base, "missing")},
+		{"file", file},
+		{"not empty", full},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			imp := sampleImport(t, true)
+			before := len(imp.Report.Notes())
+			err := imp.WriteSite(context.Background(), tt.dir, opts)
+			if err == nil {
+				t.Fatal("WriteSite = nil, want an error")
+			}
+			if tt.name != "missing" && !strings.Contains(err.Error(), tt.dir) {
+				t.Errorf("error %q does not name %s", err, tt.dir)
+			}
+			if after := len(imp.Report.Notes()); after != before {
+				t.Errorf("the report has %d notes, want %d: nothing runs", after, before)
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(base, "missing")); err == nil {
+		t.Error("WriteSite made the missing directory")
+	}
+	entries, err := os.ReadDir(full)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("the directory holds %v, %v, want only .keep", entries, err)
+	}
+}
+
+func TestAccountID(t *testing.T) {
+	a := sampleImport(t, true).AccountID()
+	if err := content.CheckID(content.RefUser, a); err != nil {
+		t.Errorf("AccountID %q: %v", a, err)
+	}
+	if b := sampleImport(t, false).AccountID(); a != b {
+		t.Errorf("AccountID is %q and %q for the same WXR", a, b)
+	}
+	other := sampleImport(t, true)
+	other.IDs = NewTable("another seed")
+	if b := other.AccountID(); a == b {
+		t.Errorf("AccountID is %q for another seed too", b)
+	}
+}
