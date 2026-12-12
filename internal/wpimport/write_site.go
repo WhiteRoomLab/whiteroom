@@ -2,9 +2,13 @@ package wpimport
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 )
@@ -14,8 +18,10 @@ type jsonDoc interface{ MarshalJSON() ([]byte, error) }
 // WriteSite runs the import (Run, once, on an Import that New has just made) and writes the documents it makes into
 // dir as a site directory (4.3): the entries and their revisions, drafts included, the terms, authors, forms, media,
 // menus and redirects, site/settings.json and site/schema.yaml. dir must be an existing empty directory; nothing in it
-// is ever overwritten. It sets opts.Media.Files to the files directory of dir. On an error it returns with what it
-// wrote left in dir, for the caller to remove.
+// is ever overwritten. It sets opts.Media.Files to the files directory of dir. On an error after it began to write, it
+// removes what it created in dir (the files, the directories of the documents, and files/), and nothing else: a name
+// that something else created in dir meanwhile stays, and so does dir. An error before that, such as a dir that is not
+// empty, removes nothing.
 //
 // The content of a draft is only in its revision, which no entry points to, so whiteroom init imports the draft without
 // it: WriteSite adds a Review note for each draft that names its revision file.
@@ -36,16 +42,25 @@ func (imp *Import) WriteSite(ctx context.Context, dir string, opts RunOptions) e
 	}
 	opts.Media.Files = filepath.Join(dir, "files")
 
+	w := &siteWriter{dir: dir}
+	if err := imp.writeSite(ctx, w, opts); err != nil {
+		w.remove()
+		return err
+	}
+	return nil
+}
+
+func (imp *Import) writeSite(ctx context.Context, w *siteWriter, opts RunOptions) error {
 	type draft struct {
 		post     int64
 		revision string
 	}
 	var drafts []draft
 	docs, err := imp.Run(ctx, opts, func(d *EntryDoc) error {
-		if err := writeDoc(dir, content.DocumentName(content.RefEntry, d.Entry.ID), d.Entry); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefEntry, d.Entry.ID), d.Entry); err != nil {
 			return err
 		}
-		if err := writeDoc(dir, content.RevisionName(d.RevisionID), d.Revision); err != nil {
+		if err := w.writeDoc(content.RevisionName(d.RevisionID), d.Revision); err != nil {
 			return err
 		}
 		if d.Entry.Status == content.StatusDraft {
@@ -58,32 +73,32 @@ func (imp *Import) WriteSite(ctx context.Context, dir string, opts RunOptions) e
 	}
 
 	for _, d := range docs.Terms {
-		if err := writeDoc(dir, content.DocumentName(content.RefTerm, d.ID), d); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefTerm, d.ID), d); err != nil {
 			return err
 		}
 	}
 	for _, d := range docs.Authors {
-		if err := writeDoc(dir, content.DocumentName(content.RefAuthor, d.ID), d); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefAuthor, d.ID), d); err != nil {
 			return err
 		}
 	}
 	for _, d := range docs.Forms {
-		if err := writeDoc(dir, content.DocumentName(content.RefForm, d.ID), d); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefForm, d.ID), d); err != nil {
 			return err
 		}
 	}
 	for _, d := range docs.Media {
-		if err := writeDoc(dir, content.DocumentName(content.RefMedia, d.ID), d); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefMedia, d.ID), d); err != nil {
 			return err
 		}
 	}
 	for _, d := range docs.Menus {
-		if err := writeDoc(dir, content.DocumentName(content.RefMenu, d.ID), d); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefMenu, d.ID), d); err != nil {
 			return err
 		}
 	}
 	for _, d := range docs.Redirects {
-		if err := writeDoc(dir, content.DocumentName(content.RefRedirect, d.ID), d); err != nil {
+		if err := w.writeDoc(content.DocumentName(content.RefRedirect, d.ID), d); err != nil {
 			return err
 		}
 	}
@@ -91,14 +106,14 @@ func (imp *Import) WriteSite(ctx context.Context, dir string, opts RunOptions) e
 	if err != nil {
 		return err
 	}
-	if err := writeNew(dir, content.SettingsName, append(settings, '\n')); err != nil {
+	if err := w.writeNew(content.SettingsName, append(settings, '\n')); err != nil {
 		return err
 	}
 	schema, err := docs.Site.MarshalSchema()
 	if err != nil {
 		return err
 	}
-	if err := writeNew(dir, content.SchemaName, schema); err != nil {
+	if err := w.writeNew(content.SchemaName, schema); err != nil {
 		return err
 	}
 
@@ -120,26 +135,46 @@ func (imp *Import) AccountID() string {
 	return imp.IDs.NewID(content.RefUser, "account\x00import")
 }
 
-func writeDoc(dir, name string, doc jsonDoc) error {
+// siteWriter writes the new files of a site directory, and remembers what it created.
+type siteWriter struct {
+	dir     string
+	created []string // slash paths in dir, in the order of their creation: files and the directories of the documents
+}
+
+func (w *siteWriter) writeDoc(name string, doc jsonDoc) error {
 	b, err := doc.MarshalJSON()
 	if err != nil {
 		return err
 	}
-	return writeNew(dir, name, append(b, '\n'))
+	return w.writeNew(name, append(b, '\n'))
 }
 
-func writeNew(dir, name string, data []byte) error {
-	path := filepath.Join(dir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+func (w *siteWriter) writeNew(name string, data []byte) error {
+	if top, _, nested := strings.Cut(name, "/"); nested {
+		switch err := os.Mkdir(filepath.Join(w.dir, top), 0o755); {
+		case err == nil:
+			w.created = append(w.created, top)
+		case !errors.Is(err, fs.ErrExist):
+			return err
+		}
 	}
+	path := filepath.Join(w.dir, filepath.FromSlash(name))
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
+	w.created = append(w.created, name)
 	_, err = f.Write(data)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	return err
+}
+
+// remove removes what w created, and files/, which Media creates.
+func (w *siteWriter) remove() {
+	_ = os.RemoveAll(filepath.Join(w.dir, "files"))
+	for _, name := range slices.Backward(w.created) {
+		_ = os.Remove(filepath.Join(w.dir, filepath.FromSlash(name)))
+	}
 }

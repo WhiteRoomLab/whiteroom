@@ -6,17 +6,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const wpSampleDir = "../../internal/wpimport/testdata" // the sample WordPress site of internal/wpimport
@@ -524,8 +528,15 @@ func TestWordPressCleanup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			for _, f := range []string{"import.txt", "import.json"} {
+				if err := os.WriteFile(filepath.Join(work, f), []byte("old"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			code, stdout, stderr := runCmd(t, wpImportArgs(t, wpSampleXML, work, site, "-theme", exampleTheme, "-uploads", wpUploads(t))...)
-			if code != 1 || stdout != "" || !strings.Contains(stderr, "/site/timeZone: missing timeZone") {
+			located := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(filepath.Join(work, "settings.json")) +
+				`:\d+:\d+: /site/timeZone: missing timeZone$`)
+			if code != 1 || stdout != "" || !located.MatchString(stderr) {
 				t.Errorf("whiteroom wordpress import = %d, with stdout %q and stderr:\n%s", code, stdout, stderr)
 			}
 			switch {
@@ -540,7 +551,7 @@ func TestWordPressCleanup(t *testing.T) {
 			}
 			for _, f := range []string{"import.txt", "import.json"} {
 				if wpExists(t, filepath.Join(work, f)) {
-					t.Errorf("WORK/%s was written by a failed import", f)
+					t.Errorf("WORK/%s is there after a failed import: the report of an earlier run, or a new one", f)
 				}
 			}
 		})
@@ -574,6 +585,149 @@ func TestWordPressCleanup(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWordPressLocatedErrors checks that the problems of the import, which the settings and the schema file in WORK have,
+// name the file that they are in, with the position.
+func TestWordPressLocatedErrors(t *testing.T) {
+	base := t.TempDir()
+	work, site := filepath.Join(base, "work"), filepath.Join(base, "site")
+	wpProposeSample(t, work)
+	wpEditSettings(t, work, func(settings map[string]any) { settings["site"].(map[string]any)["timeZone"] = "" })
+	schema := filepath.Join(work, "schema.yaml")
+	if err := os.WriteFile(schema, []byte("schemaVersion: 1\ntypes:\n  post:\n    fields:\n      x: {type: nope}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runCmd(t, wpImportArgs(t, wpSampleXML, work, site, "-theme", exampleTheme, "-uploads", wpUploads(t))...)
+	if code != 1 || stdout != "" {
+		t.Fatalf("whiteroom wordpress import = %d, with stdout %q and stderr:\n%s", code, stdout, stderr)
+	}
+	for file, problem := range map[string]string{
+		"schema.yaml":   `:5:\d+: /types/post/fields/x/type: unknown field type "nope"`,
+		"settings.json": `:\d+:\d+: /site/timeZone: missing timeZone`,
+	} {
+		line := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(filepath.Join(work, file)) + problem + `$`)
+		if !line.MatchString(stderr) {
+			t.Errorf("stderr has no line of %s like %q:\n%s", file, line, stderr)
+		}
+	}
+	if wpExists(t, site) {
+		t.Errorf("SITE is there after the failed import")
+	}
+
+	// Without a schema file, all the problems are in settings.json.
+	if err := os.Remove(schema); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = runCmd(t, wpImportArgs(t, wpSampleXML, work, site, "-theme", exampleTheme, "-uploads", wpUploads(t))...)
+	if code != 1 || !strings.Contains(stderr, filepath.Join(work, "settings.json")+":") || strings.Contains(stderr, "schema.yaml") {
+		t.Errorf("whiteroom wordpress import without a schema file = %d, with stderr:\n%s", code, stderr)
+	}
+}
+
+// runWithFIFO runs the command with args, one of which is the FIFO file fifo, which the command reads, and calls during
+// with the write end of the FIFO as soon as the command has opened it: what the command does next comes after during
+// returns, which closes the FIFO.
+func runWithFIFO(t *testing.T, ctx context.Context, args []string, fifo string, during func(w io.Writer)) (code int, stdout, stderr string) {
+	t.Helper()
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, args, testEnv(strings.NewReader(""), &o, &e)) }()
+	// Opening the write end without O_NONBLOCK would wait for ever if the command never opens the FIFO.
+	var w *os.File
+	for w == nil {
+		f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		switch {
+		case err == nil:
+			w = f
+		case !errors.Is(err, syscall.ENXIO):
+			t.Fatal(err)
+		default:
+			select {
+			case code := <-done:
+				t.Fatalf("the command ended with %d before it opened %s:\n%s", code, fifo, e.String())
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	during(w)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return <-done, o.String(), e.String()
+}
+
+// TestWordPressForeignFiles checks that propose does not remove or replace a file that something else made in WORK while
+// it ran. The same for import and SITE is checked on WriteSite in internal/wpimport: the media cannot be read from a
+// named pipe, so nothing here stops import between the making of SITE and the end of its writing.
+func TestWordPressForeignFiles(t *testing.T) {
+	snapshot, err := os.ReadFile(wpSampleSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposeArgs := func(xml, fifo, work string) []string {
+		return []string{"wordpress", "propose", "-snapshot", fifo, xml, work}
+	}
+	foreign := func(t *testing.T, dir, name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("keep"), 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	// wantOnly checks that dir holds the file name, as foreign made it, and nothing else.
+	wantOnly := func(t *testing.T, dir, name string) {
+		t.Helper()
+		if got, want := wpTree(t, dir), map[string]string{"./": "", name: "keep"}; !equalTrees(got, want) {
+			t.Errorf("%s holds %v, want only the file %s that the test made", dir, got, name)
+		}
+	}
+
+	t.Run("propose fails", func(t *testing.T) {
+		base := t.TempDir()
+		work := filepath.Join(base, "work")
+		if err := os.Mkdir(work, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		xml := filepath.Join(base, "other.xml")
+		if err := os.WriteFile(xml, []byte(smallWXR("https://other.example.org", [][3]string{{"1", "post", "hello"}})), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The snapshot is that of another site than the WXR: the proposal fails after WORK is checked.
+		code, _, stderr := runWithFIFO(t, t.Context(), proposeArgs(xml, filepath.Join(base, "rest.fifo"), work),
+			filepath.Join(base, "rest.fifo"), func(w io.Writer) {
+				foreign(t, work, "notes.txt")
+				if _, err := w.Write(snapshot); err != nil {
+					t.Error(err)
+				}
+			})
+		if code != 1 || !strings.Contains(stderr, "the REST API is that of") {
+			t.Errorf("whiteroom wordpress propose = %d, with stderr:\n%s", code, stderr)
+		}
+		wantOnly(t, work, "notes.txt")
+	})
+
+	t.Run("propose finds a file of its own name", func(t *testing.T) {
+		base := t.TempDir()
+		work := filepath.Join(base, "work")
+		if err := os.Mkdir(work, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// propose.json is the last file that it writes.
+		fifo := filepath.Join(base, "rest.fifo")
+		code, _, stderr := runWithFIFO(t, t.Context(), proposeArgs(wpSampleXML, fifo, work), fifo, func(w io.Writer) {
+			foreign(t, work, "propose.json")
+			if _, err := w.Write(snapshot); err != nil {
+				t.Error(err)
+			}
+		})
+		if code != 1 || !strings.Contains(stderr, "propose.json") || !strings.Contains(stderr, "exists") {
+			t.Errorf("whiteroom wordpress propose = %d, with stderr:\n%s", code, stderr)
+		}
+		wantOnly(t, work, "propose.json")
+	})
 }
 
 func TestWordPressInterrupted(t *testing.T) {

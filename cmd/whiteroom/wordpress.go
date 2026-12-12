@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/build"
@@ -51,7 +52,8 @@ missing, with its parent in place, or empty. The command writes into it:
 
 A note is "skipped" (not imported), "changed" (imported, but changed) or "review"
 (to be checked). Notes are normal and do not make the command fail. If the command
-fails, it leaves nothing in WORK, and removes WORK if it made it.
+fails, it removes the files that it wrote into WORK, and WORK if it made it; it
+never replaces or removes a file that is in WORK already.
 
 With -rest or -rest-api, the command reads the public REST API of the site at the
 address that WXR gives for it, which it sends only GET requests to. With -snapshot,
@@ -76,16 +78,18 @@ or both: what the copy does not have is downloaded. The theme is that of -theme,
 which is not copied into SITE.
 
 The command writes the documents of the site and the originals of the media into
-SITE, and the report into WORK, as import.txt and import.json, which it replaces if
-an earlier run wrote them. The entries and the media are created by an account ID
+SITE, and the report into WORK, as import.txt and import.json, which replace those
+of an earlier run. The entries and the media are created by an account ID
 that belongs to no account. Then it checks SITE with the theme as whiteroom build
 does before it writes a release, which does not read the originals.
 
 The notes of the report are to be reviewed; they are normal, and do not make the
-command fail. If the import fails, or is interrupted, the command removes what it
-wrote into SITE, and the report is not written. If the check finds problems, it
-prints them, and keeps SITE and the report: correct the settings and import again
-into a new directory, or correct the files of SITE.
+command fail. Before it writes SITE, the command removes the report of an earlier
+run from WORK. If the import fails or is interrupted while it writes SITE, it
+removes what it wrote into SITE (and SITE, if it made it), and no report is left
+in WORK. If the check finds problems, or is interrupted, the command prints them
+and keeps SITE and the report: correct the settings and import again into a new
+directory, or correct the files of SITE.
 
 Exit codes: 0 on success, 1 on failure, 2 on a usage error.
 
@@ -132,12 +136,6 @@ func (h *hostList) Set(v string) error {
 	return nil
 }
 
-// outDir is a directory that a command writes into: one that it made, or an empty one that it found.
-type outDir struct {
-	path    string
-	created bool
-}
-
 // checkOutDir checks that path is a directory that is empty, or is missing and has a directory as its parent, and
 // reports whether it exists. It writes nothing.
 func checkOutDir(path string) (exists bool, err error) {
@@ -168,30 +166,16 @@ func checkOutDir(path string) (exists bool, err error) {
 	return true, nil
 }
 
-// makeOutDir makes the directory path, which checkOutDir found to be missing unless exists is true.
-func makeOutDir(path string, exists bool) (outDir, error) {
+// makeOutDir makes the directory path, which checkOutDir found to be missing unless exists is true, and reports whether
+// it did.
+func makeOutDir(path string, exists bool) (created bool, err error) {
 	if exists {
-		return outDir{path: path}, nil
+		return false, nil
 	}
 	if err := os.Mkdir(path, 0o755); err != nil {
-		return outDir{}, err
+		return false, err
 	}
-	return outDir{path: path, created: true}, nil
-}
-
-// remove removes the directory if the command made it, and else what the command wrote into it, all of which is in it.
-func (d outDir) remove() {
-	if d.created {
-		_ = os.RemoveAll(d.path)
-		return
-	}
-	names, err := os.ReadDir(d.path)
-	if err != nil {
-		return
-	}
-	for _, n := range names {
-		_ = os.RemoveAll(filepath.Join(d.path, n.Name()))
-	}
+	return true, nil
 }
 
 // outFile is a file that a command writes into a directory.
@@ -200,13 +184,31 @@ type outFile struct {
 	data []byte
 }
 
-func writeFiles(dir string, files []outFile) error {
+// writeFiles writes the files into dir, none of which may be there already, and returns the names of those that it
+// created, also on an error.
+func writeFiles(dir string, files []outFile) (written []string, err error) {
 	for _, f := range files {
-		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, 0o644); err != nil {
-			return err
+		file, err := os.OpenFile(filepath.Join(dir, f.name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return written, err
+		}
+		written = append(written, f.name)
+		_, err = file.Write(f.data)
+		if cerr := file.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return written, err
 		}
 	}
-	return nil
+	return written, nil
+}
+
+// removeFiles removes the files called names from dir, and nothing else.
+func removeFiles(dir string, names []string) {
+	for _, name := range names {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 // printInputError prints err, an error of reading the file path: the problems that name the file name, or none, with
@@ -236,6 +238,57 @@ func relocate(e *content.Error, path, name string) *content.Error {
 	return &c
 }
 
+// workLocator prints the problems of the import that have no file, which are about the settings or the schema file in
+// WORK, with the file and the position of the problem in it.
+type workLocator struct {
+	settings   content.SiteFile
+	schemaFile string
+	hasSchema  bool
+	schema     []byte
+}
+
+// file returns the file in WORK that the problem at the JSON Pointer path is about: the settings if its first key is one
+// of the settings, and else the schema file, if WORK has one.
+func (l workLocator) file(path string) content.SiteFile {
+	key, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	if l.hasSchema && !slices.Contains(wpimport.SettingsKeys(), key) {
+		return content.SiteFile{Name: l.schemaFile, Data: l.schema}
+	}
+	return l.settings
+}
+
+// printError prints err as p.printError does, but locates the problems that have no file.
+func (l workLocator) printError(ctx context.Context, p errorPrinter, err error) {
+	if join, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range join.Unwrap() {
+			l.printError(ctx, p, e)
+		}
+		return
+	}
+	var es content.Errors
+	var ce *content.Error
+	switch {
+	case errors.As(err, &es):
+		for _, e := range es {
+			l.printProblem(p, e)
+		}
+	case errors.As(err, &ce):
+		l.printProblem(p, ce)
+	default:
+		p.printError(ctx, err)
+	}
+}
+
+func (l workLocator) printProblem(p errorPrinter, e *content.Error) {
+	if e.File != "" {
+		p.printProblem(e)
+		return
+	}
+	for _, located := range content.LocateErrors(e, l.file(e.Path)) {
+		printf(p.w, "%s\n", located.Error())
+	}
+}
+
 // noteSummary returns the counts of the notes of rep by kind.
 func noteSummary(rep *wpimport.Report) string {
 	var review, changed, skipped int
@@ -251,6 +304,9 @@ func noteSummary(rep *wpimport.Report) string {
 	}
 	return count(review, "review note") + ", " + count(changed, "changed note") + ", " + count(skipped, "skipped note")
 }
+
+// reportNames returns the names of the files of the report called name.
+func reportNames(name string) []string { return []string{name + ".txt", name + ".json"} }
 
 // reportFiles returns the files of the report rep, called name.txt and name.json.
 func reportFiles(rep *wpimport.Report, name string) ([]outFile, error) {
@@ -381,18 +437,25 @@ func wordpressPropose(ctx context.Context, args []string, e env) int {
 		imp.RESTFile = imp.REST.API
 	}
 
-	dir, err := makeOutDir(work, exists)
+	created, err := makeOutDir(work, exists)
 	if err != nil {
 		return fail(err)
 	}
+	// os.Remove, not RemoveAll: a directory that something else wrote into stays.
+	undo := func(written []string) {
+		removeFiles(work, written)
+		if created {
+			_ = os.Remove(work)
+		}
+	}
 	files, err := proposeFiles(imp, defs, schema)
 	if err != nil {
-		dir.remove()
+		undo(nil)
 		printInputError(ctx, e.stderr, command, "", "", err)
 		return 1
 	}
-	if err := writeFiles(work, files); err != nil {
-		dir.remove()
+	if written, err := writeFiles(work, files); err != nil {
+		undo(written)
 		return fail(err)
 	}
 	printf(e.stdout, "wrote the proposed settings to %s: correct them, then run whiteroom wordpress import\n",
@@ -497,7 +560,7 @@ func wordpressImport(ctx context.Context, args []string, e env) int {
 		return 1
 	}
 	schemaFile := fspath.Join(work, "schema.yaml")
-	defs, _, err := readSchema(schemaFile, true)
+	defs, schemaData, err := readSchema(schemaFile, true)
 	if err != nil {
 		printInputError(ctx, e.stderr, command, schemaFile, "", err)
 		return 1
@@ -528,22 +591,33 @@ func wordpressImport(ctx context.Context, args []string, e env) int {
 	}
 
 	p := errorPrinter{w: e.stderr, command: command, site: site, theme: theme}
-	dir, err := makeOutDir(site, exists)
+	loc := workLocator{settings: content.SiteFile{Name: settingsFile, Data: data}, schemaFile: schemaFile, hasSchema: defs != nil,
+		schema: schemaData}
+	for _, name := range reportNames("import") {
+		if err := os.Remove(filepath.Join(work, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fail(err)
+		}
+	}
+	created, err := makeOutDir(site, exists)
 	if err != nil {
 		return fail(err)
 	}
 	if err := imp.WriteSite(ctx, site, opts); err != nil {
-		dir.remove()
-		p.printError(ctx, err)
+		if created {
+			_ = os.Remove(site)
+		}
+		loc.printError(ctx, p, err)
 		return 1
 	}
 	files, err := reportFiles(imp.Report, "import")
 	if err == nil {
-		err = writeFiles(work, files)
+		var written []string
+		if written, err = writeFiles(work, files); err != nil {
+			removeFiles(work, written)
+		}
 	}
 	if err != nil {
-		dir.remove()
-		return fail(err)
+		return fail(fmt.Errorf("%w (the site in %s is written)", err, site))
 	}
 
 	src, closeSite, err := openSite(site, theme)

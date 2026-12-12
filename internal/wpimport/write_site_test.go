@@ -3,12 +3,15 @@ package wpimport
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -187,6 +190,84 @@ func TestWriteSiteDir(t *testing.T) {
 	entries, err := os.ReadDir(full)
 	if err != nil || len(entries) != 1 {
 		t.Errorf("the directory holds %v, %v, want only .keep", entries, err)
+	}
+}
+
+// cancelFS cancels a context, and runs once, when a file is opened.
+type cancelFS struct {
+	fs.FS
+	cancel func()
+	once   sync.Once
+	do     func()
+}
+
+func (c *cancelFS) Open(name string) (fs.File, error) {
+	c.once.Do(c.do)
+	c.cancel()
+	return c.FS.Open(name)
+}
+
+// TestWriteSiteCancel cancels the context while Run reads the media, after the entries are written: WriteSite removes
+// what it wrote, and not a file that something else made in the directory meanwhile.
+func TestWriteSiteCancel(t *testing.T) {
+	opts := sampleWriteOptions(t)
+	dir := t.TempDir()
+	foreign := filepath.Join(dir, "foreign.txt")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wrote := false
+	opts.Media.Uploads = &cancelFS{FS: opts.Media.Uploads, cancel: cancel, do: func() {
+		_, err := os.Stat(filepath.Join(dir, "files"))
+		wrote = err == nil
+		if err := os.WriteFile(foreign, []byte("keep"), 0o644); err != nil {
+			t.Error(err)
+		}
+	}}
+	err := sampleImport(t, true).WriteSite(ctx, dir, opts)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("WriteSite = %v, want the error of the context", err)
+	}
+	if !wrote {
+		t.Errorf("files/ was not made before the media were read: the test does not test the removal")
+	}
+	got := treeFiles(t, dir)
+	if len(got) != 1 || got["foreign.txt"] != "keep" {
+		t.Errorf("dir has %v after the error, want only the file that another process made", got)
+	}
+	if names, err := os.ReadDir(dir); err != nil || len(names) != 1 {
+		t.Errorf("dir holds %v, %v, want only foreign.txt: the directories are removed too", names, err)
+	}
+}
+
+func TestSiteWriterRemove(t *testing.T) {
+	dir := t.TempDir()
+	foreignDir := filepath.Join(dir, "terms")
+	if err := os.Mkdir(foreignDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := &siteWriter{dir: dir}
+	for _, name := range []string{"entries/a.json", "entries/b.json", "terms/c.json", "site/settings.json"} {
+		if err := w.writeNew(name, []byte(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.writeNew("entries/a.json", nil); err == nil {
+		t.Error("writeNew overwrote a file")
+	}
+	foreign := filepath.Join(dir, "entries", "foreign.json")
+	if err := os.WriteFile(foreign, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.remove()
+	want := map[string]string{"entries/foreign.json": "keep"}
+	if got := treeFiles(t, dir); !maps.Equal(got, want) {
+		t.Errorf("after remove, dir has %v, want %v", got, want)
+	}
+	for _, name := range []string{"terms", "site"} {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if (name == "terms") != (err == nil) {
+			t.Errorf("after remove, stat %s = %v: a directory that the writer did not make stays, one that it made goes", name, err)
+		}
 	}
 }
 
