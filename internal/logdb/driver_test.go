@@ -110,15 +110,21 @@ func TestDriverSeam(t *testing.T) {
 // TestDefaultImpl checks that a DB whose options name no impl runs the default of the build.
 func TestDefaultImpl(t *testing.T) {
 	_, db := newSim(t, Options{})
-	if got := db.using.name; got != wantDefaultImpl {
+	if got := Engine(); got != wantDefaultImpl {
 		t.Errorf("the default impl is %q, want %q", got, wantDefaultImpl)
 	}
-	if _, ok := db.writer().(goDriver); ok != (wantDefaultImpl == "go") {
-		t.Errorf("the driver of the default impl is %T", db.writer())
+	if got := fmt.Sprintf("%T", db.writer()); got != wantDefaultDriver {
+		t.Errorf("the driver of the default impl is %s, want %s", got, wantDefaultDriver)
+	}
+	if got := fmt.Sprintf("%T", db.codec); got != wantDefaultCodec {
+		t.Errorf("the codec of the default impl is %s, want %s", got, wantDefaultCodec)
 	}
 	_, db = newSim(t, goEngine.options(Options{}))
-	if got := db.using.name; got != "go" {
-		t.Errorf("the impl of goEngine is %q, want go", got)
+	if _, ok := db.writer().(goDriver); !ok {
+		t.Errorf("the driver of goEngine is %T, want goDriver", db.writer())
+	}
+	if _, ok := db.codec.(goCodec); !ok {
+		t.Errorf("the codec of goEngine is %T, want goCodec", db.codec)
 	}
 }
 
@@ -178,9 +184,9 @@ func TestDecideThroughImpl(t *testing.T) {
 }
 
 // TestDriverNamedOnce parses the files of the package that are not tests: the field impl of Options is named once, in
-// the function that reads it; the field using of DB only in open, which sets it; and the field drv of DB only in the
-// functions that set it and read it. No composite literal of Options or DB leaves out its keys, which could set them
-// without naming them. The forbidigo rule does not see the key of a composite literal, nor using and drv.
+// the function that reads it; and the field drv of DB only in the functions that set it and read it. No composite
+// literal of Options or DB leaves out its keys, which could set them without naming them. The forbidigo rule does not
+// see the key of a composite literal, nor drv.
 func TestDriverNamedOnce(t *testing.T) {
 	names, err := filepath.Glob("*.go")
 	if err != nil {
@@ -255,7 +261,7 @@ func TestDriverNamedOnce(t *testing.T) {
 						}
 					}
 				}
-				if id != nil && (id.Name == "impl" || id.Name == "using" || id.Name == "drv") {
+				if id != nil && (id.Name == "impl" || id.Name == "drv") {
 					found[id.Name] = append(found[id.Name], fmt.Sprintf("%s (%v)", where, fset.Position(id.Pos())))
 				}
 				return true
@@ -263,9 +269,8 @@ func TestDriverNamedOnce(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]string{
-		"impl":  {"db.go:pickImpl"},
-		"using": {"db.go:open"},
-		"drv":   {"db.go:open", "driver.go:writer", "salvage.go:repairDB"},
+		"impl": {"db.go:pickImpl"},
+		"drv":  {"db.go:open", "driver.go:writer", "salvage.go:repairDB"},
 	} {
 		var got []string
 		for _, place := range found[name] {
