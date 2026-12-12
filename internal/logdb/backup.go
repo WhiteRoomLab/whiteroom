@@ -55,15 +55,8 @@ func (db *DB) copyTo(ctx context.Context, dst vfs.FS, st *state) error {
 	if len(entries) > 0 {
 		return fmt.Errorf("%s: not empty", dst.Name())
 	}
-	for _, dir := range []string{lockDir, logDir, objectsDir} {
-		if err := dst.Mkdir(dir, 0o700); err != nil {
-			return err
-		}
-	}
-	for _, name := range []string{entryLock, readersLock, WriterLock} {
-		if err := createFile(dst, name, nil); err != nil {
-			return err
-		}
+	if err := makeEntries(dst); err != nil {
+		return err
 	}
 	for index := segNum(1); index <= st.seg; index++ {
 		if err := ctx.Err(); err != nil {

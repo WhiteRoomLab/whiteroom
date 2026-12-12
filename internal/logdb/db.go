@@ -130,15 +130,8 @@ func Create(fsys vfs.FS, o Options) (*DB, error) {
 }
 
 func makeLayout(c codec, fsys vfs.FS) error {
-	for _, dir := range []string{lockDir, logDir, objectsDir} {
-		if err := fsys.Mkdir(dir, 0o700); err != nil {
-			return err
-		}
-	}
-	for _, name := range []string{entryLock, readersLock, WriterLock} {
-		if err := createFile(fsys, name, nil); err != nil {
-			return err
-		}
+	if err := makeEntries(fsys); err != nil {
+		return err
 	}
 	seg, err := createSegment(c, fsys, 1, 1, 1)
 	if err != nil {

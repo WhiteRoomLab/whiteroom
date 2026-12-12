@@ -100,3 +100,23 @@ func checkSalvageLayout(fsys vfs.FS) error {
 	}
 	return checkType(p, info.Mode(), false)
 }
+
+// makeEntries makes the directories of the layout, then its empty files. head is left to the caller, which writes it
+// with data.
+func makeEntries(fsys vfs.FS) error {
+	for _, e := range layout {
+		if e.dir {
+			if err := fsys.Mkdir(e.name, 0o700); err != nil {
+				return err
+			}
+		}
+	}
+	for _, e := range layout {
+		if !e.dir && e.name != headFile {
+			if err := createFile(fsys, e.name, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
