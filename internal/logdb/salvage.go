@@ -663,19 +663,15 @@ func (s *Salvager) verifyObjects(ctx context.Context) error {
 // generations, then the temporary files of checkpoints, of segments and of objects, as CollectGarbage finds them.
 func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]string, error) {
 	var out []string
-	for _, s := range segs {
-		if s.gen != gen {
-			out = append(out, path.Join(fsys.Name(), s.name))
-		}
+	for _, s := range otherSegments(segs, gen) {
+		out = append(out, path.Join(fsys.Name(), s.name))
 	}
-	entries, err := fsys.ReadDir(".")
+	names, err := rootTemps(fsys)
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		if e.Type().IsRegular() && (strings.HasPrefix(e.Name(), checkpointTempPrefix) || strings.HasPrefix(e.Name(), tempSegmentPrefix)) {
-			out = append(out, path.Join(fsys.Name(), e.Name()))
-		}
+	for _, name := range names {
+		out = append(out, path.Join(fsys.Name(), name))
 	}
 	dirs, err := fsys.ReadDir(objectsDir)
 	if err != nil {
@@ -685,7 +681,7 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !d.IsDir() || !isHex(d.Name(), 2) {
+		if !isObjectDir(d) {
 			continue
 		}
 		entries, err := fsys.ReadDir(objectsDir + "/" + d.Name())
@@ -693,7 +689,7 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 			return nil, err
 		}
 		for _, e := range entries {
-			if e.Type().IsRegular() && strings.HasPrefix(e.Name(), objectTempPrefix) {
+			if e.Type().IsRegular() && isObjectTemp(e.Name()) {
 				out = append(out, path.Join(fsys.Name(), objectsDir, d.Name(), e.Name()))
 			}
 		}

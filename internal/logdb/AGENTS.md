@@ -35,6 +35,7 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 - コアのために、エンジンに足したのは、エンジンの実装インターフェース（`impl`。`impl.go`。Go の `goImpl`〔`go_impl.go`〕と、タグ `whiteroom_core` の `coreImpl`〔`impl_core.go`〕。既定は、ビルドで決まる：`impl_core.go`・`impl_go.go` の `defaultImpl`。`logdb.Engine()` が、動く実装の名前〔`core`・`go`〕を返す）と、それを DB ごとに決める、パッケージの中だけの口（`Options` の公開しない欄 `impl`。`(*Options).pickImpl()` だけが読む。`DB` の欄 `using` と `drv`、書き込みパスの `writeDriver`。`driver.go`。口を決めるのは、テストだけ）と、止まった後のチェックポイントのやめ方（`db.stopErr`。3.5 の「失敗の扱い」）。
 - エンジンの実装インターフェース（`Options` の公開しない欄 `impl`）は、テストだけが決める（forbidigo の規則 `^logdb\.Options\.impl$`。複合リテラルの欄の名前に書くと、forbidigo は見ないので、`TestDriverNamedOnce` が、本番のソースで、`Options` の欄 `impl` を名指すのが、読む `(*Options).pickImpl()` だけであること、`DB` の欄 `using` を名指すのが、`db.go` の `open` だけであること、`DB` の欄 `drv` を名指すのが、設定する所と使う所の、決めた関数だけであること、`Options` と `DB` の複合リテラルが、欄の名前を省かないことを確かめる）。
 - `TestOverlapOnlyThroughImpl` は、`go_*.go`（Go の、コアと重なる部分）が宣言する最上位の名前を、本番のソースが、`go_*.go` と短い例外の表のほかで、実装インターフェースを通さずに使わないことを確かめる。
+- データディレクトリの中の名前と形の規則は、`layout.go` に置く：名前の定数（一時ファイルの接頭辞を含む）、セグメントとオブジェクトの名前を作る・読む関数、レイアウトの表と、それから作る関数（`makeEntries`）と確かめる関数、一時ファイルの判定と一覧、ほかの世代のセグメントを、最後のものから消す繰り返し（`removeOtherSegments`）。書く側と、回収（`gc.go`）と、修復の計画（`salvage.go` の `removals`）は、どれも、ここの名前と判定を使うので、名前を足すか変えるときは、ここを直す（#204）。
 
 ## コア
 

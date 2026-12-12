@@ -62,6 +62,62 @@ func TestCheckpointWritesCheckpointNames(t *testing.T) {
 	_ = fileData(t, fsys, CheckpointFile)
 }
 
+func TestLeftoverNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		".tmp-checkpoint-0123456789abcdef": true,
+		".tmp-segment-0123456789abcdef":    true,
+		"checkpoint":                       false,
+		".tmp-checkpoint":                  false,
+		".tmp-0123456789abcdef":            false,
+		"head":                             false,
+	} {
+		if got := isRootTemp(name); got != want {
+			t.Errorf("isRootTemp(%q) = %v, want %v", name, got, want)
+		}
+	}
+	for name, want := range map[string]bool{
+		".tmp-0123456789abcdef":  true,
+		".tmp-checkpoint-3":      true,
+		".tmpx":                  false,
+		strings.Repeat("ab", 32): false,
+	} {
+		if got := isObjectTemp(name); got != want {
+			t.Errorf("isObjectTemp(%q) = %v, want %v", name, got, want)
+		}
+	}
+	fsys := simfs.New("store")
+	if err := fsys.Mkdir(objectsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.Mkdir(objectsDir+"/ab", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, name, err := createTempSegment(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if !isRootTemp(name) {
+		t.Errorf("createTempSegment made %q, which is not a root temporary file", name)
+	}
+	f, name, err = createTemp(fsys, checkpointTempPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if !isRootTemp(name) {
+		t.Errorf("createTemp(checkpointTempPrefix) made %q, which is not a root temporary file", name)
+	}
+	f, name, err = createTemp(fsys, "objects/ab/"+objectTempPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if !isObjectTemp(path.Base(name)) {
+		t.Errorf("createTemp in objects/ab made %q, which is not an object temporary file", name)
+	}
+}
+
 func TestLayoutNames(t *testing.T) {
 	for _, c := range []struct{ name, got, want string }{
 		{"lockDir", lockDir, "lock"},

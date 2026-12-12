@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
@@ -99,6 +100,68 @@ func checkSalvageLayout(fsys vfs.FS) error {
 		return entryError(p, err, false)
 	}
 	return checkType(p, info.Mode(), false)
+}
+
+// isRootTemp reports whether name, in the directory of a store, is a temporary file of a checkpoint or of a segment.
+func isRootTemp(name string) bool {
+	return strings.HasPrefix(name, checkpointTempPrefix) || strings.HasPrefix(name, tempSegmentPrefix)
+}
+
+// isObjectTemp reports whether name, in a directory of objects/, is a temporary file of an object.
+func isObjectTemp(name string) bool {
+	return strings.HasPrefix(name, objectTempPrefix)
+}
+
+// isObjectDir reports whether d, an entry of objects/, is a directory of objects.
+func isObjectDir(d fs.DirEntry) bool {
+	return d.IsDir() && isHex(d.Name(), 2)
+}
+
+// rootTemps lists the temporary files in the directory of the store, in the order of ReadDir.
+func rootTemps(fsys vfs.FS) ([]string, error) {
+	entries, err := fsys.ReadDir(".")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && isRootTemp(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
+}
+
+// otherSegments returns the segments that are not of gen, in their order.
+func otherSegments(segs []segFile, gen genNum) []segFile {
+	var out []segFile
+	for _, s := range segs {
+		if s.gen != gen {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// removeOtherSegments removes the segments of the generations other than gen with remove, from the last one, and syncs
+// log/ after each, so that a crash leaves no gap in a newer generation, which recovery refuses. It returns how many it
+// has removed.
+func (db *DB) removeOtherSegments(gen genNum, remove func(name string) error) (int, error) {
+	segs, err := listSegments(db.fsys)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, s := range slices.Backward(otherSegments(segs, gen)) {
+		if err := remove(s.name); err != nil {
+			return n, err
+		}
+		n++
+		if err := db.fsys.SyncDir(logDir); err != nil {
+			return n, db.fail(err)
+		}
+	}
+	return n, nil
 }
 
 // makeEntries makes the directories of the layout, then its empty files. head is left to the caller, which writes it
