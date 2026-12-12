@@ -262,7 +262,7 @@ func TestCheckpointDamaged(t *testing.T) {
 		{"an object size beyond int64", rawCkp(h, slices.Concat(uv(1, 0, 0, 1), hash(1), []byte{byte(placeInline)},
 			uv(1, 100, math.MaxInt64+1))), fmt.Sprintf("bad location of object %x", hash(1))},
 		{"an object larger than a body", rawCkp(h, slices.Concat(uv(1, 0, 0, 1), hash(1), []byte{byte(placeInline)},
-			uv(1, 100, uint64(maxBody)+1))), fmt.Sprintf("bad location of object %x", hash(1))},
+			uv(1, 100, uint64(maxBody())+1))), fmt.Sprintf("bad location of object %x", hash(1))},
 		{"a file object too large", rawCkp(h, slices.Concat(uv(1, 0, 0, 1), hash(1), []byte{byte(placeFile)},
 			uv(math.MaxInt64+1))), fmt.Sprintf("bad object size %d", uint64(math.MaxInt64+1))},
 		{"next event 0", rawCkp(h, uv(0, 0, 0, 0)), "bad event counts: 0 events, next event 0"},
@@ -391,7 +391,7 @@ func TestCheckpointObjectSize(t *testing.T) {
 		t.Fatalf("the object is in segment %d, the record of the checkpoint in segment %d", loc.seg, h.seg)
 	}
 	// A file may hold an object that is larger than a body.
-	inFile := slices.Concat(uv(1, 0, 0, 1), hash[:], []byte{byte(placeFile)}, uv(uint64(maxBody)+1))
+	inFile := slices.Concat(uv(1, 0, 0, 1), hash[:], []byte{byte(placeFile)}, uv(uint64(maxBody())+1))
 	if _, why := decodeCheckpoint(ckpOf(t, base), inFile, new(owner)); why != (ckpWhy{}) {
 		t.Errorf("an object in a file that is larger than a body: %s", why.text())
 	}
@@ -404,7 +404,7 @@ func TestCheckpointObjectSize(t *testing.T) {
 	}{
 		{"to the end of the segment", rest, true},
 		{"a byte after the end of the segment", rest + 1, false},
-		{"the largest body", int64(maxBody), false},
+		{"the largest body", int64(maxBody()), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fsys := copyFS(base)

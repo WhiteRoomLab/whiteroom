@@ -33,10 +33,11 @@ func smallInt(u uint64) int {
 
 // coreParams are what Go passes to the core with every call that decodes.
 func coreParams() core.Params {
-	if maxBody < 0 || maxBody > math.MaxUint32 {
-		driverBug("the bound of a body, %d, is no 32-bit size", maxBody)
+	mb := maxBody()
+	if mb < 0 || mb > math.MaxUint32 {
+		driverBug("the bound of a body, %d, is no 32-bit size", mb)
 	}
-	return core.Params{Current: currentVersion(), MaxBody: uint32(maxBody)}
+	return core.Params{Current: currentVersion(), MaxBody: uint32(mb)}
 }
 
 // The core has checked what it reads from a file, so these values fit the types of the engine; if one does not, the

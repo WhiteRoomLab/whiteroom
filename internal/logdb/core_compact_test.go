@@ -323,9 +323,9 @@ func TestCoreCompactShapes(t *testing.T) {
 				withBaseBytes(t, sh.bytes)
 			}
 			if sh.maxBody != 0 {
-				old := maxBody
-				maxBody = sh.maxBody
-				t.Cleanup(func() { maxBody = old })
+				old := testKnobs.maxBody
+				testKnobs.maxBody = sh.maxBody
+				t.Cleanup(func() { testKnobs.maxBody = old })
 			}
 			updates := make([]*update, sh.updates)
 			for i := range updates {

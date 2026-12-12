@@ -101,7 +101,7 @@ func TestLogHelperProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if h.BaseBytes > 0 {
-		baseBytes = h.BaseBytes
+		testKnobs.baseBytes = h.BaseBytes
 	}
 	fsys := osFS(t, os.Getenv(envLogDir))
 	ctx := context.Background()

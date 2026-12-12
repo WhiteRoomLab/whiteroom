@@ -483,8 +483,8 @@ func TestRepairRefuses(t *testing.T) {
 		})
 	}
 	t.Run("a row that is too large, an event that is too large", func(t *testing.T) {
-		defer func(n int) { maxBody = n }(maxBody)
-		maxBody = 600
+		defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+		testKnobs.maxBody = 600
 		for _, r := range []RepairOptions{
 			{Truncate: true, Puts: []RepairPut{{Table: 1, Key: []byte("a"), Value: bytesOf('v', 600)}}},
 			{Truncate: true, Events: [][]byte{bytesOf('e', 600)}},

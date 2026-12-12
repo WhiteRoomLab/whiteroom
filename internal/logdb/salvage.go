@@ -374,7 +374,7 @@ func truncationError(t *Truncation) error {
 // puts in the order of their tables and keys, and the events with their numbers.
 func (s *Salvager) extras(r RepairOptions) (puts, added []op, err error) {
 	fits := func(what string, i int, p op) error {
-		if len(s.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody {
+		if len(s.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody() {
 			return fmt.Errorf("%s %d is too large for a base record", what, i)
 		}
 		return nil

@@ -905,8 +905,8 @@ func TestLockErrors(t *testing.T) {
 }
 
 func TestTooLarge(t *testing.T) {
-	defer func(n int) { maxBody = n }(maxBody)
-	maxBody = 200
+	defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+	testKnobs.maxBody = 200
 	fsys, db := newSim(t, Options{})
 	counted := fsys.Counted()
 	value := bytes.Repeat([]byte("v"), 300)

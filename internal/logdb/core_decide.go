@@ -217,14 +217,6 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 	return &CorruptError{Path: p, Offset: f.Offset, Reason: reason}
 }
 
-// coreOpsStart is how many descriptors of ops a decision makes room for at first, and coreOpsMax is the most that the
-// room grows to (at least twice, for a record that has more); the ops of a record that has more than that are read by
-// the cursor. They are vars so that tests can lower them.
-var (
-	coreOpsStart = 256
-	coreOpsMax   = 1 << 16
-)
-
 // coreDecide is decide with the decisions of the core: it lists log/, reads the files and applies the records, and the
 // core decides which generation, where the log ends and what is damage.
 func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
@@ -246,7 +238,7 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 		ckh = &conv
 	}
 	dec := core.BeginDecision(coreParams(), ckh, names)
-	room := coreOpsStart
+	room := coreOpsStart()
 	dec.SetOpsCap(room)
 	r := &recovery{cut: -1, info: RecoveryInfo{TruncatedAt: -1}, status: status, read: read}
 	scratch := new(bodyScratch)
@@ -310,8 +302,8 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 				if rec, err = coreRecord(body, ev, scratch); err != nil {
 					return nil, err
 				}
-				if m, ok := toInt(n); ok && m <= coreOpsMax {
-					room = min(max(m, 2*room), coreOpsMax)
+				if m, ok := toInt(n); ok && m <= coreOpsMax() {
+					room = min(max(m, 2*room), coreOpsMax())
 					dec.SetOpsCap(room)
 				}
 			}

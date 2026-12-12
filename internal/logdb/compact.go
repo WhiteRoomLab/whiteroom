@@ -19,10 +19,6 @@ type Rewrite struct {
 	Object func(hash [32]byte) (keep bool)
 }
 
-// baseBytes is about the size of the ops of a base record; an op that is larger goes alone. It is a var so that tests
-// can lower it.
-var baseBytes = 4 << 20
-
 // compact writes the state, as r changes it, as the base of a new generation, goes on in that generation, and removes
 // the old one. If the first segment of the old generation is not of this program's version, as it is not in the first
 // compaction after an upgrade, it first writes again the files of the objects that it keeps that are of the previous
@@ -251,7 +247,7 @@ func (c *compaction) addEvent(ctx context.Context, p *op) error {
 // add adds p to the next base record, which it writes first if p would take it past baseBytes.
 func (c *compaction) add(ctx context.Context, p op) error {
 	n := len(p.key) + len(p.value) + 64 // with the hash and the varints of an op
-	if len(c.ops) > 0 && c.size+n > baseBytes {
+	if len(c.ops) > 0 && c.size+n > baseBytes() {
 		if err := c.flush(ctx); err != nil {
 			return err
 		}
@@ -297,8 +293,8 @@ func (c *compaction) put(body []byte, rec *record, end bool) error {
 
 // checkBase returns an error if body is too large for the record of a base.
 func checkBase(body []byte) error {
-	if len(body) > maxBody {
-		return fmt.Errorf("a base record is too large: %d bytes (max %d)", len(body), maxBody)
+	if len(body) > maxBody() {
+		return fmt.Errorf("a base record is too large: %d bytes (max %d)", len(body), maxBody())
 	}
 	return nil
 }
