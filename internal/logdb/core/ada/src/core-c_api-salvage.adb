@@ -3,18 +3,15 @@ with Core.Headers;
 with Core.Le;
 with Core.Salvage;
 
-package body Core.C_Salvage with SPARK_Mode => Off is
+package body Core.C_API.Salvage with SPARK_Mode => Off is
    use type C.size_t;
    use type System.Address;
    use type Failures.Failure_Kind;
-   use type Salvage.Decision;
-
-   Status_OK       : constant C.int := C_API.Status_OK;
-   Status_Bad_Call : constant C.int := C_API.Status_Bad_Call;
+   use type Core.Salvage.Decision;
 
    Empty : constant Bytes (0 .. -1) := [others => 0];
 
-   Zero_Failure : constant C_API.C_Failure :=
+   Zero_Failure : constant C_Failure :=
      (Kind => 0, Code => 0, Args => [others => 0], Span_Off => [others => 0], Span_Len => [others => 0],
       File_Offset => 0);
 
@@ -48,15 +45,15 @@ package body Core.C_Salvage with SPARK_Mode => Off is
 
    function Read_Params (A : System.Address; P : out Params) return Boolean;
 
-   function Read_Ctx (A : System.Address; X : out Salvage.Context) return Boolean;
+   function Read_Ctx (A : System.Address; X : out Core.Salvage.Context) return Boolean;
 
-   procedure Write_Ctx (A : System.Address; X : Salvage.Context);
+   procedure Write_Ctx (A : System.Address; X : Core.Salvage.Context);
 
    function Flag (V : Boolean) return Unsigned_32
    is (if V then 1 else 0);
 
-   function To_C (X : Failures.Failure) return C_API.C_Failure
-   is (C_API.C_Failure'
+   function To_C (X : Failures.Failure) return C_Failure
+   is (C_Failure'
          (Kind        => Unsigned_32 (Failures.Failure_Kind'Pos (X.Kind)),
           Code        => Unsigned_32 (Failures.Reason'Pos (X.Code)),
           Args        =>
@@ -72,7 +69,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
          return False;
       end if;
       declare
-         In_P : constant C_API.C_Params with Import, Address => A;
+         In_P : constant C_Params with Import, Address => A;
       begin
          P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
       end;
@@ -84,9 +81,9 @@ package body Core.C_Salvage with SPARK_Mode => Off is
    is (N <= Max_Len and then (N = 0 or else B /= System.Null_Address));
 
    --  The context at A, if a call of wr_salvage_begin made it: its numbers are in the range that the core looks at.
-   function Read_Ctx (A : System.Address; X : out Salvage.Context) return Boolean is
+   function Read_Ctx (A : System.Address; X : out Core.Salvage.Context) return Boolean is
    begin
-      X := Salvage.Begin_Context (0, False, 0);
+      X := Core.Salvage.Begin_Context (0, False, 0);
       declare
          In_C : constant C_Salvage with Import, Address => A;
       begin
@@ -117,7 +114,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
       return True;
    end Read_Ctx;
 
-   procedure Write_Ctx (A : System.Address; X : Salvage.Context) is
+   procedure Write_Ctx (A : System.Address; X : Core.Salvage.Context) is
       Out_C : C_Salvage with Import, Address => A;
    begin
       Out_C :=
@@ -166,7 +163,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
             return Status_Bad_Call;
          end if;
       end;
-      Write_Ctx (Ctx, Salvage.Begin_Context (U64 (Gen), Use_Ck = 1, U64 (Ck_Seq)));
+      Write_Ctx (Ctx, Core.Salvage.Begin_Context (U64 (Gen), Use_Ck = 1, U64 (Ck_Seq)));
       return Status_OK;
    end Salvage_Begin;
 
@@ -192,7 +189,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
       declare
          Out_U : Unsigned_32 with Import, Address => Use_Ck;
          Out_L : C.size_t with Import, Address => Frame_Len;
-         Out_F : C_API.C_Failure with Import, Address => F;
+         Out_F : C_Failure with Import, Address => F;
       begin
          Out_U := 0;
          Out_L := 0;
@@ -206,17 +203,17 @@ package body Core.C_Salvage with SPARK_Mode => Off is
          return Status_Bad_Call;
       end if;
       declare
-         In_Ck : constant C_API.C_Ckp_Header with Import, Address => Ck;
+         In_Ck : constant C_Ckp_Header with Import, Address => Ck;
       begin
          if Present = 0 or else N = 0 then
-            Salvage.Checkpoint_Fit
+            Core.Salvage.Checkpoint_Fit
               (Present = 1, Empty, Pr, U64 (In_Ck.Gen), U64 (In_Ck.Seg), U64 (In_Ck.Seq), U64 (In_Ck.Off),
                U32 (In_Ck.Rec_Crc), Use_V, Nw, Fl);
          else
             declare
                Buf : constant Bytes (0 .. Offset (N) - 1) with Import, Address => B;
             begin
-               Salvage.Checkpoint_Fit
+               Core.Salvage.Checkpoint_Fit
                  (True, Buf, Pr, U64 (In_Ck.Gen), U64 (In_Ck.Seg), U64 (In_Ck.Seq), U64 (In_Ck.Off),
                   U32 (In_Ck.Rec_Crc), Use_V, Nw, Fl);
             end;
@@ -225,7 +222,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
       declare
          Out_U : Unsigned_32 with Import, Address => Use_Ck;
          Out_L : C.size_t with Import, Address => Frame_Len;
-         Out_F : C_API.C_Failure with Import, Address => F;
+         Out_F : C_Failure with Import, Address => F;
       begin
          Out_U := Flag (Use_V);
          Out_L := C.size_t (Nw);
@@ -245,8 +242,8 @@ package body Core.C_Salvage with SPARK_Mode => Off is
       return C.int
    is
       Pr   : Params;
-      X    : Salvage.Context;
-      D    : Salvage.Decision;
+      X    : Core.Salvage.Context;
+      D    : Core.Salvage.Decision;
       Salt : U64;
       Fseq : U64;
       Fl   : Failures.Failure := Failures.No_Failure;
@@ -268,12 +265,12 @@ package body Core.C_Salvage with SPARK_Mode => Off is
          return Status_Bad_Call;
       end if;
       if N = 0 then
-         Salvage.Segment_Header (Empty, Pr, U64 (Index), Last = 1, X, D, Salt, Fseq, Fl);
+         Core.Salvage.Segment_Header (Empty, Pr, U64 (Index), Last = 1, X, D, Salt, Fseq, Fl);
       else
          declare
             Buf : constant Bytes (0 .. Offset (N) - 1) with Import, Address => B;
          begin
-            Salvage.Segment_Header (Buf, Pr, U64 (Index), Last = 1, X, D, Salt, Fseq, Fl);
+            Core.Salvage.Segment_Header (Buf, Pr, U64 (Index), Last = 1, X, D, Salt, Fseq, Fl);
          end;
       end if;
       Write_Ctx (Ctx, X);
@@ -284,11 +281,11 @@ package body Core.C_Salvage with SPARK_Mode => Off is
            (Salt      => Unsigned_64 (Salt),
             First_Seq => Unsigned_64 (Fseq),
             Q_Seq     => Unsigned_64 (X.Q.Seq),
-            Decision  => Unsigned_32 (Salvage.Decision'Pos (D)),
+            Decision  => Unsigned_32 (Core.Salvage.Decision'Pos (D)),
             Reserved  => 0,
             Why       => To_C (Fl));
       end;
-      if D = Salvage.Version_Error then
+      if D = Core.Salvage.Version_Error then
          return C.int (Failures.Failure_Kind'Pos (Failures.Version));
       end if;
       return Status_OK;
@@ -298,8 +295,8 @@ package body Core.C_Salvage with SPARK_Mode => Off is
      (Ctx : System.Address; B : System.Address; N : C.size_t; P : System.Address; Ev : System.Address) return C.int
    is
       Pr : Params;
-      X  : Salvage.Context;
-      E  : Salvage.Event;
+      X  : Core.Salvage.Context;
+      E  : Core.Salvage.Event;
    begin
       if Ev = System.Null_Address then
          return Status_Bad_Call;
@@ -318,7 +315,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
       end if;
       --  A context that scans has the header of its segment, whose salt it has.
       if X.Len /= Offset (N)
-        or else X.Check /= Salvage.Check_Of (Offset (N))
+        or else X.Check /= Core.Salvage.Check_Of (Offset (N))
         or else X.Pos > X.Len
         or else N < C.size_t (Headers.Seg_Size)
       then
@@ -330,7 +327,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
          if Le.Get64 (Buf, 40) /= X.Salt then
             return Status_Bad_Call;
          end if;
-         Salvage.Next (Buf, Pr, X, E);
+         Core.Salvage.Next (Buf, Pr, X, E);
       end;
       Write_Ctx (Ctx, X);
       declare
@@ -358,7 +355,7 @@ package body Core.C_Salvage with SPARK_Mode => Off is
             Last_Ev    => Unsigned_64 (E.Last_Ev),
             Body_Len   => Unsigned_32 (E.Body_Len),
             Crc        => Unsigned_32 (E.Crc),
-            Kind       => Unsigned_32 (Salvage.Event_Kind'Pos (E.Kind)),
+            Kind       => Unsigned_32 (Core.Salvage.Event_Kind'Pos (E.Kind)),
             Typ        => Unsigned_32 (E.Info.Typ),
             Lost       => Flag (E.Lost),
             Was_Base   => Flag (E.Was_Base),
@@ -385,4 +382,4 @@ package body Core.C_Salvage with SPARK_Mode => Off is
             return 0;
       end case;
    end Abi_Size;
-end Core.C_Salvage;
+end Core.C_API.Salvage;

@@ -52,11 +52,11 @@ Ada/SPARK のコア（`internal/logdb/core`。構想書の 3.6）のコマンド
 
 - メモリを確保しない。
 - 呼び出しが返った後に、Go のメモリへのポインターを持たない。
-- 入り口（`core-c_api.adb`・`core-c_api-decide.adb`・`core-c_salvage.adb`・`core-c_write.adb`・`core-c_compact.adb`。SPARK の外）で、引数を、コードで確かめ直す（証明は、呼ぶ側が事前条件を守ることを前提にするので、契約には頼らない）。
+- 入り口（`core-c_api.adb`・`core-c_api-decide.adb`・`core-c_api-formats.adb`・`core-c_api-salvage.adb`・`core-c_api-write.adb`・`core-c_api-compact.adb`。SPARK の外）で、引数を、コードで確かめ直す（証明は、呼ぶ側が事前条件を守ることを前提にするので、契約には頼らない）。
 - `adainit` を呼ばず（GNAT のシグナルハンドラーが、Go のものを置き換える）、libgnat をリンクしない（失敗した検査は、`core-checks` の `__gnat_rcheck_*` が、検査と場所を標準エラーに書いて、`abort` する）。
 - すべてのユニットは、エラボレーションのコードを持たず、状態を持たない。
 - `TestSymbols` が、.syso の未定義のシンボルを、libc の名前の表と照らす（表は、コンパイラーが呼びうる `memcpy`・`__stack_chk_fail` も許す。実際の未定義は、`abort`・`write`・`memcmp`・`memmove`・`memset`・GOT だけで、x86-64 の SSE4.2 の C を足した後も、変わらない。aarch64 は、`getauxval` も使い、表は、これも許す）。
-- SPARK の外は、C API のエントリーポイント（`Core.C_API`・`Core.C_API.Decide`・`Core.C_Salvage`・`Core.C_Write`・`Core.C_Compact`）・`Core.Checks`・`Core.Crc.Hw` の本体（仕様は SPARK。C の `crc_hw.c` を呼ぶ）だけで、ほかのユニットは、すべて証明する（SPARK の外のファイルを足すときは、`source_test.go` の一覧にも足す）。
+- SPARK の外は、C API のエントリーポイント（`Core.C_API` と、その子の `Decide`・`Formats`・`Salvage`・`Write`・`Compact`）・`Core.Checks`・`Core.Crc.Hw` の本体（仕様は SPARK。C の `crc_hw.c` を呼ぶ）だけで、ほかのユニットは、すべて証明する（SPARK の外のファイルを足すときは、`source_test.go` の一覧にも足す）。
 
 - 失敗理由コード（`Core.Failures.Reason`）は、末尾に足すだけで、並べ替えない（位置が符号。Go の `ReasonXxx` と、文（`(*Failure).Reason`）を、同じ順に足す）。
 - 新しい構造体は、`core.h` と、Ada の `wr_abi` の符号と、Go の `abiSizes` に足す（`TestABI` が、大きさと理由の数を比べる）。

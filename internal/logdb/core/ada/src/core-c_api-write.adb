@@ -1,35 +1,17 @@
-with Core.C_API;
-with Core.C_Compact;
+with Core.C_API.Compact;
 with Core.Ckpt_Order;
 with Core.Compact_Order;
 with Core.Failures;
+with Core.Write_Model;
 with Core.Write_Order;
 
-package body Core.C_Write with SPARK_Mode => Off is
+package body Core.C_API.Write with SPARK_Mode => Off is
    use Core.Write_Model;
    use Core.Write_Order;
-   use type C.int;
    use type C.size_t;
    use type System.Address;
    use type Failures.I64;
    use type Ckpt_Order.Ckpt_Phase;
-
-   Status_OK       : constant C.int := C_API.Status_OK;
-   Status_Bad_Call : constant C.int := C_API.Status_Bad_Call;
-
-   Zero_Instr : constant C_Instr :=
-     (Kind   => 0,
-      Role   => 0,
-      What   => 0,
-      Point  => 0,
-      Ignore => 0,
-      Count  => 0,
-      Index  => 0,
-      Gen    => 0,
-      Seg    => 0,
-      First  => 0,
-      Off    => 0,
-      Size   => 0);
 
    Check_Word : constant := Context_Words - 1;
 
@@ -61,9 +43,6 @@ package body Core.C_Write with SPARK_Mode => Off is
    function Flag (B : Boolean) return Unsigned_64
    is (if B then 1 else 0);
 
-   function Flag32 (B : Boolean) return Unsigned_32
-   is (if B then 1 else 0);
-
    function Pack_Signed (V : I64) return Unsigned_64;
 
    function Pack_Signed (V : I64) return Unsigned_64 is
@@ -86,7 +65,7 @@ package body Core.C_Write with SPARK_Mode => Off is
          return False;
       end if;
       declare
-         In_P : constant C_API.C_Params with Import, Address => A;
+         In_P : constant C_Params with Import, Address => A;
       begin
          P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
       end;
@@ -310,30 +289,6 @@ package body Core.C_Write with SPARK_Mode => Off is
       return Ok;
    end Of_Words;
 
-   procedure Store_Instr (A : System.Address; X : Instr) is
-      Out_I : C_Instr with Import, Address => A;
-   begin
-      Out_I :=
-        (Kind   => Unsigned_32 (Instr_Kind'Pos (X.Kind)),
-         Role   => Unsigned_32 (Role_Kind'Pos (X.Role)),
-         What   => Unsigned_32 (What_Kind'Pos (X.What)),
-         Point  => Unsigned_32 (Point_Kind'Pos (X.Point)),
-         Ignore => Flag32 (X.Ignore),
-         Count  => Flag32 (X.Count),
-         Index  => Unsigned_64 (X.Index),
-         Gen    => Unsigned_64 (X.Gen),
-         Seg    => Unsigned_64 (X.Seg),
-         First  => Unsigned_64 (X.First),
-         Off    => Integer_64 (X.Off),
-         Size   => Integer_64 (X.Size));
-   end Store_Instr;
-
-   procedure Clear_Instr (A : System.Address) is
-      Out_I : C_Instr with Import, Address => A;
-   begin
-      Out_I := Zero_Instr;
-   end Clear_Instr;
-
    --  The context, sealed for the commit that it is in (Print) or for none (0), goes to Go.
    procedure Store_Context (A : System.Address; C : Context; Print : U64; P : Params);
 
@@ -520,7 +475,7 @@ package body Core.C_Write with SPARK_Mode => Off is
         or else A = System.Null_Address
         or else not Read_Params (P, Pr)
         or else not Idle_Context (W, Pr, Ctx)
-        or else not C_Compact.Read_Context (K, Kc)
+        or else not Compact.Read_Context (K, Kc)
         or else not Compact_Order.Adoptable (Kc)
         or else not Compact_Fits (Ctx, (P => Pr, Commit => Null_Commit), Kc)
       then
@@ -807,4 +762,4 @@ package body Core.C_Write with SPARK_Mode => Off is
             return 0;
       end case;
    end Abi_Size;
-end Core.C_Write;
+end Core.C_API.Write;

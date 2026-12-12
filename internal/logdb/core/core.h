@@ -4,7 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The C side of the core. ada/src/core-c_api.ads declares the same names, structs and codes. */
+/* The C side of the core. Core.C_API and its children (ada/src/core-c_api*.ads) declare the same names, structs and
+ * codes. */
 
 #define WR_OK 0
 #define WR_BAD_CALL (-1)

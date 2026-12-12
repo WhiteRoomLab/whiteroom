@@ -1,12 +1,9 @@
 with Interfaces;
 with Interfaces.C;
 with System;
-with Core.C_API;
 
 --  The C entry points of the salvage scan (docs 3.6); core.h declares the same names, structs and codes.
-package Core.C_Salvage with SPARK_Mode => Off is
-   use Interfaces;
-
+package Core.C_API.Salvage with SPARK_Mode => Off is
    --  The first word of a context that wr_salvage_begin made.
    Context_Tag : constant Unsigned_64 := 16#7773_6C76_5F63_7478#;
 
@@ -35,7 +32,7 @@ package Core.C_Salvage with SPARK_Mode => Off is
       Q_Seq     : Unsigned_64;
       Decision  : Unsigned_32;
       Reserved  : Unsigned_32;
-      Why       : C_API.C_Failure;
+      Why       : C_Failure;
    end record
    with Convention => C;
 
@@ -45,7 +42,7 @@ package Core.C_Salvage with SPARK_Mode => Off is
       Pad        : Unsigned_64;
       Seq        : Unsigned_64;
       Part       : Unsigned_64;
-      Counts     : C_API.C_Counts;
+      Counts     : C_Counts;
       Op_Count   : Unsigned_64;
       Lost_First : Unsigned_64;
       Lost_Last  : Unsigned_64;
@@ -62,7 +59,7 @@ package Core.C_Salvage with SPARK_Mode => Off is
       Was_Base   : Unsigned_32;
       Q_Base     : Unsigned_32;
       Reserved   : Unsigned_32;
-      Why        : C_API.C_Failure;
+      Why        : C_Failure;
    end record
    with Convention => C;
 
@@ -99,4 +96,4 @@ package Core.C_Salvage with SPARK_Mode => Off is
 
    --  The sizes that wr_abi gives for the codes 17 to 19.
    function Abi_Size (What : Unsigned_32) return Unsigned_64;
-end Core.C_Salvage;
+end Core.C_API.Salvage;
