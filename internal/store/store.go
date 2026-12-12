@@ -178,11 +178,11 @@ const savedAtLayout = "2006-01-02T15:04:05.000000000Z07:00"
 var savedAtEnd = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // savedAtOf returns the saved_at text of now, or an error if an audit record cannot hold now: audit.Decode refuses the
-// zero time, and RFC 3339 has no year after 9999.
+// zero time (and the store refuses the year 0 too, to keep one range), and RFC 3339 has no year after 9999.
 func savedAtOf(now time.Time) (string, error) {
 	if !now.After(time.Time{}) || !now.Before(savedAtEnd) {
-		return "", fmt.Errorf("the clock of the store gives %s, which an audit record cannot hold (after 0001-01-01T00:00:00Z and before the year 10000)",
-			now.UTC().Format(time.RFC3339Nano))
+		return "", fmt.Errorf("the clock of the store gives %s, which an audit record cannot hold "+
+			"(after 0001-01-01T00:00:00Z and before the year 10000)", now.UTC().Format(time.RFC3339Nano))
 	}
 	return now.UTC().Format(savedAtLayout), nil
 }
