@@ -30,7 +30,7 @@
 
 ### 9.4 コマンド（案）
 
-コマンドは、2つの実行ファイルに分ける。`whiteroom`（`cmd/whiteroom`。cgoなしでビルドできる）は、サイトをビルドして公開する `whiteroom build`（4.3）と、公開中のリリースを配信する `whiteroom serve public`（内蔵サーバー。9.5）に、保存先（3.4）とアカウント（7.3）を扱うコマンド（`init`・`serve admin`・保存先からの `build`・`backup`・`doctor`・`recover`・`accept-loss`・`account`）と、リリースを戻す `rollback`（4.4）を足したもの。管理サーバー（9.6）と管理 API（9.7）は、`whiteroom serve admin` が動かす。`whiteroom-db`（`cmd/whiteroom-db`）は、ストレージ層のデーモン（3.6。公式ビルドは、ストレージエンジンのコアを入れる：下記の「`whiteroom-db`」の「ビルド」）で、デーモンを動かす `serve`、データディレクトリを作る `init`、コンパクションと回収の `compact`・`gc`、何も変えずに確かめる `check`、読めるハッシュチェーンの断絶と連番の欠落を認める `accept-break`、壊れた保存先を直す `repair`（3.6の「メンテナンスコマンド」）を持つ。データディレクトリを開くのは、`whiteroom-db` だけで、`whiteroom` のコマンドは、データディレクトリを知らず、デーモンのソケットディレクトリ（`-db DIR`。設定の `db`）に、ソケットで繋ぐ（3.6の「接続」）。この節の規則は、「決定済み」と書いたもの（9.1）のほかは、どれも仮に決めたもの（案）。issue #109 の計画への答えで決めたこと（コマンドがデーモンを指す形・データディレクトリを作る人・1つの設定ファイルを2つの実行ファイルで使うこと・一時ファイルの置き場所・起動の順）も、案（3.6）。
+コマンドは、2つの実行ファイルに分ける。`whiteroom`（`cmd/whiteroom`。cgoなしでビルドできる）は、サイトをビルドして公開する `whiteroom build`（4.3）と、公開中のリリースを配信する `whiteroom serve public`（内蔵サーバー。9.5）に、保存先（3.4）とアカウント（7.3）を扱うコマンド（`init`・`serve admin`・保存先からの `build`・`backup`・`doctor`・`recover`・`accept-loss`・`account`）と、リリースを戻す `rollback`（4.4）と、WordPressの書き出しからサイトのディレクトリを作る `wordpress propose`・`wordpress import`（6.10。下記）を足したもの。管理サーバー（9.6）と管理 API（9.7）は、`whiteroom serve admin` が動かす。`whiteroom-db`（`cmd/whiteroom-db`）は、ストレージ層のデーモン（3.6。公式ビルドは、ストレージエンジンのコアを入れる：下記の「`whiteroom-db`」の「ビルド」）で、デーモンを動かす `serve`、データディレクトリを作る `init`、コンパクションと回収の `compact`・`gc`、何も変えずに確かめる `check`、読めるハッシュチェーンの断絶と連番の欠落を認める `accept-break`、壊れた保存先を直す `repair`（3.6の「メンテナンスコマンド」）を持つ。データディレクトリを開くのは、`whiteroom-db` だけで、`whiteroom` のコマンドは、データディレクトリを知らず、デーモンのソケットディレクトリ（`-db DIR`。設定の `db`）に、ソケットで繋ぐ（3.6の「接続」）。この節の規則は、「決定済み」と書いたもの（9.1）のほかは、どれも仮に決めたもの（案）。issue #109 の計画への答えで決めたこと（コマンドがデーモンを指す形・データディレクトリを作る人・1つの設定ファイルを2つの実行ファイルで使うこと・一時ファイルの置き場所・起動の順）も、案（3.6）。
 
 **名前とサブコマンド**
 
@@ -53,6 +53,8 @@
 | `whiteroom recover [フラグ] -from DIR` | 修復が落としたオブジェクトと、無いか壊れた原本を、バックアップの上のデーモン（ソケットディレクトリ `DIR`）から、ハッシュが同じものだけ戻す。サーバーを止めて動かす（下記） |
 | `whiteroom accept-loss [フラグ]` | バックアップにもない、失ったオブジェクトと原本を認める：現在のバージョンなどを失った文書を、読める前の版に戻すか消し、失ったものに印を付ける。`-apply` なしは、示すだけで、読み手として繋ぐ。`-apply` は、書き手として繋ぎ、サーバーを止めて動かす（下記） |
 | `whiteroom account reset [フラグ] LOGIN`・`whiteroom account delete [フラグ] ID` | サーバーを止めて動かす、アカウントの復旧（下記） |
+| `whiteroom wordpress propose [フラグ] WXR WORK` | WordPressの書き出し `WXR` から、取り込みの設定の案と、レポートを、新しい作業ディレクトリ `WORK` に作る（下記） |
+| `whiteroom wordpress import [フラグ] WXR WORK SITE` | `WORK` の直した設定で、`WXR` を、新しいサイトのディレクトリ `SITE` に取り込む（下記） |
 | `whiteroom version` | 版とコミットを1行で示す：`whiteroom VERSION (commit REV)`。リリースのビルドは、`-ldflags -X main.version=… -X main.commit=…` で入れる。入れないビルドは、版が `devel` で、コミットは、Goが実行ファイルに残した `vcs.revision`（変えた木は `-dirty` を付ける）、それも無ければ `unknown`。引数は取らない（取ると、使い方の誤りで、終了コード2） |
 | `whiteroom help` | 使い方を示す（`whiteroom -h`・`-help`・`--help` も同じ） |
 
@@ -74,19 +76,19 @@
 
 規則：
 
-- フラグ：Goの `flag` パッケージの書き方（`-out DIR`・`-out=DIR`。`--out` も同じ）で、引数（`SITE`・`OUT`）より前に書く。引数より後ろのものは、引数とみなす（引数が多すぎる誤り（`whiteroom build: too many arguments: give at most one SITE, after the flags`）になる）。`whiteroom-db` のサブコマンドは、引数を取らない（フラグだけ。書くと、`whiteroom-db init: unexpected argument "extra": the command takes flags only` と使い方を示して、2で終わる）。
+- フラグ：Goの `flag` パッケージの書き方（`-out DIR`・`-out=DIR`。`--out` も同じ）で、引数（`SITE`・`OUT`）より前に書く。引数より後ろのものは、引数とみなす（引数が多すぎる誤り（`whiteroom build: too many arguments: give at most one SITE, after the flags`）になる）。`whiteroom wordpress propose` と `import` は、引数の数が合わないと、使い方の誤りになる（`whiteroom wordpress import: give the WXR, the work directory WORK and the new site directory SITE, and nothing else, after the flags`）。`whiteroom-db` のサブコマンドは、引数を取らない（フラグだけ。書くと、`whiteroom-db init: unexpected argument "extra": the command takes flags only` と使い方を示して、2で終わる）。
 - 使い方：引数の無い `whiteroom` は、使い方を標準エラーに、`whiteroom help` は標準出力に示す。サブコマンドの `-h`（`whiteroom build -h`・`whiteroom serve admin -h`・`whiteroom account reset -h` など）は、そのサブコマンドの使い方とフラグを、標準エラーに示して、0で終わる。`whiteroom-db` も同じ（引数の無い `whiteroom-db` は、使い方を標準エラーに示して、2で終わる。`whiteroom-db help`・`-h`・`-help`・`--help` は標準出力に、`whiteroom-db serve -h` などは標準エラーに示して、0で終わる）。`whiteroom-db` の、引数の無いときと `help`・`-h` の使い方は、初めの行に、動くエンジンを示す（`engine: core` か `engine: go`。下記の「`whiteroom-db`」の「ビルド」）。使い方の文は、各コマンドの `-h` が正で、この節は、その要点と、理由を書く。
-- 知らないもの：知らないコマンドには、`whiteroom: unknown command "x"` と `Run "whiteroom help" for usage.` を示す（`whiteroom-db` は、`whiteroom-db: unknown command "x"` と `Run "whiteroom-db help" for usage.`）。`whiteroom serve` の後ろには、`public` か `admin` を書く（`help`・`-h`・`-help`・`--help` には `whiteroom help` と同じ使い方を、ほかには `whiteroom serve: unknown server "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom serve` だけなら、使い方を標準エラーに示して、2で終わる）。`whiteroom account` の後ろには、`reset` か `delete` を書く（`help`・`-h`・`-help`・`--help` には、`account` の使い方を標準出力に示して、0で終わる。ほかには `whiteroom account: unknown subcommand "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom account` だけなら、使い方を標準エラーに示して、2で終わる）。
-- 設定ファイル：`-config FILE` を書いたコマンドだけが読む（下記の「設定ファイル」）。`whiteroom` で `-config` を取るのは、`init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account reset`・`account delete`。`rollback` と `serve public` は、設定ファイルを読まない。`whiteroom-db` は、7つのサブコマンドとも取る。
+- 知らないもの：知らないコマンドには、`whiteroom: unknown command "x"` と `Run "whiteroom help" for usage.` を示す（`whiteroom-db` は、`whiteroom-db: unknown command "x"` と `Run "whiteroom-db help" for usage.`）。`whiteroom serve` の後ろには、`public` か `admin` を書く（`help`・`-h`・`-help`・`--help` には `whiteroom help` と同じ使い方を、ほかには `whiteroom serve: unknown server "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom serve` だけなら、使い方を標準エラーに示して、2で終わる）。`whiteroom account` の後ろには、`reset` か `delete` を書く（`help`・`-h`・`-help`・`--help` には、`account` の使い方を標準出力に示して、0で終わる。ほかには `whiteroom account: unknown subcommand "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom account` だけなら、使い方を標準エラーに示して、2で終わる）。`whiteroom wordpress` の後ろには、`propose` か `import` を書く（`help`・`-h`・`-help`・`--help` には、`wordpress` の使い方を標準出力に示して、0で終わる。ほかには `whiteroom wordpress: unknown subcommand "x"` と `Run "whiteroom help" for usage.` を示す。`whiteroom wordpress` だけなら、使い方を標準エラーに示して、2で終わる）。
+- 設定ファイル：`-config FILE` を書いたコマンドだけが読む（下記の「設定ファイル」）。`whiteroom` で `-config` を取るのは、`init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account reset`・`account delete`。`rollback`・`serve public`・`wordpress propose`・`wordpress import` は、設定ファイルを読まない。`whiteroom-db` は、7つのサブコマンドとも取る。
 - パスの `..`：引数・フラグ・設定ファイルのパスの `..` は、OSと同じ順に解く（案）。`link` がシンボリックリンクなら、`link/..` は、`link` の指す先の親で、`link` のあるディレクトリではない。コマンドがパスを繋ぐとき（`SITE` の下の既定の出力先とキャッシュと一時ファイルのディレクトリ、設定ファイルのディレクトリからの相対パス、警告とエラーに示すパス）は、ディレクトリでないもの（シンボリックリンクなど）か、見られないものの後の `..` を、その前の要素と一緒に残し、ほかは文字の上で整える（`SITE` が `link/..` なら、出力先は `link/../out` で、結果の行もそう示す。`conf` がディレクトリなら、`conf/whiteroom.yaml` の `data: ../data` は `data`）。絶対パスにするとき（キャッシュのディレクトリ、`serve public` の出力先、出力先とキャッシュの比べ方（4.3））は、`..` があれば、シンボリックリンクを解いた絶対パスにする。デーモンが開くデータディレクトリのパスの `..` がシンボリックリンクの後にあれば、それを解いた絶対パスで開く（エンジンは、ファイルの名前を文字の上で繋ぐため。エンジン（3.5）のエラーに示すパスも、その絶対パスから示す）。
 
 **終了コード**
 
 | コード | 意味 |
 | --- | --- |
-| `0` | 成功（使い方を求めた `whiteroom help`・`-h` も。問題を見つけなかった `whiteroom doctor` と `whiteroom-db check`。見せたか、直した `whiteroom-db repair`（直すものが無いときも）。何も失っていないか（失ったものが、すべて印のあるもので、バックアップに無いときも）、失ったものを、残らず戻した `whiteroom recover`。何も認めるものが無いか、認めるものを示したか、認めて、残るものが無い `whiteroom accept-loss`。止める合図（Ctrl-C・SIGTERM）で止めた `whiteroom serve public`・`whiteroom serve admin`・`whiteroom-db serve`） |
-| `1` | 失敗（サイトの問題、ビルドや配信のエラー、取り消したビルド、デーモンに届かない（2秒待つ）・デーモンが、30秒、何も送らない（長い要求も、デーモンの合図が、30秒、途切れたとき）・書き手の接続が別のプロセスのもの・書き手として繋げないユーザー、`whiteroom-db` がデータディレクトリを開けない・作れない・別のプロセスが開いている・同期に失敗した後、マシンを再起動していない・データディレクトリそのものに書けない（どちらも `serve`・`compact`・`gc`・`accept-break`・`repair -apply`。3.6の「同期の失敗」）・マシンのブート IDを読めない、待ち受けられない、`whiteroom doctor` と `whiteroom-db check` が問題を見つけたとき、と、確かめを動かせなかったとき、`whiteroom-db accept-break` が、切れ目を認められないとき（断る文を、標準エラーに）、`whiteroom-db repair` が、断ったか、直せなかったとき（`whiteroom-db repair: <文>` を、標準エラーに）、`whiteroom recover` が、戻せないものを残したとき（最後の行に、残る数）と、戻せなかったとき（バックアップの上のデーモンに届かない・保存先とバックアップが同じ・書き手が使用中。`whiteroom recover: <文>` を、標準エラーに）、`whiteroom accept-loss` が、直せないものを残したとき（`left` の行と、最後の行の `K things are left`）と、断ったか、失敗したとき（`-apply` で書き手が使用中・デーモンに届かない・すべての原本が無い・止める合図。`whiteroom accept-loss: <文>` を、標準エラーに。まとめの行は出ない）。`check` と、`-apply` の無い `repair` は、同期に失敗した後の同じブート時の停止マーカーを断るが、書けないデータディレクトリは断らない） |
-| `2` | 使い方の誤り（引数の無い `whiteroom`・`whiteroom serve`・`whiteroom account`・`whiteroom-db`、知らないコマンド・サブコマンド・フラグ、多すぎる引数・足りない引数、範囲の外の値、データディレクトリ（`whiteroom-db`）とソケットディレクトリ（`whiteroom`・`whiteroom-db serve`）を決めていないこと、設定ファイルの問題と、設定ファイルを読めないこと、`whiteroom-db accept-break` の `-log` と `-record` の誤り（無い・値が正しくない）、`whiteroom-db repair` の `-apply` と `-keep` の、どちらか1つだけを書くこと、`whiteroom recover` の `-from` が無いこと、名前の見つからないユーザーとグループ、通らない `-url`、`-addr` と `-socket` の両方、loopback でない `-addr`、オリジンの無いソケット） |
+| `0` | 成功（使い方を求めた `whiteroom help`・`-h` も。問題を見つけなかった `whiteroom doctor` と `whiteroom-db check`。見せたか、直した `whiteroom-db repair`（直すものが無いときも）。何も失っていないか（失ったものが、すべて印のあるもので、バックアップに無いときも）、失ったものを、残らず戻した `whiteroom recover`。何も認めるものが無いか、認めるものを示したか、認めて、残るものが無い `whiteroom accept-loss`。止める合図（Ctrl-C・SIGTERM）で止めた `whiteroom serve public`・`whiteroom serve admin`・`whiteroom-db serve`。記録（要確認・変えた・取り込まなかったもの。6.10.5の「インポートレポート」）があって書き終えた `whiteroom wordpress propose` と `import`） |
+| `1` | 失敗（サイトの問題、ビルドや配信のエラー、取り消したビルド、デーモンに届かない（2秒待つ）・デーモンが、30秒、何も送らない（長い要求も、デーモンの合図が、30秒、途切れたとき）・書き手の接続が別のプロセスのもの・書き手として繋げないユーザー、`whiteroom-db` がデータディレクトリを開けない・作れない・別のプロセスが開いている・同期に失敗した後、マシンを再起動していない・データディレクトリそのものに書けない（どちらも `serve`・`compact`・`gc`・`accept-break`・`repair -apply`。3.6の「同期の失敗」）・マシンのブート IDを読めない、待ち受けられない、`whiteroom doctor` と `whiteroom-db check` が問題を見つけたとき、と、確かめを動かせなかったとき、`whiteroom-db accept-break` が、切れ目を認められないとき（断る文を、標準エラーに）、`whiteroom-db repair` が、断ったか、直せなかったとき（`whiteroom-db repair: <文>` を、標準エラーに）、`whiteroom recover` が、戻せないものを残したとき（最後の行に、残る数）と、戻せなかったとき（バックアップの上のデーモンに届かない・保存先とバックアップが同じ・書き手が使用中。`whiteroom recover: <文>` を、標準エラーに）、`whiteroom accept-loss` が、直せないものを残したとき（`left` の行と、最後の行の `K things are left`）と、断ったか、失敗したとき（`-apply` で書き手が使用中・デーモンに届かない・すべての原本が無い・止める合図。`whiteroom accept-loss: <文>` を、標準エラーに。まとめの行は出ない）と、`whiteroom wordpress` が、WXR・設定・スキーマファイル・スナップショット・写し・テーマを読めないとき、`WORK` か `SITE` が、無いか空のディレクトリでないとき、旧サイトのREST APIを読めないとき、書けないとき、取り込みが失敗したか、止められたとき（`SITE` に書いたものを消す）、書いたサイトが、ビルドの確認を通らないとき（`SITE` とレポートを残す。下記の「`whiteroom wordpress`」）。`check` と、`-apply` の無い `repair` は、同期に失敗した後の同じブート時の停止マーカーを断るが、書けないデータディレクトリは断らない） |
+| `2` | 使い方の誤り（引数の無い `whiteroom`・`whiteroom serve`・`whiteroom account`・`whiteroom wordpress`・`whiteroom-db`、知らないコマンド・サブコマンド・フラグ、多すぎる引数・足りない引数、範囲の外の値、データディレクトリ（`whiteroom-db`）とソケットディレクトリ（`whiteroom`・`whiteroom-db serve`）を決めていないこと、設定ファイルの問題と、設定ファイルを読めないこと、`whiteroom-db accept-break` の `-log` と `-record` の誤り（無い・値が正しくない）、`whiteroom-db repair` の `-apply` と `-keep` の、どちらか1つだけを書くこと、`whiteroom recover` の `-from` が無いこと、`whiteroom wordpress import` の `-theme` が無いこと・`-uploads` も `-download` も無いこと・`-download-host` だけを書くこと、`whiteroom wordpress propose` の `-snapshot` と、`-rest` か `-rest-api` の両方、名前の見つからないユーザーとグループ、通らない `-url`、`-addr` と `-socket` の両方、loopback でない `-addr`、オリジンの無いソケット） |
 
 - 使い方の誤りを2に、`-h` を0にするのは、Goの `flag` パッケージと同じ。
 - 標準出力と標準エラーの読む側が終わったとき（パイプの先のプロセスが終わったときなど）：止めるまで動く3つ（`whiteroom-db serve`・`whiteroom serve admin`・`whiteroom serve public`）は、書けなくても、動き続け（書けなかったチェーンヘッドは、次の合図に、また試す）、止める合図で、0で終わる（3.6の「チェーンヘッドの出力」。#130）。ほかのコマンドは、Goの既定のまま、ふつうの Unix のコマンドと同じに、SIGPIPE で終わる（`whiteroom doctor | head -n 1` など）。
@@ -97,7 +99,7 @@
 
 環境ごとに変える値（パス・待ち受け・サイトのURL・デーモンの上限など）を、1つのYAMLのファイルに集められる（案。環境ごとの値は6.12の68）。同じファイルを、`whiteroom` にも、`whiteroom-db` にも渡せる（下記）。
 
-- 読むのは、`-config FILE` を書いたコマンドだけ（`whiteroom` の `init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account reset`・`account delete` と、`whiteroom-db` の `serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair`）。既定の場所（`/etc` やホームのディレクトリなど）は無く、環境変数も読まない。`whiteroom serve public` と `whiteroom rollback` は、読まない（フラグと引数だけで足りる）。
+- 読むのは、`-config FILE` を書いたコマンドだけ（`whiteroom` の `init`・`build`・`serve admin`・`backup`・`doctor`・`recover`・`accept-loss`・`account reset`・`account delete` と、`whiteroom-db` の `serve`・`init`・`compact`・`gc`・`check`・`accept-break`・`repair`）。既定の場所（`/etc` やホームのディレクトリなど）は無く、環境変数も読まない。`whiteroom serve public`・`whiteroom rollback`・`whiteroom wordpress` は、読まない（フラグと引数だけで足りる）。
 - 形：最上位は項目のマッピング。YAMLは、スキーマファイル（6.6.8）と同じ読み手と範囲で読む（6.6.8の「YAMLの範囲（案）」。`null`・アンカー・複数行の値などは不可）。1MiBまで。`addr: 127.0.0.1:8081` は引用符なしで書ける。`[` で始まる値（`addr: "[::1]:8081"`）は、引用符で囲む。
 - 項目（どれも省ける。同じ意味のフラグ・引数があり、それが勝つ）：
 
@@ -378,6 +380,60 @@ go build -tags whiteroom_core -o whiteroom-db ./cmd/whiteroom-db
 - ソースからのビルド：動かすアーキテクチャーのマシンで、Nix で作る：`nix build .#release`（アーカイブ。`result/` の中に1つ）、`nix build .#whiteroom-db .#whiteroom`（実行ファイルだけ）、`nix build .#release-smoke`（アーカイブの実行ファイルをスモークテスト：`whiteroom-db init`、`serve`、サンプルサイトの `whiteroom init`、2つの `version`、SIGTERM で止める、`whiteroom-db check`。起動メッセージが `; engine: core)` で終わることも確かめる。待つコマンドは `timeout` で包み、失敗したら、デーモンの `serve.err` と `serve.out` を、標準エラーに出す）。Nix を使わずに作るなら、GNAT と cgo のCコンパイラーを自分で用意して、上記の「ビルド」の2つのコマンドにする（glibcに動的にリンクする、手元で動かすためのもの）。静的なビルドの形は、`release/release.nix` が決める。クロスビルドはしない：`build.sh` が、`GOARCH` がホストと違えば断り、クロスの GNAT（`pkgsCross.aarch64-multiplatform` の gnat15・gprbuild）は、`flake.lock` の nixpkgs では、キャッシュに無い。
 - リリースの手順：(1) `release/VERSION` を、新しい版に上げて、`main` に入れる。(2) そのコミットに、`v<VERSION>` のタグを付けて、push する。(3) `.github/workflows/release.yml` が動く：タグが `v` と `release/VERSION` の行を足したものと同じかを確かめ（違えば失敗）、タグのコミットが `origin/main` の祖先であることを確かめ（`main` に入っていないコミットのタグからは、公開しない）、2つのランナー（`ubuntu-24.04`・`ubuntu-24.04-arm`）で、`nix build -L .#release .#release-smoke` を動かし、受け取ったアーカイブが、このタグの2つ（`whiteroom-<VERSION>-linux-amd64.tar.gz`・`whiteroom-<VERSION>-linux-arm64.tar.gz`）だけであることを確かめ、`SHA256SUMS` と attestation を作って、下書きのリリース（draft）に、2つのアーカイブと `SHA256SUMS` を置く。(4) 下書きの中身を確かめ、手で公開する。`v*` のタグを作る・動かす・消すことは、リポジトリの ruleset `release tags`（GitHub の設定。2026-12-06 に作った）が、リポジトリの管理者の役割だけに絞る（`GITHUB_TOKEN` も、`v*` のタグを作れない）。権限は、ワークフローの既定が `contents: read` で、公開のジョブだけに `contents: write`・`id-token: write`・`attestations: write` を与える。使う秘密は、`GITHUB_TOKEN` だけ。`release.yml` の action は、タグでなく、コミットの SHA で固定する（公開するワークフローで、タグが動かされても、同じコードが動くため。`ci.yml` は、タグのまま）。2つのジョブには、`timeout-minutes: 30` を置く。PR と `main` の CI は、`release` ジョブが、同じビルドと試しを、2つのアーキテクチャーで、公開せずに動かす（アーカイブは7日だけ置く）。
 - 確かめていないこと：タグの push で動く `release.yml` の全体（タグと `release/VERSION` の照らし・attestation・下書きのリリースの作成は、まだ動かしていない）。CIの `release` ジョブは、ビルドと試しを、2つのアーキテクチャーで動かし、通った（3.6の「ベンチマーク」）。
+
+**`whiteroom wordpress`**
+
+```text
+whiteroom wordpress propose [-schema FILE] [-rest | -rest-api URL | -snapshot FILE] WXR WORK
+whiteroom wordpress import -theme DIR [-uploads DIR] [-download] [-download-host HOST] WXR WORK SITE
+```
+
+WordPressの書き出し `WXR`（6.10.1）から、サイトのディレクトリ `SITE`（4.3）を作る（6.10.5の「流れ」）。2つの手順に分ける。`propose` が、取り込みの設定の案と、レポートを、作業ディレクトリ `WORK` に書く。取り込む人が、`WORK/settings.json` を読んで直し、`import` が、直した設定で `SITE` を書く。どちらも、デーモンに繋がず、設定ファイルを読まない。`SITE` は、`whiteroom build -theme DIR SITE`（上記）でビルドでき、`whiteroom init -theme DIR … SITE`（下記）で保存先に取り込める。
+
+`propose` の引数とフラグ：
+
+| 引数・フラグ | 内容 | 省略したとき |
+| --- | --- | --- |
+| `WXR` | WordPressの書き出し（WXR）のファイル | 必須 |
+| `WORK` | 作業ディレクトリ。無いか、空のディレクトリ（無いときは、親のディレクトリがある） | 必須 |
+| `-schema FILE` | 新しいサイトの開発者が書いた、スキーマファイル（6.6.8）。タイプとフィールドの定義を、設定の案に使い、`WORK/schema.yaml` に写す | 読まない（`WORK/schema.yaml` を書かない） |
+| `-rest` | 旧サイトの公開のREST API（6.10.5の「REST APIの読み込み」）を、WXRのチャンネルの `link`（旧サイトのホーム）から読む | 読まない |
+| `-rest-api URL` | REST APIのルート（`https://example.com/wp-json/` など）を決めて読む。`-rest` を含む | 読まない |
+| `-snapshot FILE` | 前の `propose` が `rest.json` に書いた、REST APIの応答を、旧サイトの代わりに読む。`-rest`・`-rest-api` とは、一緒に書けない（使い方の誤り） | 読まない |
+
+`import` の引数とフラグ：
+
+| 引数・フラグ | 内容 | 省略したとき |
+| --- | --- | --- |
+| `WXR` | `propose` に渡したのと同じ WXR | 必須 |
+| `WORK` | `propose` が書いた作業ディレクトリ。`settings.json` と、あれば `schema.yaml`・`rest.json` を読み、レポート `import.txt`・`import.json` を書く | 必須 |
+| `SITE` | 書き出すサイトのディレクトリ。無いか、空のディレクトリで、`WORK` と同じものではない | 必須 |
+| `-theme DIR` | ビルドの確認（下記）に使うテーマのディレクトリ（5.4.1）。`SITE` には写さない | 必須（無ければ、使い方の誤り：`no theme: give -theme`） |
+| `-uploads DIR` | 旧サイトの `wp-content/uploads` の写し | 写しは使わない |
+| `-download` | 写しに無いメディアを、旧サイトからダウンロードする（6.10.5の「メディア」の「ダウンロード」） | ダウンロードしない |
+| `-download-host HOST` | ダウンロードを許す、旧サイトのほかのホスト（CDNなど。ホスト名だけ）。何度でも書ける。`-download` が要る | 旧サイトのホームのホストだけ |
+
+`-uploads` と `-download` のどちらも書かないと、メディアの読み先が無いので、使い方の誤りになる（`no source of the media: give -uploads or -download`）。
+
+例（新しいサイトの開発者が、スキーマファイル `schema.yaml` とテーマ `theme` を用意しているとき。`propose` と `import` の間に、`work/settings.json` を直す）：
+
+```text
+whiteroom wordpress propose -schema schema.yaml export.xml work
+whiteroom wordpress import -theme theme -uploads uploads export.xml work site
+whiteroom build -theme theme site
+```
+
+規則（すべて案。#58 の計画への答えで決めた）：
+
+- 手順とファイル：`propose` は、`WORK` に、設定の案 `settings.json`、`-schema` を書いたときの `schema.yaml`（読んだファイルの写し）、REST APIを読んだときの `rest.json`（応答の保存）、レポートの `propose.txt` と `propose.json` を書く。`import` は、`WORK` の `settings.json`・`schema.yaml`・`rest.json` を読み、`SITE` を書き、レポートの `import.txt` と `import.json` を `WORK` に書く（前の `import` が書いたものは、`SITE` を書き始める前に消す）。`rest.json` が `WORK` にあれば、`import` は、旧サイトに繋がず、これを読む。`settings.json` を直さないと、`import` は、足りない値のエラーで止まる（`WORK/settings.json:7:5: /site/timeZone: missing timeZone`）。取り込みが、`WORK` の `settings.json` か `schema.yaml` の値でつまずくときは、そのファイルと位置を、標準エラーに示す（`settings.json` の最上位のキーで始まる位置は `settings.json`、ほかは、`schema.yaml` があれば `schema.yaml`、無ければ `settings.json`。パスは、作業ディレクトリからのもの）。
+- 新しいディレクトリ：`propose` の `WORK` と `import` の `SITE` は、無いか、空のディレクトリにする。ほかのものは、何も書かずに、1で終わる（`whiteroom wordpress import: site is not empty`）。`import` の `WORK` は、`propose` が作ったディレクトリで、あらかじめある。`SITE` が `WORK` と同じディレクトリ（パスの書き方が違うものも）なら、断る（`whiteroom wordpress import: site is the work directory work: give a new directory as SITE`）。
+- 失敗したとき：`propose` は、失敗したら、`WORK` に書いたファイルを消し（`WORK` を作ったなら、空であれば、`WORK` も消す）、そのほかのものは、消さない。書くファイルは、新しく作り、`WORK` にあるファイルを置き換えない（同じ名前のファイルがあれば、失敗する）。`import` は、`SITE` を書き始める前に、`WORK` の前の `import.txt` と `import.json` を消す。`SITE` を書くのに失敗したか、止められた（Ctrl-C・SIGTERM）ら、`SITE` に書いたファイルと、作ったディレクトリ（`files/` も）を消し（`SITE` を作ったなら、空であれば、`SITE` も消す）、そのほかのものは、消さない。レポートは書かないので、失敗した `import` の後の `WORK` に、`import` のレポートは無い。レポートを書けなかったときは、書けたほうのファイルを消すが、書き終わった `SITE` は残す。WXR・設定・スキーマファイル・スナップショット・写し・テーマを読めないときは、何も書かず、何も消さない（`WORK` の前のレポートも残る）。強制終了（SIGKILL・電源の断）の後は、`SITE` が空でないことがあるので、消してからやり直す。
+- 作る文書の持ち主：エントリーの `createdBy` とメディアの `uploadedBy` は、WXRから決まるID（`usr_` の接頭辞。`(*Import).AccountID()`。同じWXRからは、同じID）にする。このIDは、どのアカウントのものでもないので、取り込んだ文書は、だれのものでもない（7.3の「ロールと権限」）。これを決めるフラグは無い。あとで、アカウントのものにする方法は、6.12の327。
+- 下書き：WordPressで下書きにした項目（非公開・パスワード保護・レビュー待ちを下書きにしたものも）の、タイトル・スラッグ・本文などは、サイトのディレクトリでは、リビジョンのファイル（`revisions/`）にだけある。サイトのディレクトリは、下書きのリビジョンを持てない（6.12の161）ので、エントリーは、そのリビジョンを指さず、`whiteroom init` は、下書きを、リビジョンの無いまま取り込む（6.7の「インポート（案）」）。コマンドは、下書きごとに、要確認の記録を、`import.txt` に足し、WordPressの項目と、そのリビジョンのファイルを対にして示す（`the draft keeps its title, slug, body, terms, fields and SEO only in its revision, which no entry points to; whiteroom init imports the draft without it`）。リビジョンを保存先まで運ぶことは、しない（6.12の274）。
+- ビルドの確認：`import` は、`SITE` を書いた後で、`-theme` のテーマを使って、ビルドが出力の前にする確かめ（4.3の「段階」の、メディアの原本を読まない部分。`build.Check`）を、1回する。出力先もキャッシュも作らず、ページはレンダリングしない。タイプをまたぐ出力パスの重なり（6.12の276）も、テーマの404のページとassetsに重なる旧URL（6.12の315）も、ここで、エラーとして見つかる。問題があれば、標準エラーに、ビルドと同じ形で示し（ファイルは、`SITE` の後ろにパスを続けたもの）、最後に `whiteroom wordpress import: the site in SITE does not pass the checks of the build; correct the settings and import again into a new directory, or correct the files of the site` を示して、1で終わる。`SITE` とレポートは残す。確認の警告は示さない（警告は、`whiteroom build` が示す）。確認の途中で止められたら、`whiteroom wordpress import: interrupted` を示して、1で終わり、`SITE` とレポートは残す。
+- レポートと出力：レポートは、`WORK` のファイル（`propose.txt`・`propose.json`・`import.txt`・`import.json`。形は6.10.5の「インポートレポート」）に書き、標準出力にも標準エラーにも、記録の文は示さない。標準出力は、`propose` が `wrote the proposed settings to WORK/settings.json: correct them, then run whiteroom wordpress import` と `report: <R> review notes, <C> changed notes, <S> skipped notes, in WORK/propose.txt`、`import` が `imported WXR into SITE` と、同じ形の `report: …, in WORK/import.txt`（数が1のときは単数：`1 review note`）。要確認・変えた・取り込まなかった記録は、読んで直すもので、失敗ではないので、あっても、終了コードは0。標準エラーは、エラーと、ビルドの確認の問題だけ。
+- ダウンロードと写し：取りに行く旧サイトは、WXRのチャンネルの `link`（無ければ `wp:base_blog_url`）で決まり、`-download` は、そのサイトと、`-download-host` のホストにだけ、`GET` を送る（6.10.5の「メディア」の「ダウンロード」）。旧サイトのアドレスを決めるフラグは無い（6.12の247の(6)）。写し（`-uploads`）は、`os.OpenRoot` で開く（コマンドは、そのディレクトリの外へ出るリンクを、たどらない。6.12の250）。
+- 進み具合と続き：進み具合は示さず、止まった取り込みを、途中から続けることもしない（コマンドが呼ぶのは、`WriteSite` を通した `Run` だけで、段階を別に呼ばない。6.12の247の(5)）。
 
 **`whiteroom init`**
 

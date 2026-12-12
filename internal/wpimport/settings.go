@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 )
@@ -153,6 +154,18 @@ func (s *Settings) WriteJSON(w io.Writer) error {
 	}
 	_, err = w.Write(append(b, '\n'))
 	return err
+}
+
+// SettingsKeys returns the keys of the settings file, in the order that WriteJSON writes them.
+func SettingsKeys() []string {
+	t := reflect.TypeFor[Settings]()
+	keys := make([]string, 0, t.NumField())
+	for f := range t.Fields() {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" {
+			keys = append(keys, name)
+		}
+	}
+	return keys
 }
 
 // ReadSettings reads data, a file of settings that is called name in the errors. The keys that are not there have no

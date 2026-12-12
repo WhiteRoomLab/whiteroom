@@ -3,6 +3,7 @@ package wpimport
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -328,6 +329,29 @@ func TestSettingsWriteJSON(t *testing.T) {
 	werr := errors.New("disk full")
 	if err := full.WriteJSON(failingWriter{werr}); !errors.Is(err, werr) {
 		t.Errorf("WriteJSON to a writer that fails = %v, want %v", err, werr)
+	}
+}
+
+func TestSettingsKeys(t *testing.T) {
+	var b bytes.Buffer
+	if err := new(Settings).WriteJSON(&b); err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if err := json.Unmarshal(b.Bytes(), &file); err != nil {
+		t.Fatal(err)
+	}
+	keys := SettingsKeys()
+	if len(keys) != len(file) {
+		t.Errorf("SettingsKeys = %q, want the %d keys of the file", keys, len(file))
+	}
+	for _, k := range keys {
+		if _, ok := file[k]; !ok {
+			t.Errorf("SettingsKeys has %q, which the file does not", k)
+		}
+	}
+	if !slices.Contains(keys, "site") || !slices.Contains(keys, "fields") {
+		t.Errorf("SettingsKeys = %q", keys)
 	}
 }
 
