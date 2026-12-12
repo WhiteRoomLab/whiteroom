@@ -1,5 +1,3 @@
-// Package publish publishes the site of a store: it builds it from a snapshot of the store (Snapshot) with
-// internal/build, one build at a time, after the operations that change what is published (4.3, 4.4).
 package publish
 
 import (
