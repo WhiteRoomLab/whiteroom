@@ -46,7 +46,7 @@ func decide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	case !found && ck != nil:
 		return nil, ck.incomplete()
 	case !found:
-		return nil, corruptFile(path.Join(fsys.Name(), "log"), "no complete generation")
+		return nil, corruptFile(path.Join(fsys.Name(), logDir), "no complete generation")
 	case ck != nil && ck.h.gen < r.st.gen:
 		r.status.kind = CheckpointStale
 	case ck != nil:

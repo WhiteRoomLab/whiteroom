@@ -116,12 +116,6 @@ func (tx *Tx) Objects(fn func(hash [32]byte, size int64) bool) {
 	}
 }
 
-// objName is the name of the file of the object hash: objects/, the first 2 of its hex digits, a slash and all 64.
-func objName(hash [32]byte) string {
-	h := hex.EncodeToString(hash[:])
-	return "objects/" + h[:2] + "/" + h
-}
-
 // readObject reads the data of the object hash of the generation gen, which is at loc.
 func (r *reader) readObject(gen genNum, hash [32]byte, loc objLoc) ([]byte, error) {
 	if loc.placement != placeInline {

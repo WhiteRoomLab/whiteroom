@@ -26,27 +26,9 @@ func (c *goCompaction) commit(ctx context.Context) error {
 }
 
 // removeOthers removes the segments of the generations other than gen: incomplete newer ones, which a compaction that
-// failed has left, and older ones. It removes the last one first and syncs log/ after each, so that a crash leaves no
-// gap in a newer generation. It returns how many it has removed.
+// failed has left, and older ones. It returns how many it has removed.
 func (db *DB) removeOthers(gen genNum) (int, error) {
-	segs, err := listSegments(db.fsys)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, s := range slices.Backward(segs) {
-		if s.gen == gen {
-			continue
-		}
-		if err := db.fsys.Remove(s.name); err != nil {
-			return n, err
-		}
-		n++
-		if err := db.fsys.SyncDir("log"); err != nil {
-			return n, db.fail(err)
-		}
-	}
-	return n, nil
+	return db.removeOtherSegments(gen, db.fsys.Remove)
 }
 
 // goCompaction is the compaction that the Go code writes.
@@ -200,7 +182,7 @@ func (c *goCompaction) durable(seg *segment) error {
 	if err := seg.f.Sync(); err != nil {
 		return c.db.fail(err)
 	}
-	if err := c.db.fsys.SyncDir("log"); err != nil {
+	if err := c.db.fsys.SyncDir(logDir); err != nil {
 		return c.db.fail(err)
 	}
 	return nil
@@ -251,7 +233,7 @@ func (db *DB) removeGeneration(gen genNum) (int, error) {
 		}
 		n++
 	}
-	if err := db.fsys.SyncDir("log"); err != nil {
+	if err := db.fsys.SyncDir(logDir); err != nil {
 		return n, db.fail(err)
 	}
 	return n, nil
@@ -284,7 +266,7 @@ func (db *DB) replaceSegment() error {
 		return err
 	}
 	db.useReplacement(seg)
-	if err := db.fsys.SyncDir("log"); err != nil {
+	if err := db.fsys.SyncDir(logDir); err != nil {
 		return db.fail(err)
 	}
 	if err := db.fsys.SyncDir("."); err != nil {

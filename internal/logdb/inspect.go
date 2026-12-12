@@ -101,10 +101,10 @@ func recoveryProblems(name string, r *recovery) []Problem {
 			Reason: "a new segment that has no valid header, which Open would remove"})
 	}
 	for _, gen := range r.info.IgnoredGenerations {
-		ps = append(ps, Problem{Path: path.Join(name, "log"), Offset: -1, Reason: fmt.Sprintf(
+		ps = append(ps, Problem{Path: path.Join(name, logDir), Offset: -1, Reason: fmt.Sprintf(
 			"generation %d is newer than that of the store and incomplete: Open ignores its segments, and CollectGarbage removes them", gen)})
 	}
-	ckp := Problem{Path: path.Join(name, "checkpoint"), Offset: -1}
+	ckp := Problem{Path: path.Join(name, CheckpointFile), Offset: -1}
 	switch r.status.kind { //nolint:exhaustive // the other kinds are no problem
 	case CheckpointDamaged:
 		ckp.Reason = fmt.Sprintf("damaged (%s): Open reads the log from the start of its generation", r.status.why.reason)
@@ -119,8 +119,8 @@ func recoveryProblems(name string, r *recovery) []Problem {
 // checkHead reads head, which Open writes again if it is damaged, and returns the problem that it has, if any, and
 // whether nothing more is to be read: a head of a version that is not read stops Open.
 func (in *Inspection) checkHead(st *state) (*Problem, bool) {
-	p := path.Join(in.fsys.Name(), "head")
-	f, err := in.fsys.Open("head")
+	p := path.Join(in.fsys.Name(), headFile)
+	f, err := in.fsys.Open(headFile)
 	var h headSlot
 	if err == nil {
 		h, _, err = readHead(in.im.codec, f, p)

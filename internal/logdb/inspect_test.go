@@ -639,7 +639,7 @@ func TestInspectHead(t *testing.T) {
 				fsys := copyFS(v.fsys)
 				h := s
 				c.change(&h)
-				setFile(t, fsys, "head", headFile(h))
+				setFile(t, fsys, "head", headSlotsFile(h))
 				checkProblems(t, fsys, inspect(t, fsys, verifyOptions), wantProblem{"head", -1, c.reason})
 			})
 		}

@@ -3,8 +3,6 @@ package logdb
 import (
 	"context"
 	"encoding/hex"
-	"slices"
-	"strings"
 )
 
 // GCResult counts the files that CollectGarbage has removed.
@@ -42,40 +40,25 @@ func (m *Maintenance) CollectGarbage(ctx context.Context) (GCResult, error) {
 	return res, db.gcCheckpointTemps(ctx, &res)
 }
 
-// gcSegments removes the segments of the generations other than gen, from the last one, and syncs log/ after each, so
-// that a crash leaves no gap in a newer generation, which recovery would refuse.
+// gcSegments removes the segments of the generations other than gen.
 func (db *DB) gcSegments(ctx context.Context, gen genNum, res *GCResult) error {
-	segs, err := listSegments(db.fsys)
-	if err != nil {
-		return err
-	}
-	for _, s := range slices.Backward(segs) {
-		if s.gen == gen {
-			continue
-		}
-		if err := db.gcRemove(ctx, s.name); err != nil {
-			return err
-		}
-		res.Segments++
-		if err := db.fsys.SyncDir("log"); err != nil {
-			return db.fail(err)
-		}
-	}
-	return nil
+	n, err := db.removeOtherSegments(gen, func(name string) error { return db.gcRemove(ctx, name) })
+	res.Segments += n
+	return err
 }
 
 // gcObjects removes, in each directory of objects/, the files of objects that st does not have in files, and the
 // temporary files, and then syncs the directory.
 func (db *DB) gcObjects(ctx context.Context, st *state, res *GCResult) error {
-	dirs, err := db.fsys.ReadDir("objects")
+	dirs, err := db.fsys.ReadDir(objectsDir)
 	if err != nil {
 		return err
 	}
 	for _, d := range dirs {
-		if !d.IsDir() || !isHex(d.Name(), 2) {
+		if !isObjectDir(d) {
 			continue
 		}
-		dir := "objects/" + d.Name()
+		dir := objectsDir + "/" + d.Name()
 		entries, err := db.fsys.ReadDir(dir)
 		if err != nil {
 			return err
@@ -83,8 +66,8 @@ func (db *DB) gcObjects(ctx context.Context, st *state, res *GCResult) error {
 		removed := false
 		for _, e := range entries {
 			name := e.Name()
-			temp := strings.HasPrefix(name, ".tmp-")
-			unused := isHex(name, 64) && name[:2] == d.Name() && !db.hasFile(st, name)
+			temp := isObjectTemp(name)
+			unused := isObjectFile(d.Name(), name) && !db.hasFile(st, name)
 			if !e.Type().IsRegular() || !temp && !unused {
 				continue
 			}
@@ -117,24 +100,17 @@ func (db *DB) hasFile(st *state, h string) bool {
 // gcCheckpointTemps removes the temporary files of checkpoints and of segments, which are in the directory of the store,
 // and then syncs it.
 func (db *DB) gcCheckpointTemps(ctx context.Context, res *GCResult) error {
-	entries, err := db.fsys.ReadDir(".")
+	names, err := rootTemps(db.fsys)
 	if err != nil {
 		return err
 	}
-	removed := false
-	for _, e := range entries {
-		name := e.Name()
-		temp := strings.HasPrefix(name, ".tmp-checkpoint-") || strings.HasPrefix(name, tempSegmentPrefix)
-		if !e.Type().IsRegular() || !temp {
-			continue
-		}
+	for _, name := range names {
 		if err := db.gcRemove(ctx, name); err != nil {
 			return err
 		}
 		res.Temps++
-		removed = true
 	}
-	if removed {
+	if len(names) > 0 {
 		if err := db.fsys.SyncDir("."); err != nil {
 			return db.fail(err)
 		}

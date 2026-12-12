@@ -322,7 +322,7 @@ func objDirName(b uint64) string {
 	if b > 255 {
 		driverBug("the directory %d of objects/", b)
 	}
-	return fmt.Sprintf("objects/%02x", b)
+	return objDir(byte(b))
 }
 
 // sameSegment checks that the core means the segment s, which the engine has, by the identity of the instruction.
@@ -387,7 +387,7 @@ func (x *writeRun) create(ins core.Instr) error {
 			driverBug("the file %d, in %s, comes after the making of the directory %d, the engine wants %d", i, dir, x.mkdir, want)
 		}
 		x.mkdir = -1
-		f, tmp, err := createTemp(db.fsys, dir+"/.tmp-")
+		f, tmp, err := createTemp(db.fsys, dir+"/"+objectTempPrefix)
 		if err != nil {
 			return err
 		}
@@ -498,7 +498,7 @@ func (x *writeRun) syncDir(ins core.Instr) error {
 	db := x.db
 	switch ins.Role {
 	case core.RoleObjects:
-		err := db.fsys.SyncDir("objects")
+		err := db.fsys.SyncDir(objectsDir)
 		if err == nil {
 			for _, e := range x.dirs {
 				db.objDirs[objDirName(uint64(e.Dir))] = true
@@ -513,7 +513,7 @@ func (x *writeRun) syncDir(ins core.Instr) error {
 		x.synced++
 		return db.fsys.SyncDir(objDirName(ins.Index))
 	case core.RoleLog:
-		return db.fsys.SyncDir("log")
+		return db.fsys.SyncDir(logDir)
 	case core.RoleRoot:
 		return db.fsys.SyncDir(".")
 	case core.RoleNone, core.RoleObjTemp, core.RoleCurSeg, core.RoleNewSeg, core.RoleSegTemp, core.RoleTornSeg, core.RoleHead,

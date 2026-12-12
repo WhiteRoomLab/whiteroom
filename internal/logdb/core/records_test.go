@@ -19,7 +19,7 @@ func refill(s []uint64) {
 	}
 }
 
-// refFrame is the frame of body for a segment with salt, written as format.go does.
+// refFrame is the frame of body for a segment with salt, written as go_codec.go does.
 func refFrame(salt uint64, body []byte) []byte {
 	var s [8]byte
 	binary.LittleEndian.PutUint64(s[:], salt)

@@ -2,7 +2,12 @@
 
 package logdb
 
-import "github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
+import (
+	"path"
+	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
+)
 
 // coreEngine runs the write paths of the engine as the instructions of the core: the core says which file operation or
 // hook comes next, and the driver does what it says, with the same calls, flags, offsets and reads of crypto/rand as the
@@ -18,4 +23,14 @@ func coreEngineSeeing(seen func(runMode, core.Instr, core.Outcome)) engine {
 		im.newDriver = func(db *DB) writeDriver { return &coreDriver{db: db, seen: seen} }
 		o.impl = &im
 	}}
+}
+
+func TestCoreObjDirName(t *testing.T) {
+	for i := range 256 {
+		var h [32]byte
+		h[0] = byte(i)
+		if got, want := objDirName(uint64(i)), path.Dir(objName(h)); got != want {
+			t.Errorf("objDirName(%d) = %q, want %q", i, got, want)
+		}
+	}
 }

@@ -28,7 +28,7 @@ func okSteps(is ...Instr) []step {
 	return out
 }
 
-// The instructions as the Go engine does them (commit.go, segment.go, recover.go, db.go), written out by hand.
+// The instructions as the Go engine does them (go_write.go, segment.go, db.go), written out by hand.
 
 type seg struct{ gen, idx, first uint64 }
 

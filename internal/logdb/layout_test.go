@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"context"
+	"path"
 	"strings"
 	"syscall"
 	"testing"
@@ -59,4 +60,68 @@ func TestCheckpointWritesCheckpointNames(t *testing.T) {
 		}
 	}
 	_ = fileData(t, fsys, CheckpointFile)
+}
+
+func TestLeftoverNames(t *testing.T) {
+	for name, want := range map[string]bool{
+		".tmp-checkpoint-0123456789abcdef": true,
+		".tmp-segment-0123456789abcdef":    true,
+		"checkpoint":                       false,
+		".tmp-checkpoint":                  false,
+		".tmp-0123456789abcdef":            false,
+		"head":                             false,
+	} {
+		if got := isRootTemp(name); got != want {
+			t.Errorf("isRootTemp(%q) = %v, want %v", name, got, want)
+		}
+	}
+	for name, want := range map[string]bool{
+		".tmp-0123456789abcdef":  true,
+		".tmp-checkpoint-3":      true,
+		".tmpx":                  false,
+		strings.Repeat("ab", 32): false,
+	} {
+		if got := isObjectTemp(name); got != want {
+			t.Errorf("isObjectTemp(%q) = %v, want %v", name, got, want)
+		}
+	}
+	f, name, err := createTempSegment(simfs.New("store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if !isRootTemp(name) {
+		t.Errorf("createTempSegment made %q, which is not a root temporary file", name)
+	}
+}
+
+func TestLayoutNames(t *testing.T) {
+	for _, c := range []struct{ name, got, want string }{
+		{"lockDir", lockDir, "lock"},
+		{"logDir", logDir, "log"},
+		{"objectsDir", objectsDir, "objects"},
+		{"headFile", headFile, "head"},
+		{"entryLock", entryLock, "lock/entry"},
+		{"readersLock", readersLock, "lock/readers"},
+		{"WriterLock", WriterLock, "lock/writer"},
+		{"CheckpointFile", CheckpointFile, "checkpoint"},
+		{"checkpointTempPrefix", checkpointTempPrefix, ".tmp-checkpoint-"},
+		{"tempSegmentPrefix", tempSegmentPrefix, ".tmp-segment-"},
+		{"objectTempPrefix", objectTempPrefix, ".tmp-"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
+	}
+	if got, want := segName(1, 1), "log/0000000000000001-0000000000000001.log"; got != want {
+		t.Errorf("segName(1, 1) = %q, want %q", got, want)
+	}
+	if gen, index, ok := parseSegName(path.Base(segName(0x12, 0x34))); !ok || gen != 0x12 || index != 0x34 {
+		t.Errorf("parseSegName(path.Base(segName(0x12, 0x34))) = %d, %d, %v", gen, index, ok)
+	}
+	var h [32]byte
+	h[0] = 0xab
+	if got, want := objName(h), "objects/ab/ab"+strings.Repeat("0", 62); got != want {
+		t.Errorf("objName = %q, want %q", got, want)
+	}
 }
