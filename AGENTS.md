@@ -59,7 +59,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 WordPress のサンプル（`internal/wpimport/testdata/entries.xml`。スキーマファイルは `entries-schema.yaml`）を取り込んで、見るには、リポジトリの直下で、次のとおり動かす（構想書の 9.4 の「`whiteroom wordpress`」）。`<dir>` は、リポジトリの外のディレクトリで、`<dir>/work` と `<dir>/site` は、まだ無いか、空にする。`<dir>/uploads` は、空のディレクトリを、あらかじめ作っておく（旧サイトの `wp-content/uploads` の写しの代わり。無いと、`import` が、開けないエラーで止まる。写しが空なので、サンプルのメディアは取り込まれず、レポートに残る。自分のサイトの写しなら、そのディレクトリを渡す）。
 
 - `go run ./cmd/whiteroom wordpress propose -schema internal/wpimport/testdata/entries-schema.yaml internal/wpimport/testdata/entries.xml <dir>/work`：設定の案 `<dir>/work/settings.json` と、レポート `propose.txt` を書く。
-- `<dir>/work/settings.json` の `site.timeZone`（空）を `Asia/Tokyo` などにする。直さないと、次のコマンドは `/site/timeZone: missing timeZone` で止まる。ほかの値（`site.postsPage`・`mailTags`・`menus` の `locations`・`fields.works`・`pageTemplates`）は、`propose.txt` の要確認の記録が示す。直さなくても、取り込める。
+- `<dir>/work/settings.json` の `site.timeZone`（空）を `Asia/Tokyo` などにする。直さないと、次のコマンドは `<dir>/work/settings.json:<行>:<列>: /site/timeZone: missing timeZone` で止まる。ほかの値（`site.postsPage`・`mailTags`・`menus` の `locations`・`fields.works`・`pageTemplates`）は、`propose.txt` の要確認の記録が示す。直さなくても、取り込める。
 - `go run ./cmd/whiteroom wordpress import -theme internal/theme/testdata/example -uploads <dir>/uploads internal/wpimport/testdata/entries.xml <dir>/work <dir>/site`：サイトのディレクトリ `<dir>/site` と、レポート `<dir>/work/import.txt` を書く。
 - `go run ./cmd/whiteroom build -theme internal/theme/testdata/example -out <dir>/out -cache <dir>/cache <dir>/site` でビルドし、`go run ./cmd/whiteroom serve public <dir>/out` で配信して、`http://127.0.0.1:8080/` を開く（Ctrl-C で止める）。`whiteroom init -theme internal/theme/testdata/example ... <dir>/site` で、保存先に取り込むこともできる。
 
