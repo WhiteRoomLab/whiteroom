@@ -9,12 +9,6 @@ package body Core.C_API.Salvage with SPARK_Mode => Off is
    use type Failures.Failure_Kind;
    use type Core.Salvage.Decision;
 
-   Empty : constant Bytes (0 .. -1) := [others => 0];
-
-   Zero_Failure : constant C_Failure :=
-     (Kind => 0, Code => 0, Args => [others => 0], Span_Off => [others => 0], Span_Len => [others => 0],
-      File_Offset => 0);
-
    Zero_Segment : constant C_Salvage_Segment :=
      (Salt => 0, First_Seq => 0, Q_Seq => 0, Decision => 0, Reserved => 0, Why => Zero_Failure);
 
@@ -43,42 +37,9 @@ package body Core.C_API.Salvage with SPARK_Mode => Off is
       Reserved   => 0,
       Why        => Zero_Failure);
 
-   function Read_Params (A : System.Address; P : out Params) return Boolean;
-
    function Read_Ctx (A : System.Address; X : out Core.Salvage.Context) return Boolean;
 
    procedure Write_Ctx (A : System.Address; X : Core.Salvage.Context);
-
-   function Flag (V : Boolean) return Unsigned_32
-   is (if V then 1 else 0);
-
-   function To_C (X : Failures.Failure) return C_Failure
-   is (C_Failure'
-         (Kind        => Unsigned_32 (Failures.Failure_Kind'Pos (X.Kind)),
-          Code        => Unsigned_32 (Failures.Reason'Pos (X.Code)),
-          Args        =>
-            [Unsigned_64 (X.Args (1)), Unsigned_64 (X.Args (2)), Unsigned_64 (X.Args (3)), Unsigned_64 (X.Args (4))],
-          Span_Off    => [Unsigned_64 (X.Span_Off (1)), Unsigned_64 (X.Span_Off (2))],
-          Span_Len    => [Unsigned_64 (X.Span_Len (1)), Unsigned_64 (X.Span_Len (2))],
-          File_Offset => Integer_64 (X.File_Offset)));
-
-   function Read_Params (A : System.Address; P : out Params) return Boolean is
-   begin
-      P := (Current => 1, Max_Body => 9);
-      if A = System.Null_Address then
-         return False;
-      end if;
-      declare
-         In_P : constant C_Params with Import, Address => A;
-      begin
-         P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
-      end;
-      return Valid (P);
-   end Read_Params;
-
-   --  The buffers of the variable-length formats are looked at up to Max_Len bytes, which the proof covers.
-   function Big_Ok (B : System.Address; N : C.size_t) return Boolean
-   is (N <= Max_Len and then (N = 0 or else B /= System.Null_Address));
 
    --  The context at A, if a call of wr_salvage_begin made it: its numbers are in the range that the core looks at.
    function Read_Ctx (A : System.Address; X : out Core.Salvage.Context) return Boolean is
@@ -128,9 +89,9 @@ package body Core.C_API.Salvage with SPARK_Mode => Off is
          Pos      => Unsigned_64 (X.Pos),
          Len      => Unsigned_64 (X.Len),
          Check    => Unsigned_64 (X.Check),
-         Base     => Flag (X.Q.Base),
-         Use_Ck   => Flag (X.Use_Ck),
-         Last     => Flag (X.Last),
+         Base     => Flag32 (X.Q.Base),
+         Use_Ck   => Flag32 (X.Use_Ck),
+         Last     => Flag32 (X.Last),
          Reserved => 0);
    end Write_Ctx;
 
@@ -224,11 +185,11 @@ package body Core.C_API.Salvage with SPARK_Mode => Off is
          Out_L : C.size_t with Import, Address => Frame_Len;
          Out_F : C_Failure with Import, Address => F;
       begin
-         Out_U := Flag (Use_V);
+         Out_U := Flag32 (Use_V);
          Out_L := C.size_t (Nw);
-         Out_F := To_C (Fl);
+         Out_F := Failure_To_C (Fl);
       end;
-      return C.int (Failures.Failure_Kind'Pos (Fl.Kind));
+      return Kind_Of (Fl);
    end Salvage_Fit;
 
    function Salvage_Segment
@@ -283,7 +244,7 @@ package body Core.C_API.Salvage with SPARK_Mode => Off is
             Q_Seq     => Unsigned_64 (X.Q.Seq),
             Decision  => Unsigned_32 (Core.Salvage.Decision'Pos (D)),
             Reserved  => 0,
-            Why       => To_C (Fl));
+            Why       => Failure_To_C (Fl));
       end;
       if D = Core.Salvage.Version_Error then
          return C.int (Failures.Failure_Kind'Pos (Failures.Version));
@@ -357,11 +318,11 @@ package body Core.C_API.Salvage with SPARK_Mode => Off is
             Crc        => Unsigned_32 (E.Crc),
             Kind       => Unsigned_32 (Core.Salvage.Event_Kind'Pos (E.Kind)),
             Typ        => Unsigned_32 (E.Info.Typ),
-            Lost       => Flag (E.Lost),
-            Was_Base   => Flag (E.Was_Base),
-            Q_Base     => Flag (E.Q.Base),
+            Lost       => Flag32 (E.Lost),
+            Was_Base   => Flag32 (E.Was_Base),
+            Q_Base     => Flag32 (E.Q.Base),
             Reserved   => 0,
-            Why        => To_C (E.Why));
+            Why        => Failure_To_C (E.Why));
       end;
       return Status_OK;
    end Salvage_Next;

@@ -35,23 +35,6 @@ package body Core.C_API.Compact with SPARK_Mode => Off is
 
    Seed : constant U64 := 16#6C62_272E_07BB_0142#;
 
-   function Mix (H : U64; V : U64) return U64
-   is ((H xor V) * 16#0000_0100_0000_01B3#);
-
-   function Flag (B : Boolean) return Unsigned_64
-   is (if B then 1 else 0);
-
-   --  Two's complement.
-   function Pack_Signed (V : I64) return Unsigned_64;
-
-   function Pack_Signed (V : I64) return Unsigned_64 is
-   begin
-      if V < 0 then
-         return Unsigned_64'Last - Unsigned_64 (-(V + 1));
-      end if;
-      return Unsigned_64 (V);
-   end Pack_Signed;
-
    function Unpack_Signed (V : Unsigned_64) return I64;
 
    function Unpack_Signed (V : Unsigned_64) return I64 is

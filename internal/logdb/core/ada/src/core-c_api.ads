@@ -1,3 +1,4 @@
+with Core.Failures;
 with Core.Records;
 with Core.Write_Model;
 with Interfaces;
@@ -90,4 +91,36 @@ private
    procedure Store_Instr (A : System.Address; X : Core.Write_Model.Instr);
 
    procedure Clear_Instr (A : System.Address);
+
+   Empty : constant Bytes (0 .. -1) := [others => 0];
+
+   Zero_Failure : constant C_Failure :=
+     (Kind => 0, Code => 0, Args => [others => 0], Span_Off => [others => 0], Span_Len => [others => 0],
+      File_Offset => 0);
+
+   --  Reads the parameters at A; False if there are none or they are not valid.
+   function Read_Params (A : System.Address; P : out Params) return Boolean;
+
+   --  The buffers of the variable-length formats are looked at up to Max_Len bytes, which the proof covers.
+   function Big_Ok (B : System.Address; N : C.size_t) return Boolean;
+
+   function Failure_To_C (X : Failures.Failure) return C_Failure;
+
+   procedure Store_Failure (F : System.Address; X : Failures.Failure);
+
+   procedure Clear_Failure (F : System.Address);
+
+   function Kind_Of (X : Failures.Failure) return C.int;
+
+   function Mix (H : U64; V : U64) return U64
+   is ((H xor V) * 16#0000_0100_0000_01B3#);
+
+   function Flag (B : Boolean) return Unsigned_64
+   is (if B then 1 else 0);
+
+   function Flag32 (B : Boolean) return Unsigned_32
+   is (if B then 1 else 0);
+
+   --  Two's complement.
+   function Pack_Signed (V : Failures.I64) return Unsigned_64;
 end Core.C_API;

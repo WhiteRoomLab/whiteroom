@@ -37,40 +37,8 @@ package body Core.C_API.Write with SPARK_Mode => Off is
 
    Seed : constant U64 := 16#CBF2_9CE4_8422_2325#;
 
-   function Mix (H : U64; V : U64) return U64
-   is ((H xor V) * 16#0000_0100_0000_01B3#);
-
-   function Flag (B : Boolean) return Unsigned_64
-   is (if B then 1 else 0);
-
-   function Pack_Signed (V : I64) return Unsigned_64;
-
-   function Pack_Signed (V : I64) return Unsigned_64 is
-   begin
-      if V < 0 then
-         return Unsigned_64'Last - Unsigned_64 (-(V + 1));
-      end if;
-      return Unsigned_64 (V);
-   end Pack_Signed;
-
    function Params_Print (P : Params) return U64
    is (Mix (Mix (Seed, U64 (P.Current)), U64 (P.Max_Body)));
-
-   function Read_Params (A : System.Address; P : out Params) return Boolean;
-
-   function Read_Params (A : System.Address; P : out Params) return Boolean is
-   begin
-      P := (Current => 1, Max_Body => 9);
-      if A = System.Null_Address then
-         return False;
-      end if;
-      declare
-         In_P : constant C_Params with Import, Address => A;
-      begin
-         P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
-      end;
-      return Valid (P);
-   end Read_Params;
 
    --  The numbers of a commit, as Go passes them with every call of it. False if one is not valid.
    function Read_Commit (A : System.Address; X : out Commit_In) return Boolean;

@@ -4,11 +4,12 @@ with Core.C_API.Decide;
 with Core.C_API.Formats;
 with Core.C_API.Salvage;
 with Core.C_API.Write;
-with Core.Failures;
 
 package body Core.C_API with SPARK_Mode => Off is
    use Core.Write_Model;
    use type C.size_t;
+   use type System.Address;
+   use type Failures.I64;
 
    function To_Num is new Ada.Unchecked_Conversion (System.Address, Unsigned_64);
 
@@ -33,9 +34,6 @@ package body Core.C_API with SPARK_Mode => Off is
       Off    => 0,
       Size   => 0);
 
-   function Flag32 (B : Boolean) return Unsigned_32
-   is (if B then 1 else 0);
-
    procedure Store_Instr (A : System.Address; X : Instr) is
       Out_I : C_Instr with Import, Address => A;
    begin
@@ -59,6 +57,58 @@ package body Core.C_API with SPARK_Mode => Off is
    begin
       Out_I := Zero_Instr;
    end Clear_Instr;
+
+   function Read_Params (A : System.Address; P : out Params) return Boolean is
+   begin
+      P := (Current => 1, Max_Body => 9);
+      if A = System.Null_Address then
+         return False;
+      end if;
+      declare
+         In_P : constant C_Params with Import, Address => A;
+      begin
+         P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
+      end;
+      return Valid (P);
+   end Read_Params;
+
+   function Big_Ok (B : System.Address; N : C.size_t) return Boolean
+   is (N <= Max_Len and then (N = 0 or else B /= System.Null_Address));
+
+   function Failure_To_C (X : Failures.Failure) return C_Failure
+   is (C_Failure'
+         (Kind        => Unsigned_32 (Failures.Failure_Kind'Pos (X.Kind)),
+          Code        => Unsigned_32 (Failures.Reason'Pos (X.Code)),
+          Args        =>
+            [Unsigned_64 (X.Args (1)), Unsigned_64 (X.Args (2)), Unsigned_64 (X.Args (3)), Unsigned_64 (X.Args (4))],
+          Span_Off    => [Unsigned_64 (X.Span_Off (1)), Unsigned_64 (X.Span_Off (2))],
+          Span_Len    => [Unsigned_64 (X.Span_Len (1)), Unsigned_64 (X.Span_Len (2))],
+          File_Offset => Integer_64 (X.File_Offset)));
+
+   procedure Store_Failure (F : System.Address; X : Failures.Failure) is
+      Out_F : C_Failure with Import, Address => F;
+   begin
+      Out_F := Failure_To_C (X);
+   end Store_Failure;
+
+   procedure Clear_Failure (F : System.Address) is
+      Out_F : C_Failure with Import, Address => F;
+   begin
+      Out_F := Zero_Failure;
+   end Clear_Failure;
+
+   function Kind_Of (X : Failures.Failure) return C.int is
+   begin
+      return C.int (Failures.Failure_Kind'Pos (X.Kind));
+   end Kind_Of;
+
+   function Pack_Signed (V : Failures.I64) return Unsigned_64 is
+   begin
+      if V < 0 then
+         return Unsigned_64'Last - Unsigned_64 (-(V + 1));
+      end if;
+      return Unsigned_64 (V);
+   end Pack_Signed;
 
    function Abi (What : Unsigned_32) return Unsigned_64 is
    begin

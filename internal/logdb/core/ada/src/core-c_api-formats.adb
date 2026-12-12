@@ -16,12 +16,6 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
    --  Go lengths fit, but the core refuses what the proof does not cover.
    Max_N : constant := Offset'Last - 1;
 
-   Empty : constant Bytes (0 .. -1) := [others => 0];
-
-   Zero_Failure : constant C_Failure :=
-     (Kind => 0, Code => 0, Args => [others => 0], Span_Off => [others => 0], Span_Len => [others => 0],
-      File_Offset => 0);
-
    Zero_Seg : constant C_Seg_Header := (Gen => 0, Index => 0, First_Seq => 0, Salt => 0, Version => 0, Reserved => 0);
 
    Zero_Slot : constant C_Head_Slot :=
@@ -30,13 +24,7 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
    Zero_Ckp : constant C_Ckp_Header :=
      (Gen => 0, Seq => 0, Seg => 0, Off => 0, Body_Len => 0, Version => 0, Rec_Crc => 0, Body_Crc => 0, Reserved => 0);
 
-   function Read_Params (A : System.Address; P : out Params) return Boolean;
-
    function Guard (B : System.Address; N : C.size_t; Par : System.Address; P : out Params) return Boolean;
-
-   procedure Store_Failure (F : System.Address; X : Failures.Failure);
-
-   function Kind_Of (X : Failures.Failure) return C.int;
 
    procedure Store_Seg (H : System.Address; X : Headers.Seg_Header);
 
@@ -44,13 +32,9 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
 
    procedure Store_Ckp (H : System.Address; X : Headers.Ckp_Header);
 
-   function Big_Ok (B : System.Address; N : C.size_t) return Boolean;
-
    function Guard_Big (B : System.Address; N : C.size_t; Par : System.Address; P : out Params) return Boolean;
 
    procedure Store_Info (I : System.Address; X : Records.Body_Info);
-
-   procedure Clear_Failure (F : System.Address);
 
    procedure Clear_Info (I : System.Address);
 
@@ -71,21 +55,6 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
    function Crc32c_Of
      (P : System.Address; N : C.size_t; Init : Unsigned_32; Result : System.Address; Soft : Boolean) return C.int;
 
-   --  Reads the parameters at A; False if there are none or they are not valid.
-   function Read_Params (A : System.Address; P : out Params) return Boolean is
-   begin
-      P := (Current => 1, Max_Body => 9);
-      if A = System.Null_Address then
-         return False;
-      end if;
-      declare
-         In_P : constant C_Params with Import, Address => A;
-      begin
-         P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
-      end;
-      return Valid (P);
-   end Read_Params;
-
    --  The checks that every decoder makes of its buffer and parameters.
    function Guard (B : System.Address; N : C.size_t; Par : System.Address; P : out Params) return Boolean is
    begin
@@ -95,24 +64,6 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
       end if;
       return Read_Params (Par, P);
    end Guard;
-
-   procedure Store_Failure (F : System.Address; X : Failures.Failure) is
-      Out_F : C_Failure with Import, Address => F;
-   begin
-      Out_F :=
-        (Kind        => Unsigned_32 (Failures.Failure_Kind'Pos (X.Kind)),
-         Code        => Unsigned_32 (Failures.Reason'Pos (X.Code)),
-         Args        => [Unsigned_64 (X.Args (1)), Unsigned_64 (X.Args (2)), Unsigned_64 (X.Args (3)),
-                         Unsigned_64 (X.Args (4))],
-         Span_Off    => [Unsigned_64 (X.Span_Off (1)), Unsigned_64 (X.Span_Off (2))],
-         Span_Len    => [Unsigned_64 (X.Span_Len (1)), Unsigned_64 (X.Span_Len (2))],
-         File_Offset => Integer_64 (X.File_Offset));
-   end Store_Failure;
-
-   function Kind_Of (X : Failures.Failure) return C.int is
-   begin
-      return C.int (Failures.Failure_Kind'Pos (X.Kind));
-   end Kind_Of;
 
    procedure Store_Seg (H : System.Address; X : Headers.Seg_Header) is
       Out_H : C_Seg_Header with Import, Address => H;
@@ -153,11 +104,6 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
          Body_Crc => Unsigned_32 (X.Body_Crc),
          Reserved => 0);
    end Store_Ckp;
-
-
-   --  The buffers of the variable-length formats are looked at up to Max_Len bytes, which the proof covers.
-   function Big_Ok (B : System.Address; N : C.size_t) return Boolean
-   is (N <= Max_Len and then (N = 0 or else B /= System.Null_Address));
 
    function Guard_Big (B : System.Address; N : C.size_t; Par : System.Address; P : out Params) return Boolean is
    begin
@@ -645,12 +591,6 @@ package body Core.C_API.Formats with SPARK_Mode => Off is
       end;
    end Ckp_Header_Put;
 
-
-   procedure Clear_Failure (F : System.Address) is
-      Out_F : C_Failure with Import, Address => F;
-   begin
-      Out_F := Zero_Failure;
-   end Clear_Failure;
 
    procedure Clear_Info (I : System.Address) is
    begin
