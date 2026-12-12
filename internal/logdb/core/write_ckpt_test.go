@@ -306,7 +306,7 @@ func kPrefix(n int) []kstep {
 
 // playCkpt checks the instructions that the core returns against the script, answering as it says; with flip, the
 // instructions that Go does not look at are answered with an error instead (it must change nothing).
-func playCkpt(t *testing.T, label string, c *CkptWriter, first Instr, script []kstep, flip bool) {
+func playCkpt(t *testing.T, label string, c *CheckpointWriter, first Instr, script []kstep, flip bool) {
 	t.Helper()
 	got := first
 	for i, s := range script {
@@ -334,7 +334,7 @@ func playCkpt(t *testing.T, label string, c *CkptWriter, first Instr, script []k
 func playAll(t *testing.T, label string, script []kstep, stoppedAtBegin bool) {
 	t.Helper()
 	for _, flip := range []bool{false, true} {
-		c, first := BeginCkpt(stoppedAtBegin)
+		c, first := BeginCheckpointWriter(stoppedAtBegin)
 		playCkpt(t, fmt.Sprintf("%s (flip %v)", label, flip), c, first, script, flip)
 		if flip {
 			continue
@@ -459,7 +459,7 @@ func TestGuardsCkpt(t *testing.T) {
 		{"stopped -1", ptr(cw), -1, ptr(sentinel())},
 	} {
 		refill(cw)
-		if st := ckptBeginRaw(c.w, c.stopped, c.ins); st != statusBadCall {
+		if st := checkpointBeginRaw(c.w, c.stopped, c.ins); st != statusBadCall {
 			t.Errorf("begin, %s: %d", c.name, st)
 		}
 		if c.ins != nil && !zero(unsafe.Slice((*uint64)(c.ins), abi(21)/8)) {
@@ -470,13 +470,13 @@ func TestGuardsCkpt(t *testing.T) {
 		}
 	}
 	refill(cw)
-	if st := ckptBeginRaw(ptr(cw), 0, ptr(sentinel())); st != statusOK {
+	if st := checkpointBeginRaw(ptr(cw), 0, ptr(sentinel())); st != statusOK {
 		t.Fatalf("begin: %d", st)
 	}
 
 	// next: a context at each phase of a checkpoint that goes well
 	var phases [][]uint64
-	c, _ := BeginCkpt(false)
+	c, _ := BeginCheckpointWriter(false)
 	phases = append(phases, c.words())
 	for ins := c.Next(OutcomeOK, false); !ins.Kind.Terminal(); ins = c.Next(OutcomeOK, false) {
 		phases = append(phases, c.words())
@@ -493,7 +493,7 @@ func TestGuardsCkpt(t *testing.T) {
 		if insNil {
 			ip = nil
 		}
-		if st := ckptNextRaw(ptr(w), out, stopped, ip); st != statusBadCall {
+		if st := checkpointNextRaw(ptr(w), out, stopped, ip); st != statusBadCall {
 			t.Errorf("next, %s: status %d", name, st)
 		}
 		if !insNil && !zero(ins) {
@@ -546,7 +546,7 @@ func TestGuardsCkpt(t *testing.T) {
 
 	// The same context is not refused when it is right.
 	for _, p := range phases {
-		f := &CkptWriter{}
+		f := &CheckpointWriter{}
 		f.setWords(slices.Clone(p))
 		if _, ok := f.tryNext(OutcomeOK, false); !ok {
 			t.Errorf("the context of the phase %d is refused", p[0])
@@ -577,7 +577,7 @@ func TestCkptEveryContext(t *testing.T) {
 			old := kctxOf(words)
 			for o := OutcomeOK; o <= OutcomeAborted; o++ {
 				for _, stop := range []bool{false, true} {
-					c := &CkptWriter{}
+					c := &CheckpointWriter{}
 					c.setWords(slices.Clone(words))
 					ins, ok := c.tryNext(o, stop)
 					want := old.phaseOk() && phase != kIdle && outcomeOk(phase, o)
@@ -758,7 +758,7 @@ func (c *ckptChecker) emitted(ins Instr) {
 func randomCkpt(t *testing.T, r *rand.Rand, label string, pf, ps float64, ends map[InstrKind]int) int {
 	c := &ckptChecker{t: t, label: label}
 	stopAt := r.Float64() < 0.02
-	w, ins := BeginCkpt(stopAt)
+	w, ins := BeginCheckpointWriter(stopAt)
 	c.stopped = stopAt
 	c.emitted(ins)
 	n := 0

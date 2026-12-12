@@ -365,7 +365,7 @@ func ckpState(st *state) []string {
 // takes, and the body that the primitives of the core write for the elements. It asks for batch elements at a time.
 func coreCkpState(t *testing.T, h ckpHeader, body []byte, batch int) ([]string, *core.Failure) {
 	t.Helper()
-	cur, head, f := core.BeginCheckpoint(body)
+	cur, head, f := core.BeginCkpBody(body)
 	if f != nil {
 		return nil, f
 	}

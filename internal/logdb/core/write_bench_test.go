@@ -40,7 +40,7 @@ func BenchmarkWriteCheckpoint(b *testing.B) {
 	b.ReportAllocs()
 	calls := 0
 	for b.Loop() {
-		w, got := BeginCkpt(false)
+		w, got := BeginCheckpointWriter(false)
 		calls++
 		for !got.Kind.Terminal() {
 			got = w.Next(OutcomeOK, false)

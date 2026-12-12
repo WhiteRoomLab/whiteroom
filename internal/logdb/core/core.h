@@ -205,7 +205,7 @@ typedef struct {
 #define WR_ABI_ROLES 27
 #define WR_ABI_WHATS 28
 #define WR_ABI_POINTS 29
-#define WR_ABI_CKPT 30
+#define WR_ABI_CHECKPOINT 30
 #define WR_ABI_COMPACT 31
 #define WR_ABI_COMPACT_IN 32
 #define WR_ABI_OFFER 33
@@ -481,12 +481,15 @@ typedef struct {
 } wr_salvage;
 
 /* What readSegment decides from the header of a segment. */
-#define WR_SALVAGE_SCAN 0         /* the header is read: the segment is scanned */
-#define WR_SALVAGE_SCAN_RESCUED 1 /* the header was lost and its salt is rescued: the caller adds the span "bad header CRC" */
-#define WR_SALVAGE_SCAN_FIRST 2   /* the first segment of a base: it gives the sequence number of the base (first_seq, q_seq) */
-#define WR_SALVAGE_TORN_SEGMENT 3 /* a segment that was being begun when the writer crashed: nothing is in it */
-#define WR_SALVAGE_GAP_WHOLE 4    /* the whole file cannot be read: why has the reason of its header */
-#define WR_SALVAGE_VERSION 5      /* its header is of a version that is not read: the call returns WR_KIND_VERSION */
+#define WR_SALVAGE_SEG_SCAN 0         /* the header is read: the segment is scanned */
+#define WR_SALVAGE_SEG_SCAN_RESCUED 1 /* the header was lost and its salt is rescued: the caller adds the span "bad
+                                         header CRC" */
+#define WR_SALVAGE_SEG_SCAN_FIRST 2   /* the first segment of a base: it gives the sequence number of the base
+                                         (first_seq, q_seq) */
+#define WR_SALVAGE_SEG_TORN_SEGMENT 3 /* a segment that was being begun when the writer crashed: nothing is in it */
+#define WR_SALVAGE_SEG_GAP_WHOLE 4    /* the whole file cannot be read: why has the reason of its header */
+#define WR_SALVAGE_SEG_VERSION 5      /* its header is of a version that is not read:
+                                         the call returns WR_KIND_VERSION */
 
 typedef struct {
 	uint64_t salt;
@@ -498,11 +501,12 @@ typedef struct {
 } wr_salvage_seg;
 
 /* The events of the scan, in the order of the kinds of Core.Salvage.Event_Kind. */
-#define WR_SALVAGE_END 0       /* nothing is left in the segment */
-#define WR_SALVAGE_RECORD 1    /* a frame that is a record that can be the next one */
-#define WR_SALVAGE_GAP 2       /* bytes that cannot be read, up to the next record that can be the next one */
-#define WR_SALVAGE_TORN 3      /* the scan ends in what Open cuts: a torn tail (the caller records it unless its cut has begun) */
-#define WR_SALVAGE_GAP_TO_END 4 /* bytes that cannot be read, up to the end of the segment: the scan ends */
+#define WR_SALVAGE_EV_END 0        /* nothing is left in the segment */
+#define WR_SALVAGE_EV_RECORD 1     /* a frame that is a record that can be the next one */
+#define WR_SALVAGE_EV_GAP 2        /* bytes that cannot be read, up to the next record that can be the next one */
+#define WR_SALVAGE_EV_TORN 3       /* the scan ends in what Open cuts: a torn tail (the caller records it unless its
+                                      cut has begun) */
+#define WR_SALVAGE_EV_GAP_TO_END 4 /* bytes that cannot be read, up to the end of the segment: the scan ends */
 
 /*
  * What the scan found. off is where the record or the damage starts in the segment; len is the length of the frame of a
@@ -746,20 +750,20 @@ int wr_write_next(wr_writer *w, const wr_params *p, const wr_commit_in *in, cons
  * or other file operation, only the close of the temporary file, the points and the mark, and ends with STOP (Go
  * returns its stop error) where Go's engine would stop; a failed instruction ends with FAIL (the first error of the
  * instructions that do not carry ignore), after the close (ignore) and the remove (ignore) of the temporary file, which
- * the stop leaves. wr_ckpt holds scalars and no pointer. The calls return WR_BAD_CALL (a NULL pointer, a number out of
- * its range, a context that the core did not write, one that the call cannot use, an outcome that the instruction cannot
- * have: the instruction is zero then, and the context is as it was; wr_ckpt_begin zeroes it) or WR_OK. After DONE, FAIL
- * or STOP no call of wr_ckpt_next is valid.
+ * the stop leaves. wr_checkpoint holds scalars and no pointer. The calls return WR_BAD_CALL (a NULL pointer, a number
+ * out of its range, a context that the core did not write, one that the call cannot use, an outcome that the
+ * instruction cannot have: the instruction is zero then, and the context is as it was; wr_checkpoint_begin zeroes it)
+ * or WR_OK. After DONE, FAIL or STOP no call of wr_checkpoint_next is valid.
  */
 typedef struct {
 	uint64_t w[8];
-} wr_ckpt;
+} wr_checkpoint;
 
 /* Begins a checkpoint; stopped is 1 if the writer has stopped, which ends it with STOP and no I/O. */
-int wr_ckpt_begin(wr_ckpt *w, int stopped, wr_instr *ins);
+int wr_checkpoint_begin(wr_checkpoint *w, int stopped, wr_instr *ins);
 
 /* The outcome of the instruction that is waiting, and whether the writer has stopped by now: the next instruction. */
-int wr_ckpt_next(wr_ckpt *w, uint32_t outcome, int stopped, wr_instr *ins);
+int wr_checkpoint_next(wr_checkpoint *w, uint32_t outcome, int stopped, wr_instr *ins);
 
 /*
  * The write order of a compaction (Core.Compact_Order), a context of its own: go_compact.go's compaction (removeOthers,
@@ -770,7 +774,7 @@ int wr_ckpt_next(wr_ckpt *w, uint32_t outcome, int stopped, wr_instr *ins);
  * names the files by role and number: WR_R_OTHER_SEG and WR_R_OLD_SEG (the index-th, the last first), WR_R_OBJ_TEMP
  * (the index-th rewritten file), WR_R_OBJ_DIR (the byte), WR_R_GEN_SEG (gen, seg, first_seq) and WR_R_SEG_TEMP (gen,
  * seg, first_seq of the replaced segment). A WR_I_CHECKPOINT is the checkpoint of the new generation: Go writes it with
- * a wr_ckpt of its own, and answers WR_O_OK or WR_O_FAILED. wr_compact holds scalars and no pointer.
+ * a wr_checkpoint of its own, and answers WR_O_OK or WR_O_FAILED. wr_compact holds scalars and no pointer.
  *
  * The calls return WR_BAD_CALL (a NULL pointer, a number out of its range, a context that the core did not write, an
  * outcome that the instruction cannot have, an offer that the wanted item does not take, a call after an end or at an

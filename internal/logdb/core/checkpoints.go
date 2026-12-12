@@ -62,8 +62,8 @@ type CkpCursor struct {
 // CkpBatch is how many elements one call of the core fills; the larger it is, the fewer cgo calls a body takes.
 const CkpBatch = 1024
 
-// BeginCheckpoint reads the numbers that start the body of a checkpoint, and returns the cursor for the rest.
-func BeginCheckpoint(body []byte) (*CkpCursor, CkpHead, *Failure) {
+// BeginCkpBody reads the numbers that start the body of a checkpoint, and returns the cursor for the rest.
+func BeginCkpBody(body []byte) (*CkpCursor, CkpHead, *Failure) {
 	c := new(CkpCursor)
 	var h C.wr_ckp_head
 	var f C.wr_failure

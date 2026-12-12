@@ -34,8 +34,8 @@ func seen(what string) { coreSalvageSeen[what]++ }
 
 func mismatch(format string, args ...any) error { return &coreMismatch{fmt.Sprintf(format, args...)} }
 
-func orderOf(q salvageSeq) core.Order {
-	return core.Order{Seq: uint64(q.seq), Base: q.base, Part: q.part}
+func salvageSeqOf(q salvageSeq) core.SalvageSeq {
+	return core.SalvageSeq{Seq: uint64(q.seq), Base: q.base, Part: q.part}
 }
 
 // probedCoreImpl is coreImpl whose scan calls the functions of probe: probe.fit right after the checkpoint fit, and the
@@ -65,7 +65,7 @@ func compareProbe() *scanProbe {
 			_, rescued, herr := decodeHeader(p, b, sc.gen, s.index)
 			var ve *VersionError
 			var ce *CorruptError
-			var want core.Decision
+			var want core.SalvageDecision
 			switch {
 			case errors.As(herr, &ve):
 				if !info.IsVersion || info.Fail.Version() != ve.Version {
@@ -102,13 +102,13 @@ func compareProbe() *scanProbe {
 			if info.Salt != h.salt || (!rescued && info.FirstSeq != uint64(h.firstSeq)) {
 				return mismatch("%s: the salt is %d and the first sequence number %d, the core says %+v", p, h.salt, h.firstSeq, info)
 			}
-			if o := cs.Order(); o != orderOf(sc.q) {
+			if o := cs.SalvageSeq(); o != salvageSeqOf(sc.q) {
 				return mismatch("%s: the order after the header is %+v, the core has %+v", p, sc.q, o)
 			}
 			seen(fmt.Sprintf("header taken, decision %d", info.Decision))
 			return nil
 		},
-		event: func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.ScanEvent) error {
+		event: func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.SalvageEvent) error {
 			seen(fmt.Sprintf("event %d", ev.Kind))
 			if ev.Kind == core.ScanRecord {
 				seen(fmt.Sprintf("record lost %v pad %v base %v", ev.Lost, ev.Pad > 0, ev.WasBase))
@@ -149,9 +149,9 @@ func compareProbe() *scanProbe {
 			if got := ev.Why.Reason(b); got != reason {
 				return mismatch("%s offset %d: the reason is %q, the core says %q", p, pos, reason, got)
 			}
-			if o := orderOf(sc.q); o != ev.Order || sc.lastEv != ev.LastEvent {
+			if o := salvageSeqOf(sc.q); o != ev.SalvageSeq || sc.lastEv != ev.LastEvent {
 				return mismatch("%s offset %d: the order is %+v and the last event %d, the core has %+v and %d", p, pos, sc.q,
-					sc.lastEv, ev.Order, ev.LastEvent)
+					sc.lastEv, ev.SalvageSeq, ev.LastEvent)
 			}
 			at := sc.findNext(b, pos, salt)
 			switch {
@@ -172,7 +172,7 @@ func compareProbe() *scanProbe {
 			}
 			return nil
 		},
-		after: func(sc *logScan, p string, pos segOff, ev core.ScanEvent, rec *record) error {
+		after: func(sc *logScan, p string, pos segOff, ev core.SalvageEvent, rec *record) error {
 			want, got := goRec, *rec
 			if len(want.ops) == 0 && len(got.ops) == 0 { // no ops: nil or empty
 				want.ops, got.ops = nil, nil
@@ -180,9 +180,9 @@ func compareProbe() *scanProbe {
 			if !reflect.DeepEqual(want, got) {
 				return mismatch("%s offset %d: Go decodes the record %+v, the core's cursor %+v", p, pos, goRec, *rec)
 			}
-			if o := orderOf(sc.q); o != ev.Order || sc.lastEv != ev.LastEvent {
+			if o := salvageSeqOf(sc.q); o != ev.SalvageSeq || sc.lastEv != ev.LastEvent {
 				return mismatch("%s offset %d: after the record the order is %+v and the last event %d, the core has %+v and %d", p,
-					pos, sc.q, sc.lastEv, ev.Order, ev.LastEvent)
+					pos, sc.q, sc.lastEv, ev.SalvageSeq, ev.LastEvent)
 			}
 			seen("record taken")
 			return nil
@@ -191,7 +191,7 @@ func compareProbe() *scanProbe {
 }
 
 // sameRecord compares the record event of the core with what Go decodes at the same place.
-func sameRecord(sc *logScan, rec *record, n, pad int, lost bool, frame []byte, ev core.ScanEvent) error {
+func sameRecord(sc *logScan, rec *record, n, pad int, lost bool, frame []byte, ev core.SalvageEvent) error {
 	lo, hi := eventBounds(rec)
 	bodyLen := binary.LittleEndian.Uint32(frame)
 	switch {

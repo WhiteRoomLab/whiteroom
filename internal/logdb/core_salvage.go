@@ -19,9 +19,9 @@ type scanProbe struct {
 	fit    func(useCk, paired bool)                                                                        // a checkpoint names the generation
 	header func(sc *logScan, p string, b []byte, s segFile, last bool, info core.SegmentInfo) error        // before the decision is used
 	headed func(sc *logScan, cs *core.Salvage, p string, b []byte, s segFile, info core.SegmentInfo) error // after it
-	event  func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.ScanEvent) error
+	event  func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.SalvageEvent) error
 	// after is called when sc has taken the record at pos, which the core handed out and Go decoded as rec.
-	after func(sc *logScan, p string, pos segOff, ev core.ScanEvent, rec *record) error
+	after func(sc *logScan, p string, pos segOff, ev core.SalvageEvent, rec *record) error
 }
 
 // coreError makes the error that the engine returns for the failure f of the core, for the file at p that holds b.

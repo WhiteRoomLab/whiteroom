@@ -565,14 +565,14 @@ package body Core.C_API.Write with SPARK_Mode => Off is
    ----------------------------------------------------------------------------------------------------------------
    --  A checkpoint: its own context, of 8 words: the phase, the flags, zeros, and the check word.
 
-   Ckpt_Check : constant := Ckpt_Words - 1;
+   Ckpt_Check : constant := Checkpoint_Words - 1;
    Ckpt_Used  : constant := 2;
    Ckpt_Seed  : constant U64 := 16#9E37_79B9_7F4A_7C15#;
    Ckpt_Flags : constant := 512;
 
-   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Ckpt_Words);
+   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Checkpoint_Words);
 
-   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Ckpt_Words) is
+   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Checkpoint_Words) is
       H : U64 := Ckpt_Seed;
    begin
       W := [others => 0];
@@ -594,9 +594,9 @@ package body Core.C_API.Write with SPARK_Mode => Off is
    end To_Ckpt_Words;
 
    --  False if a word is out of its range, or the check does not match what was written.
-   function Of_Ckpt_Words (W : C_Ckpt_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean;
+   function Of_Ckpt_Words (W : C_Checkpoint_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean;
 
-   function Of_Ckpt_Words (W : C_Ckpt_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean is
+   function Of_Ckpt_Words (W : C_Checkpoint_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean is
       H : U64 := Ckpt_Seed;
    begin
       C := Ckpt_Order.Null_Ckpt;
@@ -630,20 +630,20 @@ package body Core.C_API.Write with SPARK_Mode => Off is
    procedure Store_Ckpt (A : System.Address; C : Ckpt_Order.Ckpt_Context);
 
    procedure Store_Ckpt (A : System.Address; C : Ckpt_Order.Ckpt_Context) is
-      Out_W : C_Ckpt with Import, Address => A;
-      Nw    : C_Ckpt_Words;
+      Out_W : C_Checkpoint with Import, Address => A;
+      Nw    : C_Checkpoint_Words;
    begin
       To_Ckpt_Words (C, Nw);
       Out_W.W := Nw;
    end Store_Ckpt;
 
-   function Ckpt_Begin (W : System.Address; Stopped : C.int; Ins : System.Address) return C.int is
+   function Checkpoint_Begin (W : System.Address; Stopped : C.int; Ins : System.Address) return C.int is
       Ctx   : Ckpt_Order.Ckpt_Context;
       Out_I : Instr;
    begin
       if W /= System.Null_Address then
          declare
-            Out_W : C_Ckpt with Import, Address => W;
+            Out_W : C_Checkpoint with Import, Address => W;
          begin
             Out_W.W := [others => 0];
          end;
@@ -659,9 +659,10 @@ package body Core.C_API.Write with SPARK_Mode => Off is
       Store_Ckpt (W, Ctx);
       Store_Instr (Ins, Out_I);
       return Status_OK;
-   end Ckpt_Begin;
+   end Checkpoint_Begin;
 
-   function Ckpt_Next (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int is
+   function Checkpoint_Next
+     (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int is
       Ctx   : Ckpt_Order.Ckpt_Context;
       Out_I : Instr;
    begin
@@ -673,7 +674,7 @@ package body Core.C_API.Write with SPARK_Mode => Off is
          return Status_Bad_Call;
       end if;
       declare
-         In_W : constant C_Ckpt with Import, Address => W;
+         In_W : constant C_Checkpoint with Import, Address => W;
          O    : constant Outcome_Kind := Outcome_Kind'Val (Outcome);
       begin
          if not Of_Ckpt_Words (In_W.W, Ctx)
@@ -688,7 +689,7 @@ package body Core.C_API.Write with SPARK_Mode => Off is
       Store_Ckpt (W, Ctx);
       Store_Instr (Ins, Out_I);
       return Status_OK;
-   end Ckpt_Next;
+   end Checkpoint_Next;
 
    function Abi_Size (What : Unsigned_32) return Unsigned_64 is
    begin
@@ -712,7 +713,7 @@ package body Core.C_API.Write with SPARK_Mode => Off is
             return Unsigned_64 (C_Adopt_In'Size / System.Storage_Unit);
 
          when 30 =>
-            return Unsigned_64 (C_Ckpt'Size / System.Storage_Unit);
+            return Unsigned_64 (C_Checkpoint'Size / System.Storage_Unit);
 
          when 26 =>
             return Unsigned_64 (Instr_Kind'Pos (Instr_Kind'Last) + 1);
