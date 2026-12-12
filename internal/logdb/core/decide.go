@@ -74,8 +74,8 @@ type Event struct {
 	Fail     *Failure
 }
 
-// Decider is a decision of the read of a store (decide in recover.go) that the core makes, step by step. It passes the
-// inputs with every call.
+// Decider is a decision of the read of a store (decide in go_decide.go) that the core makes, step by step. It passes
+// the inputs with every call.
 type Decider struct {
 	d    C.wr_decide
 	ev   C.wr_decide_event
@@ -166,8 +166,8 @@ func segsPtr(s []C.wr_seg_name) *C.wr_seg_name {
 
 // Next returns the next event. buf is what the last event of the kind EventRead asked for, which Go passes again until
 // the next one; absent says that the file is missing, or shrank while it was read (io.ErrUnexpectedEOF, as
-// checkFirstSegment in recover.go takes it): a shorter file passes the bytes it has. It panics if the core refuses the
-// call: bytes that are not those asked for, or a call after the end.
+// checkFirstSegment in go_decide.go takes it): a shorter file passes the bytes it has. It panics if the core refuses
+// the call: bytes that are not those asked for, or a call after the end.
 func (d *Decider) Next(buf []byte, absent bool) Event {
 	ev, ok := d.tryNext(buf, absent)
 	if !ok {
