@@ -395,7 +395,7 @@ func (x *compactRun) create(ins core.Instr) error {
 	switch ins.Role {
 	case core.RoleObjTemp:
 		x.rewriting(ins)
-		f, tmp, err := createTemp(db.fsys, path.Dir(objName(x.obj.hash))+"/.tmp-")
+		f, tmp, err := createTemp(db.fsys, path.Dir(objName(x.obj.hash))+"/"+objectTempPrefix)
 		if err != nil {
 			return err
 		}
@@ -552,7 +552,7 @@ func (x *compactRun) syncDir(ins core.Instr) error {
 		x.synced++
 		return db.fsys.SyncDir(objDirName(ins.Index))
 	case core.RoleLog:
-		return db.fsys.SyncDir("log")
+		return db.fsys.SyncDir(logDir)
 	case core.RoleRoot:
 		return db.fsys.SyncDir(".")
 	case core.RoleNone, core.RoleObjTemp, core.RoleObjects, core.RoleCurSeg, core.RoleNewSeg, core.RoleSegTemp,

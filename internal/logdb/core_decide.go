@@ -197,11 +197,11 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 	case core.PathSegment:
 		p = path.Join(fsys.Name(), segName(genNum(ev.Gen), segNum(ev.Seg)))
 	case core.PathCheckpoint:
-		p = path.Join(fsys.Name(), "checkpoint")
+		p = path.Join(fsys.Name(), CheckpointFile)
 	case core.PathHead:
-		p = path.Join(fsys.Name(), "head")
+		p = path.Join(fsys.Name(), headFile)
 	case core.PathLog:
-		p = path.Join(fsys.Name(), "log")
+		p = path.Join(fsys.Name(), logDir)
 	case core.PathNone:
 		return fmt.Errorf("core: a failure that names no file: %+v", ev.Fail)
 	}

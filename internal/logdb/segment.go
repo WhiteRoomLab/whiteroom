@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -30,21 +29,6 @@ type segment struct {
 // count returns i, the index of a segment that exists, as the number of the segments up to it.
 func (i segNum) count() int {
 	return int(i) //nolint:gosec // G115: at most the number of the files in log/, which fits
-}
-
-func segName(gen genNum, index segNum) string {
-	return fmt.Sprintf("log/%016x-%016x.log", gen, index)
-}
-
-// parseSegName returns the generation and the index of the segment whose file in log/ has the name name, which must
-// be as segName makes it.
-func parseSegName(name string) (genNum, segNum, bool) {
-	if len(name) != 37 || name[16] != '-' || name[33:] != ".log" {
-		return 0, 0, false
-	}
-	gen, ok1 := parseHex(name[:16])
-	index, ok2 := parseHex(name[17:33])
-	return genNum(gen), segNum(index), ok1 && ok2 && gen > 0 && index > 0
 }
 
 // parseHex parses lower case hex digits.
@@ -121,10 +105,6 @@ func (r *reader) baseVersion(gen genNum) (uint32, error) {
 	h, err := r.codec.parseSegHeader(path.Join(r.fsys.Name(), segName(gen, 1)), b, gen, 1)
 	return h.version, err
 }
-
-// tempSegmentPrefix starts the name of the temporary file of replaceSegment, which is in the directory of the store:
-// log/ has only segments.
-const tempSegmentPrefix = ".tmp-segment-"
 
 // createTempSegment makes the file in which replaceSegment writes a segment, which the writer reads and truncates too.
 func createTempSegment(fsys vfs.FS) (vfs.File, string, error) {

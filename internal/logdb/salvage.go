@@ -167,32 +167,11 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 	return err
 }
 
-// checkSalvageLayout is checkLayout without head, which a repair writes again: it must be a regular file if it is there.
-func checkSalvageLayout(fsys vfs.FS) error {
-	for _, e := range layout {
-		if e.name == "head" {
-			continue
-		}
-		if err := checkEntry(fsys, e.name, e.dir); err != nil {
-			return err
-		}
-	}
-	p := path.Join(fsys.Name(), "head")
-	info, err := fsys.Lstat("head")
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	case err != nil:
-		return entryError(p, err, false)
-	}
-	return checkType(p, info.Mode(), false)
-}
-
 // headProblem reads head, which Open writes again if it is damaged and does not open the store without. A head of a
 // version that is not read is an error.
 func headProblem(c codec, fsys vfs.FS) (*Problem, error) {
-	p := path.Join(fsys.Name(), "head")
-	f, err := fsys.Open("head")
+	p := path.Join(fsys.Name(), headFile)
+	f, err := fsys.Open(headFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &Problem{Path: p, Offset: -1, Reason: "missing file"}, nil
 	}
@@ -452,8 +431,8 @@ func (s *Salvager) repairDB(head headWriter) *DB {
 // openHead opens head for writing: a valid one gives its counter, a damaged one is written whole, and a missing one,
 // which has no file, is made once the new generation is complete.
 func (s *Salvager) openHead() (headWriter, error) {
-	p := path.Join(s.fsys.Name(), "head")
-	f, err := s.fsys.OpenFile("head", os.O_RDWR, 0)
+	p := path.Join(s.fsys.Name(), headFile)
+	f, err := s.fsys.OpenFile(headFile, os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return headWriter{c: s.codec, both: true}, nil
 	}
@@ -481,7 +460,7 @@ func (s *Salvager) makeHead(db *DB) error {
 	if db.head.f != nil {
 		return nil
 	}
-	f, err := s.fsys.OpenFile("head", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := s.fsys.OpenFile(headFile, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -515,7 +494,7 @@ func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 		res.paired = res.useCk && n > 0
 	}
 	st := &state{gen: g.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
-	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), "log"), q: salvageSeq{gen: g.gen, base: g.gen > 1},
+	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), logDir), q: salvageSeq{gen: g.gen, base: g.gen > 1},
 		useCk: res.useCk, segs: map[segNum]segMeta{}}
 	if res.useCk {
 		*st = *ck.st
@@ -605,7 +584,7 @@ func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, er
 		}
 	}
 	if res == nil {
-		return nil, corruptFile(path.Join(fsys.Name(), "log"), "no complete generation")
+		return nil, corruptFile(path.Join(fsys.Name(), logDir), "no complete generation")
 	}
 	if res.sc.refuse != nil {
 		return nil, res.sc.refuse
@@ -694,11 +673,11 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.Type().IsRegular() && (strings.HasPrefix(e.Name(), ".tmp-checkpoint-") || strings.HasPrefix(e.Name(), tempSegmentPrefix)) {
+		if e.Type().IsRegular() && (strings.HasPrefix(e.Name(), checkpointTempPrefix) || strings.HasPrefix(e.Name(), tempSegmentPrefix)) {
 			out = append(out, path.Join(fsys.Name(), e.Name()))
 		}
 	}
-	dirs, err := fsys.ReadDir("objects")
+	dirs, err := fsys.ReadDir(objectsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -709,13 +688,13 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 		if !d.IsDir() || !isHex(d.Name(), 2) {
 			continue
 		}
-		entries, err := fsys.ReadDir("objects/" + d.Name())
+		entries, err := fsys.ReadDir(objectsDir + "/" + d.Name())
 		if err != nil {
 			return nil, err
 		}
 		for _, e := range entries {
-			if e.Type().IsRegular() && strings.HasPrefix(e.Name(), ".tmp-") {
-				out = append(out, path.Join(fsys.Name(), "objects", d.Name(), e.Name()))
+			if e.Type().IsRegular() && strings.HasPrefix(e.Name(), objectTempPrefix) {
+				out = append(out, path.Join(fsys.Name(), objectsDir, d.Name(), e.Name()))
 			}
 		}
 	}

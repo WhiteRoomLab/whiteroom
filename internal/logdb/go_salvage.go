@@ -234,7 +234,7 @@ func (sc *logScan) scanBytes(index segNum, p string, b []byte, h segHeader, last
 		case last && fault.mayBeTorn() && !sc.ownLost():
 			// What Open cuts. A record that the checkpoint names is no torn tail: it was synced.
 			if !sc.cut {
-				sc.torn = &tornTail{name: path.Join("log", path.Base(p)), off: off}
+				sc.torn = &tornTail{name: path.Join(logDir, path.Base(p)), off: off}
 			}
 			return
 		default:

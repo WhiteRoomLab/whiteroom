@@ -42,7 +42,7 @@ func (db *DB) removeOthers(gen genNum) (int, error) {
 			return n, err
 		}
 		n++
-		if err := db.fsys.SyncDir("log"); err != nil {
+		if err := db.fsys.SyncDir(logDir); err != nil {
 			return n, db.fail(err)
 		}
 	}
@@ -200,7 +200,7 @@ func (c *goCompaction) durable(seg *segment) error {
 	if err := seg.f.Sync(); err != nil {
 		return c.db.fail(err)
 	}
-	if err := c.db.fsys.SyncDir("log"); err != nil {
+	if err := c.db.fsys.SyncDir(logDir); err != nil {
 		return c.db.fail(err)
 	}
 	return nil
@@ -251,7 +251,7 @@ func (db *DB) removeGeneration(gen genNum) (int, error) {
 		}
 		n++
 	}
-	if err := db.fsys.SyncDir("log"); err != nil {
+	if err := db.fsys.SyncDir(logDir); err != nil {
 		return n, db.fail(err)
 	}
 	return n, nil
@@ -284,7 +284,7 @@ func (db *DB) replaceSegment() error {
 		return err
 	}
 	db.useReplacement(seg)
-	if err := db.fsys.SyncDir("log"); err != nil {
+	if err := db.fsys.SyncDir(logDir); err != nil {
 		return db.fail(err)
 	}
 	if err := db.fsys.SyncDir("."); err != nil {

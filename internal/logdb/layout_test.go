@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"context"
+	"path"
 	"strings"
 	"syscall"
 	"testing"
@@ -59,4 +60,35 @@ func TestCheckpointWritesCheckpointNames(t *testing.T) {
 		}
 	}
 	_ = fileData(t, fsys, CheckpointFile)
+}
+
+func TestLayoutNames(t *testing.T) {
+	for _, c := range []struct{ name, got, want string }{
+		{"lockDir", lockDir, "lock"},
+		{"logDir", logDir, "log"},
+		{"objectsDir", objectsDir, "objects"},
+		{"headFile", headFile, "head"},
+		{"entryLock", entryLock, "lock/entry"},
+		{"readersLock", readersLock, "lock/readers"},
+		{"WriterLock", WriterLock, "lock/writer"},
+		{"CheckpointFile", CheckpointFile, "checkpoint"},
+		{"checkpointTempPrefix", checkpointTempPrefix, ".tmp-checkpoint-"},
+		{"tempSegmentPrefix", tempSegmentPrefix, ".tmp-segment-"},
+		{"objectTempPrefix", objectTempPrefix, ".tmp-"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
+	}
+	if got, want := segName(1, 1), "log/0000000000000001-0000000000000001.log"; got != want {
+		t.Errorf("segName(1, 1) = %q, want %q", got, want)
+	}
+	if gen, index, ok := parseSegName(path.Base(segName(0x12, 0x34))); !ok || gen != 0x12 || index != 0x34 {
+		t.Errorf("parseSegName(path.Base(segName(0x12, 0x34))) = %d, %d, %v", gen, index, ok)
+	}
+	var h [32]byte
+	h[0] = 0xab
+	if got := objName(h); !strings.HasPrefix(got, "objects/ab/") {
+		t.Errorf("objName = %q, want the prefix objects/ab/", got)
+	}
 }

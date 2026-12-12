@@ -478,8 +478,8 @@ func appendRaw(t *testing.T, fsys vfs.FS, name string, b []byte) {
 	}
 }
 
-// headFile returns the content of head with s in both slots, the later with the larger counter.
-func headFile(s headSlot) []byte {
+// headSlotsFile returns the content of head with s in both slots, the later with the larger counter.
+func headSlotsFile(s headSlot) []byte {
 	s0, s1 := s, s
 	s0.counter, s1.counter = 100, 101
 	return appendHeadSlot(appendHeadSlot(nil, s0), s1)

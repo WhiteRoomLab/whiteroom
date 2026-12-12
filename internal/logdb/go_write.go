@@ -139,7 +139,7 @@ func (db *DB) writeObjects(tx *Tx) error {
 		}
 	}
 	if syncObjects {
-		if err := db.fsys.SyncDir("objects"); err != nil {
+		if err := db.fsys.SyncDir(objectsDir); err != nil {
 			return db.fail(err)
 		}
 		for _, dir := range dirs {
@@ -157,7 +157,7 @@ func (db *DB) writeObjects(tx *Tx) error {
 // writeObjectFile writes data as the object file name: it writes a temporary file in the same directory, syncs it,
 // and renames it to name, which it replaces.
 func (db *DB) writeObjectFile(name string, data []byte) error {
-	f, tmp, err := createTemp(db.fsys, path.Dir(name)+"/.tmp-")
+	f, tmp, err := createTemp(db.fsys, path.Dir(name)+"/"+objectTempPrefix)
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func (db *DB) rollover(first seqNum) error {
 		_ = seg.f.Close()
 		return db.fail(err)
 	}
-	if err := db.fsys.SyncDir("log"); err != nil {
+	if err := db.fsys.SyncDir(logDir); err != nil {
 		_ = seg.f.Close()
 		return db.fail(err)
 	}
@@ -290,7 +290,7 @@ func (r *recovery) apply(fsys vfs.FS) error {
 	if err := r.seg.f.Sync(); err != nil {
 		return fmt.Errorf("%w: %w", ErrFailed, err)
 	}
-	if err := fsys.SyncDir("log"); err != nil {
+	if err := fsys.SyncDir(logDir); err != nil {
 		return fmt.Errorf("%w: %w", ErrFailed, err)
 	}
 	return nil

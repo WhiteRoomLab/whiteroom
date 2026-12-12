@@ -57,7 +57,7 @@ func (db *DB) gcSegments(ctx context.Context, gen genNum, res *GCResult) error {
 			return err
 		}
 		res.Segments++
-		if err := db.fsys.SyncDir("log"); err != nil {
+		if err := db.fsys.SyncDir(logDir); err != nil {
 			return db.fail(err)
 		}
 	}
@@ -67,7 +67,7 @@ func (db *DB) gcSegments(ctx context.Context, gen genNum, res *GCResult) error {
 // gcObjects removes, in each directory of objects/, the files of objects that st does not have in files, and the
 // temporary files, and then syncs the directory.
 func (db *DB) gcObjects(ctx context.Context, st *state, res *GCResult) error {
-	dirs, err := db.fsys.ReadDir("objects")
+	dirs, err := db.fsys.ReadDir(objectsDir)
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func (db *DB) gcObjects(ctx context.Context, st *state, res *GCResult) error {
 		if !d.IsDir() || !isHex(d.Name(), 2) {
 			continue
 		}
-		dir := "objects/" + d.Name()
+		dir := objectsDir + "/" + d.Name()
 		entries, err := db.fsys.ReadDir(dir)
 		if err != nil {
 			return err
@@ -83,7 +83,7 @@ func (db *DB) gcObjects(ctx context.Context, st *state, res *GCResult) error {
 		removed := false
 		for _, e := range entries {
 			name := e.Name()
-			temp := strings.HasPrefix(name, ".tmp-")
+			temp := strings.HasPrefix(name, objectTempPrefix)
 			unused := isHex(name, 64) && name[:2] == d.Name() && !db.hasFile(st, name)
 			if !e.Type().IsRegular() || !temp && !unused {
 				continue
@@ -124,7 +124,7 @@ func (db *DB) gcCheckpointTemps(ctx context.Context, res *GCResult) error {
 	removed := false
 	for _, e := range entries {
 		name := e.Name()
-		temp := strings.HasPrefix(name, ".tmp-checkpoint-") || strings.HasPrefix(name, tempSegmentPrefix)
+		temp := strings.HasPrefix(name, checkpointTempPrefix) || strings.HasPrefix(name, tempSegmentPrefix)
 		if !e.Type().IsRegular() || !temp {
 			continue
 		}

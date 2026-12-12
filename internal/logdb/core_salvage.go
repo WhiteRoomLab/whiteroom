@@ -166,7 +166,7 @@ func (r *coreScanner) scanBytes(index segNum, p string, b []byte, salt uint64, l
 			pos += segOff(fromCore64(ev.Len))
 		case core.ScanTorn:
 			if !sc.cut { // what Open cuts. A record that the checkpoint names is no torn tail: it was synced.
-				sc.torn = &tornTail{name: path.Join("log", path.Base(p)), off: pos}
+				sc.torn = &tornTail{name: path.Join(logDir, path.Base(p)), off: pos}
 			}
 			return nil
 		case core.ScanGapToEnd:

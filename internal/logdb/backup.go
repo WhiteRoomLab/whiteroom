@@ -55,12 +55,12 @@ func (db *DB) copyTo(ctx context.Context, dst vfs.FS, st *state) error {
 	if len(entries) > 0 {
 		return fmt.Errorf("%s: not empty", dst.Name())
 	}
-	for _, dir := range []string{"lock", "log", "objects"} {
+	for _, dir := range []string{lockDir, logDir, objectsDir} {
 		if err := dst.Mkdir(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	for _, name := range []string{"lock/entry", "lock/readers", "lock/writer"} {
+	for _, name := range []string{entryLock, readersLock, WriterLock} {
 		if err := createFile(dst, name, nil); err != nil {
 			return err
 		}
@@ -101,10 +101,10 @@ func (db *DB) copyTo(ctx context.Context, dst vfs.FS, st *state) error {
 	if err != nil {
 		return err
 	}
-	if err := createFile(dst, "head", db.codec.appendHeadSlot(db.codec.appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
+	if err := createFile(dst, headFile, db.codec.appendHeadSlot(db.codec.appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
 		return err
 	}
-	for _, dir := range append(slices.Sorted(maps.Keys(dirs)), "objects", "lock", "log", ".") {
+	for _, dir := range append(slices.Sorted(maps.Keys(dirs)), objectsDir, lockDir, logDir, ".") {
 		if err := dst.SyncDir(dir); err != nil {
 			return err
 		}
@@ -131,8 +131,8 @@ func (db *DB) copySegment(dst vfs.FS, gen genNum, index segNum, end segOff) erro
 // copyCheckpoint copies the checkpoint of the store to dst if it pairs with the log up to st, which dst has: if it is
 // of the generation of st, and its record is in that log. The writer may have written a later one.
 func (db *DB) copyCheckpoint(dst vfs.FS, st *state) error {
-	p := path.Join(db.fsys.Name(), "checkpoint")
-	b, err := readFile(db.fsys, "checkpoint")
+	p := path.Join(db.fsys.Name(), CheckpointFile)
+	b, err := readFile(db.fsys, CheckpointFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
@@ -161,7 +161,7 @@ func (db *DB) copyCheckpoint(dst vfs.FS, st *state) error {
 	if _, n, err := ck.pairs(db.codec, path.Join(db.fsys.Name(), segName(h.gen, h.seg)), sb); n == 0 || err != nil {
 		return err
 	}
-	return createFile(dst, "checkpoint", b)
+	return createFile(dst, CheckpointFile, b)
 }
 
 // copyObject copies the file name of an object of size bytes to dst.

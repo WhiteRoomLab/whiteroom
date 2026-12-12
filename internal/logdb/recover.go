@@ -12,24 +12,6 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
-// layout is what the directory of a store has, besides the segments in log/.
-var layout = []struct {
-	name string
-	dir  bool
-}{
-	{"lock", true}, {"lock/entry", false}, {"lock/readers", false}, {"lock/writer", false},
-	{"log", true}, {"objects", true}, {"head", false},
-}
-
-func checkLayout(fsys vfs.FS) error {
-	for _, e := range layout {
-		if err := checkEntry(fsys, e.name, e.dir); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // checkEntry checks, with the messages of internal/store, that name is a directory if dir is true, and a regular file
 // if not, without following a symbolic link.
 func checkEntry(fsys vfs.FS, name string, dir bool) error {
@@ -92,13 +74,13 @@ type segFile struct {
 
 // listSegments returns the segments in log/, in the order of generation and index.
 func listSegments(fsys vfs.FS) ([]segFile, error) {
-	entries, err := fsys.ReadDir("log")
+	entries, err := fsys.ReadDir(logDir)
 	if err != nil {
 		return nil, err
 	}
 	segs := make([]segFile, 0, len(entries))
 	for _, e := range entries {
-		name := "log/" + e.Name()
+		name := logDir + "/" + e.Name()
 		p := path.Join(fsys.Name(), name)
 		gen, index, ok := parseSegName(e.Name())
 		if !ok {
@@ -110,7 +92,7 @@ func listSegments(fsys vfs.FS) ([]segFile, error) {
 		segs = append(segs, segFile{name: name, gen: gen, index: index})
 	}
 	if len(segs) == 0 {
-		return nil, corruptFile(path.Join(fsys.Name(), "log"), "no segments")
+		return nil, corruptFile(path.Join(fsys.Name(), logDir), "no segments")
 	}
 	return segs, nil
 }
@@ -155,7 +137,7 @@ func (g generation) consecutive(fsys vfs.FS) error {
 }
 
 func missingSegment(fsys vfs.FS, index segNum, gen genNum) error {
-	return corruptFile(path.Join(fsys.Name(), "log"), fmt.Sprintf("missing segment %d of generation %d", index, gen))
+	return corruptFile(path.Join(fsys.Name(), logDir), fmt.Sprintf("missing segment %d of generation %d", index, gen))
 }
 
 // sequence follows the order of the records of a generation: in a generation after the first, its base records, with
@@ -312,10 +294,10 @@ func (r *recovery) openFiles(fsys vfs.FS) error {
 		return err
 	}
 	r.seg.f = f
-	if r.head.f, err = fsys.OpenFile("head", os.O_RDWR, 0); err != nil {
+	if r.head.f, err = fsys.OpenFile(headFile, os.O_RDWR, 0); err != nil {
 		return err
 	}
-	s, older, err := readHead(r.head.c, r.head.f, path.Join(fsys.Name(), "head"))
+	s, older, err := readHead(r.head.c, r.head.f, path.Join(fsys.Name(), headFile))
 	var ce *CorruptError
 	switch {
 	case errors.As(err, &ce):
