@@ -22,12 +22,8 @@ func (d *coreDriver) compact(ctx context.Context, old *state, r Rewrite, files b
 	if err != nil {
 		return err
 	}
-	var others []segFile // in the order that they are removed: the last first
-	for _, s := range slices.Backward(segs) {
-		if s.gen != old.gen {
-			others = append(others, s)
-		}
-	}
+	others := otherSegments(segs, old.gen)
+	slices.Reverse(others) // in the order that they are removed: the last first
 	c := db.newCompaction(old, r)
 	x := &compactRun{d: d, db: db, ctx: ctx, c: c, old: old, others: others}
 	c.sink = x.frame

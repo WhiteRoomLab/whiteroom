@@ -26,8 +26,7 @@ func (c *goCompaction) commit(ctx context.Context) error {
 }
 
 // removeOthers removes the segments of the generations other than gen: incomplete newer ones, which a compaction that
-// failed has left, and older ones. It removes the last one first and syncs log/ after each, so that a crash leaves no
-// gap in a newer generation. It returns how many it has removed.
+// failed has left, and older ones. It returns how many it has removed.
 func (db *DB) removeOthers(gen genNum) (int, error) {
 	return db.removeOtherSegments(gen, db.fsys.Remove)
 }

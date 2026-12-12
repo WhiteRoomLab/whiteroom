@@ -67,7 +67,7 @@ func (db *DB) gcObjects(ctx context.Context, st *state, res *GCResult) error {
 		for _, e := range entries {
 			name := e.Name()
 			temp := isObjectTemp(name)
-			unused := isHex(name, 64) && name[:2] == d.Name() && !db.hasFile(st, name)
+			unused := isObjectFile(d.Name(), name) && !db.hasFile(st, name)
 			if !e.Type().IsRegular() || !temp && !unused {
 				continue
 			}

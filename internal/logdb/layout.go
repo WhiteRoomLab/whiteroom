@@ -57,10 +57,19 @@ func parseSegName(name string) (genNum, segNum, bool) {
 	return genNum(gen), segNum(index), ok1 && ok2 && gen > 0 && index > 0
 }
 
-// objName is the name of the file of the object hash: objects/, the first 2 of its hex digits, a slash and all 64.
+// objDir is the directory of objects/ that has the files of the objects whose hash starts with the byte b.
+func objDir(b byte) string {
+	return objectsDir + "/" + hex.EncodeToString([]byte{b})
+}
+
+// objName is the name of the file of the object hash: objDir of its first byte, a slash and all 64 hex digits.
 func objName(hash [32]byte) string {
-	h := hex.EncodeToString(hash[:])
-	return objectsDir + "/" + h[:2] + "/" + h
+	return objDir(hash[0]) + "/" + hex.EncodeToString(hash[:])
+}
+
+// isObjectFile reports whether name, in the directory dir of objects/, is the file of an object.
+func isObjectFile(dir, name string) bool {
+	return isHex(name, 64) && name[:2] == dir
 }
 
 // layout is what the directory of a store has, besides the segments in log/.

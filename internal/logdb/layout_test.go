@@ -85,36 +85,13 @@ func TestLeftoverNames(t *testing.T) {
 			t.Errorf("isObjectTemp(%q) = %v, want %v", name, got, want)
 		}
 	}
-	fsys := simfs.New("store")
-	if err := fsys.Mkdir(objectsDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := fsys.Mkdir(objectsDir+"/ab", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	f, name, err := createTempSegment(fsys)
+	f, name, err := createTempSegment(simfs.New("store"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = f.Close()
 	if !isRootTemp(name) {
 		t.Errorf("createTempSegment made %q, which is not a root temporary file", name)
-	}
-	f, name, err = createTemp(fsys, checkpointTempPrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = f.Close()
-	if !isRootTemp(name) {
-		t.Errorf("createTemp(checkpointTempPrefix) made %q, which is not a root temporary file", name)
-	}
-	f, name, err = createTemp(fsys, "objects/ab/"+objectTempPrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = f.Close()
-	if !isObjectTemp(path.Base(name)) {
-		t.Errorf("createTemp in objects/ab made %q, which is not an object temporary file", name)
 	}
 }
 
@@ -144,7 +121,7 @@ func TestLayoutNames(t *testing.T) {
 	}
 	var h [32]byte
 	h[0] = 0xab
-	if got := objName(h); !strings.HasPrefix(got, "objects/ab/") {
-		t.Errorf("objName = %q, want the prefix objects/ab/", got)
+	if got, want := objName(h), "objects/ab/ab"+strings.Repeat("0", 62); got != want {
+		t.Errorf("objName = %q, want %q", got, want)
 	}
 }

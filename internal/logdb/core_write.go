@@ -322,7 +322,7 @@ func objDirName(b uint64) string {
 	if b > 255 {
 		driverBug("the directory %d of objects/", b)
 	}
-	return fmt.Sprintf("%s/%02x", objectsDir, b)
+	return objDir(byte(b))
 }
 
 // sameSegment checks that the core means the segment s, which the engine has, by the identity of the instruction.

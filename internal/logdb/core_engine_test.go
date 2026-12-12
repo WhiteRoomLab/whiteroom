@@ -25,7 +25,7 @@ func coreEngineSeeing(seen func(runMode, core.Instr, core.Outcome)) engine {
 	}}
 }
 
-func TestObjDirName(t *testing.T) {
+func TestCoreObjDirName(t *testing.T) {
 	for i := range 256 {
 		var h [32]byte
 		h[0] = byte(i)
