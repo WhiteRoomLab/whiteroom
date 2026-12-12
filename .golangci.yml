@@ -62,15 +62,16 @@ linters:
           files:
             - $all
             - "!**/internal/wpimport/*.go"
+            - "!**/cmd/whiteroom/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wpimport$
-              desc: どのパッケージも、まだ wpimport を使わない
+              desc: cmd/whiteroom（WordPress からの取り込みのコマンド。9.4）のほかは、wpimport を使わない
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wpblock$
-              desc: wpimport のほかは、まだ wpblock を使わない
+              desc: wpimport のほかは、wpblock を使わない
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wpformat$
-              desc: wpimport のほかは、まだ wpformat を使わない
+              desc: wpimport のほかは、wpformat を使わない
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wprest$
-              desc: wpimport のほかは、まだ wprest を使わない
+              desc: wpimport と cmd/whiteroom（WordPress からの取り込みのコマンド。9.4）のほかは、wprest を使わない
         to-simfs:
           list-mode: lax
           files:
@@ -660,6 +661,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
+            - github.com/WhiteRoomLab/whiteroom/internal/wpimport$
+            - github.com/WhiteRoomLab/whiteroom/internal/wprest$
         cmd/whiteroom-test:
           list-mode: strict
           files:
