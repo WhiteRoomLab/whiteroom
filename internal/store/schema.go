@@ -145,7 +145,11 @@ func createSchema(ctx context.Context, c *dbclient.Client, name string, now func
 // recordIn adds r to the audit log in tx, a transaction of the client, as Tx.Record does in an Update that begins at
 // the time of now.
 func recordIn(tx *dbclient.Tx, now func() time.Time, r audit.Record) error {
-	t := &Tx{b: &daemonTx{tx: tx}, savedAt: now().UTC().Format(savedAtLayout)}
+	savedAt, err := savedAtOf(now())
+	if err != nil {
+		return err
+	}
+	t := &Tx{b: &daemonTx{tx: tx}, savedAt: savedAt}
 	return t.run(func(t *Tx) error { return t.Record(r) })
 }
 

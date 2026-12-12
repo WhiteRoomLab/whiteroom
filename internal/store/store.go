@@ -96,7 +96,8 @@ func OpenReader(ctx context.Context, d dbclient.Dialer) (*Store, error) {
 }
 
 // CreateWithClock is Create with the clock now for the times that the store saves (versions, revisions, records); only
-// the tests and storetest use it.
+// the tests and storetest use it. A clock that gives a time that an audit record cannot hold makes Create, the schema
+// upgrade of Open and every Update fail.
 func CreateWithClock(ctx context.Context, d dbclient.Dialer, now func() time.Time) (*Store, error) {
 	return createOn(ctx, d, now, dbclient.Options{})
 }
@@ -174,6 +175,18 @@ type Tx struct {
 // that of their times.
 const savedAtLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
+var savedAtEnd = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// savedAtOf returns the saved_at text of now, or an error if an audit record cannot hold now: audit.Decode refuses the
+// zero time (and the store refuses the year 0 too, to keep one range), and RFC 3339 has no year after 9999.
+func savedAtOf(now time.Time) (string, error) {
+	if !now.After(time.Time{}) || !now.Before(savedAtEnd) {
+		return "", fmt.Errorf("the clock of the store gives %s, which an audit record cannot hold "+
+			"(after 0001-01-01T00:00:00Z and before the year 10000)", now.UTC().Format(time.RFC3339Nano))
+	}
+	return now.UTC().Format(savedAtLayout), nil
+}
+
 // View runs f in a transaction that only reads, and that sees the store as it was when f first read it.
 func (s *Store) View(ctx context.Context, f func(*Tx) error) error {
 	return s.b.view(ctx, func(b backendTx) error {
@@ -189,10 +202,15 @@ var ErrUnrecorded = errors.New("the transaction writes but adds no audit record"
 // stays. The versions that f saves get the time when the transaction began. Updates run one at a time: Update waits
 // for the others of s until ctx ends. f must not call Update of s, which would wait for itself. If f returns nil after
 // it has written anything but records (Changed) and has added no record, Update fails with ErrUnrecorded and commits
-// nothing; an Update that only adds records, and one that writes nothing, are as they were.
+// nothing; an Update that only adds records, and one that writes nothing, are as they were. If the clock gives a time
+// that an audit record cannot hold, Update fails before it calls f, whatever f would write.
 func (s *Store) Update(ctx context.Context, f func(*Tx) error) error {
 	return s.b.update(ctx, func(b backendTx) error {
-		t := &Tx{b: b, savedAt: s.now().UTC().Format(savedAtLayout), hasAccepted: &s.hasAccepted}
+		savedAt, err := savedAtOf(s.now())
+		if err != nil {
+			return err
+		}
+		t := &Tx{b: b, savedAt: savedAt, hasAccepted: &s.hasAccepted}
 		if err := t.run(f); err != nil {
 			return err
 		}
