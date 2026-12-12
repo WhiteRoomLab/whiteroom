@@ -24,13 +24,10 @@ const (
 // MaxKey is the largest key, in bytes.
 const MaxKey = 4096
 
-// maxBody bounds the body of a record. It is a var so that tests can lower it.
-var maxBody = 1 << 28
-
 // maxCommit returns the bound of the body of a commit record, and so of a transaction. A compaction writes each op
 // again in a base record, whose body also has the number of its part.
 func maxCommit() int {
-	return maxBody - binary.MaxVarintLen64
+	return maxBody() - binary.MaxVarintLen64
 }
 
 // minBody is the length of a body without payload: its type and sequence number.
@@ -92,28 +89,6 @@ func allZero(b []byte) bool {
 		}
 	}
 	return true
-}
-
-// formatOverride is 0, or the version that a test has made this program's own; forbidigo keeps it to tests.
-var formatOverride uint32
-
-// SetFormatVersion makes v the version of this program, which writes it and reads it and the one before, until restore
-// is called. It is for the tests of other packages, which forbidigo keeps it to: they must not run in parallel with a
-// test that opens a store, and must call restore after every store that they have opened is closed.
-//
-//nolint:forbidigo // the one place that writes formatOverride: tests call it
-func SetFormatVersion(v uint32) (restore func()) {
-	old := formatOverride
-	formatOverride = v
-	return func() { formatOverride = old }
-}
-
-// currentVersion is the version that this program writes, and reads with the one before it.
-func currentVersion() uint32 {
-	if v := formatOverride; v != 0 { //nolint:forbidigo // the one place that reads it: tests set it
-		return v
-	}
-	return formatVersion
 }
 
 // oldestVersion is the oldest version that this program reads.

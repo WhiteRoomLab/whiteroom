@@ -100,7 +100,7 @@ func frameCRC(salt uint64, length, body []byte) uint32 {
 // appendFrame appends the frame of body for a segment with salt. It panics if the body could not be read again.
 func appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	l, ok := toUint32(uint64(len(body)))
-	if len(body) < minBody || len(body) > maxBody || !ok {
+	if len(body) < minBody || len(body) > maxBody() || !ok {
 		panic(fmt.Sprintf("logdb: a record body of %d bytes", len(body)))
 	}
 	start := len(dst)
@@ -119,7 +119,7 @@ func parseFrame(b []byte, salt uint64) (body []byte, n int, crc uint32, fault fr
 		return nil, 0, 0, frameFault{kind: frameTruncated}
 	}
 	l := binary.LittleEndian.Uint32(b)
-	if l < minBody || int64(l) > int64(maxBody) {
+	if l < minBody || int64(l) > int64(maxBody()) {
 		return nil, 0, 0, frameFault{kind: frameBadLength, length: l}
 	}
 	n = frameLen(int(l))
@@ -576,7 +576,7 @@ func (d *decoder) ckpObjects(h ckpHeader, own *owner) pmap[objLoc] {
 			size, okSize := toInt64(d.uvarint())
 			// An object in a record is no larger than a body. Open does not read the record to check it.
 			if d.reason == "" && (seg == 0 || seg > uint64(h.seg) || !okOff || off < segHeaderSize+8 || !okSize ||
-				size > int64(maxBody) || size > math.MaxInt64-off) {
+				size > int64(maxBody()) || size > math.MaxInt64-off) {
 				d.fail(fmt.Sprintf("bad location of object %x", hash[:]))
 			}
 			loc.seg, loc.off, loc.size = segNum(seg), segOff(off), size

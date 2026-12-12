@@ -87,7 +87,6 @@ type DB struct {
 	closed     atomic.Bool
 	info       RecoveryInfo
 	headErrors atomic.Int64
-	using      *impl       // nil for the DB of a repair, which has no impl
 	drv        writeDriver // of the write paths: the impl's for a DB that open builds, the Go one for a repair's
 
 	// Checkpoints: one is written at a time, with ckptMu. ckptRuns is set while an automatic one runs, which ckptWG
@@ -213,8 +212,8 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 	h = newHandles(fsys)
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
 	db := &DB{reader: reader{fsys: fsys, codec: im.codec, handles: h}, o: o, sem: make(chan struct{}, 1), info: r.info,
-		ckp: r.ckp, seg: r.seg, head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog,
-		using: im}
+		ckp: r.ckp, seg: r.seg, head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{},
+		autoFrom: r.ckpLog}
 	db.drv = im.newDriver(db)
 	if o.Accept != nil {
 		if err := (&Tx{db: db, rd: &db.reader, st: r.st}).run(o.Accept); err != nil {

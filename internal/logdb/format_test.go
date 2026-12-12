@@ -121,8 +121,8 @@ func TestErrorTexts(t *testing.T) {
 		"data/logdb: the state in memory differs from the log"; got != want {
 		t.Errorf("WithoutDetail: %q, want %q", got, want)
 	}
-	defer func(n int) { maxBody = n }(maxBody)
-	maxBody = 100
+	defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+	testKnobs.maxBody = 100
 	if got, want := tooLarge(101).Error(), "the transaction is too large: 101 bytes (max 90)"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
@@ -143,7 +143,7 @@ func TestValues(t *testing.T) {
 		{"headSize", headSize, 128},
 		{"objHeaderSize", objHeaderSize, 16},
 		{"ckpHeaderSize", ckpHeaderSize, 64},
-		{"maxBody", maxBody, 1 << 28},
+		{"maxBody", maxBody(), 1 << 28},
 		{"maxCommit", maxCommit(), 268435446},
 		{"MaxKey", MaxKey, 4096},
 		{"minBody", minBody, 9},
@@ -357,8 +357,8 @@ func TestFrame(t *testing.T) {
 		t.Errorf("zeros: %q", fault.reason())
 	}
 
-	defer func(n int) { maxBody = n }(maxBody)
-	maxBody = 100
+	defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+	testKnobs.maxBody = 100
 	f = appendFrame(nil, salt, testBody(100))
 	if got, n, _, fault := parseFrame(f, salt); fault.reason() != "" || n != 112 || len(got) != 100 {
 		t.Errorf("body of maxBody bytes: %d, %d, %q", len(got), n, fault.reason())

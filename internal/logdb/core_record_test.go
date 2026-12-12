@@ -90,8 +90,8 @@ func FuzzCoreFrame(f *testing.F) {
 
 // lowerMaxBody runs fn with the bound of a body at n, which is what tests do to reach it with a short body.
 func lowerMaxBody(n int, fn func()) {
-	defer func(old int) { maxBody = old }(maxBody)
-	maxBody = n
+	defer func(old int) { testKnobs.maxBody = old }(testKnobs.maxBody)
+	testKnobs.maxBody = n
 	fn()
 }
 
@@ -100,7 +100,7 @@ func TestCoreFrameEncoder(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 12))
 	lowerMaxBody(1000, func() {
 		for range 3000 {
-			body := make([]byte, minBody+r.IntN(maxBody-minBody+1))
+			body := make([]byte, minBody+r.IntN(maxBody()-minBody+1))
 			for i := range body {
 				body[i] = byte(r.Uint32())
 			}
@@ -800,9 +800,9 @@ func TestCoreRecordManyOps(t *testing.T) {
 // lowerCoreOps sets the start and the most of the room for the descriptors of ops of coreDecide, until the end of t.
 func lowerCoreOps(t *testing.T, start, most int) {
 	t.Helper()
-	oldStart, oldMost := coreOpsStart, coreOpsMax
-	coreOpsStart, coreOpsMax = start, most
-	t.Cleanup(func() { coreOpsStart, coreOpsMax = oldStart, oldMost })
+	oldStart, oldMost := testKnobs.coreOpsStart, testKnobs.coreOpsMax
+	testKnobs.coreOpsStart, testKnobs.coreOpsMax = start, most
+	t.Cleanup(func() { testKnobs.coreOpsStart, testKnobs.coreOpsMax = oldStart, oldMost })
 }
 
 // roomOps makes n ops that apply to the state: puts of distinct keys, and, if del, a delete of the key before it for
@@ -851,7 +851,7 @@ func TestCoreDecideOpsRoom(t *testing.T) {
 				first = 3
 			}
 			writeSeg(t, fsys, gen, 1, first, bodies...)
-			what := fmt.Sprintf("generation %d, %v ops, start %d, most %d", gen, ns, coreOpsStart, coreOpsMax)
+			what := fmt.Sprintf("generation %d, %v ops, start %d, most %d", gen, ns, coreOpsStart(), coreOpsMax())
 			compareDecideAll(t, fsys, what)
 			if damage == nil {
 				if _, err := decide(fsys, func(s segFile, off, end segOff) ([]byte, error) {

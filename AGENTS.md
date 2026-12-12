@@ -83,7 +83,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5 の「
 - 実行ファイルに入る第三者の作品（データも）を足したら、`release/release.nix` の `sections` と `requiredNotices` に、その節を足す。
 - パッケージ間の依存方向（どのパッケージを import してよいか）は、`.golangci.yml` の depguard の規則が正で、`golangci-lint run` と、`internal/lintrules` のテスト（「規約」）が確かめる。向きは規則を直して変え、理由は、規則の `desc` に書く（違反の報告に出る）。
 - 作るファイルか、原本を調べた結果が変わる変更をしたら、`internal/imaging/imaging.go` の `processingVersion` を上げる（キャッシュのキーとページの `?v=` に入るので、上げないと、キャッシュの古いファイルが使われる）。
-- エンジンのファイル形式を変えるときは、`internal/logdb/format.go` の `formatVersion` を上げる。プログラムは、`formatVersion` の1つ前の版も読む（バージョンはヘッダーのみに記録し、形を変えたファイルのデコードは、ヘッダーのバージョンで分ける）。テストは、`formatOverride`（`internal/logdb` のテスト）と `logdb.SetFormatVersion`（ほかのパッケージのテスト）で版を上げ、forbidigo の規則が、テストのほかの使用を断る（構想書の 3.5 の「移行・バックアップ・リストアの条件」）。
+- エンジンのファイル形式を変えるときは、`internal/logdb/format.go` の `formatVersion` を上げる。プログラムは、`formatVersion` の1つ前の版も読む（バージョンはヘッダーのみに記録し、形を変えたファイルのデコードは、ヘッダーのバージョンで分ける）。テストは、`setFormatVersion`・`withFormatVersion`（`internal/logdb` のテスト）と `logdb.SetFormatVersion`（ほかのパッケージのテスト）で版を上げ（版は、テストだけが変える値の変数 `testKnobs`〔`internal/logdb/knobs.go`〕の欄 `format` に入る）、forbidigo の規則が、テストのほかの使用を断る（構想書の 3.5 の「移行・バックアップ・リストアの条件」）。
 - 独自ストレージ層の表を変えるとき（インデックスの行が依る `content.SchemaVersion` と要約の項目、アカウントとセッションの行の JSON、監査の記録の JSON（`internal/audit`。7.4）、頭の表、印と、削除・承認済みの断絶・穴・承認済みの連番欠落のイベント（0x02〜0x05）、ハッシュチェーンの開始点と、承認済みの断絶と、穴と、承認済みの連番欠落の表 `chains` の行と、損失の承認記録の表 `lost` の行を変えるとき）は、`internal/dbschema/tables.go` の `dbschema.TableVersion` を上げる（表の更新は `internal/store/schema.go` に書く）。
 - デーモンと保存先が話すプロトコルのバイトレイアウトを変えるときは、`internal/dbwire/frame.go` の `dbwire.Version` を上げる（`main` ブランチに入った版のバイトレイアウトは書き換えず、変えるときは新しい版にする）。
 - `main` ブランチに入った版の形と表は書き換えない（その版で書いたファイルを、後の版でも読むため。更新の仕方は、構想書の 3.4 の「テーブルスキーマのバージョン」・3.5 の「移行・バックアップ・リストアの条件」・3.6・7.3 の「保存」）。

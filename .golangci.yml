@@ -715,9 +715,10 @@ linters:
         - pattern: ^store\.(CreateWithClock|OpenWithClock)$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
           msg: テストと storetest だけが使う（保存先の時計を決める。本番のコードは store.Create・store.Open で、時計は time.Now）
-        - pattern: ^logdb\.formatOverride$
+        # with analyze-types, a field selector is matched by its type's name, so the type is named too
+        - pattern: ^logdb\.(testKnobs|testKnobSet\..+)$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが変える（フォーマットバージョンの移行のテストの版。本番の版は formatVersion）
+          msg: テストだけが変える（フォーマットバージョンの移行のテストの版・レコードの本体の上限・ベースのレコードの大きさ・コアの判定が操作の記述子に取る場所の数。本番は knobs.go の関数で読む）
         - pattern: ^logdb\.Options\.impl$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが変える（エンジンの比較テストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
