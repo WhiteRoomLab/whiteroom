@@ -22,7 +22,8 @@ var (
 	cStruct       = regexp.MustCompile(`typedef\s+struct\s*\{([^}]*)\}\s*(\w+)\s*;`)
 	cField        = regexp.MustCompile(`^(\w+) (\w+)(?:\[(\d+)\])?$`)
 	adaIdent      = regexp.MustCompile(`^\w+$`)
-	adaRecord     = regexp.MustCompile(`(?is)\btype\s+(\w+)\s+is\s+record\b(.*?)\bend\s+record\b(\s*with\s+Convention\s*=>\s*C\b)?`)
+	adaRecord     = regexp.MustCompile(`(?is)\btype\s+(\w+)\s+is\s+record\b(.*?)\bend\s+record\b(\s*with\s+[^;]*?\bConvention\s*=>\s*C\b)?`)
+	adaConvRecord = regexp.MustCompile(`(?is)\bend\s+record\s+with\s+[^;]*?\bConvention\s*=>\s*C\b`)
 	adaComponent  = regexp.MustCompile(`(?s)^([\w\s,]+?)\s*:\s*([\w.]+)\s*(?::=.*)?$`)
 )
 
@@ -539,18 +540,25 @@ func TestStructs(t *testing.T) {
 		}
 	}
 
-	files, err := filepath.Glob(filepath.Join("ada", "src", "core-c_api*.ads"))
-	if err != nil || len(files) < 6 {
-		t.Fatalf("the C layer: %v, %v", files, err)
+	files, err := filepath.Glob(filepath.Join("ada", "src", "*.ads"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	files = append(files, filepath.Join("ada", "src", "core-records.ads"))
+	var conv []string
 	for _, f := range files {
 		base := filepath.Base(f)
+		if !adaConvRecord.MatchString(codeOf(base)) {
+			continue
+		}
+		conv = append(conv, base)
 		for name, rec := range adaRecords(t, base, codeOf(base)) {
 			if rec.conv && !rows[base+" "+name] {
 				t.Errorf("%s has the record %s with Convention => C, which the table of codes_test.go does not have", base, name)
 			}
 		}
+	}
+	if !slices.Contains(conv, "core-c_api.ads") || !slices.Contains(conv, "core-records.ads") {
+		t.Fatalf("the specs with records of Convention => C are %v, want core-c_api.ads and core-records.ads among them", conv)
 	}
 }
 
