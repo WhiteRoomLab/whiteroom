@@ -200,6 +200,17 @@ func ascendAfter[V any](t *pnode[V], prefix, after string, fn func(string, V) bo
 	return true
 }
 
+// orderError is the failure of fromSorted for keys that are not strictly ascending.
+type orderError struct{ key, prev string }
+
+func (e *orderError) Error() string { return e.why().text() }
+
+func (e *orderError) why() ckpWhy { return keysOutOfOrder(e.key, e.prev) }
+
+func keysOutOfOrder(key, prev string) ckpWhy {
+	return ckpWhy{reason: "keys out of order", detail: fmt.Sprintf(": %q after %q", key, prev)}
+}
+
 // fromSorted builds the pmap of keys, which must be strictly ascending, and vals, in linear time. Its nodes belong
 // to o. It is the pmap that putting the keys one by one makes.
 func fromSorted[V any](o *owner, keys []string, vals []V) (pmap[V], error) {
@@ -209,7 +220,7 @@ func fromSorted[V any](o *owner, keys []string, vals []V) (pmap[V], error) {
 	var spine []*pnode[V] // the right spine of the tree so far, from the root
 	for i, key := range keys {
 		if i > 0 && key <= keys[i-1] {
-			return pmap[V]{}, fmt.Errorf("keys out of order: %q after %q", key, keys[i-1])
+			return pmap[V]{}, &orderError{key: key, prev: keys[i-1]}
 		}
 		t := &pnode[V]{key: key, val: vals[i], prio: priority(key), owner: o}
 		for len(spine) > 0 && above(t, spine[len(spine)-1]) {

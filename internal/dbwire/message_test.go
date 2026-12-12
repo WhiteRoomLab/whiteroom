@@ -2,6 +2,7 @@ package dbwire
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"math"
@@ -252,6 +253,12 @@ func send(t testing.TB, limit int, c codec, body []byte) *Dec {
 	return &Dec{R: r}
 }
 
+// markData is the bytes of the mark of a commit at t, written here so that the protocol tests do not use the mark code.
+func markData(t time.Time) []byte {
+	sec, nsec := TimeFields(t)
+	return binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint64([]byte{0, 1}, uint64(sec)), nsec)
+}
+
 func cond[T any](c bool, a, b T) T {
 	if c {
 		return a
@@ -270,7 +277,7 @@ func TestMessages(t *testing.T) {
 	content := testBytes(3000)
 	events := []Event{
 		{Number: 1, Seq: 1, Data: []byte{}},
-		{Number: 2, Seq: 1, Data: AppendMark(nil, t2026)},
+		{Number: 2, Seq: 1, Data: markData(t2026)},
 		{Number: math.MaxUint64, Seq: math.MaxUint64, Data: testBytes(300)},
 	}
 	ops := []Op{

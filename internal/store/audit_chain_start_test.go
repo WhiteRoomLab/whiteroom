@@ -10,14 +10,15 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 // The tests here are the rows and the records around the first record that remains after a deletion, K, when the records before
 // it that the deletion left are still in the store: VerifyAudit, whiteroom-db compact and whiteroom-db accept-break step across K
-// by one rule (dbwire.ChainPass, dbwire.ChainEndPass and dbwire.ChainCross), and the note that the next compact removes those
+// by one rule (dbschema.ChainPass, dbschema.ChainEndPass and dbschema.ChainCross), and the note that the next compact removes those
 // records is told only where it does.
 
 // leaveDeletion closes s, runs a deletion of the old login records that stops before its compaction, so that the records that it
@@ -132,7 +133,7 @@ func loginNumbers(t *testing.T, s *Store) []uint64 {
 }
 
 // compactClosed closes s, runs compact at chainTime, and opens the store again.
-func compactClosed(t *testing.T, s *Store, dir string) (*Store, dbserver.Deleted) {
+func compactClosed(t *testing.T, s *Store, dir string) (*Store, dbmaint.CompactResult) {
 	t.Helper()
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -157,7 +158,7 @@ func wantVerify(t *testing.T, s *Store, want string) {
 }
 
 // wantDeleted checks that compact dropped the login records first to last, or, if last is 0, none.
-func wantDeleted(t *testing.T, d dbserver.Deleted, first, last uint64, stopped string) {
+func wantDeleted(t *testing.T, d dbmaint.CompactResult, first, last uint64, stopped string) {
 	t.Helper()
 	if d.First != first || d.Last != last || d.Stopped != stopped {
 		t.Errorf("CompactLogin() dropped the records %d to %d and stopped at %q, want %d to %d and %q", d.First, d.Last, d.Stopped, first, last,
@@ -489,7 +490,7 @@ func TestAuditRealRepairAcrossChainStart(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
-			rep, err := dbserver.Repair(t.Context(), dir, opts, dbserver.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
+			rep, err := dbmaint.Repair(t.Context(), dir, opts, dbmaint.RepairOptions{Apply: true, Keep: filepath.Join(t.TempDir(), "keep"),
 				DropUnreadable: true, Now: chainTime})
 			if err != nil || len(rep.Holes) != 1 || len(rep.Gaps) != 0 || !rep.Applied {
 				t.Fatalf("Repair() = holes %+v gaps %+v applied %v, %v, want one hole", rep.Holes, rep.Gaps, rep.Applied, err)
@@ -555,7 +556,7 @@ func dropDeletedEvent(t *testing.T, s *Store, dir string) *Store {
 	t.Helper()
 	var numbers []uint64
 	for _, e := range allEvents(t, s) {
-		if _, ok := dbwire.ParseDeleted(e.Data); ok {
+		if _, ok := dbschema.ParseDeleted(e.Data); ok {
 			numbers = append(numbers, e.Number)
 		}
 	}

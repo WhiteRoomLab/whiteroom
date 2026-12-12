@@ -83,8 +83,8 @@ func TestListOrder(t *testing.T) {
 			t.Errorf("no page at %q", tt.path)
 			continue
 		}
-		if got := entryIDs(pg.entries); !slices.Equal(got, tt.want) || pg.total != 1 {
-			t.Errorf("list at %q (%d pages) = %q, want %q", tt.path, pg.total, got, tt.want)
+		if got := entryIDs(pg.Entries); !slices.Equal(got, tt.want) || pg.Total != 1 {
+			t.Errorf("list at %q (%d pages) = %q, want %q", tt.path, pg.Total, got, tt.want)
 		}
 	}
 }
@@ -112,11 +112,11 @@ func TestListPages(t *testing.T) {
 					t.Fatalf("no page at %q", path)
 				}
 				size := min(per, len(want)-(n-1)*per)
-				if pg.number != n || pg.total != total || pg.first != "/news/" || len(pg.entries) != size {
+				if pg.Number != n || pg.Total != total || pg.First != "/news/" || len(pg.Entries) != size {
 					t.Errorf("page at %q is %d/%d of %q with %d entries, want %d/%d of \"/news/\" with %d",
-						path, pg.number, pg.total, pg.first, len(pg.entries), n, total, size)
+						path, pg.Number, pg.Total, pg.First, len(pg.Entries), n, total, size)
 				}
-				got = append(got, entryIDs(pg.entries)...)
+				got = append(got, entryIDs(pg.Entries)...)
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("entries on the pages = %q, want %q", got, want)
@@ -146,7 +146,7 @@ func TestListEmpty(t *testing.T) {
 		{"/en/author/yamada/", theme.KindAuthor},
 	} {
 		pg := pageAt(b, tt.path)
-		if pg == nil || pg.kind != tt.kind || pg.number != 1 || pg.total != 1 || pg.first != tt.path || len(pg.entries) != 0 {
+		if pg == nil || pg.Kind != tt.kind || pg.Number != 1 || pg.Total != 1 || pg.First != tt.path || len(pg.Entries) != 0 {
 			t.Errorf("page at %q = %+v, want page 1 of 1 without entries", tt.path, pg)
 		}
 		if path := content.PagedPath(tt.path, 2); pageAt(b, path) != nil {
@@ -165,17 +165,17 @@ func TestPlanDeterministic(t *testing.T) {
 		var s strings.Builder
 		for _, pg := range b.pages {
 			var entry, term, author string
-			if pg.entry != nil {
-				entry = pg.entry.E.ID
+			if pg.Entry != nil {
+				entry = pg.Entry.E.ID
 			}
-			if pg.term != nil {
-				term = pg.term.V.ID
+			if pg.Term != nil {
+				term = pg.Term.V.ID
 			}
-			if pg.author != nil {
-				author = pg.author.V.ID
+			if pg.Author != nil {
+				author = pg.Author.V.ID
 			}
-			fmt.Fprintf(&s, "%d %s %s %s %d/%d %s %t %s %s %s %s %q\n", pg.kind, pg.language, pg.path, pg.file, pg.number,
-				pg.total, pg.first, pg.front, entry, term, author, pg.typeName, entryIDs(pg.entries))
+			fmt.Fprintf(&s, "%d %s %s %s %d/%d %s %t %s %s %s %s %q\n", pg.Kind, pg.Language, pg.Path, pg.File, pg.Number,
+				pg.Total, pg.First, pg.Front, entry, term, author, pg.Type, entryIDs(pg.Entries))
 		}
 		for _, o := range b.outputs {
 			fmt.Fprintf(&s, "%s %s %s %s %q %d\n", o.Path, o.File, o.Src.File.Name, o.Src.Pointer, o.Src.What, o.Rank)

@@ -2,7 +2,7 @@
 // saved, the revisions of the entries and the originals of the media. The tables, the objects and the originals are in a
 // data directory that only the DB daemon (3.6) opens, and the store talks to the daemon through internal/dbclient: the
 // tables and the objects are those of the engine of internal/logdb (3.5) in logdb/ of the data directory, with the tables
-// of logbackend.go, and the originals are files in files/:
+// of schema.go, and the originals are files in files/:
 //
 //	files/<2 hex>/<64 hex>   the originals, by the 64 lower case hex digits of their SHA-256, in directories named by
 //	                         the first 2 of them
@@ -36,14 +36,18 @@ var ErrNoStore = errors.New("not a store of whiteroom (no schema version)")
 // client (dbclient.Options.Stall; 30 seconds). A store whose daemon is back works again with no new Open.
 var ErrUnavailable = dbclient.ErrUnavailable
 
+// ErrWriterBusy is wrapped by the error of Open (and Create) when another process is connected as the writer. It is not
+// ErrUnavailable.
+var ErrWriterBusy = dbclient.ErrWriterBusy
+
 // Store is the Content Store of the data directory of a DB daemon. Its methods may be called concurrently.
 type Store struct {
-	b        backend
-	c        *dbclient.Client
-	now      func() time.Time
-	hook     func(point string) error // nil outside the tests, which make it fail at points such as "commit"
-	readOnly bool                     // opened by OpenReader
-	lost     atomic.Bool              // the table lost may have a row; once it is true, it stays so until the next Open
+	b           backend
+	c           *dbclient.Client
+	now         func() time.Time
+	hook        func(point string) error // nil outside the tests, which make it fail at points such as "commit"
+	readOnly    bool                     // opened by OpenReader
+	hasAccepted atomic.Bool              // the table lost may have a row; once it is true, it stays so until the next Open
 }
 
 // Create makes the store in the data directory that the daemon of d serves, which must be new: one that whiteroom-db init
@@ -61,7 +65,7 @@ func createOn(ctx context.Context, d dbclient.Dialer, now func() time.Time, o db
 	if err != nil {
 		return nil, err
 	}
-	if err := createLog(ctx, s.c, dialerName(d), s.now); err != nil {
+	if err := createSchema(ctx, s.c, dialerName(d), s.now); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -91,6 +95,18 @@ func OpenReader(ctx context.Context, d dbclient.Dialer) (*Store, error) {
 	return openOn(ctx, d, dbwire.RoleReader, time.Now, dbclient.Options{})
 }
 
+// CreateWithClock is Create with the clock now for the times that the store saves (versions, revisions, records); only
+// the tests and storetest use it. A clock that gives a time that an audit record cannot hold makes Create, the schema
+// upgrade of Open and every Update fail.
+func CreateWithClock(ctx context.Context, d dbclient.Dialer, now func() time.Time) (*Store, error) {
+	return createOn(ctx, d, now, dbclient.Options{})
+}
+
+// OpenWithClock is Open with the clock now, as CreateWithClock is Create.
+func OpenWithClock(ctx context.Context, d dbclient.Dialer, now func() time.Time) (*Store, error) {
+	return openOn(ctx, d, dbwire.RoleWriter, now, dbclient.Options{})
+}
+
 // openOn connects as role and checks the schema, and upgrades an older one if the role is the writer.
 func openOn(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func() time.Time, o dbclient.Options) (*Store, error) {
 	s, err := connect(ctx, d, role, now, o)
@@ -103,11 +119,11 @@ func openOn(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func()
 		return nil, err
 	}
 	if role == dbwire.RoleWriter {
-		if err := upgradeLog(ctx, s.c, name, s.now); err != nil {
+		if err := upgradeSchema(ctx, s.c, name, s.now); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
-		if err := s.rememberLost(ctx); err != nil {
+		if err := s.rememberAccepted(ctx); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
@@ -122,7 +138,7 @@ func connect(ctx context.Context, d dbclient.Dialer, role dbwire.Role, now func(
 	if err != nil {
 		return nil, err
 	}
-	return &Store{b: &logBackend{c: c}, c: c, now: now, readOnly: role == dbwire.RoleReader}, nil
+	return &Store{b: &daemonBackend{c: c}, c: c, now: now, readOnly: role == dbwire.RoleReader}, nil
 }
 
 // dialerName is the name of d in errors.
@@ -152,12 +168,24 @@ type Tx struct {
 	readOnly, done bool
 	savedAt        string       // the time of the versions and the records that the Update saves, as saved_at has it
 	records        int          // the audit records that the Update has added
-	lost           *atomic.Bool // Store.lost, in an Update of a writer: if it is true, saving an object removes its mark
+	hasAccepted    *atomic.Bool // Store.hasAccepted, in an Update of a writer: if it is true, saving an object removes its mark
 }
 
 // savedAtLayout is RFC 3339 with 9 digits of fractional seconds, in UTC, so that the order of the texts of saved_at is
 // that of their times.
 const savedAtLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
+var savedAtEnd = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// savedAtOf returns the saved_at text of now, or an error if an audit record cannot hold now: audit.Decode refuses the
+// zero time (and the store refuses the year 0 too, to keep one range), and RFC 3339 has no year after 9999.
+func savedAtOf(now time.Time) (string, error) {
+	if !now.After(time.Time{}) || !now.Before(savedAtEnd) {
+		return "", fmt.Errorf("the clock of the store gives %s, which an audit record cannot hold "+
+			"(after 0001-01-01T00:00:00Z and before the year 10000)", now.UTC().Format(time.RFC3339Nano))
+	}
+	return now.UTC().Format(savedAtLayout), nil
+}
 
 // View runs f in a transaction that only reads, and that sees the store as it was when f first read it.
 func (s *Store) View(ctx context.Context, f func(*Tx) error) error {
@@ -174,10 +202,15 @@ var ErrUnrecorded = errors.New("the transaction writes but adds no audit record"
 // stays. The versions that f saves get the time when the transaction began. Updates run one at a time: Update waits
 // for the others of s until ctx ends. f must not call Update of s, which would wait for itself. If f returns nil after
 // it has written anything but records (Changed) and has added no record, Update fails with ErrUnrecorded and commits
-// nothing; an Update that only adds records, and one that writes nothing, are as they were.
+// nothing; an Update that only adds records, and one that writes nothing, are as they were. If the clock gives a time
+// that an audit record cannot hold, Update fails before it calls f, whatever f would write.
 func (s *Store) Update(ctx context.Context, f func(*Tx) error) error {
 	return s.b.update(ctx, func(b backendTx) error {
-		t := &Tx{b: b, savedAt: s.now().UTC().Format(savedAtLayout), lost: &s.lost}
+		savedAt, err := savedAtOf(s.now())
+		if err != nil {
+			return err
+		}
+		t := &Tx{b: b, savedAt: savedAt, hasAccepted: &s.hasAccepted}
 		if err := t.run(f); err != nil {
 			return err
 		}

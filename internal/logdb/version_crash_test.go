@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // upgradeScenario is a scenario of the first writes that a program of version 2 makes to a store that the program of

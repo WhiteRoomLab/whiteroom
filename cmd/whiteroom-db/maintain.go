@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 const initUsage = `Usage: whiteroom-db init [flags]
@@ -121,7 +121,7 @@ Flags:
 
 // storeOptions are the options of the engine of a store, which serve uses too.
 func storeOptions() dbserver.Options {
-	return dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}}
+	return dbserver.Options{Log: dbserver.EngineOptions()}
 }
 
 // maintainOptions are storeOptions with the lines that the maintenance logs, on stderr after the name of command.
@@ -168,7 +168,7 @@ func failed(ctx context.Context, e env, command string, err error) int {
 	switch {
 	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
 		printf(e.stderr, "%s: interrupted\n", command)
-	case errors.Is(err, dbserver.ErrInUse):
+	case errors.Is(err, dbmaint.ErrInUse):
 		printf(e.stderr, "%s: %v; stop whiteroom-db serve on it first\n", command, err)
 	default:
 		printf(e.stderr, "%s: %v\n", command, err)
@@ -195,18 +195,14 @@ func runCompact(ctx context.Context, args []string, e env) int {
 	if !ok {
 		return code
 	}
-	var deleted dbserver.Deleted
-	err := dbserver.Maintain(ctx, data, maintainOptions(e, "whiteroom-db compact"), func(m *logdb.Maintenance) (err error) {
-		deleted, err = dbserver.CompactLogin(ctx, m, time.Now())
-		return err
-	})
+	deleted, err := dbmaint.CompactLoginDir(ctx, data, maintainOptions(e, "whiteroom-db compact"))
 	if err != nil {
 		return failed(ctx, e, "whiteroom-db compact", err)
 	}
 	printf(e.stdout, "compacted %s\n", data)
 	if deleted.Schema != 0 {
 		printf(e.stdout, "kept the login records older than one year: the store has the table schema %d, and the first writer that "+
-			"connects through whiteroom-db serve (whiteroom serve admin, for one) upgrades it to %d\n", deleted.Schema, dbwire.TableVersion)
+			"connects through whiteroom-db serve (whiteroom serve admin, for one) upgrades it to %d\n", deleted.Schema, dbschema.TableVersion)
 	}
 	switch {
 	case deleted.First != 0 && !deleted.LeftBy.IsZero() && deleted.LeftLast == deleted.Last:
@@ -234,11 +230,7 @@ func runGC(ctx context.Context, args []string, e env) int {
 	if !ok {
 		return code
 	}
-	var res logdb.GCResult
-	err := dbserver.Maintain(ctx, data, maintainOptions(e, "whiteroom-db gc"), func(m *logdb.Maintenance) (err error) {
-		res, err = m.CollectGarbage(ctx)
-		return err
-	})
+	res, err := dbmaint.CollectGarbage(ctx, data, maintainOptions(e, "whiteroom-db gc"))
 	if err != nil {
 		return failed(ctx, e, "whiteroom-db gc", err)
 	}

@@ -31,13 +31,13 @@ type madeForm struct {
 // legacy. s gives the addresses of the special mail tags in the recipients (Settings.MailTags), and may be nil. What it
 // leaves out or changes is recorded in the report, which has no email address.
 //
-// Call it once, after PlanEntries, Site, Terms and Authors and before Media and Entries, because Body looks the forms up
-// and a consent can link to an entry. Entries takes the link out of a consent if it does not import the entry (it can
-// still leave out an entry that PlanEntries planned), so write the forms after Entries: the slice that Forms returns
-// is the one that Entries changes. Entries takes the policy that it leaves out from the maps of the fields in place, and
-// those maps are shared by the copies of a form, so a caller that copies the forms still gets what Entries changes. A form
-// that does not pass validation is not made, and recorded. The error is for what should not happen, such as a default
-// language that is not a language code, or two items that get the same ID.
+// Call it once, after PlanEntries and Site and before Entries, because Body looks the forms up and a consent can link
+// to an entry. Entries takes the link out of a consent if it does not import the entry (it can still leave out an entry
+// that PlanEntries planned), so write the forms after Entries: the slice that Forms returns is the one that Entries
+// changes. Entries takes the policy that it leaves out from the maps of the fields in place, and those maps are shared
+// by the copies of a form, so a caller that copies the forms still gets what Entries changes. A form that does not pass
+// validation is not made, and recorded. The error is for what should not happen, such as a default language that is not
+// a language code, or two items that get the same ID.
 func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error) {
 	if site == nil {
 		return nil, errors.New("the settings of the site are needed to make forms")
@@ -55,9 +55,9 @@ func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error
 	imp.madeForms = nil
 	var forms []content.Form
 	var items []*wxr.Item
-	for _, it := range imp.contactForms() {
+	for _, it := range imp.index().contactForms() {
 		if why := discardedStatus(it.Status); why != "" {
-			imp.Report.Add(Entry{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
+			imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
 			continue
 		}
 		c := &formConv{imp: imp, site: site, lang: site.DefaultLanguage, mailTags: mailTags, it: it, src: ItemSource(imp.File, it)}
@@ -90,7 +90,7 @@ func (imp *Import) leaveOutPolicies(id string) {
 				if len(f.Policy) == 0 {
 					f.Policy = nil
 				}
-				imp.Report.Add(Entry{
+				imp.Report.Add(Note{
 					Kind: Skipped, Source: ItemSource(imp.File, m.it),
 					Message: "the link to the privacy policy is not imported: the page is not imported",
 					Target:  documentTarget(content.RefForm, m.form.ID, "/fields/"+strconv.Itoa(i)+"/policy"),
@@ -109,21 +109,21 @@ type formConv struct {
 	it       *wxr.Item
 	src      Source
 	id       string
-	notes    []Entry
+	notes    []Note
 	// groupEntries has, for each translation group of posts that a consent names, the ID of the entry in each language code.
 	groupEntries map[*plGroup]map[string]string
 }
 
-// note adds an entry about the form: at pointer in its document if pointer is not empty, and about the postmeta key if it
+// note adds a note about the form: at pointer in its document if pointer is not empty, and about the postmeta key if it
 // is not empty.
 func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 	src := c.src
 	if key != "" {
-		if m, ok := findMeta(c.it, key); ok {
+		if m, ok := firstMeta(c.it.Meta, key); ok {
 			src = MetaSource(src, m)
 		}
 	}
-	e := Entry{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
+	e := Note{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
 	if pointer != "" {
 		e.Target = documentTarget(content.RefForm, c.id, pointer)
 	}
@@ -133,7 +133,7 @@ func (c *formConv) note(kind Kind, key, pointer, format string, args ...any) {
 // array reads the postmeta key as a PHP array. ok is false if there is none, and also if the value cannot be read, which it
 // records, with what the form has instead.
 func (c *formConv) array(key, instead string) (v phpserialize.Value, ok, unreadable bool) {
-	m, found := findMeta(c.it, key)
+	m, found := firstMeta(c.it.Meta, key)
 	if !found {
 		return phpserialize.Value{}, false, false
 	}
@@ -202,7 +202,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 				imp.Report.Add(e)
 			}
 		}
-		imp.Report.Add(Entry{Kind: Skipped, Source: c.src, Message: "the form is not imported: it has no field that whiteroom can import"})
+		imp.Report.Add(Note{Kind: Skipped, Source: c.src, Message: "the form is not imported: it has no field that whiteroom can import"})
 		return content.Form{}, false, nil
 	}
 	c.noteLost("_form", lost)
@@ -214,7 +214,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 	c.spread(&form)
 	form.Normalize()
 	if err := form.Validate(c.site, imp.Ref); err != nil {
-		imp.Report.Add(Entry{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
+		imp.Report.Add(Note{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
 		return content.Form{}, false, nil
 	}
 	if _, err := imp.IDs.Assign(PostObject(it), content.RefForm); err != nil {
@@ -258,12 +258,12 @@ func (c *formConv) spread(form *content.Form) {
 	for i, code := range others {
 		quoted[i] = strconv.Quote(code)
 	}
-	c.notes = append(c.notes, Entry{Kind: Review, Source: c.src, Target: documentTarget(content.RefForm, c.id, ""), Message: noAt(fmt.Sprintf(
+	c.notes = append(c.notes, Note{Kind: Review, Source: c.src, Target: documentTarget(content.RefForm, c.id, ""), Message: noAt(fmt.Sprintf(
 		"Contact Form 7 has one text for each part of the form, so the submit button, the labels of the fields and the options, and the message after sending "+
 			"are the same in %s as in %s; translate them", shownList(quoted), strconv.Quote(c.lang)))})
 }
 
-// noteLost records the tags and options that are not imported, in one entry.
+// noteLost records the tags and options that are not imported, in one note.
 func (c *formConv) noteLost(key string, lost []string) {
 	if len(lost) == 0 {
 		return
@@ -396,7 +396,7 @@ func optionKeys(options []string) []string {
 	return keys
 }
 
-// formFieldNote is an entry about a field, at a pointer in it.
+// formFieldNote is a note about a field, at a pointer in it.
 type formFieldNote struct {
 	kind    Kind
 	pointer string
@@ -601,7 +601,7 @@ func (f *formFieldConv) policies(from policyLink) content.Localized {
 	policy := content.Localized{from.language: from.id}
 	var group *plGroup
 	if len(c.site.Languages) > 1 {
-		group = c.imp.polylang().PostGroup(from.post)
+		group = c.imp.index().polylang().PostGroup(from.post)
 	}
 	var missing []string
 	for _, code := range c.site.Languages {
@@ -695,7 +695,7 @@ func (c *formConv) policyLink(s string) (entry policyLink, href string) {
 	for _, n := range nodes {
 		root.AppendChild(n)
 	}
-	idx := c.imp.urlIndex()
+	idx := c.imp.index().urlIndex()
 	if idx.home == nil {
 		return policyLink{}, ""
 	}
@@ -864,7 +864,7 @@ func (c *formConv) message() string {
 		}
 	}
 	if others > 0 {
-		c.note(Skipped, "_messages", "", "%s other than mail_sent_ok are not imported; whiteroom has no such settings", count(others, "message"))
+		c.note(Skipped, "_messages", "", "%s other than mail_sent_ok are not imported; whiteroom has no such settings", plural(others, "message", "messages"))
 	}
 	text, _, err := htmlText(phpField(v, "mail_sent_ok"))
 	if err != nil {

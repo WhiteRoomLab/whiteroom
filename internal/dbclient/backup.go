@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Backup is the position of the commit that a backup has, as the daemon sent it, and the lines of the heads that the

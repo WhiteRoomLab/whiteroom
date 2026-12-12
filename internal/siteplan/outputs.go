@@ -17,7 +17,7 @@ func CheckOutputs(outs []Output, rs []Redirect, report Report) {
 	sorted := slices.Clone(outs)
 	slices.SortFunc(sorted, compareOutputs)
 	paths := make(map[string]*Output) // by the path in the canonical form
-	keys := make(map[string]*Output)  // by FromKey of the path
+	keys := make(map[string]*Output)  // by content.FromKey of the path
 	files := make(map[string]*Output)
 	dirs := make(map[string]*Output) // by each directory that a file is in
 	for i := range sorted {
@@ -26,7 +26,7 @@ func CheckOutputs(outs []Output, rs []Redirect, report Report) {
 		if samePath {
 			report.addf(o.Src.File, o.Src.Pointer, "output path %q is also that of %s", o.Path, first.Src.What)
 		}
-		claim(keys, FromKey(o.Path), o)
+		claim(keys, content.FromKey(o.Path), o)
 		if o.File == "" {
 			continue
 		}
@@ -48,7 +48,7 @@ func CheckOutputs(outs []Output, rs []Redirect, report Report) {
 		}
 	}
 	for _, r := range rs {
-		if o := keys[FromKey(r.From)]; o != nil {
+		if o := keys[content.FromKey(r.From)]; o != nil {
 			report.addf(r.Src.File, r.Src.Pointer, "from %q is the output path %q of %s", r.From, o.Path, o.Src.What)
 		}
 	}

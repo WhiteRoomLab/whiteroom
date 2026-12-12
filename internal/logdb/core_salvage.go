@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // scanProbe is what a test sets to look at the steps of the scan of the core: each function is called at the place where
@@ -19,9 +19,9 @@ type scanProbe struct {
 	fit    func(useCk, paired bool)                                                                        // a checkpoint names the generation
 	header func(sc *logScan, p string, b []byte, s segFile, last bool, info core.SegmentInfo) error        // before the decision is used
 	headed func(sc *logScan, cs *core.Salvage, p string, b []byte, s segFile, info core.SegmentInfo) error // after it
-	event  func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.ScanEvent) error
+	event  func(sc *logScan, p string, b []byte, pos segOff, salt uint64, last bool, ev core.SalvageEvent) error
 	// after is called when sc has taken the record at pos, which the core handed out and Go decoded as rec.
-	after func(sc *logScan, p string, pos segOff, ev core.ScanEvent, rec *record) error
+	after func(sc *logScan, p string, pos segOff, ev core.SalvageEvent, rec *record) error
 }
 
 // coreError makes the error that the engine returns for the failure f of the core, for the file at p that holds b.
@@ -37,19 +37,12 @@ func coreError(p string, f *core.Failure, b []byte) error {
 	return fmt.Errorf("failure %+v", f)
 }
 
-func ckpFitHeader(h ckpHeader) core.CkpHeader {
-	return core.CkpHeader{
-		Version: h.version, RecCRC: h.recCRC, Gen: uint64(h.gen), Seq: uint64(h.seq), Seg: uint64(h.seg), Off: nonNeg(int64(h.off)),
-		BodyLen: nonNeg(h.bodyLen), BodyCRC: h.bodyCRC,
-	}
-}
-
 // coreCheckpointFit is checkpointFit with the decisions of the core: Go reads the segment of the checkpoint.
 func coreCheckpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoint) (bool, int, error) {
 	h := ck.h
 	i := slices.IndexFunc(g.segs, func(s segFile) bool { return s.index == h.seg })
 	if i < 0 {
-		use, n, f := core.CheckpointFit(coreParams(), false, nil, ckpFitHeader(h))
+		use, n, f := core.CheckpointFit(coreParams(), false, nil, coreCkpHeader(h))
 		if f != nil {
 			return false, 0, fmt.Errorf("the core fails without a segment: %+v", f)
 		}
@@ -62,7 +55,7 @@ func coreCheckpointFit(ctx context.Context, fsys vfs.FS, g generation, ck *check
 	if err != nil {
 		return false, 0, err
 	}
-	use, n, f := core.CheckpointFit(coreParams(), true, b, ckpFitHeader(h))
+	use, n, f := core.CheckpointFit(coreParams(), true, b, coreCkpHeader(h))
 	if f != nil {
 		return false, 0, coreError(path.Join(fsys.Name(), g.segs[i].name), f, b)
 	}
@@ -173,7 +166,7 @@ func (r *coreScanner) scanBytes(index segNum, p string, b []byte, salt uint64, l
 			pos += segOff(fromCore64(ev.Len))
 		case core.ScanTorn:
 			if !sc.cut { // what Open cuts. A record that the checkpoint names is no torn tail: it was synced.
-				sc.torn = &tornTail{name: path.Join("log", path.Base(p)), off: pos}
+				sc.torn = &tornTail{name: path.Join(logDir, path.Base(p)), off: pos}
 			}
 			return nil
 		case core.ScanGapToEnd:

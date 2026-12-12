@@ -141,25 +141,6 @@ func TestSmallSite(t *testing.T) {
 	}
 }
 
-func TestFromKey(t *testing.T) {
-	const ideographicSpace = string(rune(0x3000))
-	for _, tt := range []struct{ in, want string }{
-		{"/", "/"},
-		{"/old/", "/old"},
-		{"/old", "/old"},
-		{"/old//", "/old/"},
-		{"/?p=123", "/?p=123"},
-		{"/old/?y=2&x=1", "/old?x=1&y=2"},
-		{"/%E4%BC%9A%E7%A4%BE/", "/会社"},
-		{"/tag/a" + ideographicSpace + "b/", "/tag/a%E3%80%80b"},
-		{"/a?", "/a"},
-	} {
-		if got := FromKey(tt.in); got != tt.want {
-			t.Errorf("FromKey(%q) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestCycles(t *testing.T) {
 	next := map[string]string{
 		"a": "c", "c": "b", "b": "a", // a cycle

@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"path"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // goDriver is the write driver of the engine: it calls the code that the engine has always run. goImpl makes it.
@@ -62,18 +62,9 @@ func (g goDriver) replaceEmpty() error {
 // commit point is the Sync of the record: an error before it leaves the record out, and the state is published only
 // after it.
 func (db *DB) commit(tx *Tx) error {
-	base := tx.st
-	seq := base.seq + 1
-	number := base.nextEvent
-	for i := range tx.ops {
-		if p := &tx.ops[i]; p.code == opEvent {
-			p.number, p.seq = number, seq
-			number++
-		}
-	}
-	body := db.codec.appendCommit(nil, seq, tx.ops)
-	if len(body) > maxCommit() {
-		return tooLarge(len(body))
+	seq, body, err := db.prepareCommit(tx)
+	if err != nil {
+		return err
 	}
 	if err := db.writeObjects(tx); err != nil {
 		return err
@@ -113,10 +104,7 @@ func (db *DB) commit(tx *Tx) error {
 	}
 	// The commit point: from here on nothing fails, and the hooks can only block.
 	_ = db.hook("update:synced")
-	seg.end += segOff(n)
-	seg.records++
-	db.logBytes += n
-	db.cur.Store(st)
+	db.publishCommit(seg, n, st)
 	_ = db.hook("update:published")
 	db.writeHead()
 	db.autoCheckpoint(st)
@@ -151,7 +139,7 @@ func (db *DB) writeObjects(tx *Tx) error {
 		}
 	}
 	if syncObjects {
-		if err := db.fsys.SyncDir("objects"); err != nil {
+		if err := db.fsys.SyncDir(objectsDir); err != nil {
 			return db.fail(err)
 		}
 		for _, dir := range dirs {
@@ -169,7 +157,7 @@ func (db *DB) writeObjects(tx *Tx) error {
 // writeObjectFile writes data as the object file name: it writes a temporary file in the same directory, syncs it,
 // and renames it to name, which it replaces.
 func (db *DB) writeObjectFile(name string, data []byte) error {
-	f, tmp, err := createTemp(db.fsys, path.Dir(name)+"/.tmp-")
+	f, tmp, err := createTemp(db.fsys, path.Dir(name)+"/"+objectTempPrefix)
 	if err != nil {
 		return err
 	}
@@ -206,13 +194,11 @@ func (db *DB) rollover(first seqNum) error {
 		_ = seg.f.Close()
 		return db.fail(err)
 	}
-	if err := db.fsys.SyncDir("log"); err != nil {
+	if err := db.fsys.SyncDir(logDir); err != nil {
 		_ = seg.f.Close()
 		return db.fail(err)
 	}
-	db.handles.add(seg.gen, seg.index, seg.f)
-	db.seg = seg
-	db.logBytes += segHeaderSize
+	db.useNewSegment(seg)
 	return nil
 }
 
@@ -232,7 +218,7 @@ func (db *DB) writeCheckpointFile(st *state) error {
 	if err := db.stopErr(); err != nil {
 		return err
 	}
-	f, tmp, err := createTemp(db.fsys, ".tmp-checkpoint-")
+	f, tmp, err := createTemp(db.fsys, checkpointTempPrefix)
 	if err != nil {
 		return err
 	}
@@ -247,7 +233,7 @@ func (db *DB) writeCheckpointFile(st *state) error {
 		err = db.stopErr()
 	}
 	if err == nil {
-		err = db.fsys.Rename(tmp, "checkpoint")
+		err = db.fsys.Rename(tmp, CheckpointFile)
 	}
 	if err != nil {
 		if db.stopErr() == nil {
@@ -288,12 +274,6 @@ func writeCheckpoint(c codec, f vfs.File, st *state, stop func() error) error {
 	return f.Sync()
 }
 
-// checkpointHeader is the header of the checkpoint of st, whose body has n bytes and the CRC crc.
-func checkpointHeader(st *state, n int64, crc uint32) ckpHeader {
-	return ckpHeader{version: currentVersion(), gen: st.gen, seq: st.seq, seg: st.seg, off: st.off, recCRC: st.lastCRC,
-		bodyLen: n, bodyCRC: crc}
-}
-
 // apply makes the changes that recovery has decided, and makes durable what Open goes on from: a record that a
 // killed writer left in the page cache, and the name of a segment that it made.
 func (r *recovery) apply(fsys vfs.FS) error {
@@ -310,7 +290,7 @@ func (r *recovery) apply(fsys vfs.FS) error {
 	if err := r.seg.f.Sync(); err != nil {
 		return fmt.Errorf("%w: %w", ErrFailed, err)
 	}
-	if err := fsys.SyncDir("log"); err != nil {
+	if err := fsys.SyncDir(logDir); err != nil {
 		return fmt.Errorf("%w: %w", ErrFailed, err)
 	}
 	return nil

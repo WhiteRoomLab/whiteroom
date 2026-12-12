@@ -185,7 +185,7 @@ func (c *entryConv) leaveOutFrontPages(items []*entryItem) {
 		if ei := byID[id]; ei != nil {
 			desc, src = fmt.Sprintf("page %d", ei.it.ID), ItemSource(c.imp.File, ei.it)
 		}
-		c.imp.entryAt(Skipped, src, settingsTarget(pointer), "the %s, %s, %s", what, desc, why)
+		c.imp.addNote(Skipped, src, settingsTarget(pointer), "the %s, %s, %s", what, desc, why)
 	}
 	for _, l := range site.Languages {
 		if id := site.FrontPage[l]; id != "" && !published(id) {

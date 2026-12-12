@@ -160,6 +160,42 @@ func OutputFile(path string) (string, error) {
 	return path[1:], nil
 }
 
+// The files that the core writes besides the pages and the feeds, from the root of the output, and their paths in the
+// site.
+const (
+	SitemapFile  = "sitemap.xml"
+	SiteCSSFile  = "css/site.css"
+	HtaccessFile = ".htaccess"
+
+	SitemapPath  = "/" + SitemapFile
+	SiteCSSPath  = "/" + SiteCSSFile
+	HtaccessPath = "/" + HtaccessFile
+)
+
+// FeedFile returns the file of the feed at feedPath, a path ending with "/": "en/feed/index.xml" for "/en/feed/".
+func FeedFile(feedPath string) string {
+	return strings.TrimPrefix(feedPath, "/") + "index.xml"
+}
+
+// AssetFile returns the file of the output that the file at name in the assets/ of the theme is written to.
+func AssetFile(name string) string {
+	return "assets/" + name
+}
+
+func AssetPath(name string) string {
+	return "/" + AssetFile(name)
+}
+
+// FormPath returns the path that the form with id is posted to.
+func FormPath(id string) string {
+	return "/_forms/" + id
+}
+
+// MediaDir returns the directory of the files of the medium with id, from the site: "/media/<ID>/".
+func MediaDir(id string) string {
+	return "/media/" + id + "/"
+}
+
 func checkOutputPath(path string) error {
 	switch {
 	case !strings.HasPrefix(path, "/"):

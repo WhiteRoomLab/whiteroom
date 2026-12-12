@@ -1,5 +1,6 @@
 # The definitions that the developer of the site in entries.xml writes, for the tests of internal/wpimport.
 # The URL rules are left out: the import guesses them from the old site.
+# The fields client, year and images of works are those that entry-works.html of the example theme reads.
 schemaVersion: 1
 types:
   post:
@@ -12,6 +13,7 @@ types:
     fields:
       client: {type: text}
       year: {type: number}
+      images: {type: list, of: {type: media, accept: [image]}}
       onsale: {type: boolean}
       since: {type: date}
       opens: {type: datetime}

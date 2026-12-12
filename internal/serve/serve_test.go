@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 const htmlType = "text/html; charset=utf-8"
@@ -118,7 +120,7 @@ func TestServe(t *testing.T) {
 	)
 	out := t.TempDir()
 	list := testList()
-	list.Redirects = []serverRedirect{
+	list.Redirects = []outdir.ServerRedirect{
 		{From: "/?a=1", To: "/to/a/", Status: 301},
 		{From: "/?a=1&b=2", To: "/to/ab/", Status: 302},
 		{From: "/?p=123", To: post, Status: 301},
@@ -259,13 +261,13 @@ func TestServeBase(t *testing.T) {
 		}},
 	} {
 		out := t.TempDir()
-		list := serverList{
+		list := outdir.ServerList{
 			Base: tt.base,
-			Redirects: []serverRedirect{
+			Redirects: []outdir.ServerRedirect{
 				{From: "/?p=123", To: tt.link + "/new/", Status: 301},
 				{From: "/old/", To: tt.link + "/new/", Status: 301},
 			},
-			NotFound: []notFoundPage{{Prefix: "/", Page: "/404.html"}},
+			NotFound: []outdir.NotFoundPage{{Prefix: "/", Page: "/404.html"}},
 			Index:    []string{"index.html", "index.xml"},
 		}
 		writeRelease(t, out, releaseA, list, publicFiles("index.html", "about/index.html", "404.html"))
@@ -357,10 +359,12 @@ func TestCutBase(t *testing.T) {
 func TestServeNotFound(t *testing.T) {
 	for _, tt := range []struct {
 		what  string
-		pages []notFoundPage
+		pages []outdir.NotFoundPage
 		cases map[string]string // the 404 page of each target; "" for a plain 404
 	}{
-		{"languages", []notFoundPage{{"/en/", "/en/404.html"}, {"/", "/404.html"}}, map[string]string{
+		{"languages", []outdir.NotFoundPage{
+			{Prefix: "/en/", Page: "/en/404.html"}, {Prefix: "/", Page: "/404.html"},
+		}, map[string]string{
 			"/missing":      "404.html",
 			"/en/missing":   "en/404.html",
 			"/en/a/b/c/":    "en/404.html",
@@ -371,16 +375,23 @@ func TestServeNotFound(t *testing.T) {
 		}},
 		{
 			"prefixDefaultLanguage",
-			[]notFoundPage{{"/ja/", "/ja/404.html"}, {"/en/", "/en/404.html"}, {"/", "/ja/404.html"}},
+			[]outdir.NotFoundPage{
+				{Prefix: "/ja/", Page: "/ja/404.html"},
+				{Prefix: "/en/", Page: "/en/404.html"},
+				{Prefix: "/", Page: "/ja/404.html"},
+			},
 			map[string]string{"/ja/missing": "ja/404.html", "/en/missing": "en/404.html", "/missing": "ja/404.html"},
 		},
-		{"one language", []notFoundPage{{"/", "/404.html"}}, map[string]string{"/en/missing": "404.html"}},
+		{
+			"one language", []outdir.NotFoundPage{{Prefix: "/", Page: "/404.html"}},
+			map[string]string{"/en/missing": "404.html"},
+		},
 		{"none", nil, map[string]string{"/missing": "", "/en/missing": ""}},
-		{"a missing page", []notFoundPage{{"/", "/missing.html"}}, map[string]string{"/missing": ""}},
-		{"a directory", []notFoundPage{{"/", "/dir.html"}}, map[string]string{"/missing": ""}},
+		{"a missing page", []outdir.NotFoundPage{{Prefix: "/", Page: "/missing.html"}}, map[string]string{"/missing": ""}},
+		{"a directory", []outdir.NotFoundPage{{Prefix: "/", Page: "/dir.html"}}, map[string]string{"/missing": ""}},
 		{
 			"the first prefix only",
-			[]notFoundPage{{"/en/", "/en/missing.html"}, {"/", "/404.html"}},
+			[]outdir.NotFoundPage{{Prefix: "/en/", Page: "/en/missing.html"}, {Prefix: "/", Page: "/404.html"}},
 			map[string]string{"/en/missing": "", "/missing": "404.html"},
 		},
 	} {

@@ -2,6 +2,7 @@ package build
 
 import (
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -33,11 +34,11 @@ func (b *builder) groupTranslations() {
 // counterparts returns the counterparts of p in the languages of the site, in the order of the settings: in its own
 // language, p itself; in the others, as counterpartPath finds them, or else the front page of the language, as
 // missing. A 404 page has the front pages, also in its own language.
-func (b *builder) counterparts(p *page) []counterpart {
+func (b *builder) counterparts(p *siteplan.Page) []counterpart {
 	cs := make([]counterpart, len(b.site.Languages))
 	for i, lang := range b.site.Languages {
-		path, ok := p.path, true
-		if lang != p.language || p.kind == theme.KindNotFound {
+		path, ok := p.Path, true
+		if lang != p.Language || p.Kind == theme.KindNotFound {
 			path, ok = b.counterpartPath(p, lang)
 		}
 		if !ok {
@@ -53,22 +54,22 @@ func (b *builder) counterparts(p *page) []counterpart {
 // entry of the language in the translation group of its entry; for a term list, the list of the term of the language
 // in the translation group of its term; for the list of a type and an author page, the same list in the language. Every
 // page of a list has the counterparts of its first page.
-func (b *builder) counterpartPath(p *page, language string) (string, bool) {
-	if p.front {
+func (b *builder) counterpartPath(p *siteplan.Page, language string) (string, bool) {
+	if p.Front {
 		return b.site.LanguagePath(language), true
 	}
-	switch p.kind {
+	switch p.Kind {
 	case theme.KindEntry, theme.KindPosts:
-		id, ok := b.entryGroups[groupKey{p.entry.E.TranslationGroup, language}]
+		id, ok := b.entryGroups[groupKey{p.Entry.E.TranslationGroup, language}]
 		return b.entryPaths[id], ok
 	case theme.KindTerm:
-		id, ok := b.termGroups[groupKey{p.term.V.TranslationGroup, language}]
+		id, ok := b.termGroups[groupKey{p.Term.V.TranslationGroup, language}]
 		return b.termPaths[id], ok
 	case theme.KindArchive:
-		path, err := b.site.ArchivePath(p.typeName, language)
+		path, err := b.site.ArchivePath(p.Type, language)
 		return path, err == nil
 	case theme.KindAuthor:
-		path, ok := b.authorPaths[p.author.V.ID][language]
+		path, ok := b.authorPaths[p.Author.V.ID][language]
 		return path, ok
 	case theme.KindNotFound:
 		return b.site.LanguagePath(language), true
@@ -77,14 +78,14 @@ func (b *builder) counterpartPath(p *page, language string) (string, bool) {
 }
 
 // translations returns the counterparts of p as the data of its page, which r renders.
-func (b *builder) translations(p *page, r *render.Renderer) []Translation {
+func (b *builder) translations(p *siteplan.Page, r *render.Renderer) []Translation {
 	cs := b.counterparts(p)
 	ts := make([]Translation, len(cs))
 	for i, c := range cs {
 		ts[i] = Translation{
 			Language: c.language,
 			URL:      r.URL(c.path),
-			Current:  c.language == p.language,
+			Current:  c.language == p.Language,
 			Missing:  c.missing,
 		}
 	}

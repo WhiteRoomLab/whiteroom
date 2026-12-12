@@ -124,7 +124,7 @@ func (c *checker) emitted(ins Instr) {
 		if c.op == "commit" && (c.undo != 1 || ins.Role != RoleCurSeg || ins.Off != c.frameOff) {
 			c.errorf("a truncate that is not the undo: %+v (undo %d, frame at %d)", ins, c.undo, c.frameOff)
 		}
-	case terminal(ins.Kind):
+	case ins.Kind.Terminal():
 		c.ended(ins)
 	}
 	if c.undo == 2 && ins.Kind != InstrSync {

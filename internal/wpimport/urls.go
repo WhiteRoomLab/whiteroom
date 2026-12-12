@@ -22,11 +22,20 @@ type urlIndex struct {
 }
 
 // urlIndex returns the index of the URLs of the WXR, which it makes when it is first needed.
-func (imp *Import) urlIndex() *urlIndex {
-	if imp.urls == nil {
-		imp.urls = newURLIndex(imp.WXR)
+func (x *wxrIndex) urlIndex() *urlIndex {
+	if x.urls == nil {
+		x.urls = newURLIndex(x.e)
 	}
-	return imp.urls
+	return x.urls
+}
+
+// oldHome is the home of the old site: the link of the channel, else wp:base_blog_url (Seed has the other order on
+// purpose).
+func oldHome(e *wxr.Export) *url.URL {
+	if h := parseHome(e.Channel.Link); h != nil {
+		return h
+	}
+	return parseHome(e.Channel.BaseBlogURL)
 }
 
 func newURLIndex(e *wxr.Export) *urlIndex {
@@ -34,10 +43,7 @@ func newURLIndex(e *wxr.Export) *urlIndex {
 	if e == nil {
 		return x
 	}
-	x.home = parseHome(e.Channel.Link)
-	if x.home == nil {
-		x.home = parseHome(e.Channel.BaseBlogURL)
-	}
+	x.home = oldHome(e)
 	if x.home == nil {
 		return x
 	}
@@ -78,7 +84,7 @@ type MediaURL struct {
 // the first of the others that has it.
 func (imp *Import) MediaURLs() []MediaURL {
 	var urls []MediaURL
-	for p, post := range imp.urlIndex().files {
+	for p, post := range imp.index().urlIndex().files {
 		kind, id, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: post})
 		if !ok || kind != content.RefMedia {
 			continue
@@ -207,8 +213,8 @@ type linkDest struct {
 // linkDest finds where abs goes, the address that ref, which is href parsed, has in the HTML, resolved against its base: an
 // entry or a medium that was imported, else the path in the site if it is an address of the old site, else the address as it
 // is. Whether the address is acceptable as a link is for the caller to check.
-func (imp *Import) linkDest(href string, ref, abs *url.URL) linkDest {
-	id, sitePath, same := imp.urlIndex().lookup(abs)
+func (e bodyEnv) linkDest(href string, ref, abs *url.URL) linkDest {
+	id, sitePath, same := e.idx.urlIndex().lookup(abs)
 	if !same {
 		made := href
 		if ref.Scheme == "" {
@@ -225,10 +231,8 @@ func (imp *Import) linkDest(href string, ref, abs *url.URL) linkDest {
 		h += "#" + f
 	}
 	if id >= 1 {
-		if kind, to, ok := imp.IDs.Lookup(Object{Kind: ObjectPost, ID: id}); ok && (kind == content.RefEntry || kind == content.RefMedia) {
-			if _, ok := imp.Ref(kind, to); ok {
-				return linkDest{kind: kind, id: to, href: h, fragment: abs.Fragment}
-			}
+		if kind, to, _, ok := e.postRef(id); ok && (kind == content.RefEntry || kind == content.RefMedia) {
+			return linkDest{kind: kind, id: to, href: h, fragment: abs.Fragment}
 		}
 	}
 	return linkDest{href: h}

@@ -223,10 +223,10 @@ func TestURLIndexWithoutAHome(t *testing.T) {
 
 func TestURLIndexIsMadeOnce(t *testing.T) {
 	imp := New("site.xml", linkExport(), NewReport(Info{}))
-	if imp.urls != nil {
+	if imp.index().urls != nil {
 		t.Fatal("the index is made before it is needed")
 	}
-	if x := imp.urlIndex(); x == nil || imp.urlIndex() != x {
+	if x := imp.index().urlIndex(); x == nil || imp.index().urlIndex() != x {
 		t.Error("urlIndex does not return the same index")
 	}
 }
@@ -352,7 +352,7 @@ func TestMediaURLs(t *testing.T) {
 	}
 
 	// The path that two attachments have is that of the first, as the conversion of the links reads it.
-	x := imp.urlIndex()
+	x := imp.index().urlIndex()
 	for _, tt := range []struct {
 		path string
 		id   int64

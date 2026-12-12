@@ -1,11 +1,8 @@
 package build
 
 import (
-	"cmp"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -39,7 +36,7 @@ func (p *problems) report() siteplan.Report {
 // addErr adds the problems in err, if any, which are about f: those of content.Errors or a *content.Error at their
 // paths, or else err at the root. If f has no Data, they are located with p.read when they are sorted.
 func (p *problems) addErr(f content.SiteFile, err error) {
-	es := errorsOf(err)
+	es := content.ErrorsOf(err)
 	if len(es) == 0 {
 		return
 	}
@@ -91,31 +88,5 @@ func (p *problems) sorted() content.Errors {
 		}
 		es = append(es, content.LocateErrors(fp.errs, f)...)
 	}
-	slices.SortFunc(es, compareErrors)
-	return slices.CompactFunc(es, func(a, b *content.Error) bool { return *a == *b })
-}
-
-func compareErrors(a, b *content.Error) int {
-	return cmp.Or(
-		strings.Compare(a.File, b.File),
-		cmp.Compare(a.Line, b.Line),
-		cmp.Compare(a.Column, b.Column),
-		strings.Compare(a.Path, b.Path),
-		strings.Compare(a.Msg, b.Msg),
-	)
-}
-
-// errorsOf returns the problems in err: those of content.Errors, a *content.Error, or else err as one at the root.
-func errorsOf(err error) content.Errors {
-	var es content.Errors
-	var e *content.Error
-	switch {
-	case err == nil:
-		return nil
-	case errors.As(err, &es):
-		return es
-	case errors.As(err, &e):
-		return content.Errors{e}
-	}
-	return content.Errors{{Msg: err.Error()}}
+	return es.Sorted()
 }

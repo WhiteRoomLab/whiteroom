@@ -28,6 +28,7 @@ func hexBytes(t testing.TB, s string) []byte {
 func TestGolden(t *testing.T) {
 	mark := time.Unix(0x0102030405, 0x0a0b0c0d).UTC()
 	const markHex = "00 01 0000000102030405 0a0b0c0d"
+	const tableHeads uint32 = 11
 	// hash(b) is b, b+1, ... b+31.
 	const (
 		hash1 = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
@@ -102,9 +103,9 @@ func TestGolden(t *testing.T) {
 		{"Events request", "Events request", func(*Enc) {}, nil, "08 01 0000 00000000 |"},
 		{"Events reply", "Events reply", func(e *Enc) {
 			e.Event(Event{Number: 5, Seq: 3, Data: []byte("ab")})
-			e.Event(Event{Number: 6, Seq: 3, Data: AppendMark(nil, mark)})
+			e.Event(Event{Number: 6, Seq: 3, Data: markData(mark)})
 			e.EventsEnd()
-		}, []Event{{Number: 5, Seq: 3, Data: []byte("ab")}, {Number: 6, Seq: 3, Data: AppendMark(nil, mark)}},
+		}, []Event{{Number: 5, Seq: 3, Data: []byte("ab")}, {Number: 6, Seq: 3, Data: markData(mark)}},
 			"80 01 0000 0000003b | 01 0000000000000005 0000000000000003 00000002 6162 | " +
 				"01 0000000000000006 0000000000000003 0000000e " + markHex + " | 00"},
 		{"Verify request", "Verify request", func(*Enc) {}, nil, "09 01 0000 00000000 |"},
@@ -142,13 +143,13 @@ func TestGolden(t *testing.T) {
 			e.CommitOp(Op{Kind: OpPut, Table: 2, Key: []byte("k"), Value: []byte("v")})
 			e.CommitOp(Op{Kind: OpDelete, Table: 3, Key: []byte("d")})
 			e.CommitOp(Op{Kind: OpEvent, Value: []byte("ev")})
-			e.CommitOp(Op{Kind: OpPut, Table: TableHeads, Key: []byte("activity"), Value: []byte("line 7")})
+			e.CommitOp(Op{Kind: OpPut, Table: tableHeads, Key: []byte("activity"), Value: []byte("line 7")})
 			e.CommitEnd()
 		}, []any{uint64(7), []Op{
 			{Kind: OpPut, Table: 2, Key: []byte("k"), Value: []byte("v")},
 			{Kind: OpDelete, Table: 3, Key: []byte("d")},
 			{Kind: OpEvent, Value: []byte("ev")},
-			{Kind: OpPut, Table: TableHeads, Key: []byte("activity"), Value: []byte("line 7")},
+			{Kind: OpPut, Table: tableHeads, Key: []byte("activity"), Value: []byte("line 7")},
 		}},
 			"0d 01 0000 00000044 | 0000000000000007 | " +
 				"01 00000002 00000001 6b 00000001 76 | 02 00000003 00000001 64 | 03 00000002 6576 | " +
@@ -259,7 +260,7 @@ func TestGoldenPulse(t *testing.T) {
 	}
 }
 
-// TestGoldenError pins the Error frame with each code, the text and none, and the mark of a commit.
+// TestGoldenError pins the Error frame with each code, the text and none.
 func TestGoldenError(t *testing.T) {
 	for _, c := range []struct {
 		code Code
@@ -301,17 +302,6 @@ func TestGoldenError(t *testing.T) {
 		var buf bytes.Buffer
 		if err := NewWriter(&buf, 64).Fail(CodeProtocol, ""); err != nil || !bytes.Equal(buf.Bytes(), wire) {
 			t.Errorf("the frame is %x (%v), want %x", buf.Bytes(), err, wire)
-		}
-	})
-
-	t.Run("the mark", func(t *testing.T) {
-		mark := time.Unix(0x0102030405, 0x0a0b0c0d).UTC()
-		want := hexBytes(t, "00 01 0000000102030405 0a0b0c0d")
-		if got := AppendMark(nil, mark); !bytes.Equal(got, want) {
-			t.Errorf("the mark is %x, want %x", got, want)
-		}
-		if got, ok := ParseMark(want); !ok || !got.Equal(mark) {
-			t.Errorf("ParseMark = %v, %v, want %v", got, ok, mark)
 		}
 	})
 }

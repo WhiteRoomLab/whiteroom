@@ -242,7 +242,7 @@ func TestMediaCopyOnDisk(t *testing.T) {
 				`skipped item 5: the attachment is not imported: "gone.png": ` + errSymlink,
 				`skipped item 6: the attachment is not imported: "dir.png": ` + errNotRegular,
 			}
-			if got := entryLines(imp.Report.Entries()); !slices.Equal(got, want) {
+			if got := noteLines(imp.Report.Notes()); !slices.Equal(got, want) {
 				t.Errorf("report:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 			}
 		})
@@ -264,7 +264,7 @@ func TestMediaCopyOnDiskStops(t *testing.T) {
 			if got := mediaState(imp); got != before {
 				t.Errorf("the table and the references are\n%s\nwant\n%s", got, before)
 			}
-			if got := entryLines(imp.Report.Entries()); len(got) != 0 {
+			if got := noteLines(imp.Report.Notes()); len(got) != 0 {
 				t.Errorf("report = %q, want none", got)
 			}
 		})

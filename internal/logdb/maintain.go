@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Maintenance is the store while Maintain runs, which no other process has open.

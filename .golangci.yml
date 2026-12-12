@@ -62,21 +62,22 @@ linters:
           files:
             - $all
             - "!**/internal/wpimport/*.go"
+            - "!**/cmd/whiteroom/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wpimport$
-              desc: どのパッケージも、まだ wpimport を使わない
+              desc: cmd/whiteroom（WordPress からの取り込みのコマンド。9.4）のほかは、wpimport を使わない
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wpblock$
-              desc: wpimport のほかは、まだ wpblock を使わない
+              desc: wpimport のほかは、wpblock を使わない
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wpformat$
-              desc: wpimport のほかは、まだ wpformat を使わない
+              desc: wpimport のほかは、wpformat を使わない
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/wprest$
-              desc: wpimport のほかは、まだ wprest を使わない
+              desc: wpimport と cmd/whiteroom（WordPress からの取り込みのコマンド。9.4）のほかは、wprest を使わない
         to-simfs:
           list-mode: lax
           files:
             - "!$test"
           deny:
-            - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
               desc: simfs は、テスト用の模擬ファイルシステムで、テストだけが使う
         to-core:
           list-mode: lax
@@ -122,13 +123,18 @@ linters:
           files:
             - "!$test"
             - "!**/internal/logdb/**"
+            - "!**/internal/dbmaint/**"
             - "!**/internal/dbserver/**"
             - "!**/cmd/whiteroom-db/*.go"
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb$
-              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/logdb/
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db と internal/dbserver）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
+            - pkg: github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
+              desc: エンジンを開くのは、DB デーモン（cmd/whiteroom-db・internal/dbserver・internal/dbmaint）だけ（3.6）。ほかは、internal/dbclient で繋ぐ
         stdlib-only:
           list-mode: strict
           # Every package with a rule of its own is excluded here; other files may import only the standard library.
@@ -144,13 +150,14 @@ linters:
             - "!**/internal/configfile/*.go"
             - "!**/internal/content/*.go"
             - "!**/internal/dbclient/*.go"
+            - "!**/internal/dbmaint/*.go"
+            - "!**/internal/dbschema/*.go"
             - "!**/internal/dbserver/*.go"
             - "!**/internal/dbserver/dbtest/*.go"
             - "!**/internal/edit/*.go"
             - "!**/internal/imaging/*.go"
             - "!**/internal/lintrules/*.go"
             - "!**/internal/logdb/*.go"
-            - "!**/internal/logdb/simfs/*.go"
             - "!**/internal/mediafile/*_test.go"
             - "!**/internal/publish/*.go"
             - "!**/internal/render/*.go"
@@ -161,6 +168,8 @@ linters:
             - "!**/internal/store/*.go"
             - "!**/internal/store/storetest/*.go"
             - "!**/internal/theme/*.go"
+            - "!**/internal/vfs/*.go"
+            - "!**/internal/vfs/simfs/*.go"
             - "!**/internal/wpimport/*.go"
           allow:
             - $gostd
@@ -190,6 +199,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/content$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
         mediafile-test:
           list-mode: strict
           files:
@@ -248,6 +258,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/render$
             - github.com/WhiteRoomLab/whiteroom/internal/siteplan$
             - github.com/WhiteRoomLab/whiteroom/internal/theme$
@@ -264,6 +275,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/render$
             - github.com/WhiteRoomLab/whiteroom/internal/serve$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
@@ -295,6 +307,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
           deny:
             - pkg: github.com/WhiteRoomLab/whiteroom/internal/build$
               desc: serve は build を使わない（build のテストが serve を使うので、循環する）
@@ -348,6 +361,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/build$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
             - github.com/WhiteRoomLab/whiteroom/internal/theme$
         publish-test:
@@ -373,9 +387,10 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/audit$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         storetest:
           list-mode: strict
           files:
@@ -397,15 +412,48 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/dmlog$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
+        dbschema:
+          list-mode: strict
+          files:
+            - "**/internal/dbschema/*.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
+        dbmaint:
+          list-mode: strict
+          files:
+            - "**/internal/dbmaint/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
+            - github.com/WhiteRoomLab/whiteroom/internal/logdb$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+        dbmaint-test:
+          list-mode: strict
+          files:
+            - "**/internal/dbmaint/*_test.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
+            - github.com/WhiteRoomLab/whiteroom/internal/logdb$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbserver:
           list-mode: strict
           files:
@@ -413,22 +461,24 @@ linters:
             - "!$test"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         dbserver-test:
           list-mode: strict
           files:
             - "**/internal/dbserver/*_test.go"
           allow:
             - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbclient:
           list-mode: strict
           files:
@@ -437,7 +487,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         dbclient-test:
           list-mode: strict
           files:
@@ -446,12 +496,13 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         dbtest:
           list-mode: strict
           files:
@@ -459,12 +510,14 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/fspath$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         logdb:
           list-mode: strict
           files:
@@ -473,7 +526,7 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
         logdb-test:
           list-mode: strict
           files:
@@ -481,16 +534,23 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/logdb/core$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
-        logdb/simfs:
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
+        vfs:
           list-mode: strict
           files:
-            - "**/internal/logdb/simfs/*.go"
+            - "**/internal/vfs/*.go"
           allow:
             - $gostd
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
+        vfs/simfs:
+          list-mode: strict
+          files:
+            - "**/internal/vfs/simfs/*.go"
+          allow:
+            - $gostd
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs$
+            - github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs$
         account:
           list-mode: strict
           files:
@@ -514,6 +574,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/publish$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
           deny:
@@ -530,6 +591,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/build$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
+            - github.com/WhiteRoomLab/whiteroom/internal/outdir$
             - github.com/WhiteRoomLab/whiteroom/internal/publish$
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
@@ -599,6 +661,8 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/sitedir$
             - github.com/WhiteRoomLab/whiteroom/internal/store$
             - github.com/WhiteRoomLab/whiteroom/internal/unixsock$
+            - github.com/WhiteRoomLab/whiteroom/internal/wpimport$
+            - github.com/WhiteRoomLab/whiteroom/internal/wprest$
         cmd/whiteroom-test:
           list-mode: strict
           files:
@@ -611,6 +675,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver/dbtest$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/edit$
@@ -625,9 +690,9 @@ linters:
           allow:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
-            - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
-            - github.com/WhiteRoomLab/whiteroom/internal/logdb$
         cmd/whiteroom-db-test:
           list-mode: strict
           files:
@@ -636,6 +701,8 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/configfile$
             - github.com/WhiteRoomLab/whiteroom/internal/dbclient$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
+            - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
             - github.com/WhiteRoomLab/whiteroom/internal/dbwire$
             - github.com/WhiteRoomLab/whiteroom/internal/logdb$
@@ -648,9 +715,13 @@ linters:
         - pattern: ^store\.DropIndexRow$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
           msg: テストだけが使う（わざとインデックスの行を消す）
-        - pattern: ^logdb\.formatOverride$
+        - pattern: ^store\.(CreateWithClock|OpenWithClock)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
+          msg: テストと storetest だけが使う（保存先の時計を決める。本番のコードは store.Create・store.Open で、時計は time.Now）
+        # with analyze-types, a field selector is matched by its type's name, so the type is named too
+        - pattern: ^logdb\.(testKnobs|testKnobSet\..+)$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
-          msg: テストだけが変える（フォーマットバージョンの移行のテストの版。本番の版は formatVersion）
+          msg: テストだけが変える（フォーマットバージョンの移行のテストの版・レコードの本体の上限・ベースのレコードの大きさ・コアの判定が操作の記述子に取る場所の数。本番は knobs.go の関数で読む）
         - pattern: ^logdb\.Options\.impl$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb$
           msg: テストだけが変える（エンジンの比較テストが、DB の実装を選ぶ。本番は、ビルドの既定の実装）
@@ -660,9 +731,15 @@ linters:
         - pattern: ^dbserver\.EngineOf$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
           msg: テストだけが使う（エンジンを直接触る）
-        - pattern: ^dbwire\.RecordShape$
-          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbwire$
+        - pattern: ^dbserver\.ErrFrozen$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbserver$
+          msg: テストだけが使う（凍結した後の書き込みのエラーを見分ける。本番のコードは、包みの中の errFrozen）
+        - pattern: ^dbschema\.RecordShape$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/dbschema$
           msg: テストだけが使う（audit.Record の形との一致を確かめる）
+        - pattern: ^wprest\.SkippedTaxonomies$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/wprest$
+          msg: テストだけが使う（wpimport のタクソノミーの表との一致を確かめる。Fetch は skippedTaxonomies を読む）
         - pattern: ^filepath\.Abs$
           pkg: ^path/filepath$
           msg: fspath.Abs を使う（filepath.Abs は、シンボリックリンクの後ろの .. を、文字の上で消す）
@@ -707,17 +784,22 @@ linters:
       - path: _test\.go
         linters:
           - forbidigo
+      # storetest gives the stores of the tests of other packages a clock.
+      - path: internal/store/storetest/
+        linters:
+          - forbidigo
+        text: store\.(CreateWithClock|OpenWithClock)
       # Tests walk only their own temporary directories.
       - path: _test\.go
         linters:
           - gosec
         text: G122
       # Integer conversions are checked in the storage engine (docs 3.5), not in its tests.
-      - path-except: internal/logdb/
+      - path-except: internal/(logdb|vfs)/
         linters:
           - gosec
         text: G115
-      - path: internal/logdb/.*_test\.go
+      - path: internal/(logdb|vfs)/.*_test\.go
         linters:
           - gosec
         text: G115

@@ -20,6 +20,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/imaging"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // buildSource returns the fixture with the example theme (internal/theme/testdata/example) and small originals of the
@@ -58,7 +59,7 @@ func currentOf(t *testing.T, out string) string {
 		t.Fatal(err)
 	}
 	name, ok := strings.CutPrefix(target, "releases/")
-	if !ok || !isHex16(name) {
+	if !ok || !outdir.IsReleaseName(name) {
 		t.Fatalf("current points to %q", target)
 	}
 	return name
@@ -119,7 +120,7 @@ func TestBuild(t *testing.T) {
 	src := buildSource(t)
 	out, cache := t.TempDir(), t.TempDir()
 	first := mustBuild(t, src, out, cache, 4)
-	if !isHex16(first.Release) || !first.Changed {
+	if !outdir.IsReleaseName(first.Release) || !first.Changed {
 		t.Errorf("Build() = %+v, want a new release", first)
 	}
 	checkReleases(t, "first build", out, first.Release, first.Release)
@@ -746,7 +747,8 @@ func TestBuildRemoveError(t *testing.T) {
 	if res == nil || !errors.Is(err, fs.ErrPermission) || !regexp.MustCompile(pattern).MatchString(err.Error()) {
 		t.Fatalf("Build() = %+v, %v, want a result and an error that matches %s", res, err, pattern)
 	}
-	if !isHex16(res.Release) || !res.Changed || slices.Contains([]string{first.Release, second.Release}, res.Release) {
+	if !outdir.IsReleaseName(res.Release) || !res.Changed ||
+		slices.Contains([]string{first.Release, second.Release}, res.Release) {
 		t.Errorf("Build() = %+v, want a new release", res)
 	}
 	left := staleNames(t, out)

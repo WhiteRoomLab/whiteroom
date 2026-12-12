@@ -20,7 +20,6 @@ type RedirectOptions struct {
 	Defs    *content.Site  // as InferPermalinks takes it; nil defines no type or taxonomy
 	Terms   []content.Term // those of Terms and of TermCopies
 	Authors []content.AuthorProfile
-	Media   []content.Media
 	Forms   []content.Form
 }
 
@@ -89,9 +88,9 @@ func (imp *Import) Redirects(site *content.Site, opts RedirectOptions) ([]conten
 // redirectPlan is the outputs of the new site, with what the addresses are compared with.
 type redirectPlan struct {
 	plan *siteplan.Plan
-	// outputs are the outputs of the plan by siteplan.FromKey of their paths: the first of each, in the order of the plan.
+	// outputs are the outputs of the plan by content.FromKey of their paths: the first of each, in the order of the plan.
 	outputs map[string]siteplan.Output
-	// own is siteplan.FromKey of the path of the page of each entry, term and author that has one, by its ID.
+	// own is content.FromKey of the path of the page of each entry, term and author that has one, by its ID.
 	own map[string]string
 }
 
@@ -99,12 +98,12 @@ type redirectPlan struct {
 // theme, and reports nothing: what is wrong with them is for the checks of the build.
 func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redirectPlan {
 	s := &siteplan.Site{
-		Settings:  content.SiteFile{Name: "site/settings.json"},
-		Schema:    content.SiteFile{Name: "site/schema.yaml"},
+		Settings:  content.SiteFile{Name: content.SettingsName},
+		Schema:    content.SiteFile{Name: content.SchemaName},
 		Site:      site,
 		Entries:   make(map[string]*siteplan.Entry, len(imp.entrySummaries)),
 		Terms:     make(map[string]*siteplan.Doc[content.Term], len(opts.Terms)),
-		Media:     make(map[string]*siteplan.Doc[content.Media], len(opts.Media)),
+		Media:     map[string]*siteplan.Doc[content.Media]{},
 		Authors:   make(map[string]*siteplan.Doc[content.AuthorProfile], len(opts.Authors)),
 		Forms:     make(map[string]*siteplan.Doc[content.Form], len(opts.Forms)),
 		Menus:     map[string]*siteplan.Doc[content.Menu]{},
@@ -120,9 +119,6 @@ func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redire
 	for _, v := range opts.Terms {
 		s.Terms[v.ID] = &siteplan.Doc[content.Term]{File: file(content.RefTerm, v.ID), V: v}
 	}
-	for _, v := range opts.Media {
-		s.Media[v.ID] = &siteplan.Doc[content.Media]{File: file(content.RefMedia, v.ID), V: v}
-	}
 	for _, v := range opts.Authors {
 		s.Authors[v.ID] = &siteplan.Doc[content.AuthorProfile]{File: file(content.RefAuthor, v.ID), V: v}
 	}
@@ -132,20 +128,20 @@ func (imp *Import) planOutputs(site *content.Site, opts RedirectOptions) *redire
 	plan := s.Plan(func(content.SiteFile, string, string) {})
 	rp := &redirectPlan{plan: plan, outputs: make(map[string]siteplan.Output), own: make(map[string]string)}
 	for _, o := range plan.Outputs {
-		key := siteplan.FromKey(o.Path)
+		key := content.FromKey(o.Path)
 		if _, ok := rp.outputs[key]; !ok {
 			rp.outputs[key] = o
 		}
 	}
 	for id, path := range plan.EntryPaths {
-		rp.own[id] = siteplan.FromKey(path)
+		rp.own[id] = content.FromKey(path)
 	}
 	for id, path := range plan.TermPaths {
-		rp.own[id] = siteplan.FromKey(path)
+		rp.own[id] = content.FromKey(path)
 	}
 	for id, paths := range plan.AuthorPaths {
 		if path, ok := paths[site.DefaultLanguage]; ok {
-			rp.own[id] = siteplan.FromKey(path)
+			rp.own[id] = content.FromKey(path)
 		}
 	}
 	return rp
@@ -247,7 +243,7 @@ type importedAuthor struct {
 func (rc *redirectSources) links() []oldURL {
 	imp := rc.imp
 	var out []oldURL
-	differs := func(old, now string) bool { return siteplan.FromKey(old) != siteplan.FromKey(now) }
+	differs := func(old, now string) bool { return content.FromKey(old) != content.FromKey(now) }
 	for _, p := range rc.published {
 		old, ok := linkPath(rc.in.home, p.it.Link)
 		now, made := rc.rp.plan.EntryPaths[p.id]
@@ -293,7 +289,7 @@ func (rc *redirectSources) links() []oldURL {
 // it. There is one for each term.
 func (rc *redirectSources) termArchives() []oldURL {
 	imp := rc.imp
-	if len(imp.polylang().Languages()) == 0 {
+	if len(imp.index().polylang().Languages()) == 0 {
 		return nil
 	}
 	given := make(map[string]bool)
@@ -308,7 +304,7 @@ func (rc *redirectSources) termArchives() []oldURL {
 			}
 		}
 	}
-	noLanguage := imp.polylang().noLanguageURLs
+	noLanguage := imp.index().polylang().noLanguageURLs
 	var out []oldURL
 	for i := range imp.WXR.Terms {
 		t := &imp.WXR.Terms[i]
@@ -327,12 +323,12 @@ func (rc *redirectSources) termArchives() []oldURL {
 				}
 			}
 		}
-		l := imp.polylang().Lang(slug)
+		l := imp.index().polylang().Lang(slug)
 		if l == nil {
 			continue
 		}
 		now := rc.site.LanguagePath(code)
-		if !noLanguage && (!l.Known() || l.OtherHost > l.Links || l.Prefix() == "" || siteplan.FromKey(l.Prefix()) == siteplan.FromKey(now)) {
+		if !noLanguage && (!l.Known() || l.OtherHost > l.Links || l.Prefix() == "" || content.FromKey(l.Prefix()) == content.FromKey(now)) {
 			continue
 		}
 		path, made := rc.rp.plan.TermPaths[id]
@@ -356,7 +352,7 @@ func (rc *redirectSources) basics() []oldURL {
 	var out []oldURL
 	for _, p := range rc.published {
 		src := rc.itemSource(p.it)
-		lang := rc.imp.polylang().ItemLanguage(p.it)
+		lang := rc.imp.index().polylang().ItemLanguage(p.it)
 		out = append(out, oldURL{from: "/?p=" + strconv.FormatInt(p.it.ID, 10), to: p.id, src: src,
 			origin: fmt.Sprintf("the address ?p= of item %d", p.it.ID)})
 		if rc.queryLanguage(lang) {
@@ -378,7 +374,7 @@ func (rc *redirectSources) basics() []oldURL {
 		if !ok {
 			continue
 		}
-		lang, _, _ := rc.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+		lang, _, _ := rc.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 		switch {
 		case t.Taxonomy == "category" && t.ID >= 1:
 			out = append(out, oldURL{from: "/?cat=" + strconv.FormatInt(t.ID, 10), to: id, src: TermSource(rc.imp.File, t),
@@ -414,7 +410,7 @@ func (rc *redirectSources) basics() []oldURL {
 // language of the site, also one that has no item with a link. The old addresses of the settings Basic of what is in the language
 // have lang too then, which makes them match more of the request than ?lang= does, so that they win over it.
 func (rc *redirectSources) queryLanguage(slug string) bool {
-	m := rc.imp.polylang()
+	m := rc.imp.index().polylang()
 	return m.Lang(slug) != nil && m.queryURLs
 }
 
@@ -445,14 +441,14 @@ func (rc *redirectSources) files() []oldURL {
 func (rc *redirectSources) languageURLs() []oldURL {
 	imp := rc.imp
 	var out []oldURL
-	for _, l := range imp.polylang().Languages() {
+	for _, l := range imp.index().polylang().Languages() {
 		code, ok := imp.langCodes[l.Slug]
 		if !ok {
 			continue
 		}
 		src := imp.languageSource(l)
 		if l.OtherHost > l.Links {
-			imp.Report.Add(Entry{Kind: Review, Source: src, Message: noAt(fmt.Sprintf(
+			imp.Report.Add(Note{Kind: Review, Source: src, Message: noAt(fmt.Sprintf(
 				"the language %s of Polylang had another host than the home in the old site (published items with a link on it: %d), "+
 					"and the new site has one host, so the old addresses of the language have no redirects; the language is at %q here",
 				quotedText(l.Slug), l.OtherHost, rc.site.LanguagePath(code)))})
@@ -463,7 +459,7 @@ func (rc *redirectSources) languageURLs() []oldURL {
 		if to == "" {
 			to = now
 		}
-		if old := l.Prefix(); old != "" && siteplan.FromKey(old) != siteplan.FromKey(now) {
+		if old := l.Prefix(); old != "" && content.FromKey(old) != content.FromKey(now) {
 			out = append(out, oldURL{from: old, to: to, src: src, origin: fmt.Sprintf("the path %s of the language %s", strconv.Quote(old), quotedText(l.Slug))})
 		}
 		out = append(out, oldURL{from: "/?lang=" + queryEscape(l.Slug), to: to, src: src,
@@ -547,8 +543,8 @@ func (rc *redirectSources) oldSlugs() []oldURL {
 		out = append(out, rc.entryOldURLs(p, tokens, slugs, dates)...)
 	}
 	for _, n := range skipped {
-		rc.imp.Report.Add(Entry{Kind: Skipped, Source: n.src, Message: noAt(fmt.Sprintf("the old slugs and dates of %s of the post type %s are not used: %s",
-			count(n.items, "item"), typeText(n.typ), n.reason))})
+		rc.imp.Report.Add(Note{Kind: Skipped, Source: n.src, Message: noAt(fmt.Sprintf("the old slugs and dates of %s of the post type %s are not used: %s",
+			plural(n.items, "item", "items"), typeText(n.typ), n.reason))})
 	}
 	return out
 }
@@ -571,7 +567,7 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 	hasSlug := slices.ContainsFunc(tokens, func(tk token) bool { return tk.tag == tagSlug })
 	hasDate := slices.ContainsFunc(tokens, func(tk token) bool { return tk.tag >= tagYear && tk.tag <= tagDay })
 	skip := func(m wxr.Meta, format string, args ...any) {
-		imp.Report.Add(Entry{Kind: Skipped, Source: MetaSource(itemSrc, m), Message: noAt(fmt.Sprintf(format, args...))})
+		imp.Report.Add(Note{Kind: Skipped, Source: MetaSource(itemSrc, m), Message: noAt(fmt.Sprintf(format, args...))})
 	}
 
 	var base *sample
@@ -659,7 +655,7 @@ func (rc *redirectSources) entryOldURLs(p publishedEntry, tokens template, slugs
 			}
 			return true
 		}
-		path = imp.withLanguagePrefix(imp.polylang().ItemLanguage(it), path)
+		path = imp.withLanguagePrefix(imp.index().polylang().ItemLanguage(it), path)
 		out = append(out, oldURL{from: path, to: p.id, src: MetaSource(itemSrc, *m), origin: fmt.Sprintf("%s of item %d", what, it.ID)})
 		return true
 	}
@@ -717,20 +713,20 @@ func (rc *redirectSources) category(p publishedEntry, tokens template, base *sam
 	return slugValue(written)
 }
 
-// settleRedirects makes the redirects of the addresses cands, leaving out and recording those that cannot be: a from that
-// content.Redirect.Validate rejects; one that is a path that the new site outputs; and those that share a from (as
-// siteplan.FromKey compares them) with another target. The page of the target itself is left out without a record: an old
-// address that is its path, or differs only by the "/" at its end, needs no redirect. Addresses with the same from and the
-// same target make one redirect, with the smallest from.
+// settleRedirects makes the redirects of the addresses cands, leaving out and recording those that cannot be: a from
+// that content.Redirect.Validate rejects; one that is a path that the new site outputs; and those that share a from (as
+// content.FromKey compares them) with another target. The page of the target itself is left out without a record: an
+// old address that is its path, or differs only by the "/" at its end, needs no redirect. Addresses with the same from
+// and the same target make one redirect, with the smallest from.
 func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands []oldURL) []content.Redirect {
 	type found struct {
 		oldURL
 		canon string
 		id    string
 	}
-	recorded := make(map[Entry]bool)
+	recorded := make(map[Note]bool)
 	record := func(src Source, format string, args ...any) {
-		e := Entry{Kind: Skipped, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
+		e := Note{Kind: Skipped, Source: src, Message: noAt(fmt.Sprintf(format, args...))}
 		if !recorded[e] {
 			recorded[e] = true
 			imp.Report.Add(e)
@@ -746,7 +742,7 @@ func (imp *Import) settleRedirects(site *content.Site, rp *redirectPlan, cands [
 			record(c.src, "the old address %s is not imported as a redirect: %s", strconv.Quote(canon), errorText(err))
 			continue
 		}
-		key := siteplan.FromKey(canon)
+		key := content.FromKey(canon)
 		if own, ok := rp.own[c.to]; ok && own == key {
 			continue
 		}

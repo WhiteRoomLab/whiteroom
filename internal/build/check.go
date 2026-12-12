@@ -22,16 +22,9 @@ func Check(ctx context.Context, src Source, url string) error {
 	if err := checkURL(url); err != nil {
 		return err
 	}
-	b, err := load(src, url)
-	if err != nil {
-		return err
-	}
-	p := problems{read: b.revisionData}
 	// The path of a medium is known only from its original; it does not matter for the checks.
-	b.resolveRedirects(func(id string) (string, error) { return "/media/" + id + "/", nil }, &p)
-	b.checkPaths(&p)
-	if p.len() > 0 {
-		return p.sorted()
+	if _, err := load(src, url); err != nil {
+		return err
 	}
 	return ctx.Err()
 }

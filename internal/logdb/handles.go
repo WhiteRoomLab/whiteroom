@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // handles are the open files of the segments, which the objects in records are read from: the writer's file of each

@@ -6,10 +6,10 @@
 //	                      forms and the redirects in terms/, media/, authors/, menus/, forms/ and redirects/
 //	revisions/<ID>.json   the revisions of the entries
 //	files/<hex>           the originals of the media, by the 64 lower case hex digits of their SHA-256
-//	theme/                the theme
+//	theme/                the theme, unless UseTheme takes it from another directory
 //
-// It reads nothing outside the directory, and does not follow symbolic links, which are errors. It ignores hidden
-// entries, whose names start with ".", and the other entries at the root, such as README.md.
+// It reads nothing outside the directory, or the directory of UseTheme, and does not follow symbolic links, which are
+// errors. It ignores hidden entries, whose names start with ".", and the other entries at the root, such as README.md.
 package sitedir
 
 import (
@@ -31,7 +31,7 @@ type Dir struct {
 	root *os.Root
 
 	mu    sync.Mutex
-	theme *os.Root // theme/, once Theme has opened it
+	theme *os.Root // theme/, once Theme has opened it, or the directory of UseTheme
 }
 
 func Open(dir string) (*Dir, error) {
@@ -40,6 +40,23 @@ func Open(dir string) (*Dir, error) {
 		return nil, err
 	}
 	return &Dir{root: root}, nil
+}
+
+// UseTheme makes the directory dir, which it opens at once, the theme that Theme returns, instead of theme/, which then
+// need not exist. The error of opening it is that of os.OpenRoot. It is an error to call it after Theme or UseTheme
+// has opened a theme.
+func (d *Dir) UseTheme(dir string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.theme != nil {
+		return errors.New("sitedir: the theme is already open")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	d.theme = root
+	return nil
 }
 
 // Close closes the directory, and the FS that Theme has returned.
@@ -68,8 +85,8 @@ func (d *Dir) Settings() (settings, schema content.SiteFile, err error) {
 		return content.SiteFile{Name: name, Data: data}
 	}
 	// In the order of the names, which is that of the errors.
-	schema = read("site/schema.yaml")
-	settings = read("site/settings.json")
+	schema = read(content.SchemaName)
+	settings = read(content.SettingsName)
 	if len(errs) > 0 {
 		return content.SiteFile{}, content.SiteFile{}, errs
 	}
@@ -82,12 +99,11 @@ func (d *Dir) Schema() (content.SiteFile, error) {
 	if _, e := d.stat("site", true); e != nil {
 		return content.SiteFile{}, content.Errors{e}
 	}
-	const name = "site/schema.yaml"
-	data, e := d.readFile(name)
+	data, e := d.readFile(content.SchemaName)
 	if e != nil {
 		return content.SiteFile{}, content.Errors{e}
 	}
-	return content.SiteFile{Name: name, Data: data}, nil
+	return content.SiteFile{Name: content.SchemaName, Data: data}, nil
 }
 
 // Documents reads the documents of kind from its directory, such as entries/, and returns them by their IDs; none if
@@ -154,7 +170,7 @@ func (d *Dir) Revision(id string) (content.SiteFile, error) {
 	if err := content.CheckID(content.RefRevision, id); err != nil {
 		return content.SiteFile{}, err
 	}
-	name := "revisions/" + id + ".json"
+	name := content.RevisionName(id)
 	info, e := d.statFile(name)
 	if e != nil {
 		return content.SiteFile{}, content.Errors{e}
@@ -191,23 +207,23 @@ func (d *Dir) OpenMedia(hash string) (fs.File, error) {
 	return f, nil
 }
 
-// Theme returns the directory of the theme, theme/, without checking what is in it. Its ReadDir reports symbolic links
-// as such, and reading through them cannot leave theme/.
+// Theme returns the directory of the theme, that of UseTheme if it was called, else theme/, without checking what is in
+// it. Its ReadDir reports symbolic links as such, and reading through them cannot leave that directory.
 func (d *Dir) Theme() (fs.FS, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.theme == nil {
-		info, e := d.stat("theme", true)
+		info, e := d.stat(content.ThemeDir, true)
 		if e == nil && info == nil {
-			e = errorf("theme", "missing directory")
+			e = errorf(content.ThemeDir, "missing directory")
 		}
 		if e != nil {
 			return nil, content.Errors{e}
 		}
 		// Not fs.Sub: a root of its own keeps the symbolic links in theme/ from reaching the rest of the site.
-		root, err := d.root.OpenRoot("theme")
+		root, err := d.root.OpenRoot(content.ThemeDir)
 		if err != nil {
-			return nil, content.Errors{readError("theme", err)}
+			return nil, content.Errors{readError(content.ThemeDir, err)}
 		}
 		d.theme = root
 	}

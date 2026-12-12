@@ -10,7 +10,7 @@ import (
 func TestCommitGate(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Hook = func(point string) error {
 			if point == "commit:gate" {
 				entered <- struct{}{}

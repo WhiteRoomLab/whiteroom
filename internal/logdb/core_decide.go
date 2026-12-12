@@ -7,45 +7,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"path"
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
-
-// The core has checked what it reads from a file, so these values fit the types of the engine; if one does not, the
-// core and the engine mean something else by it.
-func fromCore64(u uint64) int64 {
-	v, ok := toInt64(u)
-	if !ok {
-		driverBug("the size %d of the core is no int64", u)
-	}
-	return v
-}
-
-func fromCoreInt(u uint64) int {
-	v, ok := toInt(u)
-	if !ok {
-		driverBug("the count %d of the core is no int", u)
-	}
-	return v
-}
-
-func fromCoreByte(u uint32) byte {
-	if u > math.MaxUint8 {
-		driverBug("the code %d of the core is no byte", u)
-	}
-	return byte(u)
-}
-
-func fromCore32(u uint64) uint32 {
-	if u > math.MaxUint32 {
-		driverBug("the number %d of the core is no 32-bit number", u)
-	}
-	return uint32(u)
-}
 
 // coreWhy returns the text of the failure of the core, or "" if there is none.
 func coreWhy(f *core.Failure, b []byte) string {
@@ -56,23 +23,6 @@ func coreWhy(f *core.Failure, b []byte) string {
 		return fmt.Sprintf("failure of the kind %d", f.Kind)
 	}
 	return f.Reason(b)
-}
-
-func coreHead(h *headSlot) *core.HeadSlot {
-	if h == nil {
-		return nil
-	}
-	return &core.HeadSlot{
-		Version: h.version, Counter: h.counter, Gen: uint64(h.gen), Seg: uint64(h.seg), EndOff: nonNeg(int64(h.end)),
-		Seq: uint64(h.seq), RecCRC: h.crc,
-	}
-}
-
-func coreCkpHeader(h ckpHeader) *core.CkpHeader {
-	return &core.CkpHeader{
-		Version: h.version, RecCRC: h.recCRC, Gen: uint64(h.gen), Seq: uint64(h.seq), Seg: uint64(h.seg), Off: nonNeg(int64(h.off)),
-		BodyLen: nonNeg(h.bodyLen), BodyCRC: h.bodyCRC,
-	}
 }
 
 // appendCoreOps appends to ops the ops of the descriptors ds of the cursor of the core, in the body that it was read
@@ -152,10 +102,10 @@ func coreRecordOps(body []byte, rec record, s *bodyScratch) (record, error) {
 
 // coreDecodeCheckpoint is decodeCheckpoint with the cursor of the core: the state of the body of a checkpoint whose
 // header is h, with nodes of own, or why not.
-func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
-	cur, head, f := core.BeginCheckpoint(body)
+func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy) {
+	cur, head, f := core.BeginCkpBody(body)
 	if f != nil {
-		return nil, coreWhy(f, body)
+		return nil, coreCkpWhy(f, body)
 	}
 	st := &state{gen: h.gen, seq: h.seq, seg: h.seg, off: h.off, lastCRC: h.recCRC, tables: tableMap{},
 		nextEvent: head.NextEvent, events: head.Events}
@@ -166,17 +116,17 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 		hash  []string
 		locs  []objLoc
 	)
-	flush := func() string {
+	flush := func() ckpWhy {
 		if table == 0 {
-			return ""
+			return ckpWhy{}
 		}
 		m, err := fromSorted(own, keys, vals)
 		if err != nil {
-			return err.Error()
+			return sortedWhy(err)
 		}
 		st.tables[table] = m
 		table, keys, vals = 0, nil, nil
-		return ""
+		return ckpWhy{}
 	}
 	items := make([]core.CkpItem, core.CkpBatch)
 	for {
@@ -184,7 +134,7 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 		for _, it := range items[:n] {
 			switch it.Kind {
 			case core.CkpTable:
-				if why := flush(); why != "" {
+				if why := flush(); why != (ckpWhy{}) {
 					return nil, why
 				}
 				table = fromCore32(it.ID)
@@ -194,7 +144,7 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 				keys = append(keys, string(body[it.KeyOff:it.KeyOff+it.KeyLen]))
 				vals = append(vals, clone(body[it.ValOff:it.ValOff+it.ValLen]))
 			case core.CkpObjects:
-				if why := flush(); why != "" {
+				if why := flush(); why != (ckpWhy{}) {
 					return nil, why
 				}
 				size := fromCoreInt(min(it.Count, uint64(len(body))/34)) // an object has at least 34 bytes
@@ -209,7 +159,7 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 			}
 		}
 		if f != nil {
-			return nil, coreWhy(f, body)
+			return nil, coreCkpWhy(f, body)
 		}
 		if done {
 			break
@@ -217,10 +167,27 @@ func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string)
 	}
 	objects, err := fromSorted(own, hash, locs)
 	if err != nil {
-		return nil, err.Error()
+		return nil, sortedWhy(err)
 	}
 	st.objects = objects
-	return st, ""
+	return st, ckpWhy{}
+}
+
+// coreCkpWhy is coreWhy for a failure of the body of a checkpoint, which keeps the keys that are out of order apart.
+func coreCkpWhy(f *core.Failure, body []byte) ckpWhy {
+	if f.Kind == core.KindCorrupt && f.Code == core.ReasonKeysOutOfOrder {
+		return keysOutOfOrder(f.Span(body, 0), f.Span(body, 1))
+	}
+	return ckpWhy{reason: coreWhy(f, body)}
+}
+
+// sortedWhy is why the body of a checkpoint is damaged when fromSorted fails with err.
+func sortedWhy(err error) ckpWhy {
+	var oe *orderError
+	if errors.As(err, &oe) {
+		return oe.why()
+	}
+	return ckpWhy{reason: err.Error()}
 }
 
 // coreFailure makes the error that the engine returns for the failure of an event of the core.
@@ -230,11 +197,11 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 	case core.PathSegment:
 		p = path.Join(fsys.Name(), segName(genNum(ev.Gen), segNum(ev.Seg)))
 	case core.PathCheckpoint:
-		p = path.Join(fsys.Name(), "checkpoint")
+		p = path.Join(fsys.Name(), CheckpointFile)
 	case core.PathHead:
-		p = path.Join(fsys.Name(), "head")
+		p = path.Join(fsys.Name(), headFile)
 	case core.PathLog:
-		p = path.Join(fsys.Name(), "log")
+		p = path.Join(fsys.Name(), logDir)
 	case core.PathNone:
 		return fmt.Errorf("core: a failure that names no file: %+v", ev.Fail)
 	}
@@ -250,18 +217,10 @@ func coreFailure(fsys vfs.FS, ev core.Event) error {
 	return &CorruptError{Path: p, Offset: f.Offset, Reason: reason}
 }
 
-// coreOpsStart is how many descriptors of ops a decision makes room for at first, and coreOpsMax is the most that the
-// room grows to (at least twice, for a record that has more); the ops of a record that has more than that are read by
-// the cursor. They are vars so that tests can lower them.
-var (
-	coreOpsStart = 256
-	coreOpsMax   = 1 << 16
-)
-
 // coreDecide is decide with the decisions of the core: it lists log/, reads the files and applies the records, and the
 // core decides which generation, where the log ends and what is damage.
 func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
-	ck, why, err := readCheckpoint(coreCodec{}, fsys)
+	ck, status, err := readCheckpoint(coreCodec{}, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -275,12 +234,13 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 	}
 	var ckh *core.CkpHeader
 	if ck != nil {
-		ckh = coreCkpHeader(ck.h)
+		conv := coreCkpHeader(ck.h)
+		ckh = &conv
 	}
 	dec := core.BeginDecision(coreParams(), ckh, names)
-	room := coreOpsStart
+	room := coreOpsStart()
 	dec.SetOpsCap(room)
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: why, TruncatedAt: -1}, read: read}
+	r := &recovery{cut: -1, info: RecoveryInfo{TruncatedAt: -1}, status: status, read: read}
 	scratch := new(bodyScratch)
 	var (
 		buf    []byte
@@ -342,8 +302,8 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 				if rec, err = coreRecord(body, ev, scratch); err != nil {
 					return nil, err
 				}
-				if m, ok := toInt(n); ok && m <= coreOpsMax {
-					room = min(max(m, 2*room), coreOpsMax)
+				if m, ok := toInt(n); ok && m <= coreOpsMax() {
+					room = min(max(m, 2*room), coreOpsMax())
 					dec.SetOpsCap(room)
 				}
 			}
@@ -368,11 +328,12 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 			}
 			switch ev.Ckp {
 			case core.CkpUsed:
-				r.info.Checkpoint = "used"
+				r.status.kind = CheckpointUsed
 			case core.CkpStale:
-				r.info.Checkpoint = "stale"
+				r.status.kind = CheckpointStale
 			case core.CkpAsRead:
 			}
+			r.info.Checkpoint = r.status.text()
 			slices.Reverse(r.info.IgnoredGenerations)
 			r.st.segments = r.seg.index.count()
 			r.info.Generation, r.info.Seq = uint64(r.st.gen), uint64(r.st.seq)
@@ -380,12 +341,5 @@ func coreDecide(fsys vfs.FS, read readFunc) (*recovery, error) {
 		case core.EventFail:
 			return nil, coreFailure(fsys, ev)
 		}
-	}
-}
-
-func ckpOfCore(h core.CkpHeader) ckpHeader {
-	return ckpHeader{
-		version: h.Version, gen: genNum(h.Gen), seq: seqNum(h.Seq), seg: segNum(h.Seg), off: segOff(fromCore64(h.Off)),
-		recCRC: h.RecCRC, bodyLen: fromCore64(h.BodyLen), bodyCRC: h.BodyCRC,
 	}
 }

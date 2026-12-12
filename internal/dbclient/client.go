@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 var (
@@ -32,6 +32,9 @@ var (
 	// that a closing daemon refuses, and of a reader that a daemon at its limit of readers refuses.
 	ErrUnavailable = errors.New("cannot reach the daemon")
 	ErrClosed      = errors.New("the client is closed")
+	// ErrWriterBusy is matched (errors.Is) by the error of a writer that another writer's connection, or the lock of another
+	// process, keeps out. It is not ErrUnavailable.
+	ErrWriterBusy = errors.New("another process is connected as the writer")
 	// ErrTooLarge is matched (errors.Is) by the error of a Put, Delete or AppendEvent that would give the transaction more
 	// bytes of ops than the daemon takes in a Commit, or more ops than it takes. The transaction goes on without that op.
 	ErrTooLarge = errors.New("the transaction is too large")
@@ -48,8 +51,6 @@ const (
 	maxStallTick = 500 * time.Millisecond
 	// cleanupWait bounds a request that ends a transaction when its context has ended already.
 	cleanupWait = 5 * time.Second
-	// helloFrame is the limit of a frame until the daemon has said its own.
-	helloFrame = 1 << 20
 	// maxValue and maxObject bound what the daemon may send as a value, an event or an object.
 	maxValue  = 1 << 28
 	maxObject = 1 << 30
@@ -86,7 +87,7 @@ func (s SocketDir) String() string { return string(s) }
 // ended in a request. It opens the file by its path, which needs only the search permission of the directory, as the
 // sockets do.
 func (s SocketDir) LockWriter() (unlock func() error, err error) {
-	return lockFile(filepath.Join(string(s), dbwire.WriterLock))
+	return vfs.LockPath(filepath.Join(string(s), dbwire.WriterLock), vfs.Exclusive)
 }
 
 // Options are the options of Open; a zero field is its default.
@@ -337,8 +338,9 @@ type busyError struct {
 	err  error
 }
 
-func (e *busyError) Error() string { return e.name + ": another process is connected as the writer" }
-func (e *busyError) Unwrap() error { return e.err }
+func (e *busyError) Error() string        { return e.name + ": " + ErrWriterBusy.Error() }
+func (e *busyError) Unwrap() error        { return e.err }
+func (e *busyError) Is(target error) bool { return target == ErrWriterBusy }
 
 // lastWriterError is the refusal busy of a writer that holds the lock of the writer: the connection that keeps it out is
 // not that of another process that takes the lock, but the last one of this client, or of a writer that has just ended,
@@ -528,7 +530,7 @@ func (c *Client) attempt(ctx context.Context, role dbwire.Role) (cn *conn, retry
 	if c.o.Stall > 0 {
 		cn.nc = &watchedConn{Conn: nc, cn: cn}
 	}
-	cn.rd, cn.wr = dbwire.NewReader(cn.nc, helloFrame), dbwire.NewWriter(cn.nc, helloFrame)
+	cn.rd, cn.wr = dbwire.NewReader(cn.nc, dbwire.HelloFrame), dbwire.NewWriter(cn.nc, dbwire.HelloFrame)
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()

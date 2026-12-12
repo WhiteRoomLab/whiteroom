@@ -26,18 +26,12 @@ func redirectTexts(rs []siteplan.Redirect) []string {
 	return texts
 }
 
-// noMedia is the mediaPath of resolveRedirects for sites without redirects to media.
-func noMedia(id string) (string, error) { return "", fmt.Errorf("unexpected medium %s", id) }
+// funcPaths is a mediaPaths that gives the paths with a function and never fails to inspect an original.
+type funcPaths func(id string) (string, error)
 
-// mustResolve resolves the redirects of b with noMedia, failing on errors.
-func mustResolve(t *testing.T, b *builder) {
-	t.Helper()
-	var p problems
-	b.resolveRedirects(noMedia, &p)
-	if p.len() > 0 {
-		t.Fatalf("resolveRedirects() errors:\n%v", p.sorted())
-	}
-}
+func (f funcPaths) mediaPath(id string) (string, error) { return f(id) }
+
+func (funcPaths) failure() error { return nil }
 
 // TestResolveRedirects checks the targets of the redirects: the pages of entries, terms and authors, the files of media,
 // paths and URLs as written, and entries that are not published, whose redirects are left out with warnings.
@@ -60,16 +54,15 @@ func TestResolveRedirects(t *testing.T) {
 		src.addRedirect(t, i+1, x.from, x.to)
 	}
 	edit(t, src, content.RefRedirect, newID("rdr", 6), func(r *content.Redirect) { r.Status = 302 })
-	b := mustLoad(t, src)
+	b := decodeSite(t, src)
 	var asked []string
-	var p problems
-	b.resolveRedirects(func(id string) (string, error) {
+	err := b.runStages(funcPaths(func(id string) (string, error) {
 		asked = append(asked, id)
 		if id == imageID {
 			return "/media/" + id + "/会社外観.jpg", nil
 		}
 		return "", errors.New("no original")
-	}, &p)
+	}))
 
 	want := []string{
 		"/?p=123 -> /2026/10/26/新サービス/ 301 " + fileOf(content.RefRedirect, redirectID) + "#/from",
@@ -102,7 +95,7 @@ func TestResolveRedirects(t *testing.T) {
 		}
 	}
 	wantErrors := []string{rdr(9) + ":5:3: /to: cannot make the path: no original"}
-	if got := errorTexts(t, p.sorted()); !slices.Equal(got, wantErrors) {
+	if got := errorTexts(t, err); !slices.Equal(got, wantErrors) {
 		t.Errorf("errors:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(wantErrors, "\n"))
 	}
 	wantWarnings := []string{rdr(2) + `:5:3: /to: entry "` + draftID + `" is not published; the redirect is left out`}
@@ -122,6 +115,7 @@ func TestFrontRedirects(t *testing.T) {
 		change   func(t *testing.T, s *memSource)
 		want     []string
 		warnings []string
+		errors   []string // those of stage 8, which has resolved the redirects
 	}{
 		{
 			name: "front page in ja",
@@ -209,6 +203,9 @@ func TestFrontRedirects(t *testing.T) {
 				s.editRevision(t, homeID, func(r *content.Revision) { r.Parent = parent })
 			},
 			want: []string{post, "/en/home/ -> / 301 site/settings.json#/frontPage/ja (generated)"},
+			errors: []string{
+				revisionFile(newID("ent", 1)) + `:4:3: /slug: output path "/en/" is also that of the front page in en`,
+			},
 		},
 		{
 			name: "front page whose rule makes the path of a post",
@@ -232,8 +229,14 @@ func TestFrontRedirects(t *testing.T) {
 			if tt.change != nil {
 				tt.change(t, src)
 			}
-			b := mustLoad(t, src)
-			mustResolve(t, b)
+			b := decodeSite(t, src)
+			var errs []string
+			if err := b.runStages(nil); err != nil {
+				errs = errorTexts(t, err)
+			}
+			if !slices.Equal(errs, tt.errors) {
+				t.Errorf("errors:\n%s\nwant:\n%s", strings.Join(errs, "\n"), strings.Join(tt.errors, "\n"))
+			}
 			if got := redirectTexts(b.serverRedirects); !slices.Equal(got, tt.want) {
 				t.Errorf("redirects:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
 			}

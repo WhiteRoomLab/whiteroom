@@ -8,7 +8,6 @@ package core
 import "C"
 
 import (
-	"fmt"
 	"unsafe"
 )
 
@@ -19,34 +18,34 @@ type SegName struct{ Gen, Index uint64 }
 type EventKind uint32
 
 const (
-	EventRead EventKind = iota + 1
-	EventGeneration
-	EventFromCheckpoint
-	EventRecord
-	EventSegmentEnd
-	EventIgnored
-	EventDone
-	EventFail
+	EventRead           EventKind = C.WR_EV_READ
+	EventGeneration     EventKind = C.WR_EV_GENERATION
+	EventFromCheckpoint EventKind = C.WR_EV_FROM_CHECKPOINT
+	EventRecord         EventKind = C.WR_EV_RECORD
+	EventSegmentEnd     EventKind = C.WR_EV_SEGMENT_END
+	EventIgnored        EventKind = C.WR_EV_IGNORED
+	EventDone           EventKind = C.WR_EV_DONE
+	EventFail           EventKind = C.WR_EV_FAIL
 )
 
 // PathKind says which file the failure of an event names.
 type PathKind uint32
 
 const (
-	PathNone PathKind = iota
-	PathSegment
-	PathCheckpoint
-	PathHead
-	PathLog
+	PathNone       PathKind = C.WR_PATH_NONE
+	PathSegment    PathKind = C.WR_PATH_SEGMENT
+	PathCheckpoint PathKind = C.WR_PATH_CHECKPOINT
+	PathHead       PathKind = C.WR_PATH_HEAD
+	PathLog        PathKind = C.WR_PATH_LOG
 )
 
 // CkpStatus is what the checkpoint came to in a decision.
 type CkpStatus uint32
 
 const (
-	CkpAsRead CkpStatus = iota
-	CkpUsed
-	CkpStale
+	CkpAsRead CkpStatus = C.WR_CKP_AS_READ
+	CkpUsed   CkpStatus = C.WR_CKP_USED
+	CkpStale  CkpStatus = C.WR_CKP_STALE
 )
 
 // Event is what the core asks Go to do, or tells it, in a decision (wr_decide_event; the fields that the kind does
@@ -75,8 +74,8 @@ type Event struct {
 	Fail     *Failure
 }
 
-// Decider is a decision of the read of a store (decide in recover.go) that the core makes, step by step. It passes the
-// inputs with every call.
+// Decider is a decision of the read of a store (decide in go_decide.go) that the core makes, step by step. It passes
+// the inputs with every call.
 type Decider struct {
 	d    C.wr_decide
 	ev   C.wr_decide_event
@@ -167,8 +166,8 @@ func segsPtr(s []C.wr_seg_name) *C.wr_seg_name {
 
 // Next returns the next event. buf is what the last event of the kind EventRead asked for, which Go passes again until
 // the next one; absent says that the file is missing, or shrank while it was read (io.ErrUnexpectedEOF, as
-// checkFirstSegment in recover.go takes it): a shorter file passes the bytes it has. It panics if the core refuses the
-// call: bytes that are not those asked for, or a call after the end.
+// checkFirstSegment in go_decide.go takes it): a shorter file passes the bytes it has. It panics if the core refuses
+// the call: bytes that are not those asked for, or a call after the end.
 func (d *Decider) Next(buf []byte, absent bool) Event {
 	ev, ok := d.tryNext(buf, absent)
 	if !ok {
@@ -203,18 +202,11 @@ func eventOf(e *C.wr_decide_event) Event {
 		Crc: uint32(e.crc), Records: uint64(e.records), Cut: int64(e.cut), Remove: uint64(e.remove), Ckp: CkpStatus(e.ckp),
 		Path: PathKind(e.path),
 	}
-	if e.kind == C.WR_EV_FAIL {
+	if EventKind(e.kind) == EventFail {
 		out.Fail = failureOf(int(e.fail.kind), &e.fail)
 	}
 	return out
 }
-
-// SegPath is the name of the segment in the directory of the store, as the engine makes it.
-func SegPath(gen, index uint64) string {
-	return fmt.Sprintf("log/%016x-%016x.log", gen, index)
-}
-
-func segPath(gen, index uint64) string { return SegPath(gen, index) }
 
 // The raw calls make a call as it is given, so that tests can make bad ones: a pointer is NULL if nil.
 

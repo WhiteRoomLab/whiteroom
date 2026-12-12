@@ -1,5 +1,5 @@
-// Command whiteroom builds a site into static files and serves it, runs the admin server, and manages the store
-// and its accounts through the DB daemon whiteroom-db (9.4).
+// Command whiteroom builds a site into static files and serves it, runs the admin server, manages the store
+// and its accounts through the DB daemon whiteroom-db, and imports a WordPress export into a site directory (9.4).
 package main
 
 import (
@@ -45,6 +45,12 @@ const usage = `Usage:
         administrator who cannot log in; read from the standard input
   whiteroom account delete [flags] ID
         delete the account with the ID, also if its row cannot be read
+  whiteroom wordpress propose [flags] WXR WORK
+        guess the settings of an import of the WordPress export WXR into the new
+        work directory WORK, to be corrected
+  whiteroom wordpress import [flags] WXR WORK SITE
+        import WXR with the corrected settings in WORK into the new site
+        directory SITE
   whiteroom version
         print the version and the commit of this build
   whiteroom serve public [flags] [OUT]
@@ -56,7 +62,8 @@ const usage = `Usage:
 Run "whiteroom init -h", "whiteroom build -h", "whiteroom rollback -h",
 "whiteroom backup -h", "whiteroom doctor -h", "whiteroom recover -h",
 "whiteroom accept-loss -h", "whiteroom account reset -h",
-"whiteroom account delete -h", "whiteroom serve public -h" or
+"whiteroom account delete -h", "whiteroom wordpress propose -h",
+"whiteroom wordpress import -h", "whiteroom serve public -h" or
 "whiteroom serve admin -h" for the flags.
 `
 
@@ -119,6 +126,8 @@ func run(ctx context.Context, args []string, e env) int {
 		return runAcceptLoss(ctx, args[1:], e)
 	case "account":
 		return runAccount(ctx, args[1:], e)
+	case "wordpress":
+		return runWordPress(ctx, args[1:], e)
 	case "serve":
 		return runServe(ctx, args[1:], e)
 	case "version":

@@ -221,7 +221,7 @@ func TestBuildRecordsCoalesced(t *testing.T) {
 func TestBuildRecordOf(t *testing.T) {
 	t.Parallel()
 	const release = "0123456789abcdef"
-	requests := func(reasons ...string) []Request {
+	requests := func(reasons ...Reason) []Request {
 		var out []Request
 		for _, r := range reasons {
 			out = append(out, Request{Reason: r})
@@ -587,7 +587,7 @@ func TestRequestsCheck(t *testing.T) {
 func readOnlyRig(t *testing.T, mod func(*Options)) *rig {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
-	w, err := storetest.Create(dir)
+	w, err := storetest.CreateWith(dir, storetest.Options{Now: fixedClock})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,30 +710,6 @@ func TestRollbackRecordFailure(t *testing.T) {
 	}
 }
 
-// TestIsReleaseName checks the names that the records take for those of releases.
-func TestIsReleaseName(t *testing.T) {
-	t.Parallel()
-	for name, want := range map[string]bool{
-		"0123456789abcdef":  true,
-		"ffffffffffffffff":  true,
-		"0000000000000000":  true,
-		"":                  false,
-		"0123456789abcde":   false,
-		"0123456789abcdef0": false,
-		"0123456789ABCDEF":  false,
-		"0123456789abcdeg":  false,
-		"g123456789abcdef":  false,
-		"0123456789:abcde":  false, // after the digits
-		"0123456789`abcde":  false, // before the letters
-		"/123456789abcdef":  false, // before the digits
-		"0123456789abcdé":   false,
-	} {
-		if got := isReleaseName(name); got != want {
-			t.Errorf("isReleaseName(%q) = %v, want %v", name, got, want)
-		}
-	}
-}
-
 // TestBuildRecordCanceled checks that the build that the end of Run stops is recorded although its context has ended.
 func TestBuildRecordCanceled(t *testing.T) {
 	t.Parallel()
@@ -774,9 +750,9 @@ func TestWaitForRecord(t *testing.T) {
 
 	release := holdStore(t, r.s)
 	// The request asks for no Update, so that the build runs while the store is held.
-	r.request(reasonRebuild, edit.Result{}, true)
+	r.request(ReasonRebuild, edit.Result{}, true)
 	r.until("the build has ended and its record waits for the store", func() bool {
-		return r.recording && r.running == nil && r.last != nil && len(r.last.Requests) == 1 && r.last.Requests[0].Reason == reasonRebuild
+		return r.recording && r.running == nil && r.last != nil && len(r.last.Requests) == 1 && r.last.Requests[0].Reason == ReasonRebuild
 	})
 
 	st := r.Status()

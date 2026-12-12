@@ -27,6 +27,11 @@ types:
         type: text
       year:
         type: number
+      images:
+        type: list
+        of:
+          type: media
+          accept: [image]
       onsale:
         type: boolean
       since:

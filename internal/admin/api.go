@@ -298,7 +298,7 @@ func (s *Server) answerError(w http.ResponseWriter, r *http.Request, p account.P
 		writeProblem(w, http.StatusUnauthorized, codeUnauthenticated, detailUnauthenticated)
 	case errors.Is(err, account.ErrForbidden):
 		if errors.As(err, &denied) {
-			tried = attempt{action: denied.action, target: denied.named}
+			tried = attempt{permission: denied.permission, target: denied.named}
 		}
 		s.refuse(w, r, p, tried)
 	case errors.As(err, &invalid):

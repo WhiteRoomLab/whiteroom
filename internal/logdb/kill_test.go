@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // TestKillMatrix runs each scenario of matrixScenarios in each placement in a process that is killed after each of

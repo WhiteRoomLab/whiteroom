@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
@@ -25,7 +27,7 @@ import (
 // heads, and a mark; each commit has a segment of the log of its own, and the last has the checkpoint that Close writes.
 func repairStore(t *testing.T, data string, n int) {
 	t.Helper()
-	repairStoreOf(t, data, n, dbwire.TableVersion)
+	repairStoreOf(t, data, n, dbschema.TableVersion)
 }
 
 // repairStoreOf is repairStore for a store of the table schema schema.
@@ -34,7 +36,7 @@ func repairStoreOf(t *testing.T, data string, n int, schema uint64) {
 	o := storeOptions()
 	o.Log.SegmentBytes = 1
 	o.Log.CheckpointBytes = -1
-	srv, err := dbserver.OpenDir(data, o)
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: o})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,30 +56,30 @@ func repairStoreOf(t *testing.T, data string, n int, schema uint64) {
 	for i := 1; i <= n; i++ {
 		if err := dbserver.EngineOf(srv).Update(t.Context(), func(tx *logdb.Tx) error {
 			if i == 1 {
-				if err := tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), binary.AppendUvarint(nil, schema)); err != nil {
+				if err := tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), binary.AppendUvarint(nil, schema)); err != nil {
 					return err
 				}
 			}
-			rec, head := next(dbwire.LogActivity, &act)
+			rec, head := next(dbschema.ActivityLog, &act)
 			if err := tx.AppendEvent(rec); err != nil {
 				return err
 			}
-			if err := tx.Put(dbwire.TableHeads, []byte(dbwire.LogActivity), []byte(head)); err != nil {
+			if err := tx.Put(dbschema.TableHeads, []byte(dbschema.ActivityLog), []byte(head)); err != nil {
 				return err
 			}
 			if i%2 == 0 {
-				rec, head := next(dbwire.LogLogin, &login)
+				rec, head := next(dbschema.LoginLog, &login)
 				if err := tx.AppendEvent(rec); err != nil {
 					return err
 				}
-				if err := tx.Put(dbwire.TableHeads, []byte(dbwire.LogLogin), []byte(head)); err != nil {
+				if err := tx.Put(dbschema.TableHeads, []byte(dbschema.LoginLog), []byte(head)); err != nil {
 					return err
 				}
 			}
 			if err := tx.Put(2, []byte(fmt.Sprintf("row%d", i)), []byte("v")); err != nil {
 				return err
 			}
-			return tx.AppendEvent(dbwire.AppendMark(nil, time.Now().UTC().Truncate(time.Second)))
+			return tx.AppendEvent(dbschema.AppendCommitMark(nil, time.Now().UTC().Truncate(time.Second)))
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +92,7 @@ func repairStoreOf(t *testing.T, data string, n int, schema uint64) {
 // writeEvents commits the events, and a mark, to the data directory data, which no process has open.
 func writeEvents(t *testing.T, data string, events ...[]byte) {
 	t.Helper()
-	srv, err := dbserver.OpenDir(data, storeOptions())
+	srv, err := dbserver.OpenDir(data, dbserver.ServerOptions{Options: storeOptions()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +102,7 @@ func writeEvents(t *testing.T, data string, events ...[]byte) {
 				return err
 			}
 		}
-		return tx.AppendEvent(dbwire.AppendMark(nil, time.Now().UTC().Truncate(time.Second)))
+		return tx.AppendEvent(dbschema.AppendCommitMark(nil, time.Now().UTC().Truncate(time.Second)))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -138,12 +140,12 @@ func fileBytes(t testing.TB, root string) map[string]string {
 // the events of the daemon after the last record, "hole" for the event of a hole and "mark" for a mark.
 func holesOf(t *testing.T, data string) (rows []string, events []string) {
 	t.Helper()
-	err := dbserver.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
+	err := dbmaint.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
 		if err := m.View(t.Context(), func(tx *logdb.Tx) error {
-			for _, log := range []string{dbwire.LogLogin, dbwire.LogActivity} {
-				tx.Scan(dbwire.TableChains, dbwire.ChainHolePrefix(log), func(k, v []byte) bool {
-					name, first, ok := dbwire.ParseChainHoleKey(k)
-					if h, valid := dbwire.ParseChainHole(first, v); ok && valid {
+			for _, log := range []string{dbschema.LoginLog, dbschema.ActivityLog} {
+				tx.Scan(dbschema.TableChains, dbschema.ChainHolePrefix(log), func(k, v []byte) bool {
+					name, first, ok := dbschema.ParseChainHoleKey(k)
+					if h, valid := dbschema.ParseChainHole(first, v); ok && valid {
 						rows = append(rows, fmt.Sprintf("%s %d-%d", name, first, h.Last))
 					}
 					return true
@@ -154,10 +156,10 @@ func holesOf(t *testing.T, data string) (rows []string, events []string) {
 			return err
 		}
 		return m.Events(t.Context(), func(e logdb.Event) bool {
-			switch _, isHole := dbwire.ParseHole(e.Data); {
+			switch _, isHole := dbschema.ParseHole(e.Data); {
 			case isHole:
 				events = append(events, "hole")
-			case dbwire.IsDaemonEvent(e.Data):
+			case dbschema.IsDaemonEvent(e.Data):
 				events = append(events, "mark")
 			default:
 				events = append(events, "record")
@@ -283,9 +285,9 @@ func TestRepairRaisesSchema(t *testing.T) {
 	schemaOf := func(t *testing.T, data string) uint64 {
 		t.Helper()
 		var version uint64
-		err := dbserver.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
+		err := dbmaint.Maintain(t.Context(), data, storeOptions(), func(m *logdb.Maintenance) error {
 			return m.View(t.Context(), func(tx *logdb.Tx) error {
-				v, _ := tx.Get(dbwire.TableMeta, []byte(dbwire.MetaSchema))
+				v, _ := tx.Get(dbschema.TableMeta, []byte(dbschema.MetaSchema))
 				version, _ = binary.Uvarint(v)
 				return nil
 			})
@@ -306,9 +308,9 @@ func TestRepairRaisesSchema(t *testing.T) {
 				`hole: audit log "login": record 2; recorded in the table chains`,
 				`hole: audit log "activity": record 4; recorded in the table chains`,
 			}
-			if from < dbwire.TableVersion {
+			if from < dbschema.TableVersion {
 				lines = append(lines, fmt.Sprintf("schema: the table schema %d is raised to %d, which has the rows of the holes", from,
-					dbwire.TableVersion))
+					dbschema.TableVersion))
 			}
 			lines = append(lines, fmt.Sprintf("repaired %s: generation 2, sequence 4", d.data))
 			want := text(lines...)
@@ -316,8 +318,8 @@ func TestRepairRaisesSchema(t *testing.T) {
 			if code != 0 || stdout != want || stderr != "" {
 				t.Fatalf("whiteroom-db repair -apply = %d, with stdout:\n%s\nand stderr %q\nwant 0, with stdout:\n%s", code, stdout, stderr, want)
 			}
-			if got := schemaOf(t, d.data); got != dbwire.TableVersion {
-				t.Errorf("the table schema after the repair is %d, want %d", got, dbwire.TableVersion)
+			if got := schemaOf(t, d.data); got != dbschema.TableVersion {
+				t.Errorf("the table schema after the repair is %d, want %d", got, dbschema.TableVersion)
 			}
 			if rows, _ := holesOf(t, d.data); strings.Join(rows, ",") != "login 2-2,activity 4-4" {
 				t.Errorf("the rows of the holes are %v", rows)
@@ -635,7 +637,7 @@ func TestRepairLines(t *testing.T) {
 	t.Run("an object", func(t *testing.T) {
 		d := newDirs(t)
 		repairStore(t, d.data, 3)
-		srv, err := dbserver.OpenDir(d.data, storeOptions())
+		srv, err := dbserver.OpenDir(d.data, dbserver.ServerOptions{Options: storeOptions()})
 		if err != nil {
 			t.Fatal(err)
 		}

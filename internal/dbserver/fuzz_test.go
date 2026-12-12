@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
@@ -144,13 +145,13 @@ func FuzzSession(f *testing.F) {
 	f.Add(byte(1), []byte{byte(dbwire.KindCommit), 0, 0, 0, 0, 0, 0, 1, 0, byte(dbwire.KindCommit), 1, 0, 0, 0, 0, 0, 0})
 
 	f.Fuzz(func(t *testing.T, role byte, data []byte) {
-		fx := newFixture(t, func(o *Options) {
-			o.Limits = dbwire.Limits{Frame: 64, Commit: 512, Object: 256, Staged: 512, Readers: 2, SnapshotIdle: -1,
+		fx := newFixture(t, func(o *ServerOptions) {
+			o.Limits = Limits{Frame: 64, Commit: 512, Object: 256, Staged: 512, Readers: 2, SnapshotIdle: -1,
 				Stall: 2 * time.Second, CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}
 		})
 		fx.update(func(tx *logdb.Tx) {
 			_ = tx.Put(2, []byte("k"), []byte("v"))
-			_ = tx.Put(dbwire.TableHistory, []byte("h"), []byte("old"))
+			_ = tx.Put(dbschema.TableHistory, []byte("h"), []byte("old"))
 			_, _ = tx.PutObject([]byte("object"))
 		})
 		r := dbwire.RoleReader

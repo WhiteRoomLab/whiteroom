@@ -4,7 +4,7 @@ with Core.Ranges;
 with Core.Uvs;
 with Core.Varint;
 
---  The body of a checkpoint (checkpoint.go): the numbers of the next event, of the events and of the tables, each table
+--  The body of a checkpoint (go_codec.go): the numbers of the next event, of the events and of the tables, each table
 --  with its keys and values, and the objects, with their places. A cursor walks it, in fixed space: a table, an entry
 --  and an object at a time. The cursor checks the order of the tables, of the keys and of the hashes, and the places of
 --  the objects, in the order of decodeCheckpoint, fromSorted and ckpObjects.

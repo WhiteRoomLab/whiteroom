@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The locks are taken in the order lock/entry, lock/readers, lock/writer, everywhere.
@@ -36,18 +36,18 @@ func lockPoll(ctx context.Context, fsys vfs.FS, name string, mode vfs.LockMode, 
 // lock/writer exclusive, which it waits for up to wait. It returns the function that releases them.
 func acquireWriter(fsys vfs.FS, wait time.Duration) (func() error, error) {
 	dir := fsys.Name()
-	entry, err := fsys.Lock("lock/entry", vfs.Shared)
+	entry, err := fsys.Lock(entryLock, vfs.Shared)
 	if err != nil {
 		return nil, lockErr(dir, err)
 	}
 	defer func() { _ = entry() }()
-	readers, err := fsys.Lock("lock/readers", vfs.Shared)
+	readers, err := fsys.Lock(readersLock, vfs.Shared)
 	if err != nil {
 		return nil, lockErr(dir, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	writer, err := lockPoll(ctx, fsys, "lock/writer", vfs.Exclusive, 10*time.Millisecond)
+	writer, err := lockPoll(ctx, fsys, WriterLock, vfs.Exclusive, 10*time.Millisecond)
 	if err != nil {
 		_ = readers()
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -70,7 +70,7 @@ func acquireMaintenance(ctx context.Context, fsys vfs.FS) (func() error, error) 
 		}
 		return errors.Join(errs...)
 	}
-	for _, name := range []string{"lock/entry", "lock/readers", "lock/writer"} {
+	for _, name := range []string{entryLock, readersLock, WriterLock} {
 		unlock, err := lockPoll(ctx, fsys, name, vfs.Exclusive, 100*time.Millisecond)
 		if err != nil {
 			_ = release()

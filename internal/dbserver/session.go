@@ -163,8 +163,8 @@ func (s *Server) newSession(conn net.Conn, role dbwire.Role) *session {
 	}
 	tc := &timedConn{Conn: conn, s: s, stall: s.limits.Stall, busy: true}
 	c := &session{s: s, conn: tc, br: bufio.NewReaderSize(tc, dbwire.ReadBuffer), role: role}
-	c.rd = dbwire.NewReader(c.br, dbwire.Limits{}.WithDefaults().Frame)
-	c.wr = dbwire.NewWriter(tc, dbwire.Limits{}.WithDefaults().Frame)
+	c.rd = dbwire.NewReader(c.br, dbwire.HelloFrame)
+	c.wr = dbwire.NewWriter(tc, dbwire.HelloFrame)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {

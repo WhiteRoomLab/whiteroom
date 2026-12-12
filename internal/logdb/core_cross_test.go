@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // The Go engine and the engine that runs on the core open the stores that the other has written, and go on with them.

@@ -71,7 +71,7 @@ func viewOf(a account.Account) accountView {
 // seenBy returns a as the principal sees it: the whole account for an administrator and for the account itself, and else the
 // brief (7.3 and 7.4 keep the login names and the email addresses of the others from the other roles).
 func seenBy(p account.Principal, a account.Account) any {
-	if a.ID == p.Account.ID || account.Allowed(p, account.ManageAccounts, account.Target{}) {
+	if a.ID == p.Account.ID || account.Allowed(p, account.ManageAccounts, account.Resource{}) {
 		return viewOf(a)
 	}
 	return accountBrief{ID: a.ID, Name: a.Name, Role: a.Role, Author: a.Author}
@@ -216,7 +216,7 @@ func userTarget(id string) audit.Target { return audit.Target{Kind: string(conte
 // createAccount is POST /api/accounts: it makes a pending account, and tells the token with which its holder sets the
 // password, 201 with the Location of the account.
 func (s *Server) createAccount(w http.ResponseWriter, r *http.Request, p account.Principal) {
-	if !s.allow(w, r, p, account.ManageAccounts, account.Target{}, audit.Target{}) || !noOperationID(w, r) {
+	if !s.allow(w, r, p, account.ManageAccounts, account.Resource{}, audit.Target{}) || !noOperationID(w, r) {
 		return
 	}
 	if _, ok := readQuery(w, r, nil); !ok {
@@ -238,7 +238,7 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request, p account
 	s.at("checked")
 	a, token, err := s.accounts.Invite(r.Context(), account.ByPrincipal(p), in)
 	if err != nil {
-		s.answerError(w, r, p, err, attempt{action: account.ManageAccounts})
+		s.answerError(w, r, p, err, attempt{permission: account.ManageAccounts})
 		return
 	}
 	w.Header().Set("Location", "/api/accounts/"+a.ID)
@@ -272,17 +272,17 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, p account
 		writeProblem(w, http.StatusBadRequest, codeBadRequest, detailBadRequest)
 		return
 	}
-	act := account.ManageAccounts
+	permission := account.ManageAccounts
 	if id == p.Account.ID && c.Login == nil && c.Role == nil && c.Author == nil {
-		act = account.EditSelf
+		permission = account.EditSelf
 	}
-	if !s.allow(w, r, p, act, account.Target{Account: id}, userTarget(id)) {
+	if !s.allow(w, r, p, permission, account.Resource{Account: id}, userTarget(id)) {
 		return
 	}
 	s.at("checked")
 	a, err := s.accounts.Update(r.Context(), account.ByPrincipal(p), id, c)
 	if err != nil {
-		s.answerError(w, r, p, err, attempt{action: act, target: userTarget(id)})
+		s.answerError(w, r, p, err, attempt{permission: permission, target: userTarget(id)})
 		return
 	}
 	writeJSON(w, http.StatusOK, accountReply{Account: viewOf(a)})
@@ -293,7 +293,7 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, p account
 // ok is false.
 func (s *Server) changeAccount(w http.ResponseWriter, r *http.Request, p account.Principal) (id string, ok bool) {
 	id = r.PathValue("id")
-	if !s.allow(w, r, p, account.ManageAccounts, account.Target{Account: id}, userTarget(id)) || !noOperationID(w, r) {
+	if !s.allow(w, r, p, account.ManageAccounts, account.Resource{Account: id}, userTarget(id)) || !noOperationID(w, r) {
 		return "", false
 	}
 	if _, ok := readQuery(w, r, nil); !ok {
@@ -315,7 +315,7 @@ func (s *Server) toggleAccount(w http.ResponseWriter, r *http.Request, p account
 	s.at("checked")
 	a, err := do(r.Context(), account.ByPrincipal(p), id)
 	if err != nil {
-		s.answerError(w, r, p, err, attempt{action: account.ManageAccounts, target: userTarget(id)})
+		s.answerError(w, r, p, err, attempt{permission: account.ManageAccounts, target: userTarget(id)})
 		return
 	}
 	writeJSON(w, http.StatusOK, accountReply{Account: viewOf(a)})
@@ -339,7 +339,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request, p account
 	}
 	s.at("checked")
 	if err := s.accounts.Delete(r.Context(), account.ByPrincipal(p), id); err != nil {
-		s.answerError(w, r, p, err, attempt{action: account.ManageAccounts, target: userTarget(id)})
+		s.answerError(w, r, p, err, attempt{permission: account.ManageAccounts, target: userTarget(id)})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -356,7 +356,7 @@ func (s *Server) resetAccount(w http.ResponseWriter, r *http.Request, p account.
 	s.at("checked")
 	token, err := s.accounts.Reset(r.Context(), account.ByPrincipal(p), id)
 	if err != nil {
-		s.answerError(w, r, p, err, attempt{action: account.ManageAccounts, target: userTarget(id)})
+		s.answerError(w, r, p, err, attempt{permission: account.ManageAccounts, target: userTarget(id)})
 		return
 	}
 	s.at("reset")

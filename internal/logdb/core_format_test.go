@@ -15,7 +15,7 @@ import (
 
 // withVersion is the parameters that write the version v.
 func withVersion(v uint32) core.Params {
-	return core.Params{Current: v, MaxBody: uint32(maxBody)}
+	return core.Params{Current: v, MaxBody: uint32(maxBody())}
 }
 
 // sameOutcome checks that the engine and the core refuse in the same way: both accept, or the errors have the same

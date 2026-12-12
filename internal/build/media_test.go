@@ -901,10 +901,9 @@ func TestRedirectsToMedia(t *testing.T) {
 	src.addRedirect(t, 2, "/wp-content/uploads/guide.pdf", pdfID)
 	src.addRedirect(t, 3, "/wp-content/uploads/logo.png", logoID)
 	src.addRedirect(t, 4, "/media/"+imageID+"/会社外観.jpg", "/about/")
-	b := mustLoad(t, src)
+	b := decodeSite(t, src)
 	r := newTestResolver(t, b)
-	var p problems
-	b.resolveRedirects(r.mediaPath, &p)
+	err := b.runStages(r)
 	rdr := func(n int) string { return fileOf(content.RefRedirect, newID("rdr", n)) }
 	wantRedirects := []string{
 		"/?p=123 -> /2026/10/26/新サービス/ 301 " + fileOf(content.RefRedirect, redirectID) + "#/from",
@@ -922,12 +921,12 @@ func TestRedirectsToMedia(t *testing.T) {
 		rdr(3) + ":5:3: /to: cannot make the path: cannot read the original: " + logo + ": open " + digits +
 			": file does not exist",
 	}
-	if got := errorTexts(t, p.sorted()); !slices.Equal(got, wantErrors) {
+	if got := errorTexts(t, err); !slices.Equal(got, wantErrors) {
 		t.Errorf("errors:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(wantErrors, "\n"))
 	}
 
 	dir, pub := newPublic(t)
-	p = problems{}
+	p := problems{}
 	if err := b.publishMedia(t.Context(), pub, 2, &p); err != nil {
 		t.Fatal(err)
 	}

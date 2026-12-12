@@ -3,13 +3,11 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/account"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -73,13 +71,6 @@ func newInitFlags(stderr io.Writer) (*flag.FlagSet, *initFlags) {
 	flags.StringVar(&f.url, "url", "", "check SITE as if the url of its settings were `URL`; they are stored as they are (default "+
 		"url of the config file)")
 	return flags, &f
-}
-
-// newStoreKinds are the kinds of the documents that a store has none of when whiteroom init may use it, as edit.Import
-// requires: the settings and the kinds that it imports.
-var newStoreKinds = []content.RefKind{
-	store.SettingsKind, content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu,
-	content.RefForm, content.RefRedirect,
 }
 
 // runInit runs whiteroom init with args, those after init.
@@ -202,12 +193,8 @@ func (r *initRun) do(ctx context.Context) (account.Account, error) {
 		}
 		defer closeSite()
 		src = opened
-		trialUser, err := content.NewIDSource(rand.Reader).NewID(content.RefUser, time.Now())
-		if err != nil {
-			return account.Account{}, err
-		}
 		// Before the password is read, so that nothing is asked for that cannot be used; its warnings are those of the import.
-		if _, err := edit.ImportWith(ctx, r.store, src, trialUser, edit.ImportOptions{URL: r.url, Trial: true}); err != nil {
+		if _, err := edit.TryImport(ctx, r.store, src, edit.ImportOptions{URL: r.url}); err != nil {
 			return account.Account{}, err
 		}
 	}
@@ -251,16 +238,11 @@ func (r *initRun) checkNew(ctx context.Context) error {
 		case len(rows) > 0:
 			return fmt.Errorf("the store of %s has accounts: init is for a new store", r.db)
 		}
-		for _, kind := range newStoreKinds {
-			docs, err := tx.Documents(kind)
-			switch {
-			case err != nil:
-				return err
-			case len(docs) > 0:
-				return fmt.Errorf("the store of %s has documents: init is for a new store", r.db)
-			}
+		err = edit.CheckEmpty(tx)
+		if errors.Is(err, edit.ErrNotEmpty) {
+			return fmt.Errorf("the store of %s has documents: init is for a new store", r.db)
 		}
-		return nil
+		return err
 	})
 }
 

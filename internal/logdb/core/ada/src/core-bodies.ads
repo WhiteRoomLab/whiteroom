@@ -4,9 +4,9 @@ with Core.Ranges;
 with Core.Uvs;
 with Core.Varint;
 
---  The body of a record (ops.go): the type and the sequence number, then, by the type, the ops of a commit, the part
---  and the ops of a base, or the five counts that end a base. An op has a code and, by it, a table, a key, a value, a
---  hash, a size or an event; the pieces are in Core.Pieces.
+--  The body of a record (ops.go and go_codec.go): the type and the sequence number, then, by the type, the ops of a
+--  commit, the part and the ops of a base, or the five counts that end a base. An op has a code and, by it, a table, a
+--  key, a value, a hash, a size or an event; the pieces are in Core.Pieces.
 --
 --  A view says, from the bytes, whether an op is at Pos and what it is; a reader finds out and says why not as the
 --  decoder of Go does, in its order; an encoder writes an op and ends with the view (the proof that its bytes are
@@ -280,7 +280,8 @@ package Core.Bodies with SPARK_Mode, Pure is
 
    ----------------------------------------------------------------------------------------------------------------
    --  decodeOps for one op: the code, then the pieces, in the order of Go's decoder. After the first failure nothing is
-   --  read: Next is Pos, and O is Null_Op. The reasons of the pieces are those of ops.go (Eof is "truncated op").
+   --  read: Next is Pos, and O is Null_Op. The reasons of the pieces are those of Go's decoder (ops.go and go_codec.go;
+   --  Eof is "truncated op").
 
    procedure Read_Op (B : Bytes; Pos : Offset; O : out Op; Next : out Offset; Why : out Failures.Reason; A1 : out U64)
    with

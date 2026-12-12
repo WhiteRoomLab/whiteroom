@@ -151,7 +151,7 @@ func (s *Site) checkRedirects(report Report) {
 	keys := make(map[string]string)
 	for _, id := range slices.Sorted(maps.Keys(s.Redirects)) {
 		d := s.Redirects[id]
-		if first, taken := claim(keys, FromKey(d.V.From), d.File.Name); taken {
+		if first, taken := claim(keys, content.FromKey(d.V.From), d.File.Name); taken {
 			report.addf(d.File, "/from", "from %q matches the same requests as that of %s", d.V.From, first)
 		}
 	}

@@ -15,8 +15,6 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
 )
 
 const serveUsage = `Usage: whiteroom-db serve [flags]
@@ -76,7 +74,7 @@ type serveFlags struct {
 
 func newServeFlags(stderr io.Writer) (*flag.FlagSet, *serveFlags) {
 	flags := newFlagSet("whiteroom-db serve", serveUsage, stderr)
-	def := dbwire.Limits{}.WithDefaults()
+	def := dbserver.Limits{}.WithDefaults()
 	var f serveFlags
 	flags.StringVar(&f.config, "config", "", "read the settings from the YAML file `FILE`; the flags override them")
 	flags.StringVar(&f.data, "data", "", "open the data directory `DIR` (required unless the config file has data)")
@@ -113,7 +111,7 @@ type serveSettings struct {
 	data, db             string
 	writerUID            uint32
 	writerGID, readerGID int // -1: as the system makes the socket
-	limits               dbwire.Limits
+	limits               dbserver.Limits
 }
 
 // setting returns the value of a setting: the flag's if the command line gave it, else the config file's if it gives the
@@ -211,7 +209,7 @@ func (f *serveFlags) resolve(flags *flag.FlagSet, cfg configfile.File, stderr io
 		return s, bad(fromFile, "max-staged", "maxStaged", "must be an integer of 1 or more")
 	}
 	// A limit that 0 turns off is negative for the daemon, whose 0 is the default.
-	s.limits = dbwire.Limits{Readers: readers, Staged: staged, CommitsPerSecond: offIfZero(rate), MinFree: offIfZero(minFree),
+	s.limits = dbserver.Limits{Readers: readers, Staged: staged, CommitsPerSecond: offIfZero(rate), MinFree: offIfZero(minFree),
 		MinFreeInodes: offIfZero(minFreeInodes), SnapshotIdle: offIfZero(idle), Stall: offIfZero(stall)}
 	return s, true
 }
@@ -298,12 +296,14 @@ func runServe(ctx context.Context, args []string, e env) int {
 	}
 
 	logger := log.New(e.stderr, "", log.LstdFlags)
+	o := storeOptions()
+	o.Logf = logger.Printf
 	err := dbserver.Run(ctx, dbserver.Config{
 		Data: s.data, Sockets: s.db, WriterUID: s.writerUID, WriterGID: s.writerGID, ReaderGID: s.readerGID,
-		Options: dbserver.Options{Log: logdb.Options{Placement: logdb.Hybrid}, Limits: s.limits, Logf: logger.Printf},
+		Options: dbserver.ServerOptions{Options: o, Limits: s.limits},
 		Heads:   e.stderr, Ticks: e.ticks,
 		Ready: func() {
-			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", s.data, s.db, s.writerUID, logdb.Engine())
+			printf(e.stdout, "serving the data directory %s on the sockets in %s (writer: user %d; engine: %s)\n", s.data, s.db, s.writerUID, dbserver.Engine())
 		},
 	})
 	if err != nil {

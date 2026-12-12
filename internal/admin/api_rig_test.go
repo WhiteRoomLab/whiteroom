@@ -29,14 +29,6 @@ const (
 	importer = "usr_01JB8T7H4MA2C5E8G1J4K7N3P6"
 )
 
-// sampleSite is a site directory with the example theme, which the directory does not copy.
-type sampleSite struct {
-	*sitedir.Dir
-	theme fs.FS
-}
-
-func (s sampleSite) Theme() (fs.FS, error) { return s.theme, nil }
-
 // exampleTheme returns the files of the example theme, which the test closes.
 func exampleTheme(t *testing.T) fs.FS {
 	t.Helper()
@@ -65,7 +57,10 @@ func importSample(t *testing.T, st *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	if _, err := edit.Import(t.Context(), st, sampleSite{Dir: d, theme: exampleTheme(t)}, importer); err != nil {
+	if err := d.UseTheme(themeDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit.Import(t.Context(), st, d, importer); err != nil {
 		t.Fatalf("Import() error = %v", err)
 	}
 }
@@ -141,14 +136,15 @@ func newAPIServerAt(t *testing.T, origin string) *apiServer {
 // newAPIServerIn is newAPIServerAt for the image cache in the directory cache.
 func newAPIServerIn(t *testing.T, origin, cache string) *apiServer {
 	t.Helper()
-	db, dir := testStore(t)
-	return newAPIServerOn(t, origin, cache, db, dir)
+	ts := newTestBase()
+	db, dir := testStoreAt(t, ts.clock.now)
+	return newAPIServerOn(t, ts, origin, cache, db, dir)
 }
 
-// newAPIServerOn is newAPIServerIn for the new store db, which is in the data directory dir.
-func newAPIServerOn(t *testing.T, origin, cache string, db *store.Store, dir string) *apiServer {
+// newAPIServerOn is newAPIServerIn for the new store db, which is in the data directory dir and reads the time from the
+// clock of ts.
+func newAPIServerOn(t *testing.T, ts *testServer, origin, cache string, db *store.Store, dir string) *apiServer {
 	t.Helper()
-	ts := newTestBase()
 	importSample(t, db)
 	m := testManager(t, db)
 	gate := newBuildGate()

@@ -87,15 +87,7 @@ func servePublic(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	printf(stdout, "serving %s at %s\n", out, siteURL(l.Addr().String(), base))
 
-	// ReadTimeout also ends requests whose bodies, which the server never needs, do not come. No WriteTimeout, which
-	// would cut the downloads of large files on slow connections.
-	srv := &http.Server{
-		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		ErrorLog:          logger,
-	}
+	srv := serve.NewHTTPServer(h, logger)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(l) }()
 	select {

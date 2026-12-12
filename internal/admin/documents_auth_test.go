@@ -24,7 +24,7 @@ var kinds = []struct {
 	path                 string
 	kind                 content.RefKind
 	id                   string
-	create, save, remove account.Action // "" for no operation
+	create, save, remove account.Permission // "" for no operation
 }{
 	{"terms", content.RefTerm, newsTerm, account.EditTerms, account.EditTerms, account.EditTerms},
 	{"authors", content.RefAuthor, yamada, account.CreateAuthor, account.EditAuthor, account.DeleteAuthor},
@@ -37,7 +37,7 @@ var kinds = []struct {
 // write is a request that changes a document, with the permission that it needs and the target that a refusal names.
 type write struct {
 	name, method, path, body string
-	permission               account.Action
+	permission               account.Permission
 	target                   audit.Target
 }
 
@@ -357,7 +357,7 @@ func TestDocumentsOwnerChangesInUpdate(t *testing.T) {
 
 	for _, tt := range []struct {
 		name       string
-		permission account.Action
+		permission account.Permission
 		request    func(id string, doc store.Document) (method, path, body string)
 	}{
 		{"save", account.EditMedia, func(id string, doc store.Document) (string, string, string) {

@@ -88,15 +88,15 @@ func convertItemAs(t *testing.T, c *mediaConv, it *wxr.Item, id string) mediaRes
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	checkMediaEntries(t, c, it, id, res)
+	checkMediaNotes(t, c, it, id, res)
 	return res
 }
 
-// checkMediaEntries checks what is the same for every result: where the entries come from and go to, and that nothing
+// checkMediaNotes checks what is the same for every result: where the notes come from and go to, and that nothing
 // but the result has changed.
-func checkMediaEntries(t *testing.T, c *mediaConv, it *wxr.Item, id string, res mediaResult) {
+func checkMediaNotes(t *testing.T, c *mediaConv, it *wxr.Item, id string, res mediaResult) {
 	t.Helper()
-	for _, e := range res.entries {
+	for _, e := range res.notes {
 		if e.Source != ItemSource("wordpress.xml", it) {
 			t.Errorf("source of %q = %+v, want the attachment", e.Message, e.Source)
 		}
@@ -107,17 +107,17 @@ func checkMediaEntries(t *testing.T, c *mediaConv, it *wxr.Item, id string, res 
 			t.Errorf("target file of %q = %q, want media/%s.json", e.Message, e.Target.File, id)
 		}
 	}
-	if n := len(c.imp.Report.Entries()); n != 0 {
-		t.Errorf("the report has %d entries, want none: convert returns them", n)
+	if n := len(c.imp.Report.Notes()); n != 0 {
+		t.Errorf("the report has %d notes, want none: convert returns them", n)
 	}
 	if len(c.imp.refs) != 0 {
 		t.Errorf("the references are %v, want none", c.imp.refs)
 	}
 }
 
-func mediaLines(entries []Entry) []string {
+func mediaLines(notes []Note) []string {
 	var lines []string
-	for _, e := range entries {
+	for _, e := range notes {
 		s := string(e.Kind) + ": " + e.Message
 		if e.Target != (Target{}) {
 			s += " -> " + e.Target.File
@@ -130,7 +130,7 @@ func mediaLines(entries []Entry) []string {
 	return lines
 }
 
-// inMedia is the end of the line of an entry that has the target pointer in the medium.
+// inMedia is the end of the line of a note that has the target pointer in the medium.
 func inMedia(pointer string) string {
 	s := " -> media/" + mediaTestID + ".json"
 	if pointer != "" {
@@ -139,10 +139,10 @@ func inMedia(pointer string) string {
 	return s
 }
 
-func wantEntries(t *testing.T, res mediaResult, want ...string) {
+func wantNotes(t *testing.T, res mediaResult, want ...string) {
 	t.Helper()
-	if got := mediaLines(res.entries); !slices.Equal(got, want) {
-		t.Errorf("entries:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	if got := mediaLines(res.notes); !slices.Equal(got, want) {
+		t.Errorf("notes:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
 }
 
@@ -164,7 +164,7 @@ func wantMedia(data []byte, mimeType, fileName string, w, h int) content.Media {
 func checkMedia(t *testing.T, res mediaResult, want content.Media) {
 	t.Helper()
 	if res.media == nil {
-		t.Fatalf("the attachment is not imported: %q", mediaLines(res.entries))
+		t.Fatalf("the attachment is not imported: %q", mediaLines(res.notes))
 	}
 	if !reflect.DeepEqual(*res.media, want) {
 		t.Errorf("medium = %.300v\nwant %.300v", *res.media, want)
@@ -191,7 +191,7 @@ func wantNotImported(t *testing.T, res mediaResult, dir, why string) {
 	if res.media != nil {
 		t.Errorf("medium = %.200v, want none", *res.media)
 	}
-	wantEntries(t, res, "skipped: the attachment is not imported: "+why)
+	wantNotes(t, res, "skipped: the attachment is not imported: "+why)
 	wantNames(t, dir)
 }
 
@@ -236,7 +236,7 @@ func TestMediaConvertFormats(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			res, dir := convertUpload(t, tt.file, tt.data, nil)
 			checkMedia(t, res, wantMedia(tt.data, tt.mimeType, tt.file, tt.w, tt.h))
-			wantEntries(t, res)
+			wantNotes(t, res)
 			wantFiles(t, dir, tt.data)
 		})
 	}
@@ -253,7 +253,7 @@ func TestMediaConvertEverything(t *testing.T) {
 	want.Alt = content.Localized{"ja": "オフィスの写真"}
 	want.Caption = content.Localized{"ja": "Taken in Tokyo"}
 	checkMedia(t, res, want)
-	wantEntries(t, res)
+	wantNotes(t, res)
 	wantFiles(t, dir, data)
 }
 
@@ -266,7 +266,7 @@ func TestMediaConvertScaledAndRotated(t *testing.T) {
 			c, dir := newMediaConv(t, MediaOptions{Uploads: fsys})
 			res := convertItem(t, c, mediaItem("2026/10/"+name, uploadsURL+"2026/10/"+name, metaWith("office.jpg")))
 			checkMedia(t, res, wantMedia(original, "image/jpeg", "office.jpg", 32, 16))
-			wantEntries(t, res)
+			wantNotes(t, res)
 			wantFiles(t, dir, original)
 			if fsys.opened != 1 || fsys.closed != 1 {
 				t.Errorf("opened %d files and closed %d, want only the original image", fsys.opened, fsys.closed)
@@ -307,7 +307,7 @@ func TestMediaConvertOriginalImageNotUsed(t *testing.T) {
 			c, dir := newMediaConv(t, MediaOptions{Uploads: fsys})
 			res := convertItem(t, c, mediaItem("2026/10/office-scaled.jpg", uploadsURL+"2026/10/office-scaled.jpg", metaWith("office.jpg")))
 			checkMedia(t, res, wantMedia(scaled, "image/jpeg", "office-scaled.jpg", 16, 8))
-			wantEntries(t, res, fmt.Sprintf(review, "office.jpg", tt.why, "office-scaled.jpg")+inMedia(""))
+			wantNotes(t, res, fmt.Sprintf(review, "office.jpg", tt.why, "office-scaled.jpg")+inMedia(""))
 			wantFiles(t, dir, scaled)
 		})
 	}
@@ -320,7 +320,7 @@ func TestMediaConvertEditedImage(t *testing.T) {
 	c, dir := newMediaConv(t, MediaOptions{Uploads: fsys})
 	res := convertItem(t, c, mediaItem("2026/10/"+name, uploadsURL+"2026/10/"+name, metaWith("office.jpg")))
 	checkMedia(t, res, wantMedia(edited, "image/jpeg", name, 16, 8))
-	wantEntries(t, res, `review: the image was edited in WordPress: the edited file "`+name+`" is imported, not the original image "office.jpg"`+inMedia(""))
+	wantNotes(t, res, `review: the image was edited in WordPress: the edited file "`+name+`" is imported, not the original image "office.jpg"`+inMedia(""))
 	wantFiles(t, dir, edited)
 	if fsys.opened != 1 {
 		t.Errorf("opened %d files, want only the edited one", fsys.opened)
@@ -365,9 +365,9 @@ func TestMediaConvertFailedValidation(t *testing.T) {
 	if res.media != nil {
 		t.Errorf("medium = %v, want none", *res.media)
 	}
-	lines := mediaLines(res.entries)
+	lines := mediaLines(res.notes)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], `skipped: the attachment is not imported: "a.png": /uploadedBy: `) {
-		t.Errorf("entries = %q, want one that says the validation of /uploadedBy failed", lines)
+		t.Errorf("notes = %q, want one that says the validation of /uploadedBy failed", lines)
 	}
 	wantNames(t, dir)
 }
@@ -386,7 +386,7 @@ func TestMediaConvertContentOverName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			res, dir := convertUpload(t, tt.file, tt.data, nil)
 			checkMedia(t, res, tt.want)
-			wantEntries(t, res)
+			wantNotes(t, res)
 			wantFiles(t, dir, tt.data)
 		})
 	}
@@ -400,7 +400,7 @@ func TestMediaConvertAlt(t *testing.T) {
 	for _, tt := range []struct {
 		name, alt string
 		want      content.Localized
-		entries   []string
+		notes     []string
 	}{
 		{"Japanese", "オフィスの写真", content.Localized{"ja": "オフィスの写真"}, nil},
 		{"line breaks and tabs", "line 1\nline 2\tline 3", content.Localized{"ja": "line 1 line 2 line 3"},
@@ -417,7 +417,7 @@ func TestMediaConvertAlt(t *testing.T) {
 			want := wantMedia(data, "image/png", "a.png", 10, 10)
 			want.Alt = tt.want
 			checkMedia(t, res, want)
-			wantEntries(t, res, tt.entries...)
+			wantNotes(t, res, tt.notes...)
 		})
 	}
 }
@@ -429,7 +429,7 @@ func TestMediaConvertCaption(t *testing.T) {
 	for _, tt := range []struct {
 		name, excerpt string
 		want          content.Localized
-		entries       []string
+		notes         []string
 	}{
 		{"text", "Taken in Tokyo", content.Localized{"ja": "Taken in Tokyo"}, nil},
 		{"only space", " \n\t ", nil, nil},
@@ -450,7 +450,7 @@ func TestMediaConvertCaption(t *testing.T) {
 			want := wantMedia(data, "image/png", "a.png", 10, 10)
 			want.Caption = tt.want
 			checkMedia(t, res, want)
-			wantEntries(t, res, tt.entries...)
+			wantNotes(t, res, tt.notes...)
 		})
 	}
 }
@@ -463,7 +463,7 @@ func TestMediaConvertPDFTexts(t *testing.T) {
 		withMeta(it, "_wp_attachment_image_alt", "An alt")
 	})
 	checkMedia(t, res, wantMedia(data, "application/pdf", "a.pdf", 0, 0))
-	wantEntries(t, res,
+	wantNotes(t, res,
 		"skipped: the caption is not imported; a PDF has no caption in whiteroom"+inMedia(""),
 		"skipped: the description is not imported; whiteroom media have no descriptions"+inMedia(""))
 	wantFiles(t, dir, data)
@@ -473,7 +473,7 @@ func TestMediaConvertDescription(t *testing.T) {
 	data := testPNG(10, 10, 0)
 	for _, tt := range []struct {
 		name, content string
-		entries       []string
+		notes         []string
 	}{
 		{"a description", "<p>The office</p>", []string{"skipped: the description is not imported; whiteroom media have no descriptions" + inMedia("")}},
 		{"only space", " \n\t ", nil},
@@ -481,12 +481,12 @@ func TestMediaConvertDescription(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			res, _ := convertUpload(t, "a.png", data, func(it *wxr.Item) { it.Content = tt.content })
 			checkMedia(t, res, wantMedia(data, "image/png", "a.png", 10, 10))
-			wantEntries(t, res, tt.entries...)
+			wantNotes(t, res, tt.notes...)
 		})
 	}
 }
 
-func TestMediaConvertEntriesInOrder(t *testing.T) {
+func TestMediaConvertNotesInOrder(t *testing.T) {
 	data := testPNG(10, 10, 0)
 	name := "a" + string(rune(0x202e)) + "b.png"
 	res, _ := convertUpload(t, name, data, func(it *wxr.Item) {
@@ -498,7 +498,7 @@ func TestMediaConvertEntriesInOrder(t *testing.T) {
 	want.Alt = content.Localized{"ja": "two lines"}
 	want.Caption = content.Localized{"ja": "Caption"}
 	checkMedia(t, res, want)
-	wantEntries(t, res,
+	wantNotes(t, res,
 		"changed: line breaks and tabs in the alt are spaces here"+inMedia("/alt"),
 		"changed: kept only the text of the HTML; lost <b>"+inMedia("/caption"),
 		"skipped: the description is not imported; whiteroom media have no descriptions"+inMedia(""),
@@ -512,7 +512,7 @@ func TestMediaConvertFileName(t *testing.T) {
 	bidi := "photo" + string(rune(0x202e)) + "gpj.png"
 	for _, tt := range []struct {
 		name, want string
-		entries    []string
+		notes      []string
 	}{
 		{"写真.png", "写真.png", nil},
 		{"e" + string(rune(0x301)) + ".png", string(rune(0xe9)) + ".png", nil},
@@ -524,7 +524,7 @@ func TestMediaConvertFileName(t *testing.T) {
 		t.Run(fmt.Sprintf("%.20q", tt.name), func(t *testing.T) {
 			res, dir := convertUpload(t, tt.name, data, nil)
 			checkMedia(t, res, wantMedia(data, "image/png", tt.want, 10, 10))
-			wantEntries(t, res, tt.entries...)
+			wantNotes(t, res, tt.notes...)
 			wantFiles(t, dir, data)
 		})
 	}
@@ -534,7 +534,7 @@ func TestMediaConvertCannotPublish(t *testing.T) {
 	data := pngHeader(70000, 10)
 	res, dir := convertUpload(t, "wide.png", data, nil)
 	checkMedia(t, res, wantMedia(data, "image/png", "wide.png", 70000, 10))
-	wantEntries(t, res, "review: the build cannot make the published files of the image: too long a side: 70000x10 (max 65535); "+
+	wantNotes(t, res, "review: the build cannot make the published files of the image: too long a side: 70000x10 (max 65535); "+
 		"it fails if something published uses the image"+inMedia(""))
 	wantFiles(t, dir, data)
 }
@@ -583,7 +583,7 @@ func TestMediaConvertDownload(t *testing.T) {
 		c, dir := newConv(t, nil)
 		res := convertItem(t, c, mediaItem("2026/10/a.png", srv.URL+dirPath+"a.png", plainMeta))
 		checkMedia(t, res, wantMedia(png, "image/png", "a.png", 24, 12))
-		wantEntries(t, res)
+		wantNotes(t, res)
 		wantFiles(t, dir, png)
 		if got := requested()[before:]; !slices.Equal(got, []string{dirPath + "a.png"}) {
 			t.Errorf("requests = %q", got)
@@ -594,7 +594,7 @@ func TestMediaConvertDownload(t *testing.T) {
 		c, dir := newConv(t, nil)
 		res := convertItem(t, c, mediaItem("2026/10/office-scaled.jpg", srv.URL+dirPath+"office-scaled.jpg", metaWith("office.jpg")))
 		checkMedia(t, res, wantMedia(original, "image/jpeg", "office.jpg", 32, 16))
-		wantEntries(t, res)
+		wantNotes(t, res)
 		wantFiles(t, dir, original)
 		if got := requested()[before:]; !slices.Equal(got, []string{dirPath + "office.jpg"}) {
 			t.Errorf("requests = %q, want only the original image", got)
@@ -604,7 +604,7 @@ func TestMediaConvertDownload(t *testing.T) {
 		c, dir := newConv(t, nil)
 		res := convertItem(t, c, mediaItem("2026/10/office-scaled.jpg", srv.URL+dirPath+"office-scaled.jpg", metaWith("gone.jpg")))
 		checkMedia(t, res, wantMedia(scaled, "image/jpeg", "office-scaled.jpg", 16, 8))
-		wantEntries(t, res, fmt.Sprintf(`review: the original image "gone.jpg" is not imported (GET %s: 404 Not Found); `+
+		wantNotes(t, res, fmt.Sprintf(`review: the original image "gone.jpg" is not imported (GET %s: 404 Not Found); `+
 			`the file "office-scaled.jpg" that WordPress made of it is imported`, srv.URL+dirPath+"gone.jpg")+inMedia(""))
 		wantFiles(t, dir, scaled)
 	})
@@ -655,7 +655,7 @@ func TestMediaConvertDownloadFallsBack(t *testing.T) {
 		original http.HandlerFunc // for office.jpg
 		timeout  time.Duration    // of an attempt; 0 for the default
 		attempts int              // 0 for the default
-		reason   string           // after the address that is asked for, which the entry starts with
+		reason   string           // after the address that is asked for, which the note starts with
 		want     int              // requests for the original image
 	}{
 		{"an error of the server in every attempt", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) },
@@ -688,7 +688,7 @@ func TestMediaConvertDownloadFallsBack(t *testing.T) {
 			c.home = mustURL(t, srv.URL)
 			res := convertItem(t, c, mediaItem("2026/10/office-scaled.jpg", srv.URL+dirPath+"office-scaled.jpg", metaWith("office.jpg")))
 			checkMedia(t, res, wantMedia(scaled, "image/jpeg", "office-scaled.jpg", 16, 8))
-			wantEntries(t, res, fmt.Sprintf(`review: the original image "office.jpg" is not imported (GET %s: %s); `+
+			wantNotes(t, res, fmt.Sprintf(`review: the original image "office.jpg" is not imported (GET %s: %s); `+
 				`the file "office-scaled.jpg" that WordPress made of it is imported`, srv.URL+dirPath+"office.jpg", tt.reason)+inMedia(""))
 			wantFiles(t, dir, scaled)
 			mu.Lock()
@@ -737,7 +737,7 @@ func TestMediaConvertNoPlaceToRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkMediaEntries(t, c, it, mediaTestID, res)
+			checkMediaNotes(t, c, it, mediaTestID, res)
 			wantNotImported(t, res, dir, fmt.Sprintf("%q: %s", tt.f.name, tt.why))
 		})
 	}
@@ -762,8 +762,8 @@ func TestMediaConvertCanceled(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			res, err := c.convert(ctx, it, mediaTestID, files, edited)
-			if !errors.Is(err, context.Canceled) || res.media != nil || len(res.entries) != 0 {
-				t.Errorf("convert = %v, %q; want the error of the context and nothing else", err, mediaLines(res.entries))
+			if !errors.Is(err, context.Canceled) || res.media != nil || len(res.notes) != 0 {
+				t.Errorf("convert = %v, %q; want the error of the context and nothing else", err, mediaLines(res.notes))
 			}
 			wantNames(t, dir)
 		})
@@ -812,8 +812,8 @@ func TestMediaConvertStops(t *testing.T) {
 			if !strings.HasPrefix(err.Error(), tt.want) {
 				t.Errorf("error = %q, want it to start with %q", err, tt.want)
 			}
-			if res.media != nil || len(res.entries) != 0 {
-				t.Errorf("result = %v, %q; want nothing", res.media, mediaLines(res.entries))
+			if res.media != nil || len(res.notes) != 0 {
+				t.Errorf("result = %v, %q; want nothing", res.media, mediaLines(res.notes))
 			}
 			if tt.prep == nil {
 				wantNames(t, dir)
@@ -849,13 +849,13 @@ func TestMediaConvertConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	for i, res := range results {
-		if res.media == nil || res.media.Hash != sha256Hash(datas[i]) || res.media.Width != 8+i || len(res.entries) != 0 {
-			t.Errorf("result %d = %v, %q", i, res.media, mediaLines(res.entries))
+		if res.media == nil || res.media.Hash != sha256Hash(datas[i]) || res.media.Width != 8+i || len(res.notes) != 0 {
+			t.Errorf("result %d = %v, %q", i, res.media, mediaLines(res.notes))
 		}
 	}
 	wantFiles(t, dir, datas...)
-	if n := len(c.imp.Report.Entries()); n != 0 {
-		t.Errorf("the report has %d entries, want none", n)
+	if n := len(c.imp.Report.Notes()); n != 0 {
+		t.Errorf("the report has %d notes, want none", n)
 	}
 }
 
@@ -914,8 +914,8 @@ func newPlannedImport(t *testing.T, e *wxr.Export) *Import {
 func newSampleMediaImport(t *testing.T, plan bool) *Import {
 	t.Helper()
 	e, rep := readString(t, "media.xml", string(readTestdata(t, "media.xml")))
-	if n := len(rep.Entries()); n != 0 {
-		t.Fatalf("reading media.xml gives %d entries, want none", n)
+	if n := len(rep.Notes()); n != 0 {
+		t.Fatalf("reading media.xml gives %d notes, want none", n)
 	}
 	imp := New("media.xml", e, rep)
 	if plan {
@@ -958,10 +958,10 @@ func mediaJSON(t *testing.T, docs []content.Media) string {
 	return b.String()
 }
 
-// entryLines writes the entries as lines that do not depend on the place in the WXR.
-func entryLines(entries []Entry) []string {
+// noteLines writes the notes as lines that do not depend on the place in the WXR.
+func noteLines(notes []Note) []string {
 	var lines []string
-	for _, e := range entries {
+	for _, e := range notes {
 		s := string(e.Kind) + " " + e.Source.Record
 		if e.Source.ID != 0 {
 			s += " " + strconv.FormatInt(e.Source.ID, 10)
@@ -1163,7 +1163,7 @@ func TestMediaSample(t *testing.T) {
 		`skipped item 210: the attachment is not imported: "diagram.svg": cannot read the file: unsupported file format`,
 		`skipped item 211: the attachment is not imported: it is in the trash`,
 	}
-	if got := entryLines(imp.Report.Entries()); !slices.Equal(got, wantLines) {
+	if got := noteLines(imp.Report.Notes()); !slices.Equal(got, wantLines) {
 		t.Errorf("report:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(wantLines, "\n  "))
 	}
 }
@@ -1293,11 +1293,11 @@ func TestMediaLogoAndIcon(t *testing.T) {
 		pdfIcon         = "skipped item 3: the icon, attachment 3, is not an image -> site/settings.json#/icon"
 	)
 	for _, tt := range []struct {
-		name        string
-		logo, icon  string // ok (image), gone (not imported), pdf, other (not of the import) or none
-		wantLogo    string
-		wantIcon    string
-		wantEntries []string
+		name       string
+		logo, icon string // ok (image), gone (not imported), pdf, other (not of the import) or none
+		wantLogo   string
+		wantIcon   string
+		wantNotes  []string
 	}{
 		{"images", "ok", "ok", "ok", "ok", nil},
 		{"the logo is not imported", "gone", "ok", "", "ok", []string{notImportedLogo}},
@@ -1338,13 +1338,13 @@ func TestMediaLogoAndIcon(t *testing.T) {
 				t.Errorf("logo = %q, icon = %q; want %q and %q", site.Logo, site.Icon, wantLogo, wantIcon)
 			}
 			var got []string
-			for _, line := range entryLines(imp.Report.Entries()) {
+			for _, line := range noteLines(imp.Report.Notes()) {
 				if strings.Contains(line, " -> site/settings.json#") {
 					got = append(got, line)
 				}
 			}
-			if !slices.Equal(got, tt.wantEntries) {
-				t.Errorf("entries about the settings = %q, want %q", got, tt.wantEntries)
+			if !slices.Equal(got, tt.wantNotes) {
+				t.Errorf("notes about the settings = %q, want %q", got, tt.wantNotes)
 			}
 		})
 	}
@@ -1374,7 +1374,7 @@ func TestMediaTitles(t *testing.T) {
 			imp := newPlannedImport(t, uploadExport("https://example.com", items...))
 			runMedia(t, imp, MediaOptions{Files: filesDir(t), Uploads: uploads(files)})
 			var got []string
-			for _, line := range entryLines(imp.Report.Entries()) {
+			for _, line := range noteLines(imp.Report.Notes()) {
 				if strings.HasPrefix(line, "skipped channel: ") {
 					got = append(got, line)
 				}
@@ -1384,7 +1384,7 @@ func TestMediaTitles(t *testing.T) {
 				want = []string{tt.want}
 			}
 			if !slices.Equal(got, want) {
-				t.Errorf("entries of the channel = %q, want %q", got, want)
+				t.Errorf("notes of the channel = %q, want %q", got, want)
 			}
 		})
 	}
@@ -1420,7 +1420,7 @@ func TestMediaTrashAndDraft(t *testing.T) {
 		"skipped item 1: the attachment is not imported: it is in the trash",
 		"skipped item 2: the attachment is not imported: it is an auto-draft",
 	}
-	if got := entryLines(imp.Report.Entries()); !slices.Equal(got, want) {
+	if got := noteLines(imp.Report.Notes()); !slices.Equal(got, want) {
 		t.Errorf("report = %q, want %q", got, want)
 	}
 }
@@ -1457,7 +1457,7 @@ func TestMediaDownload(t *testing.T) {
 			t.Errorf("documents = %v, want the image a.png and the PDF d.pdf", docs)
 		}
 		wantFiles(t, dir, png, pdf)
-		if got := entryLines(imp.Report.Entries()); !slices.Equal(got, wantReport) {
+		if got := noteLines(imp.Report.Notes()); !slices.Equal(got, wantReport) {
 			t.Errorf("report = %q, want %q", got, wantReport)
 		}
 		got := requested()[before:]
@@ -1574,7 +1574,7 @@ func TestMediaWrongArguments(t *testing.T) {
 // there is no directory dir.
 func checkUntouched(t *testing.T, imp *Import, before, dir string) {
 	t.Helper()
-	if got := entryLines(imp.Report.Entries()); len(got) != 0 {
+	if got := noteLines(imp.Report.Notes()); len(got) != 0 {
 		t.Errorf("report = %q, want none", got)
 	}
 	if got := mediaState(imp); got != before {
@@ -1606,7 +1606,7 @@ func TestMediaStops(t *testing.T) {
 		if got := mediaState(imp); got != before {
 			t.Errorf("the table and the references are\n%s\nwant\n%s", got, before)
 		}
-		if got := entryLines(imp.Report.Entries()); len(got) != 0 {
+		if got := noteLines(imp.Report.Notes()); len(got) != 0 {
 			t.Errorf("report = %q, want none", got)
 		}
 		if err == nil {
@@ -1724,7 +1724,7 @@ func TestMediaUnreadableMetadata(t *testing.T) {
 	if len(docs) != 1 || docs[0].Hash != sha256Hash(data) {
 		t.Errorf("documents = %v, want the attached file as it is", docs)
 	}
-	lines := entryLines(imp.Report.Entries())
+	lines := noteLines(imp.Report.Notes())
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "review item 1 _wp_attachment_metadata: ") ||
 		!strings.HasSuffix(lines[0], "; the attached file is imported as it is") {
 		t.Errorf("report = %q, want one review of the metadata", lines)

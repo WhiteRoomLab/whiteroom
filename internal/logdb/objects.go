@@ -15,7 +15,7 @@ import (
 	"path"
 	"slices"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Placement is where the engine puts the data of new objects.
@@ -116,12 +116,6 @@ func (tx *Tx) Objects(fn func(hash [32]byte, size int64) bool) {
 	}
 }
 
-// objName is the name of the file of the object hash: objects/, the first 2 of its hex digits, a slash and all 64.
-func objName(hash [32]byte) string {
-	h := hex.EncodeToString(hash[:])
-	return "objects/" + h[:2] + "/" + h
-}
-
 // readObject reads the data of the object hash of the generation gen, which is at loc.
 func (r *reader) readObject(gen genNum, hash [32]byte, loc objLoc) ([]byte, error) {
 	if loc.placement != placeInline {
@@ -216,7 +210,7 @@ func (r *reader) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, er
 		return nil, false, droppedFile(p, "short file")
 	}
 	if got := sha256.Sum256(data); got != hash {
-		return nil, false, droppedFile(p, fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:]))
+		return nil, false, droppedFile(p, (&HashError{Hash: hash, Got: got}).Error())
 	}
 	return data, true, nil
 }
@@ -225,7 +219,7 @@ func (r *reader) previousObjectFile(hash [32]byte, size int64) ([]byte, bool, er
 // file is the engine's sentence, an error of the OS stays an *fs.PathError.
 func passError(p string, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s: missing file", p)
+		return &MissingFileError{Path: p}
 	}
 	return err
 }

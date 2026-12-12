@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // Names of releases in the tests.
@@ -21,12 +23,12 @@ const (
 
 // testList returns server.json of a site at the root of its host in Japanese and English, with the redirect of 6.11.7
 // from the URL of a post in WordPress.
-func testList() serverList {
-	return serverList{
-		Redirects: []serverRedirect{
+func testList() outdir.ServerList {
+	return outdir.ServerList{
+		Redirects: []outdir.ServerRedirect{
 			{From: "/?p=123", To: "/2026/10/26/%E6%96%B0%E3%82%B5%E3%83%BC%E3%83%93%E3%82%B9/", Status: 301},
 		},
-		NotFound: []notFoundPage{{Prefix: "/en/", Page: "/en/404.html"}, {Prefix: "/", Page: "/404.html"}},
+		NotFound: []outdir.NotFoundPage{{Prefix: "/en/", Page: "/en/404.html"}, {Prefix: "/", Page: "/404.html"}},
 		Index:    []string{"index.html", "index.xml"},
 	}
 }
@@ -45,7 +47,7 @@ func writeFile(t *testing.T, dir, name, data string) {
 
 // writeRelease writes the release name into out, an output directory: its public directory with files, by their paths
 // with "/", and server.json with list.
-func writeRelease(t *testing.T, out, name string, list serverList, files map[string]string) {
+func writeRelease(t *testing.T, out, name string, list outdir.ServerList, files map[string]string) {
 	t.Helper()
 	dir := filepath.Join(out, "releases", name)
 	if err := os.MkdirAll(filepath.Join(dir, "public"), 0o755); err != nil {
@@ -241,7 +243,7 @@ func TestParseRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseRelease() = %v", err)
 	}
-	want := []notFoundPage{{Prefix: "/en/", Page: "/en/404.html"}, {Prefix: "/", Page: "/404.html"}}
+	want := []outdir.NotFoundPage{{Prefix: "/en/", Page: "/en/404.html"}, {Prefix: "/", Page: "/404.html"}}
 	if rel.name != releaseA || rel.base != "" || rel.baseSegs != nil || !slices.Equal(rel.notFound, want) ||
 		!slices.Equal(rel.index, []string{"index.html", "index.xml"}) {
 		t.Errorf("parseRelease() = %+v", rel)
@@ -315,20 +317,22 @@ func TestParseReleaseJSON(t *testing.T) {
 // TestParseReleaseErrors checks that parseRelease rejects server.json that the build would not write, and names what
 // is wrong.
 func TestParseReleaseErrors(t *testing.T) {
-	redirects := func(rs ...serverRedirect) func(l *serverList) {
-		return func(l *serverList) { l.Redirects = append(l.Redirects, rs...) }
+	redirects := func(rs ...outdir.ServerRedirect) func(l *outdir.ServerList) {
+		return func(l *outdir.ServerList) { l.Redirects = append(l.Redirects, rs...) }
 	}
-	notFound := func(prefix, page string) func(l *serverList) {
-		return func(l *serverList) { l.NotFound = append(l.NotFound, notFoundPage{prefix, page}) }
+	notFound := func(prefix, page string) func(l *outdir.ServerList) {
+		return func(l *outdir.ServerList) {
+			l.NotFound = append(l.NotFound, outdir.NotFoundPage{Prefix: prefix, Page: page})
+		}
 	}
-	index := func(names ...string) func(l *serverList) {
-		return func(l *serverList) { l.Index = names }
+	index := func(names ...string) func(l *outdir.ServerList) {
+		return func(l *outdir.ServerList) { l.Index = names }
 	}
-	base := func(s string) func(l *serverList) {
-		return func(l *serverList) { l.Base = s }
+	base := func(s string) func(l *outdir.ServerList) {
+		return func(l *outdir.ServerList) { l.Base = s }
 	}
 	for _, tt := range []struct {
-		change func(l *serverList)
+		change func(l *outdir.ServerList)
 		want   string
 	}{
 		{base("/blog/"), `base "/blog/" ends with "/"`},
@@ -345,15 +349,24 @@ func TestParseReleaseErrors(t *testing.T) {
 		{base("/a/./b"), `base "/a/./b" has an empty or a dot segment`},
 		{base("/.."), `base "/.." has an empty or a dot segment`},
 		{
-			redirects(serverRedirect{"/a/", "/b/", 301}, serverRedirect{"/b?b=1&a=1", "/c/", 301}),
+			redirects(
+				outdir.ServerRedirect{From: "/a/", To: "/b/", Status: 301},
+				outdir.ServerRedirect{From: "/b?b=1&a=1", To: "/c/", Status: 301},
+			),
 			`redirects[2]: from "/b?b=1&a=1" is not in the canonical form`,
 		},
-		{redirects(serverRedirect{"/%E6%96%B0/", "/b/", 301}), `redirects[1]: from "/%E6%96%B0/" is not in the canonical form`},
-		{redirects(serverRedirect{"about/", "/b/", 301}), `redirects[1]: from "about/" does not start with "/"`},
-		{redirects(serverRedirect{"", "/b/", 301}), `redirects[1]: from "" does not start with "/"`},
-		{redirects(serverRedirect{"/a/", "", 301}), `redirects[1]: to is empty`},
-		{redirects(serverRedirect{"/a/", "/b/", 307}), `redirects[1]: status 307 is not 301 or 302`},
-		{redirects(serverRedirect{From: "/a/", To: "/b/"}), `redirects[1]: status 0 is not 301 or 302`},
+		{
+			redirects(outdir.ServerRedirect{From: "/%E6%96%B0/", To: "/b/", Status: 301}),
+			`redirects[1]: from "/%E6%96%B0/" is not in the canonical form`,
+		},
+		{
+			redirects(outdir.ServerRedirect{From: "about/", To: "/b/", Status: 301}),
+			`redirects[1]: from "about/" does not start with "/"`,
+		},
+		{redirects(outdir.ServerRedirect{From: "", To: "/b/", Status: 301}), `redirects[1]: from "" does not start with "/"`},
+		{redirects(outdir.ServerRedirect{From: "/a/", To: "", Status: 301}), `redirects[1]: to is empty`},
+		{redirects(outdir.ServerRedirect{From: "/a/", To: "/b/", Status: 307}), `redirects[1]: status 307 is not 301 or 302`},
+		{redirects(outdir.ServerRedirect{From: "/a/", To: "/b/"}), `redirects[1]: status 0 is not 301 or 302`},
 		{notFound("en/", "/en/404.html"), `notFound[2]: prefix "en/" is not a path that ends with "/"`},
 		{notFound("/en", "/en/404.html"), `notFound[2]: prefix "/en" is not a path that ends with "/"`},
 		{notFound("", "/404.html"), `notFound[2]: prefix "" is not a path that ends with "/"`},

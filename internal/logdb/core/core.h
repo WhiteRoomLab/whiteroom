@@ -4,7 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The C side of the core. ada/src/core-c_api.ads declares the same names, structs and codes. */
+/* The C side of the core. Core.C_API and its children (ada/src/core-c_api*.ads) declare the same names, structs and
+ * codes. */
 
 #define WR_OK 0
 #define WR_BAD_CALL (-1)
@@ -154,10 +155,20 @@ typedef struct {
 	uint32_t has_prev_hash;
 } wr_ckp_cursor;
 
+/* The kinds of wr_ckp_item. */
+#define WR_ITEM_TABLE 1
+#define WR_ITEM_ENTRY 2
+#define WR_ITEM_OBJECT 3
+#define WR_ITEM_OBJECTS 4
+
+/* The placements of an object (WR_ITEM_OBJECT). */
+#define WR_PLACE_INLINE 1
+#define WR_PLACE_FILE 2
+
 /*
- * What the walk yields. kind is 1 for the head of a table (id, count: its keys), 2 for an entry (the key and the value,
- * by position in the body and length), 4 for the number of the objects (count), and 3 for an object (hash_off; the
- * placement: 1 in a record, by seg, off and size, 2 in a file, by size).
+ * What the walk yields. kind is a WR_ITEM_*: WR_ITEM_TABLE has id and count (its keys), WR_ITEM_ENTRY the key and the
+ * value (by position in the body and length), WR_ITEM_OBJECTS count (the number of the objects), WR_ITEM_OBJECT
+ * hash_off and the placement (a WR_PLACE_*: WR_PLACE_INLINE by seg, off and size, WR_PLACE_FILE by size).
  */
 typedef struct {
 	uint64_t id;
@@ -204,7 +215,7 @@ typedef struct {
 #define WR_ABI_ROLES 27
 #define WR_ABI_WHATS 28
 #define WR_ABI_POINTS 29
-#define WR_ABI_CKPT 30
+#define WR_ABI_CHECKPOINT 30
 #define WR_ABI_COMPACT 31
 #define WR_ABI_COMPACT_IN 32
 #define WR_ABI_OFFER 33
@@ -242,7 +253,7 @@ int wr_uvarint_put(uint8_t *out, uint64_t v, size_t *len);
  * The decoders of the fixed-size formats return the kind of the failure (WR_KIND_*), or WR_BAD_CALL for a NULL pointer
  * (b may be NULL if n is 0), an n of 2^62 or more, or invalid params (current 0, max_body under 9 or over 2^28); the
  * outputs are zero then, or set to zero first. *f is set for every kind (zero for WR_KIND_OK). The other outputs are
- * zero unless the kind is WR_KIND_OK. They check as format.go does, in its order.
+ * zero unless the kind is WR_KIND_OK. They check as go_codec.go does, in its order.
  *
  * parseSegHeader: the header at the start of b, the content of the segment named for generation gen and index index.
  */
@@ -354,7 +365,7 @@ int wr_ckp_object_put(uint8_t *out, size_t cap, const uint8_t *hash, size_t hlen
 
 
 /*
- * The read decisions of recover.go (decide) as a step protocol. Go lists log/ and passes the segments, sorted by
+ * The read decisions of go_decide.go (decide) as a step protocol. Go lists log/ and passes the segments, sorted by
  * (gen, index), both from 1; the checkpoint (NULL if there is none or it is damaged); and, with every call, the bytes
  * that the last event of the kind WR_EV_READ asked for. The core keeps no pointer: wr_decide holds scalars, and a call
  * that is not given the inputs that the context was made for, or bytes that are not those asked for, is a bad call
@@ -453,7 +464,7 @@ uint64_t wr_abi(uint32_t what);
 size_t wr_nop(size_t n);
 
 /*
- * The salvage scan (salvage.go: checkpointFit, readSegment with decodeHeader, and scanBytes with findNext), which
+ * The salvage scan (go_salvage.go: checkpointFit, readSegment with decodeHeader, and scanBytes with findNext), which
  * decides from the bytes of the segments of one generation what a repair can read. The context is made by
  * wr_salvage_begin and kept by the caller, who does not change it; it holds scalars, no pointer. The buffers that the
  * calls are given are whole segments, up to 2^60 bytes. The calls return WR_BAD_CALL (a NULL pointer, a buffer that is
@@ -480,12 +491,15 @@ typedef struct {
 } wr_salvage;
 
 /* What readSegment decides from the header of a segment. */
-#define WR_SALVAGE_SCAN 0         /* the header is read: the segment is scanned */
-#define WR_SALVAGE_SCAN_RESCUED 1 /* the header was lost and its salt is rescued: the caller adds the span "bad header CRC" */
-#define WR_SALVAGE_SCAN_FIRST 2   /* the first segment of a base: it gives the sequence number of the base (first_seq, q_seq) */
-#define WR_SALVAGE_TORN_SEGMENT 3 /* a segment that was being begun when the writer crashed: nothing is in it */
-#define WR_SALVAGE_GAP_WHOLE 4    /* the whole file cannot be read: why has the reason of its header */
-#define WR_SALVAGE_VERSION 5      /* its header is of a version that is not read: the call returns WR_KIND_VERSION */
+#define WR_SALVAGE_SEG_SCAN 0         /* the header is read: the segment is scanned */
+#define WR_SALVAGE_SEG_SCAN_RESCUED 1 /* the header was lost and its salt is rescued: the caller adds the span "bad
+                                         header CRC" */
+#define WR_SALVAGE_SEG_SCAN_FIRST 2   /* the first segment of a base: it gives the sequence number of the base
+                                         (first_seq, q_seq) */
+#define WR_SALVAGE_SEG_TORN_SEGMENT 3 /* a segment that was being begun when the writer crashed: nothing is in it */
+#define WR_SALVAGE_SEG_GAP_WHOLE 4    /* the whole file cannot be read: why has the reason of its header */
+#define WR_SALVAGE_SEG_VERSION 5      /* its header is of a version that is not read:
+                                         the call returns WR_KIND_VERSION */
 
 typedef struct {
 	uint64_t salt;
@@ -497,11 +511,12 @@ typedef struct {
 } wr_salvage_seg;
 
 /* The events of the scan, in the order of the kinds of Core.Salvage.Event_Kind. */
-#define WR_SALVAGE_END 0       /* nothing is left in the segment */
-#define WR_SALVAGE_RECORD 1    /* a frame that is a record that can be the next one */
-#define WR_SALVAGE_GAP 2       /* bytes that cannot be read, up to the next record that can be the next one */
-#define WR_SALVAGE_TORN 3      /* the scan ends in what Open cuts: a torn tail (the caller records it unless its cut has begun) */
-#define WR_SALVAGE_GAP_TO_END 4 /* bytes that cannot be read, up to the end of the segment: the scan ends */
+#define WR_SALVAGE_EV_END 0        /* nothing is left in the segment */
+#define WR_SALVAGE_EV_RECORD 1     /* a frame that is a record that can be the next one */
+#define WR_SALVAGE_EV_GAP 2        /* bytes that cannot be read, up to the next record that can be the next one */
+#define WR_SALVAGE_EV_TORN 3       /* the scan ends in what Open cuts: a torn tail (the caller records it unless its
+                                      cut has begun) */
+#define WR_SALVAGE_EV_GAP_TO_END 4 /* bytes that cannot be read, up to the end of the segment: the scan ends */
 
 /*
  * What the scan found. off is where the record or the damage starts in the segment; len is the length of the frame of a
@@ -561,16 +576,15 @@ int wr_salvage_segment(wr_salvage *c, const uint8_t *b, size_t n, const wr_param
 int wr_salvage_next(wr_salvage *c, const uint8_t *b, size_t n, const wr_params *p, wr_salvage_event *ev);
 
 /*
- * The write order (Core.Write_Order): the core returns the next instruction of the engine's writes (commit.go,
- * segment.go, recover.go apply, Close's head), Go does what it says and answers with the outcome, and the context that
- * the core fills in is all that is kept between two calls. The core names no file: it names roles and numbers (the
- * object i of the commit, the directory of objects/ with a byte, the current segment, the new segment by gen, seg and
- * first_seq, the temporary file of a segment, log/, the engine's directory, head); Go keeps the names, the salts and
- * the bytes. wr_writer holds scalars and no pointer; the calls return WR_BAD_CALL (a NULL pointer, a length or a number
- * out of its range, or that contradict each other (has_records, end_off and cut), a context that the core did not write
- * for these params, one that the call cannot use, inputs that differ from those of the commit that the context is in, a
- * table that is not one: the instruction is zero then, and the context is as it was; wr_write_open zeroes it) or
- * WR_OK.
+ * The write order (Core.Write_Order): the core returns the next instruction of the engine's writes (go_write.go commit
+ * and apply, segment.go, Close's head), Go does what it says and answers with the outcome, and the context that the
+ * core fills in is all that is kept between two calls. The core names no file: it names roles and numbers (the object i
+ * of the commit, the directory of objects/ with a byte, the current segment, the new segment by gen, seg and first_seq,
+ * the temporary file of a segment, log/, the engine's directory, head); Go keeps the names, the salts and the bytes.
+ * wr_writer holds scalars and no pointer; the calls return WR_BAD_CALL (a NULL pointer, a length or a number out of its
+ * range, or that contradict each other (has_records, end_off and cut), a context that the core did not write for these
+ * params, one that the call cannot use, inputs that differ from those of the commit that the context is in, a table
+ * that is not one: the instruction is zero then, and the context is as it was; wr_write_open zeroes it) or WR_OK.
  */
 typedef struct {
 	uint64_t w[64];
@@ -746,31 +760,31 @@ int wr_write_next(wr_writer *w, const wr_params *p, const wr_commit_in *in, cons
  * or other file operation, only the close of the temporary file, the points and the mark, and ends with STOP (Go
  * returns its stop error) where Go's engine would stop; a failed instruction ends with FAIL (the first error of the
  * instructions that do not carry ignore), after the close (ignore) and the remove (ignore) of the temporary file, which
- * the stop leaves. wr_ckpt holds scalars and no pointer. The calls return WR_BAD_CALL (a NULL pointer, a number out of
- * its range, a context that the core did not write, one that the call cannot use, an outcome that the instruction cannot
- * have: the instruction is zero then, and the context is as it was; wr_ckpt_begin zeroes it) or WR_OK. After DONE, FAIL
- * or STOP no call of wr_ckpt_next is valid.
+ * the stop leaves. wr_checkpoint holds scalars and no pointer. The calls return WR_BAD_CALL (a NULL pointer, a number
+ * out of its range, a context that the core did not write, one that the call cannot use, an outcome that the
+ * instruction cannot have: the instruction is zero then, and the context is as it was; wr_checkpoint_begin zeroes it)
+ * or WR_OK. After DONE, FAIL or STOP no call of wr_checkpoint_next is valid.
  */
 typedef struct {
 	uint64_t w[8];
-} wr_ckpt;
+} wr_checkpoint;
 
 /* Begins a checkpoint; stopped is 1 if the writer has stopped, which ends it with STOP and no I/O. */
-int wr_ckpt_begin(wr_ckpt *w, int stopped, wr_instr *ins);
+int wr_checkpoint_begin(wr_checkpoint *w, int stopped, wr_instr *ins);
 
 /* The outcome of the instruction that is waiting, and whether the writer has stopped by now: the next instruction. */
-int wr_ckpt_next(wr_ckpt *w, uint32_t outcome, int stopped, wr_instr *ins);
+int wr_checkpoint_next(wr_checkpoint *w, uint32_t outcome, int stopped, wr_instr *ins);
 
 /*
- * The write order of a compaction (Core.Compact_Order), a context of its own: compact.go's compact (removeOthers,
+ * The write order of a compaction (Core.Compact_Order), a context of its own: go_compact.go's compaction (removeOthers,
  * upgradeFiles, the new generation's segments with their base frames, the end frame, the checkpoint and the head,
  * removeGeneration) and replaceSegment, as instructions. Go decides what is written and tells the core each item when
  * the core asks for it (the instruction WR_I_WANT, whose index says which: WR_WANT_*); the core orders the I/O of the
  * item (a rewritten file's create, write, sync, close and rename; a segment's create, header, sync and its frames) and
- * names the files by role and number: WR_R_OTHER_SEG and WR_R_OLD_SEG (the index-th, the last first), WR_R_OBJ_TEMP (the
- * index-th rewritten file), WR_R_OBJ_DIR (the byte), WR_R_GEN_SEG (gen, seg, first_seq) and WR_R_SEG_TEMP (gen, seg,
- * first_seq of the replaced segment). A WR_I_CHECKPOINT is the checkpoint of the new generation: Go writes it with a
- * wr_ckpt of its own, and answers WR_O_OK or WR_O_FAILED. wr_compact holds scalars and no pointer.
+ * names the files by role and number: WR_R_OTHER_SEG and WR_R_OLD_SEG (the index-th, the last first), WR_R_OBJ_TEMP
+ * (the index-th rewritten file), WR_R_OBJ_DIR (the byte), WR_R_GEN_SEG (gen, seg, first_seq) and WR_R_SEG_TEMP (gen,
+ * seg, first_seq of the replaced segment). A WR_I_CHECKPOINT is the checkpoint of the new generation: Go writes it with
+ * a wr_checkpoint of its own, and answers WR_O_OK or WR_O_FAILED. wr_compact holds scalars and no pointer.
  *
  * The calls return WR_BAD_CALL (a NULL pointer, a number out of its range, a context that the core did not write, an
  * outcome that the instruction cannot have, an offer that the wanted item does not take, a call after an end or at an

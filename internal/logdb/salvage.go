@@ -3,7 +3,6 @@ package logdb
 import (
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // maxMissingSegments bounds the segments that Salvage lists as missing, so that a name or a checkpoint that points far
@@ -74,7 +73,8 @@ type RepairPlan struct {
 	Generation, Seq uint64
 	NextEvent       uint64 // the number after the last event of the kept state: the events from it on are of commits that are dropped
 	Source          StateSource
-	Checkpoint      string // "used", "none", "stale", "damaged: " and why, or "not this log's"
+	Checkpoint      string         // "used", "none", "stale", "damaged: " and why, or "not this log's"
+	CheckpointKind  CheckpointKind // what Checkpoint says, as a value to compare
 	Spans           []Span
 	Objects         []LostObject
 	Truncation      *Truncation
@@ -167,32 +167,11 @@ func Salvage(ctx context.Context, fsys vfs.FS, o Options, f func(*Salvager) erro
 	return err
 }
 
-// checkSalvageLayout is checkLayout without head, which a repair writes again: it must be a regular file if it is there.
-func checkSalvageLayout(fsys vfs.FS) error {
-	for _, e := range layout {
-		if e.name == "head" {
-			continue
-		}
-		if err := checkEntry(fsys, e.name, e.dir); err != nil {
-			return err
-		}
-	}
-	p := path.Join(fsys.Name(), "head")
-	info, err := fsys.Lstat("head")
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	case err != nil:
-		return entryError(p, err, false)
-	}
-	return checkType(p, info.Mode(), false)
-}
-
 // headProblem reads head, which Open writes again if it is damaged and does not open the store without. A head of a
 // version that is not read is an error.
 func headProblem(c codec, fsys vfs.FS) (*Problem, error) {
-	p := path.Join(fsys.Name(), "head")
-	f, err := fsys.Open("head")
+	p := path.Join(fsys.Name(), headFile)
+	f, err := fsys.Open(headFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &Problem{Path: p, Offset: -1, Reason: "missing file"}, nil
 	}
@@ -255,7 +234,7 @@ func (s *Salvager) keptEvents(ctx context.Context, fn func(p *op) error) error {
 		if k.off >= segOff(len(b)) {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: "truncated record"}
 		}
-		rec, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
+		rec, _, _, _, _, reason := readFrameBy(s.codec, b[k.off:], m.salt)
 		if reason != "" {
 			return &CorruptError{Path: p, Offset: int64(k.off), Reason: reason}
 		}
@@ -395,7 +374,7 @@ func truncationError(t *Truncation) error {
 // puts in the order of their tables and keys, and the events with their numbers.
 func (s *Salvager) extras(r RepairOptions) (puts, added []op, err error) {
 	fits := func(what string, i int, p op) error {
-		if len(s.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody {
+		if len(s.codec.appendBase(nil, s.st.seq, math.MaxUint64, []op{p})) > maxBody() {
 			return fmt.Errorf("%s %d is too large for a base record", what, i)
 		}
 		return nil
@@ -452,8 +431,8 @@ func (s *Salvager) repairDB(head headWriter) *DB {
 // openHead opens head for writing: a valid one gives its counter, a damaged one is written whole, and a missing one,
 // which has no file, is made once the new generation is complete.
 func (s *Salvager) openHead() (headWriter, error) {
-	p := path.Join(s.fsys.Name(), "head")
-	f, err := s.fsys.OpenFile("head", os.O_RDWR, 0)
+	p := path.Join(s.fsys.Name(), headFile)
+	f, err := s.fsys.OpenFile(headFile, os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return headWriter{c: s.codec, both: true}, nil
 	}
@@ -481,7 +460,7 @@ func (s *Salvager) makeHead(db *DB) error {
 	if db.head.f != nil {
 		return nil
 	}
-	f, err := s.fsys.OpenFile("head", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := s.fsys.OpenFile(headFile, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -515,7 +494,7 @@ func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 		res.paired = res.useCk && n > 0
 	}
 	st := &state{gen: g.gen, seg: 1, end: segHeaderSize, tables: tableMap{}, nextEvent: 1}
-	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), "log"), q: salvageSeq{gen: g.gen, base: g.gen > 1},
+	sc := &logScan{gen: g.gen, dir: path.Join(fsys.Name(), logDir), q: salvageSeq{gen: g.gen, base: g.gen > 1},
 		useCk: res.useCk, segs: map[segNum]segMeta{}}
 	if res.useCk {
 		*st = *ck.st
@@ -577,7 +556,7 @@ func scanGeneration(ctx context.Context, fsys vfs.FS, g generation, ck *checkpoi
 // analyze reads the store under the locks, as Salvage says, and makes what f is given.
 func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, error) {
 	fsys := rd.fsys
-	ck, why, err := readCheckpoint(im.codec, fsys)
+	ck, status, err := readCheckpoint(im.codec, fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -605,7 +584,7 @@ func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, er
 		}
 	}
 	if res == nil {
-		return nil, corruptFile(path.Join(fsys.Name(), "log"), "no complete generation")
+		return nil, corruptFile(path.Join(fsys.Name(), logDir), "no complete generation")
 	}
 	if res.sc.refuse != nil {
 		return nil, res.sc.refuse
@@ -625,15 +604,16 @@ func analyze(ctx context.Context, rd reader, o Options, im *impl) (*Salvager, er
 	}
 	switch {
 	case ck == nil:
-		s.plan.Checkpoint = withoutKeys(why)
 	case ck.h.gen < res.st.gen:
-		s.plan.Checkpoint = "stale"
+		status.kind = CheckpointStale
 	case res.useCk:
-		s.plan.Checkpoint = "used"
+		status.kind = CheckpointUsed
 	default:
-		s.plan.Checkpoint = "not this log's"
+		status.kind = CheckpointForeign
 	}
-	r := &recovery{cut: -1, info: RecoveryInfo{Checkpoint: s.plan.Checkpoint, IgnoredGenerations: ignored}}
+	s.plan.CheckpointKind, s.plan.Checkpoint = status.kind, status.plain()
+	r := &recovery{cut: -1, status: status,
+		info: RecoveryInfo{Checkpoint: s.plan.Checkpoint, IgnoredGenerations: ignored}}
 	if sc.torn != nil {
 		r.cut, r.seg = sc.torn.off, &segment{name: sc.torn.name}
 	}
@@ -683,21 +663,17 @@ func (s *Salvager) verifyObjects(ctx context.Context) error {
 // generations, then the temporary files of checkpoints, of segments and of objects, as CollectGarbage finds them.
 func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]string, error) {
 	var out []string
-	for _, s := range segs {
-		if s.gen != gen {
-			out = append(out, path.Join(fsys.Name(), s.name))
-		}
+	for _, s := range otherSegments(segs, gen) {
+		out = append(out, path.Join(fsys.Name(), s.name))
 	}
-	entries, err := fsys.ReadDir(".")
+	names, err := rootTemps(fsys)
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		if e.Type().IsRegular() && (strings.HasPrefix(e.Name(), ".tmp-checkpoint-") || strings.HasPrefix(e.Name(), tempSegmentPrefix)) {
-			out = append(out, path.Join(fsys.Name(), e.Name()))
-		}
+	for _, name := range names {
+		out = append(out, path.Join(fsys.Name(), name))
 	}
-	dirs, err := fsys.ReadDir("objects")
+	dirs, err := fsys.ReadDir(objectsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -705,16 +681,16 @@ func removals(ctx context.Context, fsys vfs.FS, segs []segFile, gen genNum) ([]s
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !d.IsDir() || !isHex(d.Name(), 2) {
+		if !isObjectDir(d) {
 			continue
 		}
-		entries, err := fsys.ReadDir("objects/" + d.Name())
+		entries, err := fsys.ReadDir(objectsDir + "/" + d.Name())
 		if err != nil {
 			return nil, err
 		}
 		for _, e := range entries {
-			if e.Type().IsRegular() && strings.HasPrefix(e.Name(), ".tmp-") {
-				out = append(out, path.Join(fsys.Name(), "objects", d.Name(), e.Name()))
+			if e.Type().IsRegular() && isObjectTemp(e.Name()) {
+				out = append(out, path.Join(fsys.Name(), objectsDir, d.Name(), e.Name()))
 			}
 		}
 	}
@@ -766,17 +742,16 @@ func (q *salvageSeq) advance(rec *record) {
 }
 
 // readFrameBy is readFrame with the decoders of c.
-func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, frame bool, reason string) {
-	body, n, reason := c.parseFrame(b, salt)
-	if reason == "nonzero padding" {
-		l := int(binary.LittleEndian.Uint32(b))
-		body, pad, reason = b[8:8+l], n-8-l, ""
+func readFrameBy(c codec, b []byte, salt uint64) (rec record, n, pad int, crc uint32, fault frameFault, reason string) {
+	body, n, crc, fault := c.parseFrame(b, salt)
+	if !fault.crcVerified() {
+		return record{}, n, 0, 0, fault, fault.reason()
 	}
-	if reason != "" {
-		return record{}, n, 0, false, reason
+	if fault.kind == framePadding {
+		pad = n - 8 - len(body)
 	}
 	rec, reason = c.parseBody(body)
-	return rec, n, pad, true, reason
+	return rec, n, pad, crc, fault, reason
 }
 
 // eventBounds returns the first and the last event number in rec, or 0, 0.

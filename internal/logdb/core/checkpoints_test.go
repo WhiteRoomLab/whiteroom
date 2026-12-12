@@ -90,7 +90,7 @@ func sameElem(t *testing.T, body []byte, i int, it CkpItem, e ckpElem) {
 // elements that it got and the reason of the failure.
 func walkCheckpoint(t *testing.T, body []byte, batch int) ([]CkpItem, string) {
 	t.Helper()
-	cur, _, f := BeginCheckpoint(body)
+	cur, _, f := BeginCkpBody(body)
 	if f != nil {
 		return nil, f.Reason(body)
 	}
@@ -128,8 +128,8 @@ func TestCheckpointsGo(t *testing.T) {
 			body  []byte
 			elems []ckpElem
 		}{{body, elems}, {hugeBody, hugeElems}} {
-			if _, head, f := BeginCheckpoint(c.body); f != nil || head != (CkpHead{NextEvent: 9, Events: 4, Tables: 3}) {
-				t.Fatalf("BeginCheckpoint: %+v, %v", head, f)
+			if _, head, f := BeginCkpBody(c.body); f != nil || head != (CkpHead{NextEvent: 9, Events: 4, Tables: 3}) {
+				t.Fatalf("BeginCkpBody: %+v, %v", head, f)
 			}
 			items, reason := walkCheckpoint(t, c.body, batch)
 			if reason != "" || len(items) != len(c.elems) {
@@ -205,7 +205,7 @@ func TestCheckpointsGo(t *testing.T) {
 // fill out and more calls than the cursor makes of the core at once.
 func TestCkpCursorNextAllocs(t *testing.T) {
 	body, elems := bigCheckpoint()
-	cur, _, f := BeginCheckpoint(body)
+	cur, _, f := BeginCkpBody(body)
 	if f != nil {
 		t.Fatal(f)
 	}
@@ -257,7 +257,7 @@ func TestGuardsCheckpoints(t *testing.T) {
 	}
 	ip := unsafe.Pointer(&items[0])
 	begin := func() *CkpCursor {
-		c, _, fail := BeginCheckpoint(body)
+		c, _, fail := BeginCkpBody(body)
 		if fail != nil {
 			t.Fatal(fail)
 		}

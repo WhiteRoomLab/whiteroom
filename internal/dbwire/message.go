@@ -509,7 +509,7 @@ func ReadCommitOp(d *Dec, maxKey, maxValue int64) (o Op, ok bool) {
 
 // CommitReply writes the reply to a Commit: the new last sequence number and the mark, the time of the daemon.
 func (e *Enc) CommitReply(seq uint64, mark time.Time) {
-	sec, nsec := markFields(mark)
+	sec, nsec := TimeFields(mark)
 	e.U64(seq)
 	e.I64(sec)
 	e.U32(nsec)
@@ -520,7 +520,7 @@ func ReadCommitReply(d *Dec) (seq uint64, mark time.Time, err error) {
 	sec := d.I64()
 	nsec := d.U32()
 	if d.Err == nil {
-		t, ok := markTime(sec, nsec)
+		t, ok := TimeOf(sec, nsec)
 		if !ok {
 			d.fail(protocolf("a commit time that is out of range"))
 		}
@@ -569,6 +569,23 @@ func validBackupPath(p string) bool {
 	return p != "." && fs.ValidPath(p) && !strings.ContainsAny(p, "\\:\x00")
 }
 
+// MaxHeadLine bounds a head line, in bytes.
+const MaxHeadLine = 255
+
+// ValidHeadLine reports whether line is a head line: what a row of TableHeads holds and an EntryHead of a Backup carries,
+// 1 to MaxHeadLine bytes of printable ASCII.
+func ValidHeadLine(line []byte) bool {
+	if len(line) < 1 || len(line) > MaxHeadLine {
+		return false
+	}
+	for _, c := range line {
+		if c < 0x20 || c > 0x7E {
+			return false
+		}
+	}
+	return true
+}
+
 // BackupEntry writes an entry of the reply to a Backup. For an EntryFile, the caller writes its content as chunks
 // next, with Chunks. An entry of the kind EntryEnd ends the reply.
 func (e *Enc) BackupEntry(en BackupEntry) {
@@ -583,7 +600,7 @@ func (e *Enc) BackupEntry(en BackupEntry) {
 		e.U8(uint8(en.Kind))
 		e.str16(en.Path)
 	case EntryHead:
-		if !validHeadLine([]byte(en.Line)) {
+		if !ValidHeadLine([]byte(en.Line)) {
 			e.fail(protocolf("a backup entry with a head line that is not valid"))
 			return
 		}
@@ -619,7 +636,7 @@ func ReadBackupEntry(d *Dec) (en BackupEntry, ok bool) {
 		}
 	case kind == EntryHead:
 		en.Line = d.str16(MaxHeadLine)
-		if d.Err == nil && !validHeadLine([]byte(en.Line)) {
+		if d.Err == nil && !ValidHeadLine([]byte(en.Line)) {
 			d.fail(protocolf("a backup entry with a head line that is not valid"))
 		}
 	case kind == EntryPosition:

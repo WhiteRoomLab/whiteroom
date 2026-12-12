@@ -43,12 +43,13 @@ func newWatchedAPIServer(t *testing.T, origin string) (*apiServer, *storetest.Da
 		}
 	})
 	w := d.Watch()
-	db, err := store.Create(context.Background(), w)
+	ts := newTestBase()
+	db, err := store.CreateWithClock(context.Background(), w, ts.clock.now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return newAPIServerOn(t, origin, t.TempDir(), db, dir), d, w
+	return newAPIServerOn(t, ts, origin, t.TempDir(), db, dir), d, w
 }
 
 // receiveWithin is receive with the time that a request takes while the daemon is away: each write waits its 2 seconds to

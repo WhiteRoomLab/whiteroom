@@ -5,6 +5,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -25,47 +26,47 @@ type renderedEntry struct {
 // the language (menusOf), and the CSS that the page needs: that of the body and the fields of its entry. It leaves
 // SiteCSS and PageCSS, which depend on the files of the CSS, to the caller. The error is that of rendering the entry
 // (renderEntry).
-func (b *builder) pageData(p *page, r *render.Renderer, menus map[string][]MenuItem) (*Page, render.CSS, error) {
-	url := r.URL(p.path)
+func (b *builder) pageData(p *siteplan.Page, r *render.Renderer, menus map[string][]MenuItem) (*Page, render.CSS, error) {
+	url := r.URL(p.Path)
 	data := &Page{
-		Kind:         kindName(p.kind),
-		Language:     p.language,
-		Front:        p.front,
+		Kind:         kindName(p.Kind),
+		Language:     p.Language,
+		Front:        p.Front,
 		PageTitle:    b.pageTitle(p),
 		Title:        b.heading(p),
 		URL:          url,
-		Site:         b.siteData(p.language, r),
+		Site:         b.siteData(p.Language, r),
 		Menus:        currentMenus(menus, url),
 		Translations: b.translations(p, r),
 	}
 	var css render.CSS
-	if p.entry != nil {
+	if p.Entry != nil {
 		html, entryCSS, err := b.entryHTML(p, r)
 		if err != nil {
 			return nil, render.CSS{}, err
 		}
 		css.Add(entryCSS)
-		data.Entry = b.entryData(p.entry, r, html)
+		data.Entry = b.entryData(b.docOf(p.Entry), r, html)
 	}
-	for _, d := range p.entries {
-		data.Entries = append(data.Entries, b.summary(d, r))
+	for _, d := range p.Entries {
+		data.Entries = append(data.Entries, b.summary(b.docOf(d), r))
 	}
-	if p.total > 1 {
-		data.Pagination = &Pagination{Page: p.number, Total: p.total}
-		if p.number > 1 {
-			data.Pagination.Previous = r.URL(content.PagedPath(p.first, p.number-1))
+	if p.Total > 1 {
+		data.Pagination = &Pagination{Page: p.Number, Total: p.Total}
+		if p.Number > 1 {
+			data.Pagination.Previous = r.URL(content.PagedPath(p.First, p.Number-1))
 		}
-		if p.number < p.total {
-			data.Pagination.Next = r.URL(content.PagedPath(p.first, p.number+1))
+		if p.Number < p.Total {
+			data.Pagination.Next = r.URL(content.PagedPath(p.First, p.Number+1))
 		}
 	}
-	switch p.kind {
+	switch p.Kind {
 	case theme.KindTerm:
-		data.Term = b.termData(p.term.V.ID, r)
+		data.Term = b.termData(p.Term.V.ID, r)
 	case theme.KindArchive:
-		data.Type = &Type{Name: p.typeName, Label: b.typeLabel(p.typeName)}
+		data.Type = &Type{Name: p.Type, Label: b.typeLabel(p.Type)}
 	case theme.KindAuthor:
-		data.Author = b.authorData(p.author.V.ID, p.language, r)
+		data.Author = b.authorData(p.Author.V.ID, p.Language, r)
 	case theme.KindEntry, theme.KindPosts, theme.KindNotFound:
 	}
 	data.Head = b.head(p)
@@ -87,12 +88,12 @@ func (b *builder) siteData(language string, r *render.Renderer) *Site {
 
 // entryHTML returns what renderEntry returns for the entry of p, an entry page or a page of the list of a posts page,
 // with r, rendering the posts page once for all the pages of its list.
-func (b *builder) entryHTML(p *page, r *render.Renderer) (map[string]template.HTML, render.CSS, error) {
-	if p.kind != theme.KindPosts {
-		return b.renderEntry(p.entry, r)
+func (b *builder) entryHTML(p *siteplan.Page, r *render.Renderer) (map[string]template.HTML, render.CSS, error) {
+	if p.Kind != theme.KindPosts {
+		return b.renderEntry(b.docOf(p.Entry), r)
 	}
-	x := b.postsBodies.get(renderKey{p.entry.E.ID, r}, func() renderedEntry {
-		html, css, err := b.renderEntry(p.entry, r)
+	x := b.postsBodies.get(renderKey{p.Entry.E.ID, r}, func() renderedEntry {
+		html, css, err := b.renderEntry(b.docOf(p.Entry), r)
 		return renderedEntry{html, css, err}
 	})
 	return x.html, x.css, x.err

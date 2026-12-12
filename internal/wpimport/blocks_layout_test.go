@@ -169,7 +169,8 @@ func TestLayoutButtonLinkBaseCountsAsHTML(t *testing.T) {
 	path := longBasePath()
 	itemLink := "https://example.com" + path
 	buttons := func(n int) string { return wpButtons(``, wpButton(``, buttonLink(fmt.Sprint(n), "A"))) }
-	c, res := linkBytesBody(t, mediaImport(t), itemLink, len(itemLink), buttons)
+	imp := mediaImport(t)
+	_, res := linkBytesBody(t, imp, itemLink, len(itemLink), buttons)
 	reason := fmt.Sprintf("the conversion has read more than %d bytes of HTML", maxHTMLBytes)
 	button := func(id, n int) string {
 		return jsonBlock("button", id, "", fmt.Sprintf(`"label":"A","link":{"href":"%s%d"}`, path, n), "")
@@ -180,7 +181,7 @@ func TestLayoutButtonLinkBaseCountsAsHTML(t *testing.T) {
 	if got, _ := res.Blocks.MarshalJSON(); string(got) != want {
 		t.Errorf("the blocks are\n%s\nwant\n%s", got, want)
 	}
-	wantLines(t, c.imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
+	wantLines(t, imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
 }
 
 func TestLayoutCoverUrlCountsTheBase(t *testing.T) {
@@ -192,7 +193,8 @@ func TestLayoutCoverUrlCountsTheBase(t *testing.T) {
 		return wpCover(fmt.Sprintf(`{"url":"../wp-content/uploads/2026/10/photo-scaled.jpg?n=%d"}`, n),
 			`<img class="wp-block-cover__image-background" alt=""/>`, wpPara("in"))
 	}
-	c, res := linkBytesBody(t, mediaImport(t), itemLink, len(itemLink), cover)
+	imp := mediaImport(t)
+	_, res := linkBytesBody(t, imp, itemLink, len(itemLink), cover)
 	reason := fmt.Sprintf("the conversion has read more than %d bytes of HTML", maxHTMLBytes)
 	group := func(n int) string {
 		return jsonHolder("group", n, "", "", jsonImage(n+1, mediaIDs.photo, "", `"decorative":true`), jsonPara(n+2, "in"))
@@ -203,7 +205,7 @@ func TestLayoutCoverUrlCountsTheBase(t *testing.T) {
 		t.Errorf("the blocks are\n%s\nwant\n%s", got, want)
 	}
 	const coverLine = "changed: the cover is a group here; whiteroom has no cover blocks yet (stage 2) -> "
-	wantLines(t, c.imp.Report, bodyLines(coverLine+"/body/0", coverLine+"/body/1", legacyLine(reason, "/body/2"), stopLine("/body")))
+	wantLines(t, imp.Report, bodyLines(coverLine+"/body/0", coverLine+"/body/1", legacyLine(reason, "/body/2"), stopLine("/body")))
 }
 
 func TestLayoutColumns(t *testing.T) {

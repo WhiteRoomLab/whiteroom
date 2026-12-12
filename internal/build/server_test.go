@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -121,7 +123,6 @@ func TestServerFiles(t *testing.T) {
 	encodedSlash := leftOut(4, `the path has an encoded "/" (%2F)`)
 	t.Run("root", func(t *testing.T) {
 		b := mustLoad(t, serverSource(t, "https://example.com", false, basicRedirects))
-		mustResolve(t, b)
 		checkServerFiles(t, b, `{
   "base": "",
   "redirects": [
@@ -252,7 +253,6 @@ RewriteRule ^\xE6\x97\xA7\xE3\x83\x9A\xE3\x83\xBC\xE3\x82\xB8/?$ /services/ [R=3
 
 	t.Run("path with prefixDefaultLanguage", func(t *testing.T) {
 		b := mustLoad(t, serverSource(t, "https://example.com/blog", true, basicRedirects))
-		mustResolve(t, b)
 		checkServerFiles(t, b, `{
   "base": "/blog",
   "redirects": [
@@ -397,7 +397,6 @@ RewriteRule ^\xE6\x97\xA7\xE3\x83\x9A\xE3\x83\xBC\xE3\x82\xB8/?$ /blog/ja/servic
 // which nginx.conf has decoded and .htaccess percent-encoded.
 func TestServerEscaping(t *testing.T) {
 	b := mustLoad(t, serverSource(t, "https://example.com/ブ%20ログ", false, escapingRedirects))
-	mustResolve(t, b)
 	checkServerFiles(t, b, `{
   "base": "/ブ%20ログ",
   "redirects": [
@@ -538,7 +537,6 @@ RewriteRule ^old\x2Ehtml/?$ /\%E3\%83\%96\%20\%E3\%83\%AD\%E3\%82\%B0/about/ [R=
 // TestServerLeftOut checks the redirects that nginx.conf and .htaccess leave out, which server.json has.
 func TestServerLeftOut(t *testing.T) {
 	b := mustLoad(t, serverSource(t, "https://example.com", false, leftOutRedirects))
-	mustResolve(t, b)
 	checkServerFiles(t, b, `{
   "base": "",
   "redirects": [
@@ -658,7 +656,6 @@ func TestServerBase(t *testing.T) {
 	} {
 		t.Run(tt.url, func(t *testing.T) {
 			b := mustLoad(t, serverSource(t, tt.url, false, basicRedirects))
-			mustResolve(t, b)
 			dir := mustWriteServerFiles(t, b)
 			if got := readFile(t, dir, "nginx.conf"); got != "index index.html index.xml;\n" {
 				t.Errorf("nginx.conf:\n%s", got)
@@ -688,14 +685,14 @@ func TestNotFoundPages(t *testing.T) {
 		name      string
 		languages []string
 		prefix    bool
-		pages     []notFoundPage
+		pages     []outdir.NotFoundPage
 		nginx     string
 		htaccess  string
 	}{
 		{
 			name:      "one language",
 			languages: []string{"ja"},
-			pages:     []notFoundPage{{"/", "/404.html"}},
+			pages:     []outdir.NotFoundPage{{Prefix: "/", Page: "/404.html"}},
 			nginx:     `error_page 404 "/blog/404.html";` + "\n",
 			htaccess:  "ErrorDocument 404 /blog/404.html\n",
 		},
@@ -703,7 +700,7 @@ func TestNotFoundPages(t *testing.T) {
 			name:      "one language with prefixDefaultLanguage",
 			languages: []string{"ja"},
 			prefix:    true,
-			pages:     []notFoundPage{{"/ja/", "/ja/404.html"}, {"/", "/ja/404.html"}},
+			pages:     []outdir.NotFoundPage{{Prefix: "/ja/", Page: "/ja/404.html"}, {Prefix: "/", Page: "/ja/404.html"}},
 			nginx:     `error_page 404 "/blog/ja/404.html";` + "\n",
 			htaccess:  "ErrorDocument 404 /blog/ja/404.html\n",
 		},
@@ -711,8 +708,11 @@ func TestNotFoundPages(t *testing.T) {
 			name:      "three languages with prefixDefaultLanguage",
 			languages: []string{"ja", "en", "zh-Hant"},
 			prefix:    true,
-			pages: []notFoundPage{
-				{"/zh-hant/", "/zh-hant/404.html"}, {"/ja/", "/ja/404.html"}, {"/en/", "/en/404.html"}, {"/", "/ja/404.html"},
+			pages: []outdir.NotFoundPage{
+				{Prefix: "/zh-hant/", Page: "/zh-hant/404.html"},
+				{Prefix: "/ja/", Page: "/ja/404.html"},
+				{Prefix: "/en/", Page: "/en/404.html"},
+				{Prefix: "/", Page: "/ja/404.html"},
 			},
 			nginx: `set $whiteroom_not_found "/blog/ja/404.html";
 if ($uri ~ "^/blog/zh-hant/") {
@@ -745,10 +745,10 @@ error_page 404 $whiteroom_not_found;
 			}
 			if tt.pages != nil {
 				for _, l := range tt.languages {
-					b.pages = append(b.pages, &page{kind: theme.KindNotFound, language: l, path: b.site.LanguagePath(l) + "404.html"})
+					b.pages = append(b.pages, &siteplan.Page{Kind: theme.KindNotFound, Language: l, Path: b.site.LanguagePath(l) + "404.html"})
 				}
 			}
-			b.pages = append(b.pages, &page{kind: theme.KindEntry, language: "ja", path: "/about/"})
+			b.pages = append(b.pages, &siteplan.Page{Kind: theme.KindEntry, Language: "ja", Path: "/about/"})
 			pages := b.notFoundPages()
 			if !slices.Equal(pages, tt.pages) {
 				t.Errorf("notFoundPages() = %q, want %q", pages, tt.pages)

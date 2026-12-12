@@ -37,7 +37,7 @@ func TestRestartRefused(t *testing.T) {
 		t.Fatalf("whiteroom-db serve = %d", code)
 	}
 	mark := filepath.Join(d.data, "stopped")
-	writeMark := func(boot string) {
+	writeStopMark := func(boot string) {
 		t.Helper()
 		text := "whiteroom-db stopped after a sync failed; restart the machine before starting it again\n" +
 			"boot: " + boot + "\ntime: " + at + "\ncause: " + cause + "\n"
@@ -58,7 +58,7 @@ func TestRestartRefused(t *testing.T) {
 	d2 := d
 	d2.socks = fresh
 
-	writeMark(machine)
+	writeStopMark(machine)
 	before := files(t, d.data)
 	keep := filepath.Join(d.root, "keep")
 	for _, args := range [][]string{append([]string{"serve"}, d2.args()...), {"compact", "-data", d.data}, {"gc", "-data", d.data},
@@ -88,7 +88,7 @@ func TestRestartRefused(t *testing.T) {
 		{"gc", "collected garbage in " + d.data + ": 0 segments, 0 object files, 0 temporary files\n", nil},
 		{"repair", "unreadable: event 1\nnothing to repair in " + d.data + "\n", []string{"-apply", "-keep", keep}},
 	} {
-		writeMark(earlier)
+		writeStopMark(earlier)
 		code, stdout, stderr := runCmd(t, append([]string{c.command, "-data", d.data}, c.args...)...)
 		if want := "whiteroom-db " + c.command + ": " + removal; code != 0 || stdout != c.stdout || stderr != want {
 			t.Errorf("whiteroom-db %s on a mark of an earlier boot = %d, with stdout %q and stderr %q, want 0, %q and %q",
@@ -100,7 +100,7 @@ func TestRestartRefused(t *testing.T) {
 	}
 
 	// repair without -apply leaves the mark of an earlier boot where it is, as check does.
-	writeMark(earlier)
+	writeStopMark(earlier)
 	wantMark, err := os.ReadFile(mark)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestRestartRefused(t *testing.T) {
 		t.Errorf("the mark is %q (%v) after repair without -apply, want it as it was", got, err)
 	}
 
-	writeMark(earlier)
+	writeStopMark(earlier)
 	s = d.startServe(t, d.args()...)
 	if got, want := s.stdout.String(), d.startLine(os.Getuid()); got != want {
 		t.Errorf("the start line is %q, want %q", got, want)

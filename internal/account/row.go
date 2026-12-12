@@ -11,7 +11,7 @@ import (
 
 // row is the value of an account in the table accounts of the store: JSON that encodeRow writes in one form and
 // decodeRow reads in any form that has the same keys, types and values. Its keys are the stored format, which changes
-// only with a new schema of the table (logSchemaVersion of internal/store). A later kind of credential is a new field
+// only with a new schema of the table (dbschema.TableVersion). A later kind of credential is a new field
 // with omitzero, so that the rows written before it stay valid.
 type row struct {
 	ID                   string    `json:"id"`
@@ -119,8 +119,14 @@ func decodeRow(id string, data []byte) (row, error) {
 	return r, nil
 }
 
+// UnreadableRowError is the error of a row of the table accounts that does not decode, of the account ID. Its text shows
+// nothing of the data.
+type UnreadableRowError struct{ ID string }
+
+func (e *UnreadableRowError) Error() string { return fmt.Sprintf("accounts %q: invalid value", e.ID) }
+
 func invalidRow(id string) error {
-	return fmt.Errorf("accounts %q: invalid value", id)
+	return &UnreadableRowError{ID: id}
 }
 
 // check reports whether r has the stored format of the row of the account id: its ID is the key and a user ID; its

@@ -2,52 +2,37 @@ package edit
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/mediafile"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
-	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
-// Source is what Import reads a site from: the methods of build.Source, so that a site directory (internal/sitedir) is
-// one, and the build and the import read a site in the same way.
-type Source interface {
-	Settings() (settings, schema content.SiteFile, err error)
-	Documents(kind content.RefKind) (map[string]content.SiteFile, error)
-	Revision(id string) (content.SiteFile, error)
-	OpenMedia(hash string) (fs.File, error)
-	Theme() (fs.FS, error)
-}
+// Source is what Import reads a site from: the reader of the build (siteplan.Reader), so that a site directory
+// (internal/sitedir) is one, and the build and the import read a site in the same way.
+type Source = siteplan.Reader
 
-// importKinds are the kinds of the documents of a Source, in the order that Import stores them.
-var importKinds = []content.RefKind{
-	content.RefEntry, content.RefTerm, content.RefMedia, content.RefAuthor, content.RefMenu, content.RefForm,
-	content.RefRedirect,
-}
-
-var errNotEmpty = errors.New("the store is not empty: Import needs a store without documents")
+// ErrNotEmpty is the error of Import and CheckEmpty for a store that has documents.
+var ErrNotEmpty = errors.New("the store is not empty: Import needs a store without documents")
 
 // errTrial ends the Update of a trial import, which commits nothing.
 var errTrial = errors.New("the trial import stops before it commits")
 
-// ImportOptions are the options of ImportWith.
+// ImportOptions are the options of ImportWith and TryImport.
 type ImportOptions struct {
 	// URL is the URL of the site that replaces that of the settings in the checks, which ImportWith checks as the settings
 	// do; "" keeps it.
 	URL string
-	// Trial runs every stage and the Update of the import, and commits nothing: no document, no record and no row of an
-	// operation. It returns the warnings and nil if the import would succeed, or its problems. The originals that its
-	// stage of the originals puts stay in the store, where nothing uses them until a document does.
-	Trial bool
 }
 
 // Import is ImportWith without options.
@@ -79,6 +64,23 @@ func Import(ctx context.Context, s *store.Store, src Source, by string) (content
 // does for a build; the settings are stored as the source has them. A URL that does not pass is an error before anything
 // is read, and the error does not have it in it.
 func ImportWith(ctx context.Context, s *store.Store, src Source, by string, opts ImportOptions) (content.Errors, error) {
+	return importWith(ctx, s, src, by, opts, false)
+}
+
+// TryImport runs every stage and the Update of ImportWith, and commits nothing: no document, no record and no row of an
+// operation. It returns the warnings and nil if the import would succeed, or its problems. The originals that its stage
+// of the originals puts stay in the store, where nothing uses them until a document does. The ID of the user that it
+// imports as is made for the trial and discarded.
+func TryImport(ctx context.Context, s *store.Store, src Source, opts ImportOptions) (content.Errors, error) {
+	by, err := content.NewIDSource(rand.Reader).NewID(content.RefUser, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return importWith(ctx, s, src, by, opts, true)
+}
+
+func importWith(ctx context.Context, s *store.Store, src Source, by string, opts ImportOptions, trial bool) (
+	content.Errors, error) {
 	if err := checkOp(Op{By: by}); err != nil {
 		return nil, err
 	}
@@ -88,10 +90,10 @@ func ImportWith(ctx context.Context, s *store.Store, src Source, by string, opts
 		}
 	}
 	// Before anything is read or saved, so that the originals of a site do not go into a store that has documents.
-	if err := s.View(ctx, checkEmpty); err != nil {
+	if err := s.View(ctx, CheckEmpty); err != nil {
 		return nil, err
 	}
-	im := &importer{ctx: ctx, store: s, src: src, by: by, url: opts.URL, trial: opts.Trial}
+	im := &importer{ctx: ctx, store: s, src: src, by: by, url: opts.URL, trial: trial}
 	if err := im.read(); err != nil {
 		return nil, err
 	}
@@ -107,15 +109,16 @@ func ImportWith(ctx context.Context, s *store.Store, src Source, by string, opts
 	return im.write()
 }
 
-// checkEmpty fails if the store has a current document of any kind, the settings document included.
-func checkEmpty(tx *store.Tx) error {
-	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, importKinds) {
+// CheckEmpty fails with ErrNotEmpty if the store has a current document of any kind, the settings document included;
+// whiteroom init uses it too.
+func CheckEmpty(tx *store.Tx) error {
+	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, content.DocumentKinds()) {
 		current, err := tx.Documents(kind)
 		if err != nil {
 			return err
 		}
 		if len(current) > 0 {
-			return errNotEmpty
+			return ErrNotEmpty
 		}
 	}
 	return nil
@@ -126,7 +129,7 @@ type imported struct {
 	id    string
 	entry string           // of a revision: the entry that publishes or schedules it
 	file  content.SiteFile // as the source gave it, but named as in a site directory
-	v     any              // the decoded document: *content.Entry, or the pointer that docKinds makes; nil for a revision
+	v     any              // the decoded document in the model (importer.sp): *content.Entry and so on; nil for a revision
 	data  []byte           // what to store: the bytes of file, unless normalizing has changed what the document writes
 }
 
@@ -136,11 +139,9 @@ type importer struct {
 	src   Source
 	by    string
 	url   string // ImportOptions.URL
-	trial bool   // ImportOptions.Trial
+	trial bool   // TryImport
 
-	settings, schema content.SiteFile
-	files            map[content.RefKind]map[string]content.SiteFile
-	themeFS          fs.FS
+	files *siteplan.Files
 
 	docs      map[content.RefKind][]*imported // in the order of their IDs
 	revisions []*imported                     // in the order of the entries that publish them
@@ -153,121 +154,88 @@ type importer struct {
 // read reads the settings, the documents of every kind and the theme, as the build does.
 func (im *importer) read() error {
 	var err error
-	if im.settings, im.schema, err = im.src.Settings(); err != nil {
-		return err
-	}
-	im.files = make(map[content.RefKind]map[string]content.SiteFile, len(importKinds))
-	for _, kind := range importKinds {
-		if im.files[kind], err = im.src.Documents(kind); err != nil {
-			return err
-		}
-	}
-	im.themeFS, err = im.src.Theme()
+	im.files, err = siteplan.Read(im.src)
 	return err
 }
+
+// normalizing is a document in the model, which is normalized where it is.
+type normalizing[T any, P interface {
+	*T
+	Normalize()
+	MarshalJSON() ([]byte, error)
+}] struct{ v *T }
+
+func (n normalizing[T, P]) normalize()               { P(n.v).Normalize() }
+func (n normalizing[T, P]) marshal() ([]byte, error) { return P(n.v).MarshalJSON() }
 
 // decode decodes the documents, in the order of the kinds and of the IDs, and normalizes all but the entries, which have
 // nothing to normalize. The id in a document, if any, must be its ID. The documents get the names that the model of the
 // index gives them, which are those of a site directory.
 func (im *importer) decode() (content.Errors, error) {
-	im.sp = &siteplan.Site{
-		Settings: im.settings, Schema: im.schema,
-		Entries: make(map[string]*siteplan.Entry), Terms: make(map[string]*siteplan.Doc[content.Term]),
-		Media: make(map[string]*siteplan.Doc[content.Media]), Authors: make(map[string]*siteplan.Doc[content.AuthorProfile]),
-		Menus: make(map[string]*siteplan.Doc[content.Menu]), Forms: make(map[string]*siteplan.Doc[content.Form]),
-		Redirects: make(map[string]*siteplan.Doc[content.Redirect]),
-	}
-	im.docs = make(map[content.RefKind][]*imported, len(importKinds))
-	im.kept = make(map[string]bool)
-	var errs content.Errors
-	for _, kind := range importKinds {
-		for _, id := range slices.Sorted(maps.Keys(im.files[kind])) {
-			f := im.files[kind][id]
+	named := make(map[content.RefKind]map[string]content.SiteFile, len(im.files.Docs))
+	for kind, docs := range im.files.Docs {
+		named[kind] = make(map[string]content.SiteFile, len(docs))
+		for id, f := range docs {
 			f.Name = docName(kind, id)
-			d, problems, err := decodeDoc(kind, id, f)
-			if err != nil {
-				return nil, err
-			}
-			errs = append(errs, problems...)
-			if d != nil {
-				im.docs[kind] = append(im.docs[kind], d)
-				addToModel(im.sp, d)
-			}
+			named[kind][id] = f
 		}
 	}
-	return sorted(errs), nil
+	sp, problems := siteplan.Decode(&siteplan.Files{
+		Settings: im.files.Settings, Schema: im.files.Schema, Docs: named, Theme: im.files.Theme,
+	}, content.DecodeDocument)
+	if len(problems) > 0 {
+		return problems, nil
+	}
+	im.sp = sp
+	// Decode has copied the files.
+	im.files.Docs = nil
+	im.docs = make(map[content.RefKind][]*imported, len(content.DocumentKinds()))
+	im.kept = make(map[string]bool)
+	for _, id := range slices.Sorted(maps.Keys(sp.Entries)) {
+		e := sp.Entries[id]
+		d := &imported{id: id, file: e.File, v: &e.E, data: e.File.Data}
+		im.docs[content.RefEntry] = append(im.docs[content.RefEntry], d)
+	}
+	for _, step := range []func() error{
+		func() error { return importDocs[content.Term](im, content.RefTerm, sp.Terms) },
+		func() error { return importDocs[content.Media](im, content.RefMedia, sp.Media) },
+		func() error { return importDocs[content.AuthorProfile](im, content.RefAuthor, sp.Authors) },
+		func() error { return importDocs[content.Menu](im, content.RefMenu, sp.Menus) },
+		func() error { return importDocs[content.Form](im, content.RefForm, sp.Forms) },
+		func() error { return importDocs[content.Redirect](im, content.RefRedirect, sp.Redirects) },
+	} {
+		if err := step(); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
-// decodeDoc decodes f, the document of kind with id, and normalizes it. The problems are those of decoding; the error is
-// one of writing the normalized document.
-func decodeDoc(kind content.RefKind, id string, f content.SiteFile) (*imported, content.Errors, error) {
-	d := &imported{id: id, file: f, data: f.Data}
-	var got string
-	var doc document
-	if kind == content.RefEntry {
-		ent := new(content.Entry)
-		if err := decodeFile(f, ent.UnmarshalJSON); err != nil {
-			return nil, errorsOf(err), nil
+// importDocs normalizes the documents of one kind in the model, in the order of their IDs, and adds them to im.docs.
+func importDocs[T any, P interface {
+	*T
+	Normalize()
+	MarshalJSON() ([]byte, error)
+}](im *importer, kind content.RefKind, docs map[string]*siteplan.Doc[T]) error {
+	for _, id := range slices.Sorted(maps.Keys(docs)) {
+		d := docs[id]
+		data, err := normalized(normalizing[T, P]{&d.V}, d.File.Data)
+		if err != nil {
+			return err
 		}
-		d.v, got = ent, ent.ID
-	} else {
-		doc = docKinds[kind]()
-		if err := decodeFile(f, doc.unmarshal); err != nil {
-			return nil, errorsOf(err), nil
-		}
-		d.v, got = doc.value(), *doc.id()
+		im.docs[kind] = append(im.docs[kind], &imported{id: id, file: d.File, v: &d.V, data: data})
 	}
-	if got != "" && got != id {
-		return nil, problemAt(f, "/id", fmt.Sprintf("id %q differs from the ID of the document, %q", got, id)), nil
-	}
-	if doc != nil {
-		var err error
-		if d.data, err = normalized(doc, f.Data); err != nil {
-			return nil, nil, err
-		}
-	}
-	return d, nil, nil
-}
-
-func addToModel(sp *siteplan.Site, d *imported) {
-	switch v := d.v.(type) {
-	case *content.Entry:
-		sp.Entries[d.id] = &siteplan.Entry{File: d.file, E: *v}
-	case *content.Term:
-		sp.Terms[d.id] = &siteplan.Doc[content.Term]{File: d.file, V: *v}
-	case *content.Media:
-		sp.Media[d.id] = &siteplan.Doc[content.Media]{File: d.file, V: *v}
-	case *content.AuthorProfile:
-		sp.Authors[d.id] = &siteplan.Doc[content.AuthorProfile]{File: d.file, V: *v}
-	case *content.Menu:
-		sp.Menus[d.id] = &siteplan.Doc[content.Menu]{File: d.file, V: *v}
-	case *content.Form:
-		sp.Forms[d.id] = &siteplan.Doc[content.Form]{File: d.file, V: *v}
-	case *content.Redirect:
-		sp.Redirects[d.id] = &siteplan.Doc[content.Redirect]{File: d.file, V: *v}
-	}
+	return nil
 }
 
 // loadSite loads the settings, with the lookup of the documents, and the theme. The problems are those of the settings and
 // then those of the theme, which are in theme/, each in its own order.
 func (im *importer) loadSite() (content.Errors, error) {
-	site, siteErr := content.LoadSite(im.settings, im.schema, im.sp.Ref)
-	th, themeErr := theme.Load(im.themeFS)
-	if siteErr != nil || themeErr != nil {
-		errs := errorsOf(siteErr)
-		for _, e := range errorsOf(themeErr) {
-			c := *e
-			c.File = path.Join("theme", c.File)
-			errs = append(errs, &c)
-		}
-		return errs, nil
+	if problems := im.sp.Load(im.files.Theme, im.url); len(problems) > 0 {
+		return problems, nil
 	}
-	if im.url != "" {
-		site.URL = im.url
-	}
-	im.site = site
-	im.sp.Site, im.sp.Theme = site, th
-	im.ed = New(im.store, im.schema, th)
+	im.site = im.sp.Site
+	im.ed = New(im.store, im.files.Schema, im.sp.Theme)
 	im.ed.SetURL(im.url) // write checks on im.site, but whatever im.ed loads from the settings must agree with it
 	return nil, nil
 }
@@ -301,7 +269,7 @@ func (im *importer) validate() (content.Errors, error) {
 		}
 		errs = append(errs, problems...)
 	}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		if kind == content.RefEntry {
 			continue
 		}
@@ -311,7 +279,7 @@ func (im *importer) validate() (content.Errors, error) {
 			}
 		}
 	}
-	return sorted(errs), nil
+	return errs.Sorted(), nil
 }
 
 // validateRevision reads the revision id, which ent, the entry in d, publishes or schedules, as pointer says, normalizes
@@ -327,7 +295,7 @@ func (im *importer) validateRevision(d *imported, ent *content.Entry, id, pointe
 	f.Name = revisionName(id)
 	var rev content.Revision
 	if err := decodeFile(f, rev.UnmarshalJSON); err != nil {
-		return errorsOf(err), nil
+		return content.ErrorsOf(err), nil
 	}
 	data, err := normalized(revisionDoc{&rev, im.site.Type(ent.Type)}, f.Data)
 	if err != nil {
@@ -364,7 +332,7 @@ func (im *importer) originals() (content.Errors, error) {
 		}
 		errs = append(errs, problems...)
 	}
-	return sorted(errs), nil
+	return errs.Sorted(), nil
 }
 
 // checkOriginal saves the original of m, the medium in d, in the store, and checks it against m.
@@ -434,15 +402,15 @@ func originalProblems(f content.SiteFile, m *content.Media, info mediafile.Info,
 func (im *importer) write() (content.Errors, error) {
 	var warnings content.Errors
 	_, err := im.ed.run(im.ctx, Op{By: im.by}, request{name: "import", action: audit.SiteImport}, func(r *run) (Result, error) {
-		if err := checkEmpty(r.tx); err != nil {
+		if err := CheckEmpty(r.tx); err != nil {
 			return Result{}, err
 		}
 		im.noteCounts(r)
-		r.given[im.settings.Name] = im.settings.Data
-		if _, err := r.tx.Put(store.SettingsKind, "", im.settings.Data, im.by); err != nil {
+		r.given[im.files.Settings.Name] = im.files.Settings.Data
+		if _, err := r.tx.Put(store.SettingsKind, "", im.files.Settings.Data, im.by); err != nil {
 			return Result{}, err
 		}
-		for _, kind := range importKinds {
+		for _, kind := range content.DocumentKinds() {
 			for _, d := range im.docs[kind] {
 				r.given[d.file.Name] = d.file.Data
 				if _, err := r.tx.Put(kind, d.id, d.data, im.by); err != nil {
@@ -456,7 +424,7 @@ func (im *importer) write() (content.Errors, error) {
 				return Result{}, err
 			}
 		}
-		after, err := r.model(im.site, im.settings)
+		after, err := r.model(im.site, im.files.Settings)
 		if err != nil {
 			return Result{}, err
 		}
@@ -481,7 +449,7 @@ func (im *importer) write() (content.Errors, error) {
 
 // noteCounts adds to the detail of the record how many documents of each kind, revisions and originals the import stores.
 func (im *importer) noteCounts(r *run) {
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		r.note(string(kind), strconv.Itoa(len(im.docs[kind])))
 	}
 	r.note("revisions", strconv.Itoa(len(im.revisions)))
@@ -490,19 +458,4 @@ func (im *importer) noteCounts(r *run) {
 		originals[d.v.(*content.Media).Hash] = true
 	}
 	r.note("originals", strconv.Itoa(len(originals)))
-}
-
-// errorsOf returns the problems in err: those of content.Errors, a *content.Error, or else err as one at the root.
-func errorsOf(err error) content.Errors {
-	var es content.Errors
-	var e *content.Error
-	switch {
-	case err == nil:
-		return nil
-	case errors.As(err, &es):
-		return es
-	case errors.As(err, &e):
-		return content.Errors{e}
-	}
-	return content.Errors{{Msg: err.Error()}}
 }

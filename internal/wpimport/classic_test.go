@@ -469,7 +469,7 @@ func TestClassicPageBreaks(t *testing.T) {
 		if n == 1 {
 			verb = "is"
 		}
-		return fmt.Sprintf("skipped: %s %s removed; whiteroom has no page breaks -> /body", count(n, "page break"), verb)
+		return fmt.Sprintf("skipped: %s %s removed; whiteroom has no page breaks -> /body", plural(n, "page break", "page breaks"), verb)
 	}
 	runClassic(t, []classicCase{
 		{name: "pages of the content", text: "One\n\n<!--nextpage-->\n\nTwo\n\n<!--nextpage-->\n\nThree",
@@ -1031,7 +1031,7 @@ func TestClassicContentOfASource(t *testing.T) {
 	long := strings.Repeat("y", content.MaxTextBytes+1)
 	src := classicSource{text: "One\n\nTwo\n" + long + "\nThree", what: `the block "core/shortcode"`, autop: true, top: true}
 	blocks := c.classicContent(src, bodyPlace{depth: 1, top: 0}, noteAt{})
-	c.flush(blocks)
+	flushTo(t, imp, c, blocks)
 	sameBlocks(t, blocks, []content.Block{paragraphBlock(bodyIDs[0], "One"), paragraphBlock(bodyIDs[1], "Two"), paragraphBlock(bodyIDs[2], "Three")})
 	wantLines(t, imp.Report, bodyLines(
 		fmt.Sprintf(`skipped: a part of the block "core/shortcode" is not imported: its HTML is too long: %d bytes (max %d) -> /body`, len(long)+1, content.MaxTextBytes)))
@@ -1040,7 +1040,7 @@ func TestClassicContentOfASource(t *testing.T) {
 	imp = bodyImport()
 	c = newBodyConv(imp, BodyOptions{Site: bodySite(false), Item: bodyItem("x"), Target: bodyTarget, Key: bodyKey})
 	blocks = c.classicContent(classicSource{text: long + "\nThree", what: classicHTML}, bodyPlace{depth: 1, top: 0}, noteAt{})
-	c.flush(blocks)
+	flushTo(t, imp, c, blocks)
 	wantLines(t, imp.Report, bodyLines(
 		fmt.Sprintf("skipped: a part of the HTML of the classic editor is not imported: its HTML is too long: %d bytes (max %d) -> /body", len(long)+1, content.MaxTextBytes)))
 }
@@ -1079,7 +1079,7 @@ func TestClassicGuard(t *testing.T) {
 	t.Run("an element that does not pass is a legacy block of its HTML, and not all of the content", func(t *testing.T) {
 		refuse(t, content.BlockHeading, "level")
 		imp := bodyImport()
-		res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(`a<h2 class="x">Head</h2><div>b<h3>Deep</h3></div>c`), Target: bodyTarget, Key: bodyKey})
+		res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(`a<h2 class="x">Head</h2><div>b<h3>Deep</h3></div>c`), Target: bodyTarget, Key: bodyKey})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1122,7 +1122,7 @@ func TestClassicGuard(t *testing.T) {
 	t.Run("a group that does not pass is not imported with what it holds", func(t *testing.T) {
 		refuse(t, content.BlockGroup, "tagName")
 		imp := bodyImport()
-		res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(`a<div><p>b</p></div>c`), Target: bodyTarget, Key: bodyKey})
+		res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(`a<div><p>b</p></div>c`), Target: bodyTarget, Key: bodyKey})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1137,7 +1137,7 @@ func TestClassicGuard(t *testing.T) {
 // convertMediaWithGuard converts text as convertMedia does, but does not check that the guard had nothing to do.
 func convertMediaWithGuard(t *testing.T, imp *Import, text string) *BodyResult {
 	t.Helper()
-	res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}

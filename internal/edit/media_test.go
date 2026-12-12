@@ -177,9 +177,12 @@ func buildPublic(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close() }()
+	if err := d.UseTheme(themeDir); err != nil {
+		t.Fatal(err)
+	}
 	out := t.TempDir()
 	_, err = build.Build(t.Context(), build.Options{
-		Source: source{Dir: d, theme: os.DirFS(themeDir)}, Out: out, CacheDir: t.TempDir(), Workers: 2,
+		Source: d, Out: out, CacheDir: t.TempDir(), Workers: 2,
 	})
 	if err != nil {
 		t.Fatalf("Build() = %v", err)
@@ -410,7 +413,7 @@ func TestAddMediaFileName(t *testing.T) {
 // TestAddMediaOriginalFirst checks the order of 3.4: the file is saved before the document, so that a store that cannot
 // take the document, as it has no settings, has the file and no document.
 func TestAddMediaOriginalFirst(t *testing.T) {
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +441,7 @@ func TestAddMediaOriginalFirst(t *testing.T) {
 // of the store that fails is an error of the store.
 func TestProbe(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
-	s, err := storetest.Create(dir)
+	s, err := storetest.CreateWith(dir, storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}

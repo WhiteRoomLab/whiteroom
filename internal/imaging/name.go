@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/mediafile"
 )
 
@@ -101,7 +102,7 @@ func PDFName(fileName string) string {
 
 // Path returns the path from the site of the file named name of the medium with the ID, not percent-encoded.
 func Path(id, name string) string {
-	return "/media/" + id + "/" + name
+	return content.MediaDir(id) + name
 }
 
 func ext(format string) string {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/phpserialize"
+	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
 // phpS, phpI and phpA write PHP serialized values, with the lengths counted in bytes.
@@ -129,7 +130,7 @@ func languageSlugs(m *polylangModel) []string {
 func TestPolylangModel(t *testing.T) {
 	terms, items := plSample()
 	imp := plImport(t, "", terms, items...)
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if got := noteTexts(m); len(got) != 0 {
 		t.Errorf("the notes are %q, want none", got)
 	}
@@ -196,7 +197,7 @@ func TestPolylangPrefixes(t *testing.T) {
 	draft := plItem(8, "post", "https://example.com/it/draft/", "it", "")
 	draft.status = "draft"
 	items = append(items, draft)
-	m := plImport(t, "", terms, items...).polylang()
+	m := plImport(t, "", terms, items...).index().polylang()
 	type want struct {
 		prefix                 string
 		links, dir, lang, host int
@@ -244,7 +245,7 @@ func TestPolylangDefaultLanguageWithPlainPermalinks(t *testing.T) {
 			plItem(102, "post", "https://example.com/de/b/", "de", "")}, "en", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			def, told := plImport(t, "", terms, tt.items...).polylang().defaultLanguage()
+			def, told := plImport(t, "", terms, tt.items...).index().polylang().defaultLanguage()
 			if def.Slug != tt.want || told != tt.told {
 				t.Errorf("the default language is %s, told %v, want %s, %v", def.Slug, told, tt.want, tt.told)
 			}
@@ -267,7 +268,7 @@ func TestPolylangWithoutLanguageTerms(t *testing.T) {
 		plItem(3, "page", "https://example.com/b/", "en", ""),
 	}
 	items[0].terms[0].name = "Fran&amp;ais"
-	m := plImport(t, "", nil, items...).polylang()
+	m := plImport(t, "", nil, items...).index().polylang()
 	sameStrings(t, "the languages", languageSlugs(m), []string{"fr", "en"})
 	if l := m.Lang("fr"); l.Name != "Fran&ais" || l.Locale != "" || l.Term != nil {
 		t.Errorf("the language fr is %+v", l)
@@ -285,7 +286,7 @@ func TestPolylangWithoutLanguageTerms(t *testing.T) {
 
 func TestPolylangNone(t *testing.T) {
 	imp := plImport(t, "", nil, plItem(1, "post", "https://example.com/a/", "", ""))
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if len(m.Languages()) != 0 || len(m.notes) != 0 || m.ItemLanguage(imp.WXR.Post(1)) != "" {
 		t.Errorf("a site without Polylang has %v, %v", languageSlugs(m), noteTexts(m))
 	}
@@ -318,7 +319,7 @@ func TestPolylangBrokenInput(t *testing.T) {
 	items[4].terms = append(items[4].terms, wxrTermRef{"language", "fr", "fr"}, wxrTermRef{"post_translations", "pll_a", "pll_a"},
 		wxrTermRef{"post_translations", "pll_b", "pll_b"})
 	imp := plImport(t, "", terms, items...)
-	m := imp.polylang()
+	m := imp.index().polylang()
 
 	got := strings.Join(noteTexts(m), "\n")
 	for _, want := range []string{
@@ -373,7 +374,7 @@ func TestPolylangLanguageLimit(t *testing.T) {
 	}
 	items := []wxrEntry{plItem(1, "post", "https://example.com/a/", "l0", ""), plItem(2, "post", "https://example.com/b/", "l70", ""),
 		plItem(3, "post", "https://example.com/c/", "extra", "")}
-	m := plImport(t, "", terms, items...).polylang()
+	m := plImport(t, "", terms, items...).index().polylang()
 	if len(m.Languages()) != maxPolylangLanguages || m.Lang("l63") == nil || m.Lang("l64") != nil {
 		t.Errorf("there are %d languages", len(m.Languages()))
 	}
@@ -405,7 +406,7 @@ func TestPolylangGroupsLeaveOutLanguagesOverTheLimit(t *testing.T) {
 		plItem(3, "page", "https://example.com/c/", "l64", "pll_g"), plItem(4, "page", "https://example.com/d/", "l70", "pll_g"),
 		plItem(5, "page", "https://example.com/e/", "extra", "pll_g"),
 	}
-	m := plImport(t, "", terms, items...).polylang()
+	m := plImport(t, "", terms, items...).index().polylang()
 	if g := m.PostGroup(1); g == nil || len(g.Members) != 2 || m.PostGroup(3) != nil || m.PostGroup(5) != nil {
 		t.Errorf("the group of the post 1 is %+v, the groups of 3 and 5 are %v and %v", g, m.PostGroup(3), m.PostGroup(5))
 	}
@@ -431,7 +432,7 @@ func TestPolylangDescriptionOverTheLimit(t *testing.T) {
 		t.Fatalf("the description is %d bytes", len(big))
 	}
 	terms := []string{plLanguageXML(1, "en", "English", "en_US"), plTermXML(2, "post_translations", "pll_p1", "pll_p1", big)}
-	m := plImport(t, "", terms, plItem(1, "post", "https://example.com/a/", "en", "pll_p1")).polylang()
+	m := plImport(t, "", terms, plItem(1, "post", "https://example.com/a/", "en", "pll_p1")).index().polylang()
 	if len(m.Languages()) != 1 || len(m.notes) != 1 || !strings.Contains(m.notes[0].msg, "cannot be read") {
 		t.Errorf("the notes are %q", noteTexts(m))
 	}
@@ -471,31 +472,40 @@ func TestPolylangLinear(t *testing.T) {
 	if raceEnabled {
 		n = 4000
 	}
-	read := func(n int) time.Duration {
-		e, rep := readString(t, "big.xml", plBig(n))
-		best := time.Hour
-		for range 3 {
-			start := time.Now()
-			m := readPolylang(New("big.xml", e, rep))
-			best = min(best, time.Since(start))
-			if len(m.Languages()) != 2 || len(m.groups) != n/2 {
-				t.Fatalf("the model has %d languages and %d groups", len(m.Languages()), len(m.groups))
-			}
+	smallWXR, smallRep := readString(t, "big.xml", plBig(n))
+	largeWXR, largeRep := readString(t, "big.xml", plBig(2*n))
+	read := func(e *wxr.Export, rep *Report, n int) time.Duration {
+		start := time.Now()
+		m := readPolylang(New("big.xml", e, rep).index())
+		d := time.Since(start)
+		if len(m.Languages()) != 2 || len(m.groups) != n/2 {
+			t.Fatalf("the model has %d languages and %d groups", len(m.Languages()), len(m.groups))
 		}
-		return best
+		return d
 	}
-	small, large := read(n), read(2*n)
-	t.Logf("%d items took %v, and %d took %v", n, small, 2*n, large)
-	if ratio := float64(large) / float64(small); ratio > 3.2 && large > 20*time.Millisecond {
-		t.Errorf("reading %d items took %v and reading %d took %v: %.1f times as long, want about 2", n, small, 2*n, large, ratio)
+	// The sizes take turns, so that a load on the machine slows both; a reading that is quadratic is about 4 times as long
+	// at every attempt.
+	var small, large time.Duration
+	for range 3 {
+		small, large = time.Hour, time.Hour
+		for range 3 {
+			small = min(small, read(smallWXR, smallRep, n))
+			large = min(large, read(largeWXR, largeRep, 2*n))
+		}
+		t.Logf("%d items took %v, and %d took %v", n, small, 2*n, large)
+		if float64(large)/float64(small) <= 3.2 || large <= 20*time.Millisecond {
+			return
+		}
 	}
+	t.Errorf("reading %d items took %v and reading %d took %v: %.1f times as long, want about 2", n, small, 2*n, large,
+		float64(large)/float64(small))
 }
 
 func TestPolylangRecordsAreOneLine(t *testing.T) {
 	terms := []string{plLanguageXML(1, "en", "English", "en_US")}
 	items := []wxrEntry{plItem(1, "post", "https://example.com/a/", "en", ""), plItem(2, "post", "https://example.com/b/", "x@y.example", "")}
 	items[1].terms = append(items[1].terms, wxrTermRef{"language", "b@c.example", "b"})
-	m := plImport(t, "", terms, items...).polylang()
+	m := plImport(t, "", terms, items...).index().polylang()
 	for _, n := range m.notes {
 		if strings.Contains(n.msg, "@") || strings.Contains(n.msg, "\n") {
 			t.Errorf("the note %q has an @ or a line break", n.msg)
@@ -513,7 +523,7 @@ func TestProposeRecordsThePolylangNotes(t *testing.T) {
 	}
 	_, imp := proposeFrom(t, plWXR("", terms, plItem(1, "post", "https://example.com/a/", "en", "pll_p2")), nil, nil)
 	var got []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "translation group") || strings.Contains(e.Message, "description of the term") {
 			got = append(got, fmt.Sprintf("%s %s: %s", e.Kind, e.Source.what(), e.Message))
 		}

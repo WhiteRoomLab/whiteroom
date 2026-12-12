@@ -16,7 +16,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/wxr"
 )
 
-// Kind is what happened to what an Entry is about.
+// Kind is what happened to what a Note is about.
 type Kind string
 
 const (
@@ -47,7 +47,7 @@ const (
 	recordREST    = "rest"
 )
 
-// Source is what in the WXR an Entry is about: a record, and the place in the file of the record or of a value of it.
+// Source is what in the WXR a Note is about: a record, and the place in the file of the record or of a value of it.
 type Source struct {
 	File   string `json:"file,omitzero"`
 	Line   int    `json:"line,omitzero"`
@@ -59,16 +59,17 @@ type Source struct {
 	// address, or is the email address of the author in the WXR, has no login here: the ID tells the author, or, if there
 	// is none, the slug that the login makes. A user of the REST API whose name is an email address has no name either.
 	Name string `json:"name,omitzero"`
-	Meta string `json:"meta,omitzero"` // the key of the postmeta or termmeta that the Entry is about
+	Meta string `json:"meta,omitzero"` // the key of the postmeta or termmeta that the Note is about
 }
 
-// Target is where in the site directory the Entry's thing went.
+// Target is where in the site directory the Note's thing went.
 type Target struct {
 	File    string `json:"file,omitzero"`    // the path from the site directory, such as entries/<ID>.json
 	Pointer string `json:"pointer,omitzero"` // the JSON Pointer in the document at File
 }
 
-type Entry struct {
+// Note is one record of the report.
+type Note struct {
 	Kind    Kind   `json:"kind"`
 	Source  Source `json:"source,omitzero"`
 	Message string `json:"message"`
@@ -88,51 +89,27 @@ type Info struct {
 type Report struct {
 	info Info
 
-	mu      sync.Mutex
-	entries []Entry
+	mu    sync.Mutex
+	notes []Note
 }
 
 func NewReport(info Info) *Report {
 	return &Report{info: info}
 }
 
-func (r *Report) Add(e Entry) {
+func (r *Report) Add(e Note) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.entries = append(r.entries, e)
+	r.notes = append(r.notes, e)
 }
 
-// count returns the number of entries added so far.
-func (r *Report) count() int {
+// Notes returns a copy of the notes in the order of the report: by the place in the WXR, then the record, the kind
+// (skipped, changed, review), the message, and the target. The same notes make the same list.
+func (r *Report) Notes() []Note {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.entries)
-}
-
-// dropFrom removes the entries after the first n that drop says yes to.
-func (r *Report) dropFrom(n int, drop func(Entry) bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if n >= len(r.entries) {
-		return
-	}
-	kept := r.entries[:n]
-	for _, e := range r.entries[n:] {
-		if !drop(e) {
-			kept = append(kept, e)
-		}
-	}
-	clear(r.entries[len(kept):])
-	r.entries = kept
-}
-
-// Entries returns a copy of the entries in the order of the report: by the place in the WXR, then the record, the kind
-// (skipped, changed, review), the message, and the target. The same entries make the same list.
-func (r *Report) Entries() []Entry {
-	r.mu.Lock()
-	entries := slices.Clone(r.entries)
+	notes := slices.Clone(r.notes)
 	r.mu.Unlock()
-	slices.SortStableFunc(entries, func(a, b Entry) int {
+	slices.SortStableFunc(notes, func(a, b Note) int {
 		return cmp.Or(
 			cmp.Compare(a.Source.File, b.Source.File),
 			cmp.Compare(a.Source.Line, b.Source.Line),
@@ -149,16 +126,17 @@ func (r *Report) Entries() []Entry {
 			cmp.Compare(a.Kind, b.Kind),
 		)
 	})
-	return entries
+	return notes
 }
 
-// WriteJSON writes the report as JSON, with the entries in the order of Entries.
+// WriteJSON writes the report as JSON, with the notes in the order of Notes.
 func (r *Report) WriteJSON(w io.Writer) error {
 	// The strings of a report come from a file that is UTF-8, but it should not fail for one that is not.
 	b, err := json.Marshal(struct {
-		WXR     Info    `json:"wxr"`
-		Entries []Entry `json:"entries"`
-	}{r.info, r.Entries()}, jsontext.WithIndent("  "), jsontext.AllowInvalidUTF8(true))
+		WXR Info `json:"wxr"`
+		// The key stays "entries", as in the reports written before.
+		Notes []Note `json:"entries"`
+	}{r.info, r.Notes()}, jsontext.WithIndent("  "), jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return err
 	}
@@ -166,13 +144,13 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	return err
 }
 
-// WriteText writes a line for each entry, in the order of Entries, with the place first as the errors of the build
+// WriteText writes a line for each note, in the order of Notes, with the place first as the errors of the build
 // have it, and the target, if there is one, at the end after " -> ":
 //
 //	wordpress-6.xml:120:3: changed: item 17 (wpcf7_contact_form "Contact") postmeta "_mail": the message
 func (r *Report) WriteText(w io.Writer) error {
 	var b strings.Builder
-	for _, e := range r.Entries() {
+	for _, e := range r.Notes() {
 		b.WriteString(e.line())
 		b.WriteByte('\n')
 	}
@@ -180,7 +158,7 @@ func (r *Report) WriteText(w io.Writer) error {
 	return err
 }
 
-func (e Entry) line() string {
+func (e Note) line() string {
 	var parts []string
 	if loc := e.Source.location(); loc != "" {
 		parts = append(parts, loc)
@@ -267,13 +245,13 @@ func (s Source) what() string {
 	return strings.TrimPrefix(b.String(), " ")
 }
 
-// RESTSource returns the source of an entry about the route of the REST API, such as /wp/v2/users, of the API that is
+// RESTSource returns the source of a note about the route of the REST API, such as /wp/v2/users, of the API that is
 // called file in the report.
 func RESTSource(file, route string) Source {
 	return Source{File: file, Record: recordREST, Name: route}
 }
 
-// RESTUserSource returns the source of an entry about the user u of the REST API. It does not name a user whose name is an
+// RESTUserSource returns the source of a note about the user u of the REST API. It does not name a user whose name is an
 // email address.
 func RESTUserSource(file string, u *wprest.User) Source {
 	name := u.Name
@@ -283,25 +261,125 @@ func RESTUserSource(file string, u *wprest.User) Source {
 	return Source{File: file, Record: recordREST, ID: u.ID, Type: "user", Name: name}
 }
 
-// RESTTermSource returns the source of an entry about the term t of the REST API.
+// RESTTermSource returns the source of a note about the term t of the REST API.
 func RESTTermSource(file string, t *wprest.Term) Source {
 	return Source{File: file, Record: recordREST, ID: t.ID, Type: t.Taxonomy, Name: t.Name}
 }
 
-// taxonomySource returns the source of an entry about the taxonomy of the term t as a whole, at the place of t.
+// taxonomySource returns the source of a note about the taxonomy of the term t as a whole, at the place of t.
 func taxonomySource(file string, t *wxr.Term) Source {
 	return Source{File: file, Line: t.Line, Column: t.Column, Record: recordTerm, Type: t.Taxonomy}
 }
 
 // documentTarget returns the place in the document of the entity with the ID id of kind, such as terms/<ID>.json.
 func documentTarget(kind content.RefKind, id, pointer string) Target {
-	return Target{File: content.DocumentDir(kind) + "/" + id + ".json", Pointer: pointer}
+	return Target{File: content.DocumentName(kind, id), Pointer: pointer}
 }
 
 func settingsTarget(pointer string) Target {
-	return Target{File: "site/settings.json", Pointer: pointer}
+	return Target{File: content.SettingsName, Pointer: pointer}
 }
 
 func schemaTarget(pointer string) Target {
-	return Target{File: "site/schema.yaml", Pointer: pointer}
+	return Target{File: content.SchemaName, Pointer: pointer}
+}
+
+// noteSource returns the source of the record that the note is about.
+func noteSource(file string, e *wxr.Export, n wxr.Note) Source {
+	switch n.Record {
+	case wxr.RecordChannel:
+		return ChannelSource(file, e)
+	case wxr.RecordAuthor:
+		return AuthorSource(file, &e.Authors[n.Index])
+	case wxr.RecordTerm:
+		return TermSource(file, &e.Terms[n.Index])
+	case wxr.RecordItem:
+		return ItemSource(file, &e.Items[n.Index])
+	}
+	return Source{File: file}
+}
+
+func ChannelSource(file string, e *wxr.Export) Source {
+	return Source{File: file, Line: e.Channel.Line, Column: e.Channel.Column, Record: recordChannel}
+}
+
+func AuthorSource(file string, a *wxr.Author) Source {
+	return authorSource(file, a.Pos, a.ID, a.Login, a.Email)
+}
+
+// authorSource returns the source of the author with the login, at pos. A login that is an email address, or is the email
+// address of the author, is not named: the ID tells the author, or, if there is none, the slug that the login makes.
+func authorSource(file string, pos wxr.Pos, id int64, login, email string) Source {
+	s := Source{File: file, Line: pos.Line, Column: pos.Column, Record: recordAuthor}
+	switch {
+	case !hidesLogin(login, email):
+		s.ID, s.Name = id, login
+	case id >= 1:
+		s.ID = id
+	default:
+		s.Name = nicename(login)
+	}
+	return s
+}
+
+func TermSource(file string, t *wxr.Term) Source {
+	return Source{File: file, Line: t.Line, Column: t.Column, Record: recordTerm, ID: t.ID, Type: t.Taxonomy, Name: t.Name}
+}
+
+func ItemSource(file string, it *wxr.Item) Source {
+	return Source{File: file, Line: it.Line, Column: it.Column, Record: recordItem, ID: it.ID, Type: it.Type, Name: it.Title}
+}
+
+// MetaSource returns the source of the postmeta or termmeta m of the record s, at the place of m.
+func MetaSource(s Source, m wxr.Meta) Source {
+	s.Meta = m.Key
+	s.Line, s.Column = m.Line, m.Column
+	return s
+}
+
+// addNote adds a note about src that goes to target.
+func (imp *Import) addNote(kind Kind, src Source, target Target, format string, args ...any) {
+	imp.Report.Add(Note{Kind: kind, Source: src, Message: fmt.Sprintf(format, args...), Target: target})
+}
+
+// channelNote adds a note about the whole site, at the channel of the WXR.
+func (imp *Import) channelNote(kind Kind, target Target, format string, args ...any) {
+	imp.addNote(kind, ChannelSource(imp.File, imp.WXR), target, format, args...)
+}
+
+// postSource returns the source of a note about the post with the ID id in WordPress: the item of the WXR, or the
+// channel if there is none.
+func (imp *Import) postSource(id int64) Source {
+	if it := imp.WXR.Post(id); it != nil {
+		return ItemSource(imp.File, it)
+	}
+	return ChannelSource(imp.File, imp.WXR)
+}
+
+// idsText lists the first IDs of ids.
+func idsText(ids []int64) string {
+	const shown = 5
+	parts := make([]string, 0, shown)
+	for _, id := range ids[:min(len(ids), shown)] {
+		parts = append(parts, strconv.FormatInt(id, 10))
+	}
+	list := strings.Join(parts, ", ")
+	if len(ids) > shown {
+		list += fmt.Sprintf(", and %d more", len(ids)-shown)
+	}
+	return list
+}
+
+// noAt writes the @ in a text of the WXR that a report quotes as %40: an address may have one, as a file name does, but a
+// record must not have an @ that can be taken for an email address (6.10.1).
+func noAt(s string) string {
+	return strings.ReplaceAll(s, "@", "%40")
+}
+
+// plural writes n and the noun in the singular or the plural.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }

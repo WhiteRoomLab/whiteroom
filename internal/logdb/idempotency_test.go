@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // TestOperationID shows how a caller makes an operation idempotent with an ID, with no feature of the engine for it:

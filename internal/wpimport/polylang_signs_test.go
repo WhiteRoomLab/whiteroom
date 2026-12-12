@@ -47,7 +47,7 @@ func TestPolylangSigns(t *testing.T) {
 			[]string{"english", "french"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			m := plImport(t, "", tt.terms, tt.items...).polylang()
+			m := plImport(t, "", tt.terms, tt.items...).index().polylang()
 			sameStrings(t, "the languages", languageSlugs(m), tt.want)
 			if tt.want == nil && (len(m.notes) != 0 || len(m.groups) != 0 || len(m.postLang) != 0) {
 				t.Errorf("a WXR without Polylang has %v, %v, %v", noteTexts(m), m.groups, m.postLang)
@@ -71,7 +71,7 @@ func TestPolylangSignsAbsentSingleLanguage(t *testing.T) {
 	if len(s.Languages) != 0 || s.Site.Language != "en-US" {
 		t.Errorf("languages %+v, site.language %q", s.Languages, s.Site.Language)
 	}
-	for _, e := range settingsEntries(imp.Report) {
+	for _, e := range settingsNotes(imp.Report) {
 		if strings.Contains(e, "Polylang") {
 			t.Errorf("the report says %s", e)
 		}

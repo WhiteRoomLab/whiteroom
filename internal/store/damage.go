@@ -16,13 +16,13 @@ import (
 func DropIndexRow(ctx context.Context, s *Store, kind content.RefKind, id string) error {
 	return s.Update(ctx, func(t *Tx) error {
 		key := docKey(kind, id)
-		switch _, ok, err := t.b.indexGet(indexSummaries, key); {
+		switch _, ok, err := t.b.rowGet(rowSummaries, key); {
 		case err != nil:
 			return err
 		case !ok:
 			return fmt.Errorf("%s: no row of summaries", docLabel(kind, id))
 		}
-		if err := t.b.indexDelete(indexSummaries, key); err != nil {
+		if err := t.b.rowDelete(rowSummaries, key); err != nil {
 			return err
 		}
 		return t.Record(audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreWrite})

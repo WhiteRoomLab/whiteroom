@@ -1,6 +1,7 @@
 package account
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -326,6 +327,9 @@ func TestDecodeRowRejects(t *testing.T) {
 			got, err := decodeRow(id, []byte(tt.data))
 			if err == nil || err.Error() != invalidValue(id) {
 				t.Errorf("decodeRow(%q, %s) = %+v, %v, want the error %q", id, tt.data, got, err, invalidValue(id))
+			}
+			if u, ok := errors.AsType[*UnreadableRowError](err); !ok || u.ID != id {
+				t.Errorf("decodeRow(%q, %s): error %v, want an *UnreadableRowError with the ID", id, tt.data, err)
 			}
 			if got != (row{}) {
 				t.Errorf("decodeRow() returned a row with its error: %+v", got)

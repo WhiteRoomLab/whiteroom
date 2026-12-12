@@ -203,7 +203,7 @@ func (e *Editor) AddMedia(ctx context.Context, op Op, file io.Reader, fileName, 
 		f := content.SiteFile{Name: name, Data: data}
 		r.given[name] = data
 		if err := m.Validate(site); err != nil {
-			return Result{}, sorted(content.LocateErrors(err, f))
+			return Result{}, content.LocateErrors(err, f).Sorted()
 		}
 		v, err := r.tx.Put(content.RefMedia, id, data, r.by)
 		if err != nil {
@@ -272,7 +272,7 @@ func (e *Editor) ReplaceMedia(ctx context.Context, op Op, id string, base int64,
 		f := content.SiteFile{Name: name, Data: data}
 		r.given[name] = data
 		if err := m.Validate(site); err != nil {
-			return Result{}, sorted(content.LocateErrors(err, f))
+			return Result{}, content.LocateErrors(err, f).Sorted()
 		}
 		// What lookup tells of the medium now, to tell after the save whether it has changed.
 		var old *store.Summary

@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // compactDB compacts db with r, holding the semaphore of Updates as maintenance does.
@@ -80,9 +80,9 @@ func baseRecords(t *testing.T, fsys vfs.FS) int {
 
 // withBaseBytes sets baseBytes to n until the test ends.
 func withBaseBytes(t *testing.T, n int) {
-	old := baseBytes
-	baseBytes = n
-	t.Cleanup(func() { baseBytes = old })
+	old := testKnobs.baseBytes
+	testKnobs.baseBytes = n
+	t.Cleanup(func() { testKnobs.baseBytes = old })
 }
 
 func TestCompactKeepsState(t *testing.T) {
@@ -178,7 +178,7 @@ func TestCompactKeepsState(t *testing.T) {
 			h := ckpOf(t, fsys)
 			b := fileData(t, fsys, segName(2, h.seg))
 			sh, _ := frames(t, fsys, segName(2, h.seg))
-			body, _, reason := parseFrame(b[h.off:], sh.salt)
+			body, _, reason := parseFrameReason(b[h.off:], sh.salt)
 			if rec, _ := parseBody(body); h.gen != 2 || uint64(h.seq) != seq || reason != "" || rec.typ != recBaseEnd {
 				t.Errorf("checkpoint %+v of a record of type %d", h, rec.typ)
 			}
@@ -625,8 +625,8 @@ func TestCompactFaults(t *testing.T) {
 		}
 	})
 	t.Run("a base record too large", func(t *testing.T) {
-		defer func(n int) { maxBody = n }(maxBody)
-		maxBody = 400
+		defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+		testKnobs.maxBody = 400
 		_, db := newSim(t, Options{})
 		putKey(t, db, 1, "k", strings.Repeat("v", 373)) // a commit of 390 bytes, whose base record has 401
 		err := compactDB(db, Rewrite{Value: func(_ uint32, _, v []byte) ([]byte, bool) { return append(v, "ten bytes!"...), true }})
@@ -640,8 +640,8 @@ func TestCompactFaults(t *testing.T) {
 // TestCompactLargestCommit checks that a compaction writes again the largest change that commits, of each kind. Its
 // base record is longer than its commit record by the number of its part, which here has two bytes.
 func TestCompactLargestCommit(t *testing.T) {
-	defer func(n int) { maxBody = n }(maxBody)
-	maxBody = 400
+	defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+	testKnobs.maxBody = 400
 	withBaseBytes(t, 100) // a base record for each key
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -662,12 +662,15 @@ func TestCompactLargestCommit(t *testing.T) {
 			}
 			// The error says how many bytes the body has, and so how many are too many.
 			var n int
-			err := update(maxBody)
+			err := update(maxBody())
 			if _, serr := fmt.Sscanf(fmt.Sprint(err), "the transaction is too large: %d bytes", &n); serr != nil {
 				t.Fatalf("Update: %v", err)
 			}
-			size := maxBody - (n - maxCommit())
-			if err := update(size + 1); err == nil || err.Error() != tooLarge(maxCommit()+1).Error() {
+			size := maxBody() - (n - maxCommit())
+			err = update(size + 1)
+			var tl *TooLargeError
+			if err == nil || err.Error() != tooLarge(maxCommit()+1).Error() || !errors.As(err, &tl) ||
+				tl.Size != maxCommit()+1 || tl.Max != maxCommit() {
 				t.Fatalf("Update with a byte more than the largest: %v", err)
 			}
 			if err := update(size); err != nil {
@@ -697,8 +700,8 @@ func TestCompactLargestCommit(t *testing.T) {
 // TestMaxCommit checks that the bound of a commit leaves room in a base record for the largest number of a part, and
 // no more.
 func TestMaxCommit(t *testing.T) {
-	defer func(n int) { maxBody = n }(maxBody)
-	maxBody = 1000
+	defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+	testKnobs.maxBody = 1000
 	for _, o := range []op{
 		{code: opPut, table: 1, key: "k"},
 		{code: opInline},
@@ -709,9 +712,9 @@ func TestMaxCommit(t *testing.T) {
 			ops[0].value = append(ops[0].value, 'v')
 		}
 		commit, base := len(appendCommit(nil, 1, ops)), len(appendBase(nil, 1, math.MaxUint64, ops))
-		if commit != maxCommit() || base != maxBody {
+		if commit != maxCommit() || base != maxBody() {
 			t.Errorf("op %d: a commit of %d bytes, a base record of %d bytes; want %d and %d", o.code, commit, base,
-				maxCommit(), maxBody)
+				maxCommit(), maxBody())
 		}
 	}
 }

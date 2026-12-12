@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/wprest"
 )
 
 func kindsSite() *content.Site {
@@ -67,6 +68,29 @@ func TestTaxonomyName(t *testing.T) {
 	for wp := range ownedTaxonomies {
 		if unusedTaxonomies[wp] {
 			t.Errorf("%q is in ownedTaxonomies and unusedTaxonomies", wp)
+		}
+	}
+}
+
+// TestSkippedTaxonomies checks that the REST API reads the terms of the taxonomies that the import reads: a snapshot is
+// kept after the old site is gone, and the terms that it lacks cannot be added later.
+func TestSkippedTaxonomies(t *testing.T) {
+	skipped := map[string]bool{}
+	for _, wp := range wprest.SkippedTaxonomies() {
+		if skipped[wp] {
+			t.Errorf("%q is twice in skippedTaxonomies of internal/wprest/fetch.go", wp)
+		}
+		skipped[wp] = true
+		if !ownedTaxonomies[wp] && !unusedTaxonomies[wp] {
+			t.Errorf("skippedTaxonomies of internal/wprest/fetch.go has %q, and ownedTaxonomies and unusedTaxonomies of "+
+				"kinds.go do not: the import would read its terms, which the snapshot lacks", wp)
+		}
+	}
+	for name, table := range map[string]map[string]bool{"ownedTaxonomies": ownedTaxonomies, "unusedTaxonomies": unusedTaxonomies} {
+		for wp := range table {
+			if !skipped[wp] {
+				t.Errorf("%s of kinds.go has %q, and skippedTaxonomies of internal/wprest/fetch.go does not", name, wp)
+			}
 		}
 	}
 }

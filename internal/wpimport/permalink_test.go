@@ -1850,14 +1850,14 @@ func TestPermalinkMessages(t *testing.T) {
 		})
 	}
 
-	// Every entry is to be reviewed, is about the channel, is in the schema file, and is one line.
+	// Every note is to be reviewed, is about the channel, is in the schema file, and is one line.
 	w := baseSite()
 	w.structure = "/%category%/%postname%.html"
 	_, rep := w.guess(t, permDefs(), true)
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		if e.Kind != Review || e.Source != ChannelSource("site.xml", w.export()) || e.Target.File != "site/schema.yaml" ||
 			!strings.HasPrefix(e.Target.Pointer, "/") || strings.Contains(e.Message, "\n") {
-			t.Errorf("entry %+v", e)
+			t.Errorf("note %+v", e)
 		}
 	}
 }
@@ -2455,8 +2455,8 @@ func FuzzInferPermalinks(f *testing.F) {
 		if err := imp.Report.WriteText(&text); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Count(text.String(), "\n") != len(imp.Report.Entries()) {
-			t.Errorf("an entry of the report is not one line:\n%s", text.String())
+		if strings.Count(text.String(), "\n") != len(imp.Report.Notes()) {
+			t.Errorf("a note of the report is not one line:\n%s", text.String())
 		}
 		again := build()
 		pl2, err := again.InferPermalinks(defs)
@@ -2505,11 +2505,11 @@ func TestPermalinkQuiet(t *testing.T) {
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("oldPermalinks = %+v, want %+v", got, want)
 				}
-				if len(loud.Entries()) == 0 {
+				if len(loud.Notes()) == 0 {
 					t.Error("InferPermalinks recorded nothing, so the test shows nothing")
 				}
-				if n := len(quiet.Entries()); n != 0 {
-					t.Errorf("oldPermalinks recorded %d entries", n)
+				if n := len(quiet.Notes()); n != 0 {
+					t.Errorf("oldPermalinks recorded %d notes", n)
 				}
 			})
 		}

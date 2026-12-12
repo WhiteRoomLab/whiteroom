@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // The environment of the helper process: its mode, the directory of the store, and its options as JSON.
@@ -101,7 +101,7 @@ func TestLogHelperProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if h.BaseBytes > 0 {
-		baseBytes = h.BaseBytes
+		testKnobs.baseBytes = h.BaseBytes
 	}
 	fsys := osFS(t, os.Getenv(envLogDir))
 	ctx := context.Background()

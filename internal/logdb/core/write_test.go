@@ -4,8 +4,6 @@ package core
 
 import (
 	"fmt"
-	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"testing"
@@ -28,7 +26,7 @@ func okSteps(is ...Instr) []step {
 	return out
 }
 
-// The instructions as the Go engine does them (commit.go, segment.go, recover.go, db.go), written out by hand.
+// The instructions as the Go engine does them (go_write.go, segment.go, db.go), written out by hand.
 
 type seg struct{ gen, idx, first uint64 }
 
@@ -110,7 +108,7 @@ func play(t *testing.T, w *Writer, first Instr, script []step, flip bool) {
 		if got != s.ins {
 			t.Fatalf("instruction %d: %+v, want %+v", i, got, s.ins)
 		}
-		if terminal(s.ins.Kind) {
+		if s.ins.Kind.Terminal() {
 			if i != len(script)-1 {
 				t.Fatalf("the end is at %d of %d", i, len(script))
 			}
@@ -138,7 +136,7 @@ func openOK(t *testing.T, in OpenIn) *Writer {
 // runAll answers Ok to everything until the end, and returns it.
 func runAll(w *Writer, first Instr) InstrKind {
 	got := first
-	for !terminal(got.Kind) {
+	for !got.Kind.Terminal() {
 		got = w.Next(OutcomeOK)
 	}
 	return got.Kind
@@ -486,7 +484,7 @@ func playNamed(t *testing.T, label string, w *Writer, first Instr, script []step
 		if got != s.ins {
 			t.Fatalf("%s (flip %v): instruction %d: %+v, want %+v", label, flip, i, got, s.ins)
 		}
-		if terminal(s.ins.Kind) {
+		if s.ins.Kind.Terminal() {
 			if i != len(script)-1 {
 				t.Fatalf("%s: the end is at %d of %d", label, i, len(script))
 			}
@@ -576,7 +574,7 @@ func TestWriteKnownDirs(t *testing.T) {
 		others := []uint8{b + 64, b + 128, b + 192}
 		got := w.BeginCommit(commitIn(4, bigLimit), []DirEntry{{b, 0}, {others[0], 1}, {others[1], 2}, {others[2], 3}})
 		var made []uint8
-		for ; !terminal(got.Kind); got = w.Next(OutcomeOK) {
+		for ; !got.Kind.Terminal(); got = w.Next(OutcomeOK) {
 			if got.Kind == InstrMkdir {
 				made = append(made, uint8(got.Index))
 			}
@@ -685,7 +683,7 @@ func TestWriteBounds(t *testing.T) {
 	}
 	first := w.BeginCommit(commitIn(256, bigLimit), dirs)
 	n := 0
-	for got := first; !terminal(got.Kind); got = w.Next(OutcomeOK) {
+	for got := first; !got.Kind.Terminal(); got = w.Next(OutcomeOK) {
 		if got.Kind == InstrMkdir {
 			if got.Index != uint64(n) {
 				t.Fatalf("the directory %d is %d", n, got.Index)
@@ -1043,29 +1041,4 @@ func openOK2(t *testing.T) *Writer {
 	w, first := OpenWriter(wp, stdOpen)
 	_ = first
 	return w
-}
-
-// The constants of the binding are those of the core: the kinds, the roles, the writes and the points, and every code of
-// core.h that names one of them (the contract of the C ABI) is the binding's constant.
-func TestWriteCodes(t *testing.T) {
-	for _, s := range abiSizes() {
-		if s.ada != s.cgo {
-			t.Errorf("%s: %d, %d", s.name, s.ada, s.cgo)
-		}
-	}
-	if instrKindCount != 21 || roleCount != 15 || whatCount != 7 || pointCount != 12 {
-		t.Errorf("the counts: %d %d %d %d", instrKindCount, roleCount, whatCount, pointCount)
-	}
-	for _, c := range writeCodes() {
-		if c.header != c.goVal {
-			t.Errorf("%s is %d in core.h, %d in the binding", c.name, c.header, c.goVal)
-		}
-	}
-	h, err := os.ReadFile("core.h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, want := len(regexp.MustCompile(`(?m)^#define WR_[IRWPO]_[A-Z_]+ `).FindAll(h, -1)), len(writeCodes()); n != want {
-		t.Errorf("core.h has %d codes of the instructions, the table of the test has %d", n, want)
-	}
 }

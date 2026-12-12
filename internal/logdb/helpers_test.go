@@ -15,8 +15,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // simDir is the name of the simulated file systems.
@@ -288,7 +288,7 @@ func frames(t *testing.T, fsys vfs.FS, name string) (segHeader, []int64) {
 	}
 	var offs []int64
 	for off := int64(segHeaderSize); off < int64(len(b)); {
-		_, n, reason := parseFrame(b[off:], h.salt)
+		_, n, reason := parseFrameReason(b[off:], h.salt)
 		if reason != "" {
 			t.Fatalf("%s at %d: %s", name, off, reason)
 		}
@@ -478,8 +478,8 @@ func appendRaw(t *testing.T, fsys vfs.FS, name string, b []byte) {
 	}
 }
 
-// headFile returns the content of head with s in both slots, the later with the larger counter.
-func headFile(s headSlot) []byte {
+// headSlotsFile returns the content of head with s in both slots, the later with the larger counter.
+func headSlotsFile(s headSlot) []byte {
 	s0, s1 := s, s
 	s0.counter, s1.counter = 100, 101
 	return appendHeadSlot(appendHeadSlot(nil, s0), s1)
@@ -512,4 +512,10 @@ func backupOf(ctx context.Context, src, dst vfs.FS, between func(Position) error
 		return Position{}, err
 	}
 	return p, nil
+}
+
+// parseFrameReason is parseFrame with the text of the fault.
+func parseFrameReason(b []byte, salt uint64) (body []byte, n int, reason string) {
+	body, n, _, fault := parseFrame(b, salt)
+	return body, n, fault.reason()
 }

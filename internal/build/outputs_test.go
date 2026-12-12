@@ -127,15 +127,15 @@ func TestCheckPaths(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			src := testSource(t)
 			tt.change(t, src)
-			b := mustLoad(t, src)
-			mustResolve(t, b)
+			b := decodeSite(t, src)
+			err := b.runStages(nil)
+			var got []string
+			if err != nil {
+				got = errorTexts(t, err)
+			}
 			outputs := slices.Clone(b.outputs)
 			p := problems{read: b.revisionData}
 			b.checkPaths(&p)
-			var got []string
-			if p.len() > 0 {
-				got = errorTexts(t, p.sorted())
-			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("errors:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
 			}

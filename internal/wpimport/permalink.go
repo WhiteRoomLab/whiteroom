@@ -743,8 +743,6 @@ func taxonomyURL(name string) func(*content.Site, string) {
 
 func setAuthorURL(s *content.Site, v string) { s.AuthorURL = v }
 
-var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
-
 // permInference is the state of one InferPermalinks.
 type permInference struct {
 	imp      *Import
@@ -768,10 +766,7 @@ func parseHome(s string) *url.URL {
 func newPermInference(imp *Import, defs *content.Site) *permInference {
 	e := imp.WXR
 	in := &permInference{imp: imp, defs: defs, known: newCategories(e), front: "/"}
-	in.home = parseHome(e.Channel.Link)
-	if in.home == nil {
-		in.home = parseHome(e.Channel.BaseBlogURL)
-	}
+	in.home = oldHome(e)
 	in.restHome = in.home
 	if r := imp.REST; r != nil {
 		if h := parseHome(r.Index.Home); h != nil {
@@ -795,7 +790,7 @@ func newPermInference(imp *Import, defs *content.Site) *permInference {
 // InferPermalinks guesses the permalink settings of the old site (6.10.4) from the links of the items of the WXR, and
 // of the terms and the users of the REST API, and returns the URL rules for the site settings with the structures of
 // WordPress that they come from. defs is the schema file of the site, as UnmarshalSchema reads it: the custom types and
-// taxonomies that it defines are guessed too, and nil defines none. Each guess is recorded in the report as an entry to
+// taxonomies that it defines are guessed too, and nil defines none. Each guess is recorded in the report as a note to
 // review, each time it is called. The error is for what should not happen, and for a REST API that is not that of the
 // site of the WXR, or does not say whose it is; nothing is recorded then.
 func (imp *Import) InferPermalinks(defs *content.Site) (*Permalinks, error) {
@@ -876,11 +871,11 @@ func (in *permInference) root() string {
 	return "/"
 }
 
-func (in *permInference) entry(pointer, format string, args ...any) {
+func (in *permInference) note(pointer, format string, args ...any) {
 	if in.quiet {
 		return
 	}
-	in.imp.Report.Add(Entry{
+	in.imp.Report.Add(Note{
 		Kind:    Review,
 		Source:  ChannelSource(in.imp.File, in.imp.WXR),
 		Message: fmt.Sprintf(format, args...),
@@ -907,10 +902,10 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 	p := Permalink{Rule: tg.def, Links: len(samples)}
 	if len(samples) == 0 {
 		if tg.missing {
-			in.entry(tg.pointer, "the REST API did not give the links of %s; the URL rule is %q, the default of WordPress for the front %q",
+			in.note(tg.pointer, "the REST API did not give the links of %s; the URL rule is %q, the default of WordPress for the front %q",
 				tg.what, tg.def, in.front)
 		} else {
-			in.entry(tg.pointer, "no link of %s has a path (the permalinks may be Plain); the URL rule is the default %q", tg.what, tg.def)
+			in.note(tg.pointer, "no link of %s has a path (the permalinks may be Plain); the URL rule is the default %q", tg.what, tg.def)
 		}
 		return p
 	}
@@ -922,11 +917,11 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 	if err == nil {
 		p.Rule, p.RuleMatched = rule, best.n
 		msg := fmt.Sprintf("inferred the permalink structure %q of %s from %d of %s; the URL rule is %q",
-			p.Structure, tg.what, p.Matched, count(p.Links, "link"), p.Rule)
+			p.Structure, tg.what, p.Matched, plural(p.Links, "link", "links"), p.Rule)
 		if p.Matched < p.Links {
 			msg += "; " + notFollowing(p.Links-p.Matched)
 		}
-		in.entry(tg.pointer, "%s", msg)
+		in.note(tg.pointer, "%s", msg)
 		return p
 	}
 
@@ -942,8 +937,8 @@ func (in *permInference) infer(tg *permTarget, samples []*sample) Permalink {
 	if p.RuleMatched > 0 {
 		end = fmt.Sprintf("the URL rule is %q, which %d of them %s", p.Rule, p.RuleMatched, follow(p.RuleMatched))
 	}
-	in.entry(tg.pointer, "the permalink structure %q of %s, which %d of %s %s, cannot be a URL rule: %v; %s",
-		p.Structure, tg.what, p.Matched, count(p.Links, "link"), follow(p.Matched), err, end)
+	in.note(tg.pointer, "the permalink structure %q of %s, which %d of %s %s, cannot be a URL rule: %v; %s",
+		p.Structure, tg.what, p.Matched, plural(p.Links, "link", "links"), follow(p.Matched), err, end)
 	return p
 }
 
@@ -968,7 +963,7 @@ func (in *permInference) defaultCategory(pl *Permalinks, posts []*sample) {
 	}
 	if best != "" {
 		pl.DefaultCategory = best
-		in.entry(pointer, "posts without a category had %q in their links; it is the default category", best)
+		in.note(pointer, "posts without a category had %q in their links; it is the default category", best)
 		return
 	}
 
@@ -989,11 +984,11 @@ func (in *permInference) defaultCategory(pl *Permalinks, posts []*sample) {
 	}
 	if t := in.imp.WXR.Term("category", 1); t != nil && t.Slug != "" {
 		pl.DefaultCategory = t.Slug
-		in.entry(pointer, "%s no category, which {category} needs; the default category is %q, which WordPress has by default (term 1)",
+		in.note(pointer, "%s no category, which {category} needs; the default category is %q, which WordPress has by default (term 1)",
 			subject, t.Slug)
 		return
 	}
-	in.entry(pointer, "%s no category, which {category} needs; set the default category", subject)
+	in.note(pointer, "%s no category, which {category} needs; set the default category", subject)
 }
 
 func hasCategory(it *wxr.Item) bool {
@@ -1040,7 +1035,7 @@ func (in *permInference) archive(name string, p *Permalink) {
 	what := "the post type " + typeText(name)
 	rt := in.restType(name)
 	if rt == nil || !rt.HasArchive.Set {
-		in.entry(pointer, "the REST API did not tell whether %s had an archive; set its archive if it had one", what)
+		in.note(pointer, "the REST API did not tell whether %s had an archive; set its archive if it had one", what)
 		return
 	}
 	a := rt.HasArchive
@@ -1069,11 +1064,11 @@ func (in *permInference) archive(name string, p *Permalink) {
 		err = tg.check(path)
 	}
 	if err != nil {
-		in.entry(pointer, "%s had an archive, but its path cannot be told: %v; set its archive if it should have one", what, err)
+		in.note(pointer, "%s had an archive, but its path cannot be told: %v; set its archive if it should have one", what, err)
 		return
 	}
 	p.Archive = path
-	in.entry(pointer, "%s had an archive; its path is %q", what, path)
+	in.note(pointer, "%s had an archive; its path is %q", what, path)
 }
 
 // taxonomyNames returns the taxonomies to guess: category, tag, and the custom taxonomies that the schema file defines.
@@ -1144,7 +1139,7 @@ func (in *permInference) itemPath(it *wxr.Item) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return in.imp.withoutLanguagePrefix(in.imp.polylang().ItemLanguage(it), path), true
+	return in.imp.withoutLanguagePrefix(in.imp.index().polylang().ItemLanguage(it), path), true
 }
 
 // termPath is itemPath for the term t of the REST API, with the path of the language of the term.
@@ -1153,7 +1148,7 @@ func (in *permInference) termPath(t *wprest.Term) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	lang, _, _ := in.imp.polylang().TermLanguage(t.Taxonomy, t.ID)
+	lang, _, _ := in.imp.index().polylang().TermLanguage(t.Taxonomy, t.ID)
 	return in.imp.withoutLanguagePrefix(lang, path), true
 }
 

@@ -163,16 +163,16 @@ func recoverLine(l store.Lost) string {
 	}
 	what := kind + " " + l.Hash + " (" + recoverRefs(l.Refs) + ")"
 	switch l.State {
-	case store.Recovered:
+	case store.RecoverRestored:
 		return "recovered: " + what
-	case store.NotInCopy:
+	case store.RecoverNotInCopy:
 		return "lost: " + what + ": the copy does not have it"
-	case store.OtherInCopy:
+	case store.RecoverOtherInCopy:
 		return "lost: " + what + ": " + l.Detail
-	case store.Unreadable:
+	case store.RecoverUnreadable:
 		return "lost: " + what + ": the store has it but cannot read it (" + l.Detail +
 			"); whiteroom-db repair drops it, and then whiteroom recover restores it"
-	case store.UnknownOriginal:
+	case store.RecoverUnknownOriginal:
 		return "lost: the original of " + recoverRefs(l.Refs) + ": the object of the medium is lost, so the hash of the original is not known"
 	}
 	return "lost: " + what

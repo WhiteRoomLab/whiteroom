@@ -80,7 +80,7 @@ func (c *cchecker) emitted(ins Instr) {
 	}
 	gen := in.OldGen + 1
 	switch {
-	case terminal(ins.Kind):
+	case ins.Kind.Terminal():
 		c.ended(ins)
 	case ins.Kind == InstrWant:
 		if (ins.Index == WantObject && (c.switched || c.genStarted)) || (ins.Index == WantFrame || ins.Index == WantEnd) && (c.made == 0 || c.switched) {
@@ -284,7 +284,7 @@ func (c *cchecker) checkAfterOffer(o Offer, ins Instr) {
 			want = ign(point(PointCompactDelete))
 		}
 	case OfferAbort:
-		if !terminal(ins.Kind) && (ins.Kind != InstrClose || !ins.Ignore) {
+		if !ins.Kind.Terminal() && (ins.Kind != InstrClose || !ins.Ignore) {
 			c.errorf("after an abort: %+v", ins)
 		}
 		return

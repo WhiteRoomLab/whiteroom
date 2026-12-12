@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // checkCrashes checks the state after reopening of the crashes that keep, and that lose, every change that is not

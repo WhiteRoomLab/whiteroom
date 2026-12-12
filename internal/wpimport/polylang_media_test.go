@@ -96,7 +96,7 @@ func plOwnMediaID(t *testing.T, imp *Import, post int64) string {
 // plReportAbout returns the messages of the report that come from the item post and have the text.
 func plReportAbout(imp *Import, post int64, text string) []string {
 	var out []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Source.ID == post && strings.Contains(e.Message, text) {
 			out = append(out, e.Message)
 		}
@@ -256,7 +256,7 @@ func TestPolylangMediaWorkersDoNotMatter(t *testing.T) {
 	for _, workers := range []int{1, 2, 3, 8} {
 		terms, items, files := plMediaWXR()
 		imp, _, docs := plMedia(t, plSiteSettings(), workers, files, terms, items...)
-		got := mediaJSON(t, docs) + mediaState(imp) + strings.Join(entryLines(imp.Report.Entries()), "\n")
+		got := mediaJSON(t, docs) + mediaState(imp) + strings.Join(noteLines(imp.Report.Notes()), "\n")
 		if first == "" {
 			first = got
 		} else if got != first {

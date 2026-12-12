@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 func TestSnapshot(t *testing.T) {
@@ -182,7 +183,7 @@ func TestSnapshot(t *testing.T) {
 	})
 
 	t.Run("the idle limit returns the View", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = 40 * time.Millisecond })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = 40 * time.Millisecond })
 		idle := make(chan struct{}, 4)
 		f.srv.onIdle = func() { idle <- struct{}{} }
 		w := f.connect(dbwire.RoleWriter) // the idle limit ends the connection of a reader that holds no snapshot
@@ -222,7 +223,7 @@ func TestSnapshot(t *testing.T) {
 		var armed atomic.Bool
 		entered := make(chan struct{}, 1)
 		release := make(chan struct{})
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Log.Hook = func(point string) error {
 				if point == "update:objects" && armed.Load() {
 					entered <- struct{}{}
@@ -260,7 +261,7 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestGet(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Frame = 64 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = 64 })
 	big := strings.Repeat("0123456789", 100)
 	f.update(func(tx *logdb.Tx) {
 		_ = tx.Put(2, []byte("key"), []byte("value"))
@@ -302,7 +303,7 @@ func TestGet(t *testing.T) {
 }
 
 func TestScan(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Frame = 100 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = 100 })
 	f.update(func(tx *logdb.Tx) {
 		for i := range 10 {
 			_ = tx.Put(2, fmt.Appendf(nil, "a%02d", i), fmt.Appendf(nil, "value of a%02d....", i)) // 3+17 bytes: a row of 32
@@ -457,7 +458,7 @@ func TestScanFrameBoundary(t *testing.T) {
 		{25, []int{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0}},
 	} {
 		t.Run(fmt.Sprint(tc.frame), func(t *testing.T) {
-			f := newFixture(t, func(o *Options) { o.Limits.Frame = tc.frame })
+			f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = tc.frame })
 			f.update(func(tx *logdb.Tx) {
 				for i := range 10 {
 					_ = tx.Put(2, fmt.Appendf(nil, "k%03d", i), fmt.Appendf(nil, "value%07d", i))
@@ -496,7 +497,7 @@ func keysOf(rows []kv) []string {
 // TestScanPagesOnePass: the server keeps no place between the pages of a scan, and the engine gives it each row once.
 func TestScanPagesOnePass(t *testing.T) {
 	const rows = 200_000
-	f := newFixture(t, func(o *Options) { o.Limits.Frame = 64 << 10 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = 64 << 10 })
 	f.update(func(tx *logdb.Tx) {
 		for i := range rows {
 			_ = tx.Put(7, fmt.Appendf(nil, "%08d", i), fmt.Appendf(nil, "v%011d", i))
@@ -543,7 +544,7 @@ func TestScanPagesOnePass(t *testing.T) {
 
 func TestScanPagesMixed(t *testing.T) {
 	const perPrefix = 3000
-	f := newFixture(t, func(o *Options) { o.Limits.Frame = 4096 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = 4096 })
 	f.update(func(tx *logdb.Tx) {
 		for i := range perPrefix {
 			_ = tx.Put(7, fmt.Appendf(nil, "a/%06d", i), fmt.Appendf(nil, "A%d", i))
@@ -632,7 +633,7 @@ func TestScanPagesMixed(t *testing.T) {
 }
 
 func TestObject(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Frame = 512 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = 512 })
 	small := "small object"
 	large := strings.Repeat("a large object ", 200) // in a file: over the threshold of 256 bytes
 	w := f.connect(dbwire.RoleWriter)
@@ -704,7 +705,7 @@ func TestObject(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Frame = 256 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Frame = 256 })
 	w := f.connect(dbwire.RoleWriter)
 	w.mustCommit(put(2, "k", "1"), event("alpha")) // the commit has a second event, the one that mustCommit adds
 	huge := strings.Repeat("h", 3000)              // several frames
@@ -725,7 +726,7 @@ func TestEvents(t *testing.T) {
 	var got []ev
 	for _, e := range events {
 		data := string(e.Data)
-		if mark, ok := dbwire.ParseMark(e.Data); ok {
+		if mark, ok := dbschema.ParseCommitMark(e.Data); ok {
 			data = "mark " + mark.Format(time.RFC3339Nano)
 		}
 		got = append(got, ev{e.Number, e.Seq, data})
@@ -738,7 +739,7 @@ func TestEvents(t *testing.T) {
 		t.Errorf("events\n got %v\nwant %v", got, want)
 	}
 	for _, e := range events {
-		if _, ok := dbwire.ParseMark(e.Data); ok != dbwire.IsDaemonEvent(e.Data) {
+		if _, ok := dbschema.ParseCommitMark(e.Data); ok != dbschema.IsDaemonEvent(e.Data) {
 			t.Errorf("event %d: a mark is not the only event of the daemon", e.Number)
 		}
 	}
@@ -767,7 +768,7 @@ func TestEventsEmpty(t *testing.T) {
 }
 
 func TestEventsEngineFailure(t *testing.T) {
-	f := newFixture(t, func(o *Options) {
+	f := newFixture(t, func(o *ServerOptions) {
 		o.Limits.Frame = 4096
 		o.Log.SegmentBytes = 1 << 10
 	})
@@ -808,7 +809,7 @@ func TestEventsPeerGone(t *testing.T) {
 			w := f.connect(dbwire.RoleWriter)
 			seq := w.mustSnapshot()
 			// The body is an event of the writer, the mark of its commit, and the byte that ends the events.
-			n := frames*frame - 21 - (21 + dbwire.MarkSize) - 1 // an event has 21 bytes besides its data
+			n := frames*frame - 21 - (21 + dbschema.CommitMarkSize) - 1 // an event has 21 bytes besides its data
 			if _, _, err := w.commitExactly(seq, schemaOp(), event(strings.Repeat("e", n))); err != nil {
 				t.Fatal(err)
 			}

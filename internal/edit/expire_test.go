@@ -37,8 +37,8 @@ func (c *testClock) Set(t time.Time) {
 // newClockSample is newSample with a clock that the test sets, from testNow.
 func newClockSample(t *testing.T) (*Editor, *store.Store, *testClock) {
 	t.Helper()
-	ed, s := newSample(t)
 	clock := &testClock{now: testNow}
+	ed, s := newSampleAt(t, clock.Now)
 	ed.SetClock(clock.Now)
 	return ed, s, clock
 }

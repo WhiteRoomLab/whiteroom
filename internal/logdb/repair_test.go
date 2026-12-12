@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // repaired is what Apply did to a store.
@@ -327,7 +327,7 @@ func TestRepairRows(t *testing.T) {
 				b := fileData(t, fsys, name)
 				h, offs := frames(t, fsys, name)
 				for _, off := range offs {
-					body, _, _ := parseFrame(b[off:], h.salt)
+					body, _, _, _ := parseFrame(b[off:], h.salt)
 					rec, reason := parseBody(body)
 					if reason != "" {
 						t.Fatal(reason)
@@ -483,8 +483,8 @@ func TestRepairRefuses(t *testing.T) {
 		})
 	}
 	t.Run("a row that is too large, an event that is too large", func(t *testing.T) {
-		defer func(n int) { maxBody = n }(maxBody)
-		maxBody = 600
+		defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+		testKnobs.maxBody = 600
 		for _, r := range []RepairOptions{
 			{Truncate: true, Puts: []RepairPut{{Table: 1, Key: []byte("a"), Value: bytesOf('v', 600)}}},
 			{Truncate: true, Events: [][]byte{bytesOf('e', 600)}},
@@ -877,7 +877,7 @@ func logRecords(t *testing.T, fsys vfs.FS, gen genNum) []string {
 		h, offs := frames(t, fsys, name)
 		out = append(out, fmt.Sprintf("segment %d, first sequence %d", index, h.firstSeq))
 		for _, off := range offs {
-			body, _, _ := parseFrame(b[off:], h.salt)
+			body, _, _, _ := parseFrame(b[off:], h.salt)
 			rec, reason := parseBody(body)
 			if reason != "" {
 				t.Fatal(reason)

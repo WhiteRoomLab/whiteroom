@@ -173,7 +173,7 @@ func (c *bodyConv) formPiece(pc *classicPiece, attrs wpformat.AttrList) ([]conte
 		title, _ = attrs.Get("title")
 		title = phpTrim(title)
 		id = textID(hash)
-		form = c.imp.findForm(id, hash, title)
+		form = c.env.idx.findForm(id, hash, title)
 		// The form is the form of the site: how it is shown is up to the theme.
 		for _, name := range []string{"html_id", "html_name", "html_title", "html_class", "output"} {
 			if v, ok := attrs.Get(name); ok && v != "" && (name != "output" || v != "form") {
@@ -183,7 +183,7 @@ func (c *bodyConv) formPiece(pc *classicPiece, attrs wpformat.AttrList) ([]conte
 	} else {
 		first, _ := attrs.First()
 		id = phpToInt(first.Value)
-		form = c.imp.findFormByOldID(id)
+		form = c.env.idx.findFormByOldID(id)
 	}
 	blk, err := c.formBlock(form, id, title)
 	if err != nil {
@@ -334,19 +334,19 @@ func setAttr(n *html.Node, name, value string) {
 }
 
 // attachmentsOf returns the attachments whose parent is the post id, in the order of the WXR.
-func (imp *Import) attachmentsOf(id int64) []*wxr.Item {
-	if imp.WXR == nil {
+func (x *wxrIndex) attachmentsOf(id int64) []*wxr.Item {
+	if x.e == nil {
 		return nil
 	}
-	if imp.attachments == nil {
-		imp.attachments = make(map[int64][]*wxr.Item)
-		for i := range imp.WXR.Items {
-			if it := &imp.WXR.Items[i]; it.Type == "attachment" && it.Parent >= 1 {
-				imp.attachments[it.Parent] = append(imp.attachments[it.Parent], it)
+	if x.attachments == nil {
+		x.attachments = make(map[int64][]*wxr.Item)
+		for i := range x.e.Items {
+			if it := &x.e.Items[i]; it.Type == "attachment" && it.Parent >= 1 {
+				x.attachments[it.Parent] = append(x.attachments[it.Parent], it)
 			}
 		}
 	}
-	return imp.attachments[id]
+	return x.attachments[id]
 }
 
 // galleryEntry is an attachment of a gallery: item is nil if the WXR has none with the ID.
@@ -391,8 +391,8 @@ func (c *bodyConv) galleryEntries(attrs wpformat.AttrList) (entries []galleryEnt
 		for i, id := range idList(include) {
 			rank[id] = i
 			var item *wxr.Item
-			if c.imp.WXR != nil {
-				item = c.imp.WXR.Post(id)
+			if c.env.idx.e != nil {
+				item = c.env.idx.e.Post(id)
 			}
 			entries = append(entries, galleryEntry{id, item})
 		}
@@ -405,7 +405,7 @@ func (c *bodyConv) galleryEntries(attrs wpformat.AttrList) (entries []galleryEnt
 		for _, id := range idList(get("exclude")) {
 			excluded[id] = true
 		}
-		for _, it := range c.imp.attachmentsOf(parent) {
+		for _, it := range c.env.idx.attachmentsOf(parent) {
 			if !excluded[it.ID] {
 				entries = append(entries, galleryEntry{it.ID, it})
 			}
@@ -499,7 +499,7 @@ func (c *bodyConv) galleryPiece(attrs wpformat.AttrList, at noteAt) ([]content.B
 		return nil, 0, nil
 	}
 	first := noteAt{id: blocks[0].ID}
-	c.note(first, Changed, "the gallery is %s here; whiteroom has no gallery blocks yet (stage 2)", count(len(blocks), "image"))
+	c.note(first, Changed, "the gallery is %s here; whiteroom has no gallery blocks yet (stage 2)", plural(len(blocks), "image", "images"))
 	var lost []string
 	if v := get("columns"); v != "" {
 		lost = append(lost, "columns")

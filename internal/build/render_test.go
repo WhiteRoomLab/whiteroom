@@ -114,7 +114,7 @@ func TestRenderPages(t *testing.T) {
 	sheets := pageCSSOutputs(b)
 	want := []string{"css/site.css"}
 	for _, p := range b.pages {
-		want = append(want, p.file)
+		want = append(want, p.File)
 	}
 	for _, a := range b.theme.Assets() {
 		want = append(want, "assets/"+a)
@@ -328,7 +328,7 @@ func TestRenderPages(t *testing.T) {
 			t.Errorf("no page at %s", tt.path)
 			continue
 		}
-		html := readFile(t, dir, p.file)
+		html := readFile(t, dir, p.File)
 		for _, f := range tt.fragments {
 			if !strings.Contains(html, f) {
 				t.Errorf("%s has no\n%s\nin\n%s", tt.path, f, html)
@@ -818,7 +818,7 @@ func TestPageData(t *testing.T) {
 		if p == nil {
 			t.Fatalf("no page at %s", path)
 		}
-		d, css, err := b.pageData(p, renderers[p.language], menus[p.language])
+		d, css, err := b.pageData(p, renderers[p.Language], menus[p.Language])
 		if err != nil || css.String() != "" {
 			t.Fatalf("pageData(%s) = %v, CSS %q", path, err, css)
 		}

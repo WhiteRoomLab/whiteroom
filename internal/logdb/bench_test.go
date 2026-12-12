@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // BenchmarkScanAfter reads the last 100 of 1,000,000 keys of a table: "seek" with ScanAfter after the key before them,

@@ -3,8 +3,8 @@ with Core.Frames;
 with Core.Le;
 with Core.Sequences;
 
---  What the scan of a segment buffer needs of its frames (recover.go, scan.segment and findRecord), beside the decoder
---  of a frame (Core.Frames.Parse_Frame): the search for a valid record after a frame that is not one.
+--  What the scan of a segment buffer needs of its frames (go_decide.go, scan.segment and findRecord), beside the
+--  decoder of a frame (Core.Frames.Parse_Frame): the search for a valid record after a frame that is not one.
 package Core.Scans with SPARK_Mode, Pure is
    use Core.Frames;
    use Core.Le;

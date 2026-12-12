@@ -138,7 +138,7 @@ func (r *resolver) file(id string) (path string, width, height int, err error) {
 }
 
 // mediaPath returns the path of the published file of the medium with the ID, without its version, as file does, for
-// the redirects to it (resolveRedirects).
+// the redirects to it (runStages).
 func (r *resolver) mediaPath(id string) (string, error) {
 	path, _, _, err := r.file(id)
 	return path, err

@@ -12,12 +12,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
    use type System.Address;
    use type Failures.I64;
 
-   Empty      : constant Bytes (0 .. -1) := [others => 0];
    Empty_List : constant Lists.Seg_List (0 .. -1) := [others => (Gen => 0, Index => 0)];
-
-   Zero_Failure : constant C_Failure :=
-     (Kind => 0, Code => 0, Args => [others => 0], Span_Off => [others => 0], Span_Len => [others => 0],
-      File_Offset => 0);
 
    Zero_Event : constant C_Decide_Event :=
      (Kind      => 0,
@@ -53,24 +48,8 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
 
    Seed : constant U64 := 16#CBF2_9CE4_8422_2325#;
 
-   function Mix (H : U64; V : U64) return U64
-   is ((H xor V) * 16#0000_0100_0000_01B3#);
-
-   function Flag (B : Boolean) return Unsigned_64
-   is (if B then 1 else 0);
-
    function Pack (Off : Offset) return Unsigned_64
    is (Unsigned_64 (Off));
-
-   function Pack_Signed (V : I64) return Unsigned_64;
-
-   function Pack_Signed (V : I64) return Unsigned_64 is
-   begin
-      if V < 0 then
-         return Unsigned_64'Last - Unsigned_64 (-(V + 1));
-      end if;
-      return Unsigned_64 (V);
-   end Pack_Signed;
 
    --  The inputs, as Go passes them with every call. False if one is not valid.
    function Read_Inputs (P : System.Address; Ck : System.Address; Inp : out Inputs) return Boolean;
@@ -78,14 +57,9 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
    function Read_Inputs (P : System.Address; Ck : System.Address; Inp : out Inputs) return Boolean is
    begin
       Inp := (P => (Current => 1, Max_Body => 9), Has_Ck => False, Ck => Headers.Null_Ckp);
-      if P = System.Null_Address then
+      if not Read_Params (P, Inp.P) then
          return False;
       end if;
-      declare
-         In_P : constant C_Params with Import, Address => P;
-      begin
-         Inp.P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
-      end;
       if Ck /= System.Null_Address then
          declare
             In_K : constant C_Ckp_Header with Import, Address => Ck;
@@ -289,7 +263,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
    begin
       Out_E :=
         (Kind      => Unsigned_32 (Event_Kind'Pos (E.Kind)),
-         Head_Read => Unsigned_32 (Flag (E.Head_Read)),
+         Head_Read => Flag32 (E.Head_Read),
          Version   => Unsigned_32 (E.Version),
          Typ       => Unsigned_32 (E.Typ),
          Crc       => Unsigned_32 (E.Crc),
@@ -315,17 +289,7 @@ package body Core.C_API.Decide with SPARK_Mode => Off is
          Frame_Len => Integer_64 (E.Frame_Len),
          Body_Len  => Integer_64 (E.Body_Len),
          Cut       => Integer_64 (E.Cut),
-         Fail      =>
-           (Kind        => Unsigned_32 (Failures.Failure_Kind'Pos (E.Fail.Kind)),
-            Code        => Unsigned_32 (Failures.Reason'Pos (E.Fail.Code)),
-            Args        =>
-              [Unsigned_64 (E.Fail.Args (1)),
-               Unsigned_64 (E.Fail.Args (2)),
-               Unsigned_64 (E.Fail.Args (3)),
-               Unsigned_64 (E.Fail.Args (4))],
-            Span_Off    => [Unsigned_64 (E.Fail.Span_Off (1)), Unsigned_64 (E.Fail.Span_Off (2))],
-            Span_Len    => [Unsigned_64 (E.Fail.Span_Len (1)), Unsigned_64 (E.Fail.Span_Len (2))],
-            File_Offset => Integer_64 (E.Fail.File_Offset)));
+         Fail      => Failure_To_C (E.Fail));
    end Store_Event;
 
    procedure Clear_Event (Out_Addr : System.Address);

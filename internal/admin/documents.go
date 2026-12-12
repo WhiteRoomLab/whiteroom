@@ -27,11 +27,11 @@ const (
 	scopeCreator               // the account that created the entry: an author account may change its own
 )
 
-// docRule is who may do an operation to a kind of document: the action of 7.3, and what it depends on. The zero rule is
-// for an operation that the kind does not have.
+// docRule is who may do an operation to a kind of document: the permission of 7.3, and what it depends on. The zero
+// rule is for an operation that the kind does not have.
 type docRule struct {
-	action account.Action
-	scope  scope
+	permission account.Permission
+	scope      scope
 }
 
 // docKind is a kind of document that has a collection in the API, /api/<path>, with the operations on the collection and on
@@ -54,27 +54,27 @@ var mediaKind = docKind{
 var docKinds = []docKind{
 	{
 		path: "terms", kind: content.RefTerm,
-		create: docRule{action: account.EditTerms}, save: docRule{action: account.EditTerms}, remove: docRule{action: account.EditTerms},
+		create: docRule{permission: account.EditTerms}, save: docRule{permission: account.EditTerms}, remove: docRule{permission: account.EditTerms},
 		filters: []listFilter{taxonomyFilter, termLanguageFilter},
 	},
 	{
 		path: "authors", kind: content.RefAuthor,
-		create: docRule{action: account.CreateAuthor}, save: docRule{account.EditAuthor, scopeAuthor},
-		remove: docRule{action: account.DeleteAuthor},
+		create: docRule{permission: account.CreateAuthor}, save: docRule{account.EditAuthor, scopeAuthor},
+		remove: docRule{permission: account.DeleteAuthor},
 	},
 	{
 		path: "menus", kind: content.RefMenu,
-		create: docRule{action: account.EditMenus}, save: docRule{action: account.EditMenus}, remove: docRule{action: account.EditMenus},
+		create: docRule{permission: account.EditMenus}, save: docRule{permission: account.EditMenus}, remove: docRule{permission: account.EditMenus},
 		filters: []listFilter{menuLanguageFilter, locationFilter},
 	},
 	{
 		path: "forms", kind: content.RefForm,
-		create: docRule{action: account.EditForms}, save: docRule{action: account.EditForms}, remove: docRule{action: account.EditForms},
+		create: docRule{permission: account.EditForms}, save: docRule{permission: account.EditForms}, remove: docRule{permission: account.EditForms},
 	},
 	{
 		path: "redirects", kind: content.RefRedirect,
-		create: docRule{action: account.EditRedirects}, save: docRule{action: account.EditRedirects},
-		remove: docRule{action: account.EditRedirects},
+		create: docRule{permission: account.EditRedirects}, save: docRule{permission: account.EditRedirects},
+		remove: docRule{permission: account.EditRedirects},
 	},
 	mediaKind,
 }
@@ -179,7 +179,7 @@ func (s *Server) documentRoutes() {
 		d := &docKinds[i]
 		collection, item := "/api/"+d.path, "/api/"+d.path+"/{id}"
 		s.apiHeavy("GET "+collection, s.listDocuments(d))
-		if d.create.action != "" {
+		if d.create.permission != "" {
 			s.apiHeavy("POST "+collection, s.createDocument(d))
 		}
 		s.apiHeavy("GET "+item, s.showDocument(d))
@@ -191,41 +191,41 @@ func (s *Server) documentRoutes() {
 }
 
 // allowRule reports whether the principal may do what rule says to the document id, before the body of the request is
-// received and without reading the store: the action that depends on the document is asked as if it were the account's own,
-// and Op.Check of the operation, which is rule.check, decides in the Update. If it may not, the refusal is recorded and
-// answered.
+// received and without reading the store: the permission that depends on the document is asked as if it were the
+// account's own, and Op.Check of the operation, which is rule.check, decides in the Update. If it may not, the refusal
+// is recorded and answered.
 func (s *Server) allowRule(w http.ResponseWriter, r *http.Request, p account.Principal, rule docRule, id string, named audit.Target) bool {
-	var target account.Target
+	var resource account.Resource
 	switch rule.scope {
 	case scopeRole:
 	case scopeAuthor:
-		target.Author = id
+		resource.Author = id
 	case scopeUploader, scopeCreator:
-		return s.allowAsOwn(w, r, p, rule.action, named)
+		return s.allowAsOwn(w, r, p, rule.permission, named)
 	}
-	return s.allow(w, r, p, rule.action, target, named)
+	return s.allow(w, r, p, rule.permission, resource, named)
 }
 
 // check returns the check of the permission that an operation of the principal to the document id calls in its Update
-// (edit.Op.Check): that of the rule, and the actions of also, which the principal must have as well.
-func (rule docRule) check(p account.Principal, id string, named audit.Target, also ...account.Action) func(tx *store.Tx) error {
-	var target func(tx *store.Tx) (account.Target, error)
+// (edit.Op.Check): that of the rule, and the permissions of also, which the principal must have as well.
+func (rule docRule) check(p account.Principal, id string, named audit.Target, also ...account.Permission) func(tx *store.Tx) error {
+	var resourceOf func(tx *store.Tx) (account.Resource, error)
 	switch rule.scope {
 	case scopeRole:
 	case scopeAuthor:
-		target = func(*store.Tx) (account.Target, error) { return account.Target{Author: id}, nil }
+		resourceOf = func(*store.Tx) (account.Resource, error) { return account.Resource{Author: id}, nil }
 	case scopeCreator:
-		target = entryOwner(id)
+		resourceOf = entryOwner(id)
 	case scopeUploader:
-		target = func(tx *store.Tx) (account.Target, error) {
+		resourceOf = func(tx *store.Tx) (account.Resource, error) {
 			m, err := readMedium(tx, id)
 			if m == nil {
-				return account.Target{}, err
+				return account.Resource{}, err
 			}
-			return account.Target{Owner: m.UploadedBy}, nil
+			return account.Resource{Owner: m.UploadedBy}, nil
 		}
 	}
-	return inUpdate(p, named, target, append([]account.Action{rule.action}, also...)...)
+	return inUpdate(p, named, resourceOf, append([]account.Permission{rule.permission}, also...)...)
 }
 
 // listDocuments is GET /api/<path>: the documents of the kind in the order of their IDs, a page of them, with the versions
@@ -461,7 +461,7 @@ func (s *Server) showSettings(w http.ResponseWriter, r *http.Request, p account.
 // the version of base in the body, 0 if the site has none yet.
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, p account.Principal) {
 	named := audit.Target{Kind: audit.KindSettings}
-	if !s.allow(w, r, p, account.EditSettings, account.Target{}, named) {
+	if !s.allow(w, r, p, account.EditSettings, account.Resource{}, named) {
 		return
 	}
 	opID, ok := operationID(w, r)

@@ -13,12 +13,13 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
 	"github.com/WhiteRoomLab/whiteroom/internal/unixsock"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Engine returns the name of the engine that the daemons of this package run (logdb.Engine).
@@ -27,16 +28,19 @@ func Engine() string { return logdb.Engine() }
 // releaseWait is how long the last Release lets the requests in progress end.
 const releaseWait = time.Second
 
+// Limits is dbserver.Limits, for the tests that cannot import internal/dbserver.
+type Limits = dbserver.Limits
+
 // Options are the options of Init and Acquire. FS, if it is set, is the data directory, and dir only the name that the
 // errors give to it; else dir is a directory on the OS.
 type Options struct {
 	FS vfs.FS
-	// Log are the options of the engine; nil: logdb.Options{Placement: logdb.Hybrid}.
+	// Log are the options of the engine; nil: dbserver.EngineOptions().
 	Log *logdb.Options
 	// ObjectFiles puts every object in a file of its own, whatever Log says about the placement.
 	ObjectFiles bool
 	// Limits are the limits of the daemon; nil: no limit of commits per second and no check of the free space.
-	Limits *dbwire.Limits
+	Limits *Limits
 	Now    func() time.Time
 	// Boot returns the boot ID of the machine that the daemon sees; nil: the real one.
 	Boot func() (string, error)
@@ -46,12 +50,12 @@ type Options struct {
 	Pulse time.Duration
 }
 
-func (o Options) server() dbserver.Options {
-	so := dbserver.Options{Now: o.Now, Boot: o.Boot, Hook: o.Hook, Logf: o.Logf, Pulse: o.Pulse}
+func (o Options) server() dbserver.ServerOptions {
+	so := dbserver.ServerOptions{Options: dbserver.Options{Now: o.Now, Boot: o.Boot, Hook: o.Hook, Logf: o.Logf}, Pulse: o.Pulse}
 	if o.Log != nil {
 		so.Log = *o.Log
 	} else {
-		so.Log = logdb.Options{Placement: logdb.Hybrid}
+		so.Log = dbserver.EngineOptions()
 	}
 	if o.ObjectFiles {
 		so.Log.Placement = logdb.Files
@@ -59,7 +63,7 @@ func (o Options) server() dbserver.Options {
 	if o.Limits != nil {
 		so.Limits = *o.Limits
 	} else {
-		so.Limits = dbwire.Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}
+		so.Limits = Limits{CommitsPerSecond: -1, MinFree: -1, MinFreeInodes: -1}
 	}
 	return so
 }
@@ -67,15 +71,15 @@ func (o Options) server() dbserver.Options {
 // Init makes the data directory dir, which must be missing or empty.
 func Init(dir string, o Options) error {
 	if o.FS != nil {
-		return dbserver.Create(o.FS, dir, o.server())
+		return dbserver.Create(o.FS, dir, o.server().Options)
 	}
-	return dbserver.CreateDir(dir, o.server())
+	return dbserver.CreateDir(dir, o.server().Options)
 }
 
 // Repair repairs the data directory dir as whiteroom-db repair -apply -keep keep does, and returns the number of things that it
 // has done. No daemon may have dir open.
 func Repair(ctx context.Context, dir, keep string, o Options) (things int, err error) {
-	rep, err := dbserver.Repair(ctx, dir, o.server(), dbserver.RepairOptions{Apply: true, Keep: keep})
+	rep, err := dbmaint.Repair(ctx, dir, o.server().Options, dbmaint.RepairOptions{Apply: true, Keep: keep})
 	return rep.Things(), err
 }
 

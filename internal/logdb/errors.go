@@ -46,6 +46,49 @@ var (
 	errClosed = errors.New("the store is closed")
 )
 
+// TooLargeError reports a transaction over the limit of a commit.
+type TooLargeError struct {
+	Size, Max int
+}
+
+func (e *TooLargeError) Error() string {
+	return fmt.Sprintf("the transaction is too large: %d bytes (max %d)", e.Size, e.Max)
+}
+
+// MissingFileError reports a file of the engine that is gone. It is damage, so it does not wrap fs.ErrNotExist.
+type MissingFileError struct {
+	Path string
+}
+
+func (e *MissingFileError) Error() string {
+	return e.Path + ": missing file"
+}
+
+// HashError reports an object whose data has another hash than its name.
+type HashError struct {
+	Hash, Got [32]byte
+}
+
+func (e *HashError) Error() string {
+	return fmt.Sprintf("object %x: the data has the hash %x", e.Hash[:], e.Got[:])
+}
+
+const stateDiffText = "the state in memory differs from the log"
+
+// StateDiffError reports that the state in memory differs from the log. Detail may hold keys and values of rows.
+type StateDiffError struct {
+	Name, Detail string
+}
+
+func (e *StateDiffError) Error() string {
+	return e.WithoutDetail() + ": " + e.Detail
+}
+
+// WithoutDetail is the text of the error without Detail.
+func (e *StateDiffError) WithoutDetail() string {
+	return e.Name + ": " + stateDiffText
+}
+
 func tooLarge(n int) error {
-	return fmt.Errorf("the transaction is too large: %d bytes (max %d)", n, maxCommit())
+	return &TooLargeError{Size: n, Max: maxCommit()}
 }

@@ -35,6 +35,10 @@ var skippedTaxonomies = []string{
 	"language", "term_language", "post_translations", "term_translations",
 }
 
+// SkippedTaxonomies returns a copy of the taxonomies whose terms Fetch does not read, for the test that pins them to the
+// tables of internal/wpimport.
+func SkippedTaxonomies() []string { return slices.Clone(skippedTaxonomies) }
+
 // Fetch reads the REST API of the WordPress site whose home page is at home, such as https://example.com. It sends
 // only GET requests, one at a time, without cookies and credentials, and follows a redirect only if it stays on the
 // site. A route that the site refuses is in Snapshot.Unavailable, and Fetch goes on without it. It is an error if the
@@ -61,7 +65,7 @@ func Fetch(ctx context.Context, home string, opts Options) (*Snapshot, error) {
 	f := &fetcher{ctx: ctx, opts: opts}
 	transport := opts.Transport
 	if transport == nil {
-		t := newTransport()
+		t := NewTransport()
 		defer t.CloseIdleConnections()
 		transport = t
 	}
@@ -199,7 +203,9 @@ func parseBase(raw string, api bool) (*url.URL, error) {
 	return u, nil
 }
 
-func newTransport() *http.Transport {
+// NewTransport is the transport that Fetch uses when Options.Transport is nil, with its limits; the downloads of the
+// import use it too.
+func NewTransport() *http.Transport {
 	return &http.Transport{
 		Proxy:                  http.ProxyFromEnvironment,
 		DialContext:            (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
@@ -222,14 +228,15 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	switch {
 	case req.URL.User != nil:
 		return fmt.Errorf("redirected to %s, which has credentials in it", req.URL.Redacted())
-	case !sameSite(first, req.URL):
+	case !SameSite(first, req.URL):
 		return fmt.Errorf("redirected to %s, which is not on %s://%s; read the REST API there",
 			req.URL.Redacted(), first.Scheme, first.Host)
 	}
 	return nil
 }
 
-func sameSite(from, to *url.URL) bool {
+// SameSite reports whether to is on the site of from: the same host, scheme and port, or https on port 443 from http.
+func SameSite(from, to *url.URL) bool {
 	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
 		return false
 	}

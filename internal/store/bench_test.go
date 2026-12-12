@@ -26,10 +26,10 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/benchtest"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
-// The benchmarks of 3.5, whose conditions docs/03.05-log-engine.md gives: TestBenchmarks compares the log backend in
+// The benchmarks of 3.5, whose conditions docs/03.05-log-engine.md gives: TestBenchmarks compares the daemon backend in
 // each placement on the data sets of benchdata_test.go. Each scenario of a run is a process of its own,
 // TestBenchHelper, which writes what it measures to a file; TestBenchmarks gathers it in the directory of envBench.
 
@@ -50,9 +50,9 @@ const (
 	benchLimit     = 2 * time.Hour // a process of a scenario that runs longer is killed, and the run fails
 )
 
-// benchBackends are the log backend in each placement with the defaults of the engine, not the options of allBackends:
-// Hybrid puts objects of 64 KiB or more in files, segments and automatic checkpoints come every 64 MiB of the log, and
-// the checkpoints are written in the background.
+// benchBackends are the daemon backend in each placement with the defaults of the engine, not the options of
+// allBackends: Hybrid puts objects of 64 KiB or more in files, segments and automatic checkpoints come every 64 MiB of
+// the log, and the checkpoints are written in the background.
 var benchBackends = []testBackend{
 	{name: "log-inline", log: &logdb.Options{Placement: logdb.Inline}},
 	{name: "log-files", log: &logdb.Options{Placement: logdb.Files}},
@@ -788,8 +788,8 @@ func benchFactsOf(t *testing.T, bs benchSet) benchFacts {
 			add(string(sv.kind), len(sv.doc))
 			f.Versions++
 			if sv.rev != nil {
-				file := content.SiteFile{Name: revisionName(sv.revID), Data: sv.rev}
-				if err := decodeFile(file, new(content.Revision).UnmarshalJSON); err != nil {
+				file := content.SiteFile{Name: content.RevisionName(sv.revID), Data: sv.rev}
+				if err := content.DecodeDocument(file, new(content.Revision).UnmarshalJSON); err != nil {
 					t.Fatalf("%s: AddRevision() of %s would fail: %v", bs.name, sv.revID, err)
 				}
 				n := len(sv.rev)

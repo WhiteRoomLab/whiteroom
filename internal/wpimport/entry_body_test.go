@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -81,7 +82,7 @@ func TestEntriesBody(t *testing.T) {
 	for _, d := range docs {
 		it := other.WXR.Post(d.Post)
 		target := Target{File: "revisions/" + d.RevisionID + ".json", Pointer: "/body"}
-		res, err := other.Body(BodyOptions{Site: site, Settings: s, Item: it, Target: target, Key: d.RevisionID})
+		res, err := bodyOf(t, other, BodyOptions{Site: site, Settings: s, Item: it, Target: target, Key: d.RevisionID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -570,12 +571,12 @@ func TestEntriesBodyLimitWithoutWriting(t *testing.T) {
 	imp, c, ei := newTidy(t, entriesWXR("", wxrEntry{id: 5, title: "T", name: "t"}))
 	small := content.Block{Type: content.BlockParagraph, ID: "b_a", Text: content.RichText{rtText("small")}}
 	ei.rev = content.Revision{Title: "T", Slug: "t", Body: content.Blocks{small, bigParagraph(24000, linkMark(strings.Repeat("a", 200000))), small}}
-	reports := imp.Report.count()
 
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	c.fitBody(ei, reports)
+	made := bodyMade{keep: len(ei.rev.Body)}
+	c.fitBody(ei, &made)
 	elapsed := time.Since(start)
 	runtime.ReadMemStats(&after)
 
@@ -718,6 +719,31 @@ func TestEntriesBodyGuard(t *testing.T) {
 					t.Errorf("the revision was checked %d times, want %d", calls, tt.calls)
 				}
 			})
+		}
+	})
+
+	t.Run("a revision that cannot pass keeps the notes of the body as a whole", func(t *testing.T) {
+		withValidateRevision(t, func(content.Revision, content.RevisionOptions) error {
+			return content.Errors{{Path: "/title", Msg: "broken"}}
+		})
+		text := blockParagraphs("One") + "\n" + bodyBlockA + "\n<!-- wp:nextpage -->\n<!--nextpage-->\n<!-- /wp:nextpage -->"
+		imp, site := planEntries(t, nil, nil, entriesWXR("", wxrEntry{id: 5, title: "T", name: "t", content: text}))
+		if _, err := collectEntries(context.Background(), imp, nil, site); err == nil {
+			t.Fatal("Entries = nil")
+		}
+		revision := regexp.MustCompile(`revisions/[^.#]+\.json`)
+		var got []string
+		for _, l := range itemLines(imp.Report, 5) {
+			got = append(got, revision.ReplaceAllString(l, "{R}"))
+		}
+		want := []string{
+			"skipped: 1 page break is removed; whiteroom has no page breaks -> {R}#/body",
+			"skipped: the content is not imported: it does not pass validation: /title: broken -> {R}#/body",
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("the report is\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 		}
 	})
 

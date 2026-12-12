@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // Options are the options of Create and Open. The zero value of a field is its default.
@@ -87,7 +87,6 @@ type DB struct {
 	closed     atomic.Bool
 	info       RecoveryInfo
 	headErrors atomic.Int64
-	using      *impl       // nil for the DB of a repair, which has no impl
 	drv        writeDriver // of the write paths: the impl's for a DB that open builds, the Go one for a repair's
 
 	// Checkpoints: one is written at a time, with ckptMu. ckptRuns is set while an automatic one runs, which ckptWG
@@ -130,15 +129,8 @@ func Create(fsys vfs.FS, o Options) (*DB, error) {
 }
 
 func makeLayout(c codec, fsys vfs.FS) error {
-	for _, dir := range []string{"lock", "log", "objects"} {
-		if err := fsys.Mkdir(dir, 0o700); err != nil {
-			return err
-		}
-	}
-	for _, name := range []string{"lock/entry", "lock/readers", "lock/writer"} {
-		if err := createFile(fsys, name, nil); err != nil {
-			return err
-		}
+	if err := makeEntries(fsys); err != nil {
+		return err
 	}
 	seg, err := createSegment(c, fsys, 1, 1, 1)
 	if err != nil {
@@ -148,10 +140,10 @@ func makeLayout(c codec, fsys vfs.FS) error {
 		return err
 	}
 	st := &state{gen: 1, seg: 1, end: segHeaderSize}
-	if err := createFile(fsys, "head", c.appendHeadSlot(c.appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
+	if err := createFile(fsys, headFile, c.appendHeadSlot(c.appendHeadSlot(nil, headOf(st, 0)), headOf(st, 1))); err != nil {
 		return err
 	}
-	for _, dir := range []string{"lock", "log", "objects", "."} {
+	for _, dir := range []string{lockDir, logDir, objectsDir, "."} {
 		if err := fsys.SyncDir(dir); err != nil {
 			return err
 		}
@@ -220,8 +212,8 @@ func open(fsys vfs.FS, o Options, unlock func() error) (*DB, error) {
 	h = newHandles(fsys)
 	h.add(r.seg.gen, r.seg.index, r.seg.f)
 	db := &DB{reader: reader{fsys: fsys, codec: im.codec, handles: h}, o: o, sem: make(chan struct{}, 1), info: r.info,
-		ckp: r.ckp, seg: r.seg, head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{}, autoFrom: r.ckpLog,
-		using: im}
+		ckp: r.ckp, seg: r.seg, head: r.head, logBytes: r.st.logBytes, unlock: unlock, objDirs: map[string]bool{},
+		autoFrom: r.ckpLog}
 	db.drv = im.newDriver(db)
 	if o.Accept != nil {
 		if err := (&Tx{db: db, rd: &db.reader, st: r.st}).run(o.Accept); err != nil {

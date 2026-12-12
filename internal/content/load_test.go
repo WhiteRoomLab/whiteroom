@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -456,6 +457,71 @@ func TestDocumentDir(t *testing.T) {
 	} {
 		if got := DocumentDir(tt.kind); got != tt.want {
 			t.Errorf("DocumentDir(%q) = %q, want %q", tt.kind, got, tt.want)
+		}
+	}
+}
+
+func TestDocumentKinds(t *testing.T) {
+	want := []RefKind{RefEntry, RefTerm, RefMedia, RefAuthor, RefMenu, RefForm, RefRedirect}
+	got := DocumentKinds()
+	if !slices.Equal(got, want) {
+		t.Fatalf("DocumentKinds() = %v, want %v", got, want)
+	}
+	for _, k := range got {
+		if DocumentDir(k) == "" {
+			t.Errorf("DocumentDir(%q) is empty", k)
+		}
+	}
+	for k := range documentDirs {
+		if !slices.Contains(got, k) {
+			t.Errorf("DocumentKinds() lacks %q, which has a DocumentDir", k)
+		}
+	}
+	got[0] = RefUser
+	if again := DocumentKinds(); !slices.Equal(again, want) {
+		t.Errorf("DocumentKinds() = %v after a change of an earlier result, want %v", again, want)
+	}
+}
+
+func TestDocumentName(t *testing.T) {
+	const ulid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	if got, want := DocumentName(RefEntry, "ent_"+ulid), "entries/ent_"+ulid+".json"; got != want {
+		t.Errorf("DocumentName(entry) = %q, want %q", got, want)
+	}
+	if got, want := RevisionName("rev_"+ulid), "revisions/rev_"+ulid+".json"; got != want {
+		t.Errorf("RevisionName = %q, want %q", got, want)
+	}
+}
+
+func TestParseDocumentName(t *testing.T) {
+	const ulid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	for _, kind := range append(DocumentKinds(), RefRevision) {
+		id := idPrefixes[kind] + ulid
+		name := DocumentName(kind, id)
+		if kind == RefRevision {
+			name = RevisionName(id)
+		}
+		gotKind, gotID, ok := ParseDocumentName(name)
+		if !ok || gotKind != kind || gotID != id {
+			t.Errorf("ParseDocumentName(%q) = %q, %q, %v, want %q, %q, true", name, gotKind, gotID, ok, kind, id)
+		}
+	}
+	for _, name := range []string{
+		SettingsName,
+		SchemaName,
+		"entries/ent_" + ulid,
+		"entries/ent_" + ulid + ".yaml",
+		"unknown/ent_" + ulid + ".json",
+		"entries/trm_" + ulid + ".json",
+		"entries/ent_bad.json",
+		"entries/.json",
+		"entries/a/ent_" + ulid + ".json",
+		"ent_" + ulid + ".json",
+		"/ent_" + ulid + ".json",
+		"",
+	} {
+		if kind, id, ok := ParseDocumentName(name); ok {
+			t.Errorf("ParseDocumentName(%q) = %q, %q, true, want false", name, kind, id)
 		}
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // Names of releases and random parts of temporary names in the tests.
@@ -144,7 +146,7 @@ func writable(dir string) {
 // left, in the order of their names.
 func staleNames(t *testing.T, out string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(out, releasesDir))
+	entries, err := os.ReadDir(filepath.Join(out, outdir.ReleasesDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +468,7 @@ func TestReleaseName(t *testing.T) {
 	} {
 		changed := maps.Clone(files)
 		tt.change(changed)
-		if got := nameOf(changed, slices.Sorted(maps.Keys(changed))); got == want || !isHex16(got) {
+		if got := nameOf(changed, slices.Sorted(maps.Keys(changed))); got == want || !outdir.IsReleaseName(got) {
 			t.Errorf("releaseName() with %s = %q, want another name than %q", tt.what, got, want)
 		}
 	}

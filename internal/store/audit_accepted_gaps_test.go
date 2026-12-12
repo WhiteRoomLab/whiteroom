@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
 // The tests of the accepted gaps write the rows of the table chains and the events of the daemon for a gap into the engine as
@@ -15,8 +15,8 @@ import (
 // them would: the rule that passes them is that of the holes, and no more is passed than the row says.
 
 func gapRow(log string, first, last uint64, hash [sha256.Size]byte) chainRow {
-	return chainRow{dbwire.ChainGapKey(log, first),
-		dbwire.AppendChainHole(nil, dbwire.ChainHole{First: first, Last: last, Hash: hash, At: chainTime})}
+	return chainRow{dbschema.ChainGapKey(log, first),
+		dbschema.AppendChainHole(nil, dbschema.ChainHole{First: first, Last: last, Hash: hash, At: chainTime})}
 }
 
 // missingNote is the note of an accepted gap of the records first to last of log, which says after it what follows.
@@ -231,42 +231,42 @@ func TestVerifyAuditAcceptedGaps(t *testing.T) {
 
 		// A row that cannot be read.
 		{"a row with a value that is no gap", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainGapKey(L, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainGapKey(L, 2), []byte("abc")}}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row with the value of a break", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainGapKey(L, 2),
-				dbwire.AppendChainBreak(nil, dbwire.ChainBreak{Hash: f.login(2), At: chainTime})}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainGapKey(L, 2),
+				dbschema.AppendChainBreak(nil, dbschema.ChainBreak{Hash: f.login(2), At: chainTime})}}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row of the record 0", func(t *testing.T, f chainFixture) holeChange {
 			row := gapRow(L, 1, 2, f.login(2))
-			row.key = dbwire.ChainGapKey(L, 0)
+			row.key = dbschema.ChainGapKey(L, 0)
 			return holeChange{rows: []chainRow{row}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row that ends before it starts", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainGapKey(L, 5),
-				dbwire.AppendChainHole(nil, dbwire.ChainHole{Last: 4, Hash: f.login(2), At: chainTime})}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainGapKey(L, 5),
+				dbschema.AppendChainHole(nil, dbschema.ChainHole{Last: 4, Hash: f.login(2), At: chainTime})}}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row with a key that is too short", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainGapKey(L, 2)[:12], gapRow(L, 2, 2, f.login(2)).value}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainGapKey(L, 2)[:12], gapRow(L, 2, 2, f.login(2)).value}}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row with a key that is too long", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{append(dbwire.ChainGapKey(L, 2), 0), gapRow(L, 2, 2, f.login(2)).value}}}
+			return holeChange{rows: []chainRow{{append(dbschema.ChainGapKey(L, 2), 0), gapRow(L, 2, 2, f.login(2)).value}}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row of a log with a longer name", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{append([]byte("login\x02\x02"), dbwire.ChainGapKey(L, 2)[6:]...),
+			return holeChange{rows: []chainRow{{append([]byte("login\x02\x02"), dbschema.ChainGapKey(L, 2)[6:]...),
 				gapRow(L, 2, 2, f.login(2)).value}}}
 		}, unreadableGap, func() []string { return nil }},
 		{"a row of a break and a row of a gap that cannot be read", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainBreakKey(L, 2), []byte("abc")}, {dbwire.ChainGapKey(L, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainBreakKey(L, 2), []byte("abc")}, {dbschema.ChainGapKey(L, 2), []byte("abc")}}}
 		}, `audit log "login": a row of the table chains for an accepted break cannot be read`, func() []string { return nil }},
 		{"a row of a hole and a row of a gap that cannot be read", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainHoleKey(L, 2), []byte("abc")}, {dbwire.ChainGapKey(L, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainHoleKey(L, 2), []byte("abc")}, {dbschema.ChainGapKey(L, 2), []byte("abc")}}}
 		}, unreadableHole, func() []string { return nil }},
 		{"a row of the activity log that cannot be read", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{{dbwire.ChainGapKey(A, 2), []byte("abc")}}}
+			return holeChange{rows: []chainRow{{dbschema.ChainGapKey(A, 2), []byte("abc")}}}
 		}, `audit log "activity": a row of the table chains for an accepted gap cannot be read`, func() []string { return nil }},
 		{"a row that cannot be read, after one that passes", func(t *testing.T, f chainFixture) holeChange {
-			return holeChange{rows: []chainRow{gapRow(L, 2, 2, f.login(2)), {dbwire.ChainGapKey(L, 3), []byte("abc")}},
+			return holeChange{rows: []chainRow{gapRow(L, 2, 2, f.login(2)), {dbschema.ChainGapKey(L, 3), []byte("abc")}},
 				events: gapEvents(L, 2, 2, f.login(2)), drop: []uint64{6}}
 		}, unreadableGap, func() []string { return nil }},
 	} {

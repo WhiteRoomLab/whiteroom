@@ -139,7 +139,7 @@ func mediaImport(t testing.TB) *Import {
 // convertMedia converts text with the import imp, and checks what holds for every result, as textBody does.
 func convertMedia(t *testing.T, imp *Import, site *content.Site, settings *Settings, text string) *BodyResult {
 	t.Helper()
-	res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: bodyItem(text), Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}
@@ -390,7 +390,8 @@ func TestMediaLinkBaseCountsAsHTML(t *testing.T) {
 	image := func(n int) string {
 		return wpImage(`{"id":21}`, fmt.Sprintf(`<a href="%d">`, n)+imgOf(photoURL, "a", 21)+`</a>`)
 	}
-	c, res := linkBytesBody(t, mediaImport(t), itemLink, len(itemLink), image)
+	imp := mediaImport(t)
+	_, res := linkBytesBody(t, imp, itemLink, len(itemLink), image)
 	reason := fmt.Sprintf("the conversion has read more than %d bytes of HTML", maxHTMLBytes)
 	// The third image took the ID 2 before its link was over the limit.
 	want := withIDs(jsonList(
@@ -400,7 +401,7 @@ func TestMediaLinkBaseCountsAsHTML(t *testing.T) {
 	if got, _ := res.Blocks.MarshalJSON(); string(got) != want {
 		t.Errorf("the blocks are\n%s\nwant\n%s", got, want)
 	}
-	wantLines(t, c.imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
+	wantLines(t, imp.Report, bodyLines(legacyLine(reason, "/body/2"), stopLine("/body")))
 }
 
 func TestMediaAddressesCountTheBase(t *testing.T) {
@@ -424,14 +425,15 @@ func TestMediaAddressesCountTheBase(t *testing.T) {
 	reason := func() string { return fmt.Sprintf("the conversion has read more than %d bytes of HTML", maxHTMLBytes) }
 
 	t.Run("an image by its src", func(t *testing.T) {
-		c, res := linkBytesBody(t, mediaImport(t), itemLink, len(itemLink), image(photoSrc))
+		imp := mediaImport(t)
+		_, res := linkBytesBody(t, imp, itemLink, len(itemLink), image(photoSrc))
 		// The third image is not made: the address is over the limit before it takes an ID.
 		want := withIDs(jsonList(jsonImage(0, mediaIDs.photo, "", `"alt":"a"`), jsonImage(1, mediaIDs.photo, "", `"alt":"a"`),
 			jsonLegacy(2, image(photoSrc)(3), reason())))
 		if got, _ := res.Blocks.MarshalJSON(); string(got) != want {
 			t.Errorf("the blocks are\n%s\nwant\n%s", got, want)
 		}
-		wantLines(t, c.imp.Report, bodyLines(legacyLine(reason(), "/body/2"), stopLine("/body")))
+		wantLines(t, imp.Report, bodyLines(legacyLine(reason(), "/body/2"), stopLine("/body")))
 	})
 
 	fileJSON := func(n int, label bool) string {
@@ -453,12 +455,13 @@ func TestMediaAddressesCountTheBase(t *testing.T) {
 		{"a file by its attribute href, without a link", byAttribute, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			c, res := linkBytesBody(t, mediaImport(t), itemLink, len(itemLink), tt.unit)
+			imp := mediaImport(t)
+			_, res := linkBytesBody(t, imp, itemLink, len(itemLink), tt.unit)
 			want := withIDs(jsonList(fileJSON(0, tt.label), fileJSON(1, tt.label), jsonLegacy(2, tt.unit(3), reason())))
 			if got, _ := res.Blocks.MarshalJSON(); string(got) != want {
 				t.Errorf("the blocks are\n%s\nwant\n%s", got, want)
 			}
-			wantLines(t, c.imp.Report, bodyLines(legacyLine(reason(), "/body/2"), stopLine("/body")))
+			wantLines(t, imp.Report, bodyLines(legacyLine(reason(), "/body/2"), stopLine("/body")))
 		})
 	}
 
@@ -569,7 +572,7 @@ func TestMediaGalleries(t *testing.T) {
 		return fmt.Sprintf(`{"type":"paragraph","id":"<%d>","content":[{"type":"text","text":"The "},{"type":"text","text":"caption","marks":[{"type":"italic"}]}]}`, n)
 	}
 	changed := func(n int, pointer string) string {
-		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", count(n, "image"), pointer)
+		return fmt.Sprintf("changed: the gallery is %s here; whiteroom has no gallery blocks yet (stage 2) -> %s", plural(n, "image", "images"), pointer)
 	}
 	oldItem := func(id, src, alt, caption string) string {
 		return `<li class="blocks-gallery-item"><figure><img src="` + src + `" alt="` + alt + `" data-id="` + id + `" class="wp-image-` + id + `"/>` + caption + `</figure></li>`
@@ -927,7 +930,7 @@ func TestMediaGuardLeavesOutACaptionAndABackground(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			imp := mediaImport(t)
-			res, err := imp.Body(BodyOptions{Site: bodySite(false), Item: bodyItem(tt.text), Target: bodyTarget, Key: bodyKey})
+			res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Item: bodyItem(tt.text), Target: bodyTarget, Key: bodyKey})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1050,7 +1053,7 @@ func TestMediaBlocksAttributesOfAnyType(t *testing.T) {
 				// Inside columns too, where the blocks that hold columns are groups.
 				for _, in := range []string{text, wpColumns(``, wpColumn(``, text))} {
 					imp := mediaImport(t)
-					res, err := imp.Body(BodyOptions{Site: bodySite(false), Settings: styleSettings(), Item: bodyItem(in), Target: bodyTarget, Key: bodyKey})
+					res, err := bodyOf(t, imp, BodyOptions{Site: bodySite(false), Settings: styleSettings(), Item: bodyItem(in), Target: bodyTarget, Key: bodyKey})
 					if err != nil {
 						t.Fatal(err)
 					}

@@ -22,20 +22,20 @@ import (
 type RecoverState int
 
 const (
-	Recovered       RecoverState = iota // restored from the copy
-	NotInCopy                           // the copy does not have it
-	OtherInCopy                         // the copy has other data for it, or cannot read it: Detail says which
-	Unreadable                          // the store has the object in its state and cannot read it: whiteroom-db repair drops it
-	UnknownOriginal                     // the object of the media version is lost, so the hash of its original is not known
+	RecoverRestored        RecoverState = iota // restored from the copy
+	RecoverNotInCopy                           // the copy does not have it
+	RecoverOtherInCopy                         // the copy has other data for it, or cannot read it: Detail says which
+	RecoverUnreadable                          // the store has the object in its state and cannot read it: whiteroom-db repair drops it
+	RecoverUnknownOriginal                     // the object of the media version is lost, so the hash of its original is not known
 )
 
 // Lost is an object or an original that a row or a media document points at and the store does not have, or has damaged.
 type Lost struct {
 	Original bool
-	Hash     string   // "sha256:" and 64 hex digits; "" for UnknownOriginal
+	Hash     string   // "sha256:" and 64 hex digits; "" for RecoverUnknownOriginal
 	Refs     []string // what points at it, as Check names them: "history KIND ID version N", "revisions ID", "documents KIND ID", "media ID version N"
 	State    RecoverState
-	Detail   string // why it is not Recovered, as an error text, never with data
+	Detail   string // why it is not RecoverRestored, as an error text, never with data
 }
 
 // RecoverResult counts what Recover has restored (Objects, Originals) and what it could not (Left).
@@ -52,9 +52,9 @@ var recoverBatch int64 = 64 << 20
 // every version, and that are missing or have other data than their names. It restores only what has the hash that the row
 // or the media document has: an object whose data have it, and an original that the copy reads to its end with the hash of
 // its name. What it does not restore is told to told as a Lost, with the state that says why, and is not an error. An
-// object that the engine of the store still has but cannot read is left too (Unreadable): whiteroom-db repair drops it, and
+// object that the engine of the store still has but cannot read is left too (RecoverUnreadable): whiteroom-db repair drops it, and
 // Recover restores it after that. The media versions whose object is lost, unreadable or not restored, have an original that
-// is not known (UnknownOriginal).
+// is not known (RecoverUnknownOriginal).
 //
 // It tells, in this order: the unreadable objects; the objects of media documents that the copy cannot give; the originals,
 // by their hashes, restored or not, and the media versions whose original is unknown; then the objects, in the order of their
@@ -169,7 +169,7 @@ type lostSet struct {
 	missing    []*lostObject // the store does not have them, in the order of the hashes
 	unreadable []*lostObject // the store has them in its state and cannot read them
 	originals  map[string][]mediaVersion
-	marks      lostMarks
+	marks      acceptedMarks
 	stale      [][sha256.Size]byte // the objects that the table lost marks and the store has and reads
 }
 
@@ -185,7 +185,7 @@ type recovery struct {
 }
 
 func (r *recovery) tell(l Lost) {
-	if l.State != Recovered {
+	if l.State != RecoverRestored {
 		r.res.Left++
 	}
 	if r.told != nil {
@@ -208,7 +208,7 @@ func (r *recovery) run() error {
 		return err
 	}
 	for _, w := range ls.unreadable {
-		r.tell(Lost{Hash: w.hash, Refs: w.refNames(), State: Unreadable, Detail: w.detail})
+		r.tell(Lost{Hash: w.hash, Refs: w.refNames(), State: RecoverUnreadable, Detail: w.detail})
 	}
 	if err := r.readMedia(ls); err != nil {
 		return err
@@ -233,7 +233,7 @@ func (r *recovery) walk() (*lostSet, error) {
 
 // walkLost is the walk of the store in t, which Recover and AcceptLoss make in a View.
 func walkLost(ctx context.Context, t *Tx) (*lostSet, error) {
-	marks, err := t.lostMarks()
+	marks, err := t.acceptedMarks()
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func pointedAt(t *Tx) ([]*lostObject, error) {
 // classify reads the objects of wants in windows, as Check does, and sorts them: those that the store lacks and those that
 // it cannot read. It finds the originals that the media documents of the objects that it reads point at, and the marks of
 // the objects that it reads.
-func classify(ctx context.Context, t *Tx, wants []*lostObject, marks lostMarks) (*lostSet, error) {
+func classify(ctx context.Context, t *Tx, wants []*lostObject, marks acceptedMarks) (*lostSet, error) {
 	ls := &lostSet{originals: map[string][]mediaVersion{}, marks: marks}
 	for len(wants) > 0 {
 		if err := ctx.Err(); err != nil {
@@ -389,12 +389,12 @@ func (r *recovery) readWindow(t *Tx, ws []*lostObject, take func(w *lostObject, 
 		case unchecked(err):
 			return i, err
 		case err != nil:
-			r.refuse(w, OtherInCopy, "the copy cannot read it: "+err.Error())
+			r.refuse(w, RecoverOtherInCopy, "the copy cannot read it: "+err.Error())
 		case !ok:
-			r.refuse(w, NotInCopy, "")
+			r.refuse(w, RecoverNotInCopy, "")
 		default:
 			if err := verify(w.hash, data); err != nil {
-				r.refuse(w, OtherInCopy, "the copy has other data for it: "+err.Error())
+				r.refuse(w, RecoverOtherInCopy, "the copy has other data for it: "+err.Error())
 			} else if !take(w, data) {
 				return i, nil
 			}
@@ -460,10 +460,10 @@ func (f *failedReader) Read(p []byte) (int, error) {
 
 // restoreOriginal puts the original with hash from the copy. The copy checks the data against the hash at its end, where
 // the request of PutOriginal does not end if it fails, and the daemon drops the file that it was writing.
-func (r *recovery) restoreOriginal(hash string, refs []string, marks lostMarks) error {
+func (r *recovery) restoreOriginal(hash string, refs []string, marks acceptedMarks) error {
 	marked := marks.hasHash(true, hash)
 	lost := func(state RecoverState, detail string) {
-		if marked && state != Recovered {
+		if marked && state != RecoverRestored {
 			return
 		}
 		r.tell(Lost{Original: true, Hash: hash, Refs: refs, State: state, Detail: detail})
@@ -471,12 +471,12 @@ func (r *recovery) restoreOriginal(hash string, refs []string, marks lostMarks) 
 	f, err := r.from.OpenOriginal(r.ctx, hash)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		lost(NotInCopy, "")
+		lost(RecoverNotInCopy, "")
 		return nil
 	case unchecked(err):
 		return err
 	case err != nil:
-		lost(OtherInCopy, "the copy cannot read it: "+err.Error())
+		lost(RecoverOtherInCopy, "the copy cannot read it: "+err.Error())
 		return nil
 	}
 	defer func() { _ = f.Close() }()
@@ -486,7 +486,7 @@ func (r *recovery) restoreOriginal(hash string, refs []string, marks lostMarks) 
 	case src.err != nil && unchecked(src.err):
 		return src.err
 	case src.err != nil:
-		lost(OtherInCopy, src.err.Error())
+		lost(RecoverOtherInCopy, src.err.Error())
 		return nil
 	case err != nil:
 		return err
@@ -501,7 +501,7 @@ func (r *recovery) restoreOriginal(hash string, refs []string, marks lostMarks) 
 		}
 		r.unmark = append(r.unmark, sum)
 	}
-	lost(Recovered, "")
+	lost(RecoverRestored, "")
 	return nil
 }
 
@@ -517,7 +517,7 @@ func (r *recovery) tellUnknown(ls *lostSet) {
 		}
 	}
 	for _, name := range mediaRefs(versions) {
-		r.tell(Lost{Original: true, Refs: []string{name}, State: UnknownOriginal})
+		r.tell(Lost{Original: true, Refs: []string{name}, State: RecoverUnknownOriginal})
 	}
 }
 
@@ -576,7 +576,7 @@ func (r *recovery) commit() error {
 		}
 		if !r.recorded {
 			for _, sum := range r.unmark {
-				if err := t.unmarkLost(true, sum); err != nil {
+				if err := t.unmarkAccepted(true, sum); err != nil {
 					return err
 				}
 			}
@@ -590,7 +590,7 @@ func (r *recovery) commit() error {
 	r.batch, r.size = nil, 0
 	r.res.Objects += len(batch)
 	for _, w := range batch {
-		r.tell(Lost{Hash: w.hash, Refs: w.refNames(), State: Recovered})
+		r.tell(Lost{Hash: w.hash, Refs: w.refNames(), State: RecoverRestored})
 		w.data = nil
 	}
 	return nil

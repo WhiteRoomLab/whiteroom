@@ -712,7 +712,7 @@ func TestEntriesFeaturedImage(t *testing.T) {
 	wantMetaSource(t, imp, 107, "_thumbnail_id", "the featured image")
 }
 
-// wantMetaSource checks that the entry of the report about the item post whose message starts with prefix is about the
+// wantMetaSource checks that the note of the report about the item post whose message starts with prefix is about the
 // first postmeta with the key, at its place.
 func wantMetaSource(t *testing.T, imp *Import, post int64, key, prefix string) {
 	t.Helper()
@@ -721,17 +721,17 @@ func wantMetaSource(t *testing.T, imp *Import, post int64, key, prefix string) {
 		t.Fatalf("the item %d has no postmeta %q with a place: %+v", post, key, meta)
 	}
 	found := false
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if e.Source.ID != post || !strings.HasPrefix(e.Message, prefix) {
 			continue
 		}
 		found = true
 		if e.Source.Meta != key || e.Source.Line != meta.Line || e.Source.Column != meta.Column || e.Source.Record != recordItem {
-			t.Errorf("the source of the entry %q is %+v, want the postmeta %q of the item at %d:%d", e.Message, e.Source, key, meta.Line, meta.Column)
+			t.Errorf("the source of the note %q is %+v, want the postmeta %q of the item at %d:%d", e.Message, e.Source, key, meta.Line, meta.Column)
 		}
 	}
 	if !found {
-		t.Errorf("no entry about the item %d starts with %q", post, prefix)
+		t.Errorf("no note about the item %d starts with %q", post, prefix)
 	}
 }
 

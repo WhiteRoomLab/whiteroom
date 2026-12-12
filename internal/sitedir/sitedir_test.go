@@ -689,6 +689,132 @@ func TestTheme(t *testing.T) {
 	}
 }
 
+func TestUseTheme(t *testing.T) {
+	t.Run("a theme beside a site without theme/", func(t *testing.T) {
+		dir := writeTree(t, map[string]string{"site/settings.json": `{"schemaVersion": 1}`})
+		themeDir := writeTree(t, map[string]string{"theme.yaml": "schemaVersion: 1\n"})
+		outside := writeTree(t, map[string]string{"secret.txt": "secret"})
+		symlink(t, themeDir, filepath.Join(outside, "secret.txt"), "outside.txt")
+		d := openDir(t, dir)
+		if err := d.UseTheme(themeDir); err != nil {
+			t.Fatalf("UseTheme() = %v", err)
+		}
+		fsys, err := d.Theme()
+		if err != nil {
+			t.Fatalf("Theme() = %v", err)
+		}
+		if data, err := fs.ReadFile(fsys, "theme.yaml"); err != nil || string(data) != "schemaVersion: 1\n" {
+			t.Errorf("theme.yaml = %q, %v", data, err)
+		}
+		if data, err := fs.ReadFile(fsys, "outside.txt"); err == nil {
+			t.Errorf("outside.txt, a symbolic link out of the theme, = %q", data)
+		}
+	})
+
+	t.Run("instead of theme/", func(t *testing.T) {
+		dir := writeTree(t, map[string]string{"theme/own.yaml": "own"})
+		themeDir := writeTree(t, map[string]string{"other.yaml": "other"})
+		d := openDir(t, dir)
+		if err := d.UseTheme(themeDir); err != nil {
+			t.Fatalf("UseTheme() = %v", err)
+		}
+		fsys, err := d.Theme()
+		if err != nil {
+			t.Fatalf("Theme() = %v", err)
+		}
+		if data, err := fs.ReadFile(fsys, "other.yaml"); err != nil || string(data) != "other" {
+			t.Errorf("other.yaml = %q, %v", data, err)
+		}
+		if data, err := fs.ReadFile(fsys, "own.yaml"); err == nil {
+			t.Errorf("own.yaml of theme/ = %q", data)
+		}
+	})
+
+	t.Run("a missing directory", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "missing")
+		_, want := os.OpenRoot(missing)
+		if want == nil {
+			t.Fatal("OpenRoot() of a missing directory = nil error")
+		}
+
+		d := openDir(t, writeTree(t, map[string]string{"theme/own.yaml": "own"}))
+		err := d.UseTheme(missing)
+		if err == nil || err.Error() != want.Error() {
+			t.Errorf("UseTheme() = %v, want %v", err, want)
+		}
+		var errs content.Errors
+		if errors.As(err, &errs) {
+			t.Errorf("UseTheme() = %v, a content.Errors", err)
+		}
+		fsys, err := d.Theme()
+		if err != nil {
+			t.Fatalf("Theme() after the error = %v", err)
+		}
+		if data, err := fs.ReadFile(fsys, "own.yaml"); err != nil || string(data) != "own" {
+			t.Errorf("own.yaml of theme/ = %q, %v", data, err)
+		}
+
+		bare := openDir(t, writeTree(t, map[string]string{"site/settings.json": "{}"}))
+		if err := bare.UseTheme(missing); err == nil {
+			t.Fatal("UseTheme() of a missing directory = nil error")
+		}
+		_, err = bare.Theme()
+		checkErrors(t, "Theme() after the error", err, []string{"theme: missing directory"})
+	})
+
+	t.Run("after a theme is open", func(t *testing.T) {
+		themeDir := writeTree(t, map[string]string{"other.yaml": "other"})
+
+		d := openDir(t, writeTree(t, map[string]string{"theme/own.yaml": "own"}))
+		if _, err := d.Theme(); err != nil {
+			t.Fatalf("Theme() = %v", err)
+		}
+		if err := d.UseTheme(themeDir); err == nil {
+			t.Error("UseTheme() after Theme() = nil error")
+		}
+		again, err := d.Theme()
+		if err != nil {
+			t.Fatalf("Theme() again = %v", err)
+		}
+		if data, err := fs.ReadFile(again, "own.yaml"); err != nil || string(data) != "own" {
+			t.Errorf("own.yaml = %q, %v", data, err)
+		}
+
+		second := openDir(t, writeTree(t, nil))
+		if err := second.UseTheme(themeDir); err != nil {
+			t.Fatalf("UseTheme() = %v", err)
+		}
+		if err := second.UseTheme(writeTree(t, map[string]string{"third.yaml": "third"})); err == nil {
+			t.Error("a second UseTheme() = nil error")
+		}
+		fsys, err := second.Theme()
+		if err != nil {
+			t.Fatalf("Theme() = %v", err)
+		}
+		if data, err := fs.ReadFile(fsys, "other.yaml"); err != nil || string(data) != "other" {
+			t.Errorf("other.yaml = %q, %v", data, err)
+		}
+	})
+
+	t.Run("Close", func(t *testing.T) {
+		themeDir := writeTree(t, map[string]string{"other.yaml": "other"})
+		d := openDir(t, writeTree(t, nil))
+		if err := d.UseTheme(themeDir); err != nil {
+			t.Fatalf("UseTheme() = %v", err)
+		}
+		fsys, err := d.Theme()
+		if err != nil {
+			t.Fatalf("Theme() = %v", err)
+		}
+		if err := d.Close(); err != nil {
+			t.Fatalf("Close() = %v", err)
+		}
+		if data, err := fs.ReadFile(fsys, "other.yaml"); err == nil {
+			t.Errorf("other.yaml after Close() = %q", data)
+		}
+	})
+}
+
 func TestThemeErrors(t *testing.T) {
 	tests := []struct {
 		name  string

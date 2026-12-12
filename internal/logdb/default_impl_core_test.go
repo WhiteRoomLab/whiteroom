@@ -8,7 +8,11 @@ import (
 	"testing"
 )
 
-const wantDefaultImpl = "core"
+const (
+	wantDefaultImpl   = "core"
+	wantDefaultDriver = "*logdb.coreDriver"
+	wantDefaultCodec  = "logdb.coreCodec"
+)
 
 // TestDefaultDecidesWithCore checks that a build with the core opens a store and scans it for a repair by the decisions
 // of the core, and finds what the Go engine finds in a store with a torn tail.

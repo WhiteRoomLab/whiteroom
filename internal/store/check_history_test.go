@@ -49,7 +49,7 @@ func changes(cs ...func(b backendTx) error) func(b backendTx) error {
 
 // rawPut returns a change that puts a row into table past the shared code and the rules of the backend.
 func rawPut(table uint32, key, value []byte) func(b backendTx) error {
-	return func(b backendTx) error { return b.(*logTx).tx.Put(table, key, value) }
+	return func(b backendTx) error { return b.(*daemonTx).tx.Put(table, key, value) }
 }
 
 // noObject is the hash of an object that no store has, made from name.
@@ -151,14 +151,14 @@ func historyDamages() []historyDamage {
 		}},
 		{"a row of a document that has no history", true, func(t *testing.T, s *Store) (func(b backendTx) error, func() []Problem) {
 			return func(b backendTx) error {
-					row, ok, err := b.(*logTx).tx.Get(tableDocuments, docKey(content.RefTerm, term2))
+					row, ok, err := b.(*daemonTx).tx.Get(tableDocuments, docKey(content.RefTerm, term2))
 					if err != nil {
 						return err
 					}
 					if !ok {
 						return fmt.Errorf("the row of %s is missing", term2)
 					}
-					return b.(*logTx).tx.Put(tableDocuments, docKey(content.RefTerm, lostTerm), row)
+					return b.(*daemonTx).tx.Put(tableDocuments, docKey(content.RefTerm, lostTerm), row)
 				},
 				problems(Problem{Area: AreaHistory, Target: "documents term " + lostTerm, Detail: "the document has no version in its history"})
 		}},
@@ -235,11 +235,11 @@ func historyDamages() []historyDamage {
 					if err := b.addObject(hashOf(data), data); err != nil {
 						return err
 					}
-					seq, err := b.(*logTx).next(metaRevisions)
+					seq, err := b.(*daemonTx).next(metaRevisions)
 					if err != nil {
 						return err
 					}
-					return b.(*logTx).tx.Put(tableRevisions, []byte(revisionX), appendRevision(seq, missingEntry, d, at, userID))
+					return b.(*daemonTx).tx.Put(tableRevisions, []byte(revisionX), appendRevision(seq, missingEntry, d, at, userID))
 				},
 				problems(Problem{Area: AreaHistory, Target: "revisions " + revisionX, Detail: "the entry " + missingEntry + " does not list it in entryRevisions"})
 		}},

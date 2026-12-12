@@ -32,9 +32,9 @@ func segmentOf(p Params, gen, index, firstSeq, salt uint64, frames ...[]byte) []
 
 // scanAll calls Next until the segment ends or the scan does, and returns the events, the last being End, Torn or
 // GapToEnd.
-func scanAll(t *testing.T, s *Salvage, p Params, b []byte) []ScanEvent {
+func scanAll(t *testing.T, s *Salvage, p Params, b []byte) []SalvageEvent {
 	t.Helper()
-	var out []ScanEvent
+	var out []SalvageEvent
 	for range 1000 {
 		e := s.Next(p, b)
 		out = append(out, e)
@@ -46,8 +46,8 @@ func scanAll(t *testing.T, s *Salvage, p Params, b []byte) []ScanEvent {
 	return nil
 }
 
-func kinds(es []ScanEvent) []ScanKind {
-	var out []ScanKind
+func kinds(es []SalvageEvent) []SalvageKind {
+	var out []SalvageKind
 	for _, e := range es {
 		out = append(out, e.Kind)
 	}
@@ -72,25 +72,25 @@ func TestSalvageScanGo(t *testing.T) {
 	}
 
 	es := scanAll(t, begin(true, seg), p, seg)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanRecord, ScanRecord, ScanEnd}) {
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanRecord, ScanRecord, ScanEnd}) {
 		t.Fatalf("a whole segment: %+v", es)
 	}
 	for i, e := range es[:3] {
 		if e.Seq != uint64(i+1) || e.Typ != 1 || e.Lost || e.Len != uint64(len(f1)) || e.BodyLen != 9+1 || e.Pad != 0 ||
-			e.Order.Seq != uint64(i+1) || e.Order.Base {
+			e.SalvageSeq.Seq != uint64(i+1) || e.SalvageSeq.Base {
 			t.Errorf("record %d: %+v", i+1, e)
 		}
 	}
-	if e := es[3]; e.Kind != ScanEnd || e.Order.Seq != 3 {
+	if e := es[3]; e.Kind != ScanEnd || e.SalvageSeq.Seq != 3 {
 		t.Errorf("the end: %+v", e)
 	}
 
 	es = scanAll(t, begin(true, cut), p, cut)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanRecord, ScanTorn}) || es[2].Off != off3 {
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanRecord, ScanTorn}) || es[2].Off != off3 {
 		t.Fatalf("a torn tail: %+v", es)
 	}
 	es = scanAll(t, begin(false, cut), p, cut)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanRecord, ScanGapToEnd}) || es[2].Off != off3 ||
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanRecord, ScanGapToEnd}) || es[2].Off != off3 ||
 		es[2].Len != uint64(len(f3)-3) || es[2].Why == nil || es[2].Why.Reason(cut) != "truncated record" {
 		t.Fatalf("damage up to the end: %+v", es)
 	}
@@ -107,7 +107,7 @@ func TestSalvageScanGo(t *testing.T) {
 	// A record that can be read after the damage: it is no torn tail, and a record is lost before it.
 	hole := slices.Concat(segmentOf(p, 1, 1, 1, salt, f1, f2), make([]byte, 8), f4)
 	es = scanAll(t, begin(true, hole), p, hole)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanRecord, ScanGap, ScanRecord, ScanEnd}) {
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanRecord, ScanGap, ScanRecord, ScanEnd}) {
 		t.Fatalf("a record after the damage: %+v", es)
 	}
 	if g := es[2]; g.Off != off3 || g.Len != 8 || g.Why == nil || g.Why.Reason(hole) != "bad record length 0" {
@@ -123,7 +123,7 @@ func TestSalvageScanGo(t *testing.T) {
 		t.Fatal(info)
 	}
 	es = scanAll(t, s, p, cut)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanRecord, ScanGapToEnd}) {
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanRecord, ScanGapToEnd}) {
 		t.Fatalf("a torn tail that the checkpoint names: %+v", es)
 	}
 
@@ -136,7 +136,7 @@ func TestSalvageScanGo(t *testing.T) {
 		t.Fatal(info)
 	}
 	es = scanAll(t, s, p, withEvents)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanGap, ScanRecord, ScanEnd}) {
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanGap, ScanRecord, ScanEnd}) {
 		t.Fatalf("events: %+v", es)
 	}
 	if e := es[0]; e.EvLo != 1 || e.EvHi != 2 || e.LastEvent != 2 {
@@ -215,17 +215,17 @@ func TestSalvageScanGo(t *testing.T) {
 	b2 := baseSeg(base, end, commitFrame(p, salt, 6))
 	s = NewSalvage(2, false, 0)
 	info := s.Segment(p, b2, 1, true)
-	if info.Decision != DecisionFirst || info.FirstSeq != 5 || info.Seq != 5 || !s.Order().Base {
+	if info.Decision != DecisionFirst || info.FirstSeq != 5 || info.Seq != 5 || !s.SalvageSeq().Base {
 		t.Fatalf("the first segment of a base: %+v", info)
 	}
 	es = scanAll(t, s, p, b2)
-	if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanRecord, ScanRecord, ScanEnd}) {
+	if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanRecord, ScanRecord, ScanEnd}) {
 		t.Fatalf("a base: %+v", es)
 	}
-	if o := es[0].Order; o.Seq != 5 || !o.Base || o.Part != 1 {
+	if o := es[0].SalvageSeq; o.Seq != 5 || !o.Base || o.Part != 1 {
 		t.Errorf("after the base record: %+v", o)
 	}
-	if o := es[1].Order; o.Seq != 5 || o.Base || es[1].Typ != 3 || es[1].Counts != counts {
+	if o := es[1].SalvageSeq; o.Seq != 5 || o.Base || es[1].Typ != 3 || es[1].Counts != counts {
 		t.Errorf("after the end of the base: %+v %+v", o, es[1])
 	}
 
@@ -237,7 +237,7 @@ func TestSalvageScanGo(t *testing.T) {
 		s := NewSalvage(1, false, 0)
 		s.Segment(p, b, 1, true)
 		es := scanAll(t, s, p, b)
-		if !slices.Equal(kinds(es), []ScanKind{ScanRecord, ScanEnd}) || es[0].Pad != 6 || es[0].Len != uint64(len(f1)) {
+		if !slices.Equal(kinds(es), []SalvageKind{ScanRecord, ScanEnd}) || es[0].Pad != 6 || es[0].Len != uint64(len(f1)) {
 			t.Errorf("the byte %d of the padding is not zero: %+v", i, es)
 		}
 	}
@@ -257,8 +257,9 @@ func TestSalvageScanGo(t *testing.T) {
 	}
 	for _, c := range []struct {
 		n    int
-		want []ScanKind
-	}{{200, []ScanKind{ScanRecord, ScanEnd}}, {201, []ScanKind{ScanTorn}}, {199, []ScanKind{ScanRecord, ScanEnd}}} {
+		want []SalvageKind
+	}{{200, []SalvageKind{ScanRecord, ScanEnd}}, {201, []SalvageKind{ScanTorn}},
+		{199, []SalvageKind{ScanRecord, ScanEnd}}} {
 		b := slices.Concat(PutSegHeader(tight, SegHeader{Gen: 1, Index: 1, FirstSeq: 1, Salt: salt}),
 			AppendFrame(Params{2, 1 << 20}, nil, salt, bodyOf(1, c.n)))
 		s := NewSalvage(1, false, 0)
@@ -276,7 +277,8 @@ func TestSalvageScanGo(t *testing.T) {
 	b3 := baseSeg(maxPart)
 	s.Segment(p, b3, 1, true)
 	es = scanAll(t, s, p, b3)
-	if len(es) != 2 || es[0].Kind != ScanRecord || !es[0].Lost || es[0].Order.Part != ^uint64(0) || es[0].Part != ^uint64(0) {
+	if len(es) != 2 || es[0].Kind != ScanRecord || !es[0].Lost ||
+		es[0].SalvageSeq.Part != ^uint64(0) || es[0].Part != ^uint64(0) {
 		t.Errorf("a base record with the part 2^64-1: %+v", es)
 	}
 
@@ -287,7 +289,7 @@ func TestSalvageScanGo(t *testing.T) {
 		b     []byte
 		index uint64
 		last  bool
-		want  Decision
+		want  SalvageDecision
 	}{
 		{"zero header, last, index 2", torn, 2, true, DecisionTornSegment},
 		{"zero header, last, index 1", torn, 1, true, DecisionGapWhole},
@@ -628,7 +630,7 @@ func TestGuardsSalvage(t *testing.T) {
 func TestSalvageEdgesGo(t *testing.T) {
 	p := Params{2, 1 << 20}
 	const salt = 9
-	scan := func(gen uint64, last bool, b []byte) []ScanEvent {
+	scan := func(gen uint64, last bool, b []byte) []SalvageEvent {
 		s := NewSalvage(gen, false, 0)
 		if info := s.Segment(p, b, 1, last); !info.Decision.Scans() {
 			t.Fatalf("the header: %+v", info)
@@ -666,7 +668,7 @@ func TestSalvageEdgesGo(t *testing.T) {
 		gen   uint64
 		b     []byte
 		index uint64
-		want  Decision
+		want  SalvageDecision
 	}{
 		{"a zero first segment of a base", 2, zero, 1, DecisionTornSegment},
 		{"a zero first segment of generation 1", 1, zero, 1, DecisionGapWhole},
@@ -681,10 +683,11 @@ func TestSalvageEdgesGo(t *testing.T) {
 	// The first segment of a base gives S once: a second one that says it is the first does not change it.
 	s := NewSalvage(2, false, 0)
 	first := segmentOf(p, 2, 1, 5, salt)
-	if info := s.Segment(p, first, 1, false); info.Decision != DecisionFirst || s.Order().Seq != 5 {
+	if info := s.Segment(p, first, 1, false); info.Decision != DecisionFirst || s.SalvageSeq().Seq != 5 {
 		t.Fatalf("the first segment: %+v", info)
 	}
-	if info := s.Segment(p, segmentOf(p, 2, 1, 7, salt), 1, false); info.Decision != DecisionScan || s.Order().Seq != 5 {
-		t.Errorf("the first segment again: %+v, %+v", info, s.Order())
+	if info := s.Segment(p, segmentOf(p, 2, 1, 7, salt), 1, false); info.Decision != DecisionScan ||
+		s.SalvageSeq().Seq != 5 {
+		t.Errorf("the first segment again: %+v, %+v", info, s.SalvageSeq())
 	}
 }

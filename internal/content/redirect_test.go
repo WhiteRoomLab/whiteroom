@@ -745,3 +745,52 @@ func FuzzSitePath(f *testing.F) {
 		}
 	})
 }
+
+func TestFromKey(t *testing.T) {
+	const ideographicSpace = string(rune(0x3000))
+	for _, tt := range []struct{ in, want string }{
+		{"/", "/"},
+		{"/old/", "/old"},
+		{"/old", "/old"},
+		{"/old//", "/old/"},
+		{"/?p=123", "/?p=123"},
+		{"/old/?y=2&x=1", "/old?x=1&y=2"},
+		{"/%E4%BC%9A%E7%A4%BE/", "/会社"},
+		{"/tag/a" + ideographicSpace + "b/", "/tag/a%E3%80%80b"},
+		{"/a?", "/a"},
+	} {
+		if got := FromKey(tt.in); got != tt.want {
+			t.Errorf("FromKey(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestTrimSlash(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"/", "/"},
+		{"/a/", "/a"},
+		{"/a", "/a"},
+		{"", ""},
+	} {
+		if got := TrimSlash(tt.in); got != tt.want {
+			t.Errorf("TrimSlash(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestComparePrecedence(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want int
+	}{
+		{"/a?x=1&y=2", "/a?x=1", -1},
+		{"/a?x=1", "/a?x=1&y=2", 1},
+		{"/a", "/b", -1},
+		{"/b", "/a", 1},
+		{"/a?x=1", "/a?x=1", 0},
+	} {
+		if got := ComparePrecedence(tt.a, tt.b); got != tt.want {
+			t.Errorf("ComparePrecedence(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}

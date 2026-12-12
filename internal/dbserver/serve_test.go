@@ -114,7 +114,7 @@ func TestServeBound(t *testing.T) {
 	}{{dbwire.RoleReader, 19}, {dbwire.RoleReader, 17}, {dbwire.RoleWriter, 17}} {
 		bound := tc.bound
 		t.Run(fmt.Sprintf("%v %d", tc.role, bound), func(t *testing.T) {
-			f := newFixture(t, func(o *Options) { o.Limits.Readers = bound - 16 })
+			f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers = bound - 16 })
 			role := tc.role
 			l := newPipeListener()
 			f.serve(l, role, nil)
@@ -144,7 +144,7 @@ func TestServeBound(t *testing.T) {
 
 // TestServeHugeReaders checks that a limit of readers near the largest int does not make Serve panic.
 func TestServeHugeReaders(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Readers = math.MaxInt })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers = math.MaxInt })
 	l := newPipeListener()
 	f.serve(l, dbwire.RoleReader, nil)
 	c := f.clientOf(l.dial(t))
@@ -156,7 +156,7 @@ func TestServeHugeReaders(t *testing.T) {
 // TestServeStall checks that a connection that never says Hello is closed after Limits.Stall, and frees its slot.
 func TestServeStall(t *testing.T) {
 	const bound = 17
-	f := newFixture(t, func(o *Options) { o.Limits.Readers, o.Limits.Stall = 1, 40*time.Millisecond })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers, o.Limits.Stall = 1, 40*time.Millisecond })
 	l := newPipeListener()
 	f.serve(l, dbwire.RoleReader, nil)
 	var conns []net.Conn
@@ -273,7 +273,7 @@ func TestServeEnds(t *testing.T) {
 		}
 	})
 	t.Run("the end of the server", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.Readers = 1 })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers = 1 })
 		l := newPipeListener()
 		done := f.serve(l, dbwire.RoleReader, nil)
 		for range 17 {
@@ -322,7 +322,7 @@ func TestShutdown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			entered, release := make(chan struct{}), make(chan struct{})
 			var once sync.Once
-			f := newFixture(t, func(o *Options) {
+			f := newFixture(t, func(o *ServerOptions) {
 				o.Hook = func(point string) error {
 					if point == "commit:gate" {
 						once.Do(func() { close(entered) })
@@ -464,7 +464,7 @@ func TestShutdown(t *testing.T) {
 	t.Run("a window that has begun", func(t *testing.T) {
 		held, release := make(chan struct{}), make(chan struct{})
 		var once, unblock sync.Once
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "reply:held" {
 					once.Do(func() { close(held) })
@@ -496,7 +496,7 @@ func TestShutdown(t *testing.T) {
 	t.Run("a window that has begun, with a request behind the second", func(t *testing.T) {
 		held, release := make(chan struct{}, 4), make(chan struct{})
 		var unblock sync.Once
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "reply:held" {
 					held <- struct{}{}

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 )
 
 // validate checks what is published, adding the errors to p: the published entries and their revisions, which it
@@ -49,9 +50,7 @@ func (b *builder) validateEntry(d *entryDoc, p *problems) error {
 	if !decodeFile(p, f, rev.UnmarshalJSON) {
 		return nil
 	}
-	// Import and no Theme: saving accepted legacy blocks and missing alts, and theme mismatches only warn when rendering.
-	opts := content.RevisionOptions{Site: b.site, Entry: &d.E, Publish: true, Import: true, Lookup: b.ref}
-	if err := rev.Validate(opts); err != nil {
+	if err := rev.Validate(siteplan.PublishOptions(b.site, &d.E, b.ref)); err != nil {
 		p.addErr(f, err)
 		return nil
 	}

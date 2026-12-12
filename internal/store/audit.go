@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 )
 
 // The store keeps the login history and the activity log (7.4) as the audit events of the engine: each record is one
@@ -16,9 +16,9 @@ import (
 // The head of each log, the number and the hash of its last record, is in meta, and its line for the export is in heads
 // (the schema 7), which VerifyAudit checks. A record is added in the Update of the change that it tells of (an Update
 // that changes anything and adds none fails with ErrUnrecorded), and the store has no way to change or remove one. The
-// daemon adds events of its own, its marks (dbwire.AppendMark) and, in its maintenance, those of the deletion of the
+// daemon adds events of its own, its marks (dbschema.AppendCommitMark) and, in its maintenance, those of the deletion of the
 // oldest records of the login history, of the acceptance of a break, of a hole that a repair has made and of the acceptance
-// of a gap (dbwire.AppendDeleted, dbwire.AppendAccepted, dbwire.AppendHole, dbwire.AppendGap), between the records: the reads
+// of a gap (dbschema.AppendDeleted, dbschema.AppendAccepted, dbschema.AppendHole, dbschema.AppendGap), between the records: the reads
 // skip them, and an event that starts as one of them does and is not one is broken, as is one that is not a record. That
 // maintenance also writes the rows of the table chains (the schema 8, with the holes in the schema 9 and the accepted gaps in
 // the schema 10), which VerifyAudit reads: the chain start of a log, from which its records are checked after a deletion, the
@@ -48,10 +48,10 @@ func brokenEvent(number uint64) error {
 // mark, or the event of a deletion, of an acceptance or of a hole. It returns the error of brokenEvent for another event
 // of the daemon.
 func skipEvent(number uint64, data []byte) (skip bool, err error) {
-	if !dbwire.IsDaemonEvent(data) {
+	if !dbschema.IsDaemonEvent(data) {
 		return false, nil
 	}
-	if !dbwire.ValidEvent(data) {
+	if !dbschema.ValidDaemonEvent(data) {
 		return false, brokenEvent(number)
 	}
 	return true, nil
@@ -192,92 +192,41 @@ type anchorKey struct {
 	n   uint64
 }
 
-// chainInfo is what the table chains has of a log: its chain start, if records before it were deleted, the breaks that are
-// accepted, by the number of their records, and the holes that a repair has made and the gaps that are accepted, by the number
-// of their first records.
-type chainInfo struct {
-	start  *dbwire.ChainStart
-	breaks map[uint64]dbwire.ChainBreak
-	holes  map[uint64]dbwire.ChainHole
-	gaps   map[uint64]dbwire.ChainHole
-}
-
 // chainInfoOf reads what the table chains has of log. A row that cannot be read, and a chain start of the activity log,
 // which is never deleted, are broken.
-func (t *Tx) chainInfoOf(log audit.Log) (chainInfo, error) {
-	var ci chainInfo
-	v, ok, err := t.b.chainRow(dbwire.ChainStartKey(string(log)))
-	if err != nil {
-		return ci, err
+func (t *Tx) chainInfoOf(log audit.Log) (dbschema.ChainRows, error) {
+	rows, kind, err := dbschema.ReadChainRows(string(log), t.b.chainRow, t.b.chainRows)
+	switch {
+	case kind == dbschema.ChainRowStart:
+		return rows, chainRowError(log, kind)
+	case rows.Start != nil && log != audit.LoginLog:
+		return rows, brokenError(fmt.Sprintf("audit log %q: the table chains has a chain start for it, but only the oldest "+
+			"records of the login history are ever deleted", log))
+	case err != nil:
+		return rows, err
+	case kind != 0:
+		return rows, chainRowError(log, kind)
 	}
-	if ok {
-		start, valid := dbwire.ParseChainStart(v)
-		switch {
-		case !valid:
-			return ci, brokenError(fmt.Sprintf("audit log %q: the chain start in the table chains cannot be read", log))
-		case log != audit.LoginLog:
-			return ci, brokenError(fmt.Sprintf("audit log %q: the table chains has a chain start for it, but only the oldest "+
-				"records of the login history are ever deleted", log))
-		}
-		ci.start = &start
+	return rows, nil
+}
+
+// chainRowError tells the row of the table chains of kind that cannot be read.
+func chainRowError(log audit.Log, kind dbschema.ChainRowKind) error {
+	switch kind {
+	case dbschema.ChainRowStart:
+		return brokenError(fmt.Sprintf("audit log %q: the chain start in the table chains cannot be read", log))
+	case dbschema.ChainRowBreak:
+		return brokenError(fmt.Sprintf("audit log %q: a row of the table chains for an accepted break cannot be read", log))
+	case dbschema.ChainRowHole:
+		return brokenError(fmt.Sprintf("audit log %q: a row of the table chains for a hole cannot be read", log))
+	case dbschema.ChainRowGap:
+		return brokenError(fmt.Sprintf("audit log %q: a row of the table chains for an accepted gap cannot be read", log))
 	}
-	var bad error
-	if err := t.b.chainRows(dbwire.ChainBreakPrefix(string(log)), func(key, value []byte) bool {
-		name, n, keyOK := dbwire.ParseChainBreakKey(key)
-		b, valueOK := dbwire.ParseChainBreak(value)
-		if !keyOK || !valueOK || name != string(log) || n == 0 {
-			bad = brokenError(fmt.Sprintf("audit log %q: a row of the table chains for an accepted break cannot be read", log))
-			return false
-		}
-		if ci.breaks == nil {
-			ci.breaks = map[uint64]dbwire.ChainBreak{}
-		}
-		ci.breaks[n] = b
-		return true
-	}); err != nil {
-		return ci, err
-	}
-	if bad != nil {
-		return ci, bad
-	}
-	if err := t.b.chainRows(dbwire.ChainHolePrefix(string(log)), func(key, value []byte) bool {
-		name, first, keyOK := dbwire.ParseChainHoleKey(key)
-		h, valueOK := dbwire.ParseChainHole(first, value)
-		if !keyOK || !valueOK || name != string(log) {
-			bad = brokenError(fmt.Sprintf("audit log %q: a row of the table chains for a hole cannot be read", log))
-			return false
-		}
-		if ci.holes == nil {
-			ci.holes = map[uint64]dbwire.ChainHole{}
-		}
-		ci.holes[first] = h
-		return true
-	}); err != nil {
-		return ci, err
-	}
-	if bad != nil {
-		return ci, bad
-	}
-	if err := t.b.chainRows(dbwire.ChainGapPrefix(string(log)), func(key, value []byte) bool {
-		name, first, keyOK := dbwire.ParseChainGapKey(key)
-		g, valueOK := dbwire.ParseChainHole(first, value)
-		if !keyOK || !valueOK || name != string(log) {
-			bad = brokenError(fmt.Sprintf("audit log %q: a row of the table chains for an accepted gap cannot be read", log))
-			return false
-		}
-		if ci.gaps == nil {
-			ci.gaps = map[uint64]dbwire.ChainHole{}
-		}
-		ci.gaps[first] = g
-		return true
-	}); err != nil {
-		return ci, err
-	}
-	return ci, bad
+	return nil
 }
 
 // holeNote tells the hole h of log: after is what follows it in the log.
-func holeNote(log audit.Log, h dbwire.ChainHole, after string) string {
+func holeNote(log audit.Log, h dbschema.ChainHole, after string) string {
 	lost := fmt.Sprintf("the records %d to %d were", h.First, h.Last)
 	if h.First == h.Last {
 		lost = fmt.Sprintf("record %d was", h.First)
@@ -286,7 +235,7 @@ func holeNote(log audit.Log, h dbwire.ChainHole, after string) string {
 }
 
 // gapNote tells the gap g of log, which whiteroom-db accept-break accepted: after is what follows it in the log.
-func gapNote(log audit.Log, g dbwire.ChainHole, after string) string {
+func gapNote(log audit.Log, g dbschema.ChainHole, after string) string {
 	missing := fmt.Sprintf("the records %d to %d are", g.First, g.Last)
 	if g.First == g.Last {
 		missing = fmt.Sprintf("record %d is", g.First)
@@ -295,7 +244,7 @@ func gapNote(log audit.Log, g dbwire.ChainHole, after string) string {
 }
 
 // passNote tells the row that passes a record or the head of log: a hole or, if Gap, an accepted gap.
-func passNote(log audit.Log, row dbwire.PassedRow, after string) string {
+func passNote(log audit.Log, row dbschema.PassedRow, after string) string {
 	if row.Gap {
 		return gapNote(log, row.ChainHole, after)
 	}
@@ -303,7 +252,7 @@ func passNote(log audit.Log, row dbwire.PassedRow, after string) string {
 }
 
 // passNotes tells the rows that pass a record or the head of log, in order: after is what follows the last of them.
-func passNotes(log audit.Log, rows []dbwire.PassedRow, after string) []string {
+func passNotes(log audit.Log, rows []dbschema.PassedRow, after string) []string {
 	notes := make([]string, len(rows))
 	for i, row := range rows {
 		next := after
@@ -315,36 +264,24 @@ func passNotes(log audit.Log, rows []dbwire.PassedRow, after string) []string {
 	return notes
 }
 
-// rowWords tells the row that passes a record or the head: "the hole of the records A to B", or "the accepted gap of ...".
-func rowWords(row dbwire.PassedRow) string {
-	kind := "hole"
-	if row.Gap {
-		kind = "accepted gap"
-	}
-	if row.First == row.Last {
-		return fmt.Sprintf("the %s of record %d", kind, row.First)
-	}
-	return fmt.Sprintf("the %s of the records %d to %d", kind, row.First, row.Last)
-}
-
-// crossError returns the error of the step across the first record that remains, K, that dbwire.ChainCross refuses: the last
+// crossError returns the error of the step across the first record that remains, K, that dbschema.ChainCross refuses: the last
 // record that was read before the rows, lastN (event lastEvent), or a row has not the hash that the chain start has of record K-1.
-func crossError(log audit.Log, start *dbwire.ChainStart, lastN uint64, lastHash [sha256.Size]byte, lastEvent uint64,
-	rows []dbwire.PassedRow) error {
-	ok, bad := dbwire.ChainCross(start, lastN, lastHash, rows)
+func crossError(log audit.Log, start *dbschema.ChainStart, lastN uint64, lastHash [sha256.Size]byte, lastEvent uint64,
+	rows []dbschema.PassedRow) error {
+	ok, bad := dbschema.ChainCross(start, lastN, lastHash, rows)
 	switch {
 	case ok:
 		return nil
 	case bad == nil:
 		return brokenRecord(log, lastN, lastEvent, "its hash is not the hash that the chain start has of it")
 	}
-	return brokenError(fmt.Sprintf("audit log %q: %s does not have the hash that the chain start has of record %d", log, rowWords(*bad),
+	return brokenError(fmt.Sprintf("audit log %q: %s does not have the hash that the chain start has of record %d", log, bad.Words(),
 		start.First-1))
 }
 
 // chainEnd is the last record that VerifyAudit has read of a log, and what the table chains says of the log.
 type chainEnd struct {
-	chainInfo
+	dbschema.ChainRows
 	n, event, first uint64 // the number of the last record, the number of its event, and the number of the first one
 	left            uint64 // the number of the last record before the chain start that was read, 0 if none
 	hash            [sha256.Size]byte
@@ -361,7 +298,7 @@ func (c *chainEnd) follow(r audit.Record, number uint64, sum [sha256.Size]byte, 
 	if c.first == 0 {
 		c.first = r.N
 	}
-	if c.start != nil && r.N < c.start.First {
+	if c.Start != nil && r.N < c.Start.First {
 		c.left = r.N
 	}
 	c.n, c.event, c.hash = r.N, number, sum
@@ -370,15 +307,15 @@ func (c *chainEnd) follow(r audit.Record, number uint64, sum [sha256.Size]byte, 
 
 // pass makes the end of the log the last record of the hole or gap h, which a record that follows it then follows as it would
 // the record Last that is lost. The first record that is read after a hole at the start is not the first of the log.
-func (c *chainEnd) pass(h dbwire.PassedRow) {
+func (c *chainEnd) pass(h dbschema.PassedRow) {
 	c.n, c.hash = h.Last, h.Hash
 }
 
 // honors reports whether the break that is accepted for the record n, whose hash is that of the break, is honored, by the rule
-// of dbwire.BreakHonored: the record is the one that the log is expected to go on with, and not the first that remains after a
+// of dbschema.BreakHonored: the record is the one that the log is expected to go on with, and not the first that remains after a
 // deletion when a record before it has been read.
 func (c *chainEnd) honors(n uint64) bool {
-	return dbwire.BreakHonored(c.start, c.n, n)
+	return dbschema.BreakHonored(c.Start, c.n, n)
 }
 
 // check returns the error of a record that does not follow the end of its log. The first record of a log is number 1,
@@ -387,21 +324,21 @@ func (c *chainEnd) honors(n uint64) bool {
 // has of the one before it.
 func (c *chainEnd) check(r audit.Record, number uint64) error {
 	switch {
-	case c.n == 0 && c.start != nil && r.N > c.start.First:
-		return brokenRecord(r.Log, r.N, number, fmt.Sprintf("the chain starts at record %d, which is not there", c.start.First))
-	case c.n == 0 && c.start != nil && r.N < c.start.First && r.N == 1 && r.Prev != "":
+	case c.n == 0 && c.Start != nil && r.N > c.Start.First:
+		return brokenRecord(r.Log, r.N, number, fmt.Sprintf("the chain starts at record %d, which is not there", c.Start.First))
+	case c.n == 0 && c.Start != nil && r.N < c.Start.First && r.N == 1 && r.Prev != "":
 		return brokenRecord(r.Log, r.N, number, "the first record has the hash of one before it")
-	case c.n == 0 && c.start != nil && r.N < c.start.First && r.N != 1 && r.Prev == "":
+	case c.n == 0 && c.Start != nil && r.N < c.Start.First && r.N != 1 && r.Prev == "":
 		return brokenRecord(r.Log, r.N, number, "the record has no hash of the one before it, which only the first record has not")
-	case c.n == 0 && c.start == nil && r.N != 1:
+	case c.n == 0 && c.Start == nil && r.N != 1:
 		return brokenRecord(r.Log, r.N, number, "the first record of a log is number 1")
-	case c.n == 0 && c.start == nil && r.Prev != "":
+	case c.n == 0 && c.Start == nil && r.Prev != "":
 		return brokenRecord(r.Log, r.N, number, "the first record has the hash of one before it")
 	case c.n != 0 && r.N != c.n+1:
 		return brokenRecord(r.Log, r.N, number, fmt.Sprintf("the number does not follow that of record %d", c.n))
 	case c.n != 0 && r.Prev != hashText(c.hash[:]):
 		return brokenRecord(r.Log, r.N, number, fmt.Sprintf("prev is not the hash of record %d", c.n))
-	case c.start != nil && r.N == c.start.First && r.Prev != hashText(c.start.Prev[:]):
+	case c.Start != nil && r.N == c.Start.First && r.Prev != hashText(c.Start.Prev[:]):
 		return brokenRecord(r.Log, r.N, number, fmt.Sprintf("prev is not the hash that the chain start has of record %d",
 			r.N-1))
 	}
@@ -425,7 +362,7 @@ func (c *chainEnd) check(r audit.Record, number uint64) error {
 // before its compaction has left, are checked as ever. A break that is accepted for a record, with the hash that the
 // record has, lets the record go unchecked against the one before it: the log is checked again from it. It does so if the
 // record is the one that the log is expected to go on with (the one after the last that was read, which counts the records
-// before K, or, before any, 1 or K), and it is not K when a record before K was read, which a deletion left (dbwire.BreakHonored).
+// before K, or, before any, 1 or K), and it is not K when a record before K was read, which a deletion left (dbschema.BreakHonored).
 // A break at the first record that is read is honored, then: at record 1, which has a prev, or at K, whose prev is not the hash
 // that the chain start has. A gap is no break, and neither is a record that does not follow the last that was read in number.
 // An anchor of a record before K that the store no longer has is not checked, unless it is
@@ -450,11 +387,11 @@ func (c *chainEnd) check(r audit.Record, number uint64) error {
 // gap is told as a note, as a hole is.
 //
 // Rows follow one another: after a hole or a gap, the one that starts with the record after its last record passes on, and so
-// on, as many as lie between the last record that was read and the record that is read or the head (dbwire.ChainPass and
-// dbwire.ChainEndPass), each told in the order of the reads. A walk that has read no record of a log that a deletion has cut, whose
+// on, as many as lie between the last record that was read and the record that is read or the head (dbschema.ChainPass and
+// dbschema.ChainEndPass), each told in the order of the reads. A walk that has read no record of a log that a deletion has cut, whose
 // first record that remains is K, starts with a row that holds K, one that starts at K or before it and ends at K or after it. The
 // step across K from the records that a deletion left, or from none, through rows to a record or to the head is checked by
-// dbwire.ChainCross, which compact and accept-break use as well: the hash of the record K-1 that the walk knows, that of the last
+// dbschema.ChainCross, which compact and accept-break use as well: the hash of the record K-1 that the walk knows, that of the last
 // record that was read if it is K-1 (when a row follows it), and that of a row that ends with K-1, must be the hash that the chain
 // start has, or the log fails; a row that holds K-1 and K leaves none to check. A log that a row ends with its head is whole as one
 // that ends with a record is: the row that ends before K-1 leaves it short of the chain start, one that ends with K-1 must have
@@ -490,16 +427,16 @@ func (s *Store) VerifyAuditNotes(ctx context.Context, anchors []audit.Head, note
 		if err != nil {
 			return err
 		}
-		chains := map[audit.Log]chainInfo{}
+		chains := map[audit.Log]dbschema.ChainRows{}
 		for _, log := range auditLogs {
 			ci, err := t.chainInfoOf(log)
 			if err != nil {
 				return err
 			}
 			chains[log] = ci
-			if ci.start != nil {
+			if ci.Start != nil {
 				notes = append(notes, fmt.Sprintf("audit log %q: the records before record %d were deleted at %s; the log is "+
-					"checked from record %d", log, ci.start.First, noteTime(ci.start.At), ci.start.First))
+					"checked from record %d", log, ci.Start.First, noteTime(ci.Start.At), ci.Start.First))
 			}
 		}
 		ends := map[audit.Log]*chainEnd{}
@@ -521,21 +458,21 @@ func (s *Store) VerifyAuditNotes(ctx context.Context, anchors []audit.Head, note
 			}
 			end := ends[r.Log]
 			if end == nil {
-				end = &chainEnd{chainInfo: chains[r.Log]}
+				end = &chainEnd{ChainRows: chains[r.Log]}
 				ends[r.Log] = end
 			}
 			sum := sha256.Sum256(data)
-			b, honored := end.breaks[r.N]
+			b, honored := end.Breaks[r.N]
 			// A break of a record before the chain start is honored, since the records before it are there until the
 			// deletion has been compacted, and is no news.
-			if honored = honored && b.Hash == sum && end.honors(r.N); honored && (end.start == nil || r.N >= end.start.First) {
+			if honored = honored && b.Hash == sum && end.honors(r.N); honored && (end.Start == nil || r.N >= end.Start.First) {
 				notes = append(notes, fmt.Sprintf("audit log %q: the break at record %d was accepted at %s; the log is checked "+
 					"again from that record", r.Log, r.N, noteTime(b.At)))
 			}
 			// A record after a hole or a gap has not the number after the last that was read, so it is never honored as a break.
 			// The rows that pass it do not say what the hash of the record before them is, which the step across K checks.
 			lastN, lastHash, lastEvent := end.n, end.hash, end.event
-			rows := dbwire.ChainPass(end.holes, end.gaps, end.start, end.n, r.N, r.Prev)
+			rows := dbschema.ChainPass(end.Holes, end.Gaps, end.Start, end.n, r.N, r.Prev)
 			if rows != nil {
 				notes = append(notes, passNotes(r.Log, rows, fmt.Sprintf("the log is checked again from record %d", r.N))...)
 				end.pass(rows[len(rows)-1])
@@ -543,7 +480,7 @@ func (s *Store) VerifyAuditNotes(ctx context.Context, anchors []audit.Head, note
 			if broken = end.follow(r, number, sum, honored); broken != nil {
 				return false
 			}
-			if broken = crossError(r.Log, end.start, lastN, lastHash, lastEvent, rows); broken != nil {
+			if broken = crossError(r.Log, end.Start, lastN, lastHash, lastEvent, rows); broken != nil {
 				return false
 			}
 			key := anchorKey{r.Log, r.N}
@@ -571,7 +508,7 @@ func (s *Store) VerifyAuditNotes(ctx context.Context, anchors []audit.Head, note
 			return err
 		}
 		for _, log := range auditLogs {
-			if end := ends[log]; end != nil && end.start != nil && end.first < end.start.First {
+			if end := ends[log]; end != nil && end.Start != nil && end.first < end.Start.First {
 				left := fmt.Sprintf("the records %d to %d are", end.first, end.left)
 				if end.first == end.left {
 					left = fmt.Sprintf("record %d is", end.first)
@@ -583,7 +520,7 @@ func (s *Store) VerifyAuditNotes(ctx context.Context, anchors []audit.Head, note
 					removes = "whiteroom-db compact removes them after a writer has upgraded the store"
 				}
 				notes = append(notes, fmt.Sprintf("audit log %q: %s still in the store after the deletion of the records before "+
-					"record %d; %s", log, left, end.start.First, removes))
+					"record %d; %s", log, left, end.Start.First, removes))
 			}
 		}
 		if unchecked > 0 {
@@ -634,7 +571,7 @@ func (t *Tx) checkHeadLines(heads []audit.Head) error {
 
 // noRecordText tells the problem of the activity log that has no record: if rows, a hole or an accepted gap each, pass its head, it
 // tells the records that were lost and that the next record that the writer adds ends the problem.
-func noRecordText(log audit.Log, rows []dbwire.PassedRow) string {
+func noRecordText(log audit.Log, rows []dbschema.PassedRow) string {
 	text := fmt.Sprintf("audit log %q: the log has no record, but every store of the table schema 6 or later has store.create or "+
 		"store.upgrade as its first", log)
 	if len(rows) == 0 {
@@ -659,22 +596,22 @@ func noRecordText(log audit.Log, rows []dbwire.PassedRow) string {
 // the chain start covers; one that names a record after it that the log does not have is a problem, also when a hole or an
 // accepted gap of the log records it as lost. A head that names the records that a hole or an accepted gap at the end of its
 // log has lost is passed, and tells the hole or the gap to note.
-func checkEnds(ends map[audit.Log]*chainEnd, chains map[audit.Log]chainInfo, heads, anchors []audit.Head,
+func checkEnds(ends map[audit.Log]*chainEnd, chains map[audit.Log]dbschema.ChainRows, heads, anchors []audit.Head,
 	matched map[anchorKey]bool, note func(string)) (unchecked int, err error) {
 	byLog := map[audit.Log]audit.Head{}
 	for _, h := range heads {
 		byLog[h.Log] = h
 	}
 	for _, log := range auditLogs {
-		end, start := ends[log], chains[log].start
+		end, start := ends[log], chains[log].Start
 		head, hasHead := byLog[log]
 		var last uint64
 		if end != nil {
 			last = end.n
 		}
-		var rows []dbwire.PassedRow
+		var rows []dbschema.PassedRow
 		if hasHead {
-			rows = dbwire.ChainEndPass(chains[log].holes, chains[log].gaps, start, last, head.N, head.Hash)
+			rows = dbschema.ChainEndPass(chains[log].Holes, chains[log].Gaps, start, last, head.N, head.Hash)
 		}
 		holed := rows != nil
 		switch {
@@ -716,7 +653,7 @@ func checkEnds(ends map[audit.Log]*chainEnd, chains map[audit.Log]chainInfo, hea
 		case start != nil && holed && rows[len(rows)-1].Last+1 < start.First:
 			// The head is the end of the last row, which is before the record that the chain start has as the last that was deleted.
 			return 0, brokenError(fmt.Sprintf("audit log %q: the chain starts at record %d, but the log ends with %s", log,
-				start.First, rowWords(rows[len(rows)-1])))
+				start.First, rows[len(rows)-1].Words()))
 		case start != nil && !holed && end.n+1 == start.First && end.hash != start.Prev:
 			return 0, brokenRecord(log, end.n, end.event, "its hash is not the hash that the chain start has of it")
 		case holed:
@@ -735,7 +672,7 @@ func checkEnds(ends map[audit.Log]*chainEnd, chains map[audit.Log]chainInfo, hea
 		}
 	}
 	for _, a := range anchors {
-		start, end := chains[a.Log].start, ends[a.Log]
+		start, end := chains[a.Log].Start, ends[a.Log]
 		switch {
 		case start != nil && a.N == start.First-1:
 			if a.Hash != start.Prev {

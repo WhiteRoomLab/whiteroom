@@ -19,7 +19,7 @@ func (w *walker) form(b *content.Block, path string) (Form, bool) {
 		return Form{}, false
 	}
 	language := w.r.language
-	d := Form{Action: template.URL(w.r.sitePath("/_forms/" + id)), Language: language}
+	d := Form{Action: template.URL(w.r.sitePath(content.FormPath(id))), Language: language}
 	// text returns l in the language of the page; what names l in the warning if it is missing there.
 	text := func(l content.Localized, what string) string {
 		s := l[language]

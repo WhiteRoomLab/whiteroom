@@ -37,7 +37,7 @@ func proposeCode(l *plLang) (code string, fromLocale, dropped bool) {
 	return "", false, false
 }
 
-// languageSource returns the source of an entry about the language l: its term, or the channel if only the items name it.
+// languageSource returns the source of a note about the language l: its term, or the channel if only the items name it.
 func (imp *Import) languageSource(l *plLang) Source {
 	if l.Term != nil {
 		return TermSource(imp.File, l.Term)
@@ -82,13 +82,13 @@ func (m *polylangModel) defaultLanguage() (def *plLang, told bool) {
 // the grounds. The language of the channel is the language of the screen of the person who exported the WXR (6.10.5), so it
 // does not tell the language of the site.
 func (imp *Import) proposeLanguages(s *Settings) {
-	m := imp.polylang()
+	m := imp.index().polylang()
 	st := &s.Site
 	slugs := make([]string, len(m.langs))
 	for i, l := range m.langs {
 		slugs[i] = quotedText(l.Slug)
 	}
-	imp.channelEntry(Review, settingsTarget("/languages"), "the WXR has the languages of Polylang: %s; languages gives the language code of each, and "+
+	imp.channelNote(Review, settingsTarget("/languages"), "the WXR has the languages of Polylang: %s; languages gives the language code of each, and "+
 		"the name and the tagline of the site in each but the default language", shownList(slugs))
 
 	for _, l := range m.langs {
@@ -98,17 +98,17 @@ func (imp *Import) proposeLanguages(s *Settings) {
 		src := imp.languageSource(l)
 		switch {
 		case code == "":
-			imp.entryAt(Review, src, settingsTarget("/languages"), "the language %s of Polylang has no language code: its slug is not one, and "+
+			imp.addNote(Review, src, settingsTarget("/languages"), "the language %s of Polylang has no language code: its slug is not one, and "+
 				"nor is its locale %s; enter languages.%s.code", quotedText(l.Slug), quotedText(l.Locale), key)
 		case fromLocale:
-			imp.entryAt(Review, src, settingsTarget("/languages"), "the language %s of Polylang is %q here, made of its locale %s as its slug "+
+			imp.addNote(Review, src, settingsTarget("/languages"), "the language %s of Polylang is %q here, made of its locale %s as its slug "+
 				"is not the code of that language; check languages.%s.code", quotedText(l.Slug), code, quotedText(l.Locale), key)
 		default:
-			imp.entryAt(Review, src, settingsTarget("/languages"), "the language %s of Polylang is %q here, made of its slug; check languages.%s.code",
+			imp.addNote(Review, src, settingsTarget("/languages"), "the language %s of Polylang is %q here, made of its slug; check languages.%s.code",
 				quotedText(l.Slug), code, key)
 		}
 		if dropped {
-			imp.entryAt(Review, src, settingsTarget("/languages"), "the locale or the slug of the language %s has a variant, which is left out of %q: "+
+			imp.addNote(Review, src, settingsTarget("/languages"), "the locale or the slug of the language %s has a variant, which is left out of %q: "+
 				"whiteroom has no variants of languages", quotedText(l.Slug), code)
 		}
 	}
@@ -128,13 +128,13 @@ func (imp *Import) proposeLanguages(s *Settings) {
 			msg += fmt.Sprintf("; the language of the WXR is %s, which is that of the screen of the person who exported it", quotedText(written))
 		}
 	}
-	imp.entryAt(Review, src, target, "%s; check it", msg)
+	imp.addNote(Review, src, target, "%s; check it", msg)
 	if st.Language == "" {
-		imp.entryAt(Review, src, target, "the default language has no language code, so enter site.language")
+		imp.addNote(Review, src, target, "the default language has no language code, so enter site.language")
 	}
 	if def.Prefix() != "" {
 		st.PrefixDefaultLanguage = true
-		imp.entryAt(Review, src, settingsTarget("/prefixDefaultLanguage"), "the old site had the language code in the URLs of its default language, "+
+		imp.addNote(Review, src, settingsTarget("/prefixDefaultLanguage"), "the old site had the language code in the URLs of its default language, "+
 			"%s; site.prefixDefaultLanguage is true", quotedText(def.Prefix()))
 	}
 
@@ -152,11 +152,11 @@ func (imp *Import) proposeLanguages(s *Settings) {
 		}
 		src := imp.languageSource(l)
 		if ls.Name == "" {
-			imp.entryAt(Review, src, settingsTarget(at), "the name of the site in the language %s of Polylang is not in the WXR; enter languages.%s.name",
+			imp.addNote(Review, src, settingsTarget(at), "the name of the site in the language %s of Polylang is not in the WXR; enter languages.%s.name",
 				quotedText(l.Slug), noAt(l.Slug))
 		}
 		if ls.Tagline == "" && strings.TrimSpace(ch.Description) != "" {
-			imp.entryAt(Review, src, settingsTarget(strings.Replace(at, "/name", "/tagline", 1)),
+			imp.addNote(Review, src, settingsTarget(strings.Replace(at, "/name", "/tagline", 1)),
 				"the tagline of the site in the language %s of Polylang is not in the WXR; enter languages.%s.tagline if the site had one",
 				quotedText(l.Slug), noAt(l.Slug))
 		}
@@ -188,7 +188,7 @@ func (imp *Import) translatedSiteTexts(l *plLang) (name, tagline string) {
 		if err != nil {
 			why = firstError(err).Msg
 		}
-		imp.Report.Add(Entry{Kind: Review, Source: src, Message: "the translations of the strings of the language cannot be read, so they are left out: " + noAt(why)})
+		imp.Report.Add(Note{Kind: Review, Source: src, Message: "the translations of the strings of the language cannot be read, so they are left out: " + noAt(why)})
 		return "", ""
 	}
 	title, description := strings.TrimSpace(imp.WXR.Channel.Title), strings.TrimSpace(imp.WXR.Channel.Description)
@@ -249,7 +249,7 @@ func (ls *languageSet) saidAbout(path string) bool {
 // WXR, the code, and the default language (6.10.5). Without Polylang, the site has the language of site.language alone.
 func (imp *Import) languageSet(s *Settings, fail func(pointer, format string, args ...any)) languageSet {
 	st := &s.Site
-	m := imp.polylang()
+	m := imp.index().polylang()
 	if imp.WXR == nil || (len(m.langs) == 0 && len(s.Languages) == 0) {
 		return languageSet{codes: []string{st.Language}}
 	}
@@ -343,7 +343,7 @@ func (imp *Import) pages(ls *languageSet, defaultCode string, n int64, pointer, 
 	if it == nil {
 		return nil, ""
 	}
-	m := imp.polylang()
+	m := imp.index().polylang()
 	own = ls.code(m.ItemLanguage(it), defaultCode)
 	pages = content.Localized{}
 	if id != "" && own != "" {
@@ -373,7 +373,7 @@ func (imp *Import) pages(ls *languageSet, defaultCode string, n int64, pointer, 
 			why = fmt.Sprintf("is not in the language %q", code)
 		}
 		if why != "" {
-			imp.entryAt(Skipped, imp.postSource(mem.Post), settingsTarget("/"+pointer+"/"+pointerEscaper.Replace(code)),
+			imp.addNote(Skipped, imp.postSource(mem.Post), settingsTarget("/"+pointer+"/"+pointerEscaper.Replace(code)),
 				"the %s in the language %q, page %d, %s", what, code, mem.Post, why)
 			continue
 		}

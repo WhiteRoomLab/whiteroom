@@ -214,12 +214,6 @@ func tidyText(s string) string {
 
 const maxLostShown = 10
 
-// noAt writes the @ in a text of the WXR that a report quotes as %40: an address may have one, as a file name does, but a
-// record must not have an @ that can be taken for an email address (6.10.1).
-func noAt(s string) string {
-	return strings.ReplaceAll(s, "@", "%40")
-}
-
 // lostMessage is the sentence of the report about what htmlText lost.
 func lostMessage(lost []string) string {
 	msg := "kept only the text of the HTML; lost " + strings.Join(lost[:min(len(lost), maxLostShown)], ", ")
@@ -263,4 +257,26 @@ func oneLine(s string) (string, bool) {
 		return r
 	}, s)
 	return strings.Trim(s, " "), replaced
+}
+
+func asciiLetter(r rune) bool { return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' }
+
+func asciiDigit(r rune) bool { return '0' <= r && r <= '9' }
+
+// onlyOf reports whether s is not empty and made of the runes that ok accepts.
+func onlyOf(s string, ok func(rune) bool) bool {
+	for _, r := range s {
+		if !ok(r) {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func isLetters(s string) bool { return onlyOf(s, asciiLetter) }
+
+func isDigits(s string) bool { return onlyOf(s, asciiDigit) }
+
+func isAlnum(s string) bool {
+	return onlyOf(s, func(r rune) bool { return asciiLetter(r) || asciiDigit(r) })
 }

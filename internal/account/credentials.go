@@ -259,6 +259,84 @@ func rewritePassword(tx *store.Tx, rows []row, id string, stored row, next, hash
 	return before, after, nil
 }
 
+// ChangeOwnPassword changes the password of the account that the session with this token belongs to, to next, if current
+// is its password, as ChangePassword does, and returns the Principal and the token of a new session that goes on in
+// place of the old one: it is authenticated now, and every session of the account ends in the same Update, the one that
+// asked too, so that a Cookie that was stolen does not outlive the change. The new session is recorded with c. A text
+// that is no token, and a session that does not work (see Authenticate), at the first look or in the Update, are
+// ErrNoSession, which comes before every other reason to refuse, since the session and the account are read together; an
+// account that Check does not allow to edit itself is refused with an error that wraps ErrForbidden. The hashes are made
+// outside the Update, and wait for their places as in ChangePassword. A call that is refused writes nothing, and leaves
+// every session as it was.
+func (m *Manager) ChangeOwnPassword(ctx context.Context, c Client, token, current, next string) (Principal, string, error) {
+	oldKey, ok := sessionKey(token)
+	if !ok {
+		return Principal{}, "", ErrNoSession
+	}
+	var stored row
+	err := m.st.View(ctx, func(tx *store.Tx) (err error) {
+		_, stored, _, err = lookAtOwnAccount(tx, oldKey, m.now())
+		return err
+	})
+	if err != nil {
+		return Principal{}, "", err
+	}
+	hash, err := m.hashNewPassword(ctx, stored, current, next)
+	if err != nil {
+		return Principal{}, "", err
+	}
+	fresh, key, err := newSession(m.rand)
+	if err != nil {
+		return Principal{}, "", err
+	}
+	var out Principal
+	err = m.logged(ctx, func(tx *store.Tx, h *history) error {
+		now := m.now()
+		_, r, rows, err := lookAtOwnAccount(tx, oldKey, now)
+		if err != nil {
+			return err
+		}
+		before, changed, err := rewritePassword(tx, rows, r.ID, stored, next, hash, now)
+		if err != nil {
+			return err
+		}
+		if err := removeSessions(h, r.ID, endedPassword); err != nil {
+			return err
+		}
+		if out, err = startSession(h, changed, key, "", now, audit.SessionStart, c, nil); err != nil {
+			return err
+		}
+		return recordAccount(tx, audit.AccountChangePassword, r.ID, r.ID, changeDetail(before, changed))
+	})
+	if err != nil {
+		return Principal{}, "", err
+	}
+	return out, fresh, nil
+}
+
+// lookAtOwnAccount is what ChangeOwnPassword reads, first and again in its Update, from one state of the store: the
+// session with this key and the row of its account, if the session works at now, and every row of the accounts, as an
+// operation that writes reads them. It is ErrNoSession if the session does not work, and else an error that wraps
+// ErrForbidden if Check does not allow the account to edit itself.
+func lookAtOwnAccount(tx *store.Tx, key string, now time.Time) (sessionRow, row, []row, error) {
+	look, err := readSession(tx, key, now)
+	switch {
+	case err != nil:
+		return sessionRow{}, row{}, nil, err
+	case look.state != sessionLive:
+		return sessionRow{}, row{}, nil, ErrNoSession
+	}
+	s, r := look.session, look.account
+	rows, err := loadRows(tx)
+	if err != nil {
+		return sessionRow{}, row{}, nil, err
+	}
+	if err := Check(s.principal(r), EditSelf, Resource{Account: r.ID}); err != nil {
+		return sessionRow{}, row{}, nil, err
+	}
+	return s, r, rows, nil
+}
+
 // VerifyPasswordFactor checks the password of the account with the login name, which it normalizes: one factor of a
 // login, which signs nobody in (Login does, with the session). After the password matches it reads the account again,
 // since a change of the password or a disabling may have committed meanwhile: it succeeds only if the account still has

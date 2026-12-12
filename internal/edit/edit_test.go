@@ -92,7 +92,16 @@ func testEditor(t *testing.T, s *store.Store) *Editor {
 // Editor for it.
 func newSample(t *testing.T) (*Editor, *store.Store) {
 	t.Helper()
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	return newSampleAt(t, testStoreNow)
+}
+
+// testStoreNow is the clock of the stores that go with testEditor.
+func testStoreNow() time.Time { return testNow }
+
+// newSampleAt is newSample with the clock of the store.
+func newSampleAt(t *testing.T, now func() time.Time) (*Editor, *store.Store) {
+	t.Helper()
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,14 +278,6 @@ func copySite(t *testing.T) string {
 	return dir
 }
 
-// source is a site directory with the example theme, which the directory does not copy.
-type source struct {
-	*sitedir.Dir
-	theme fs.FS
-}
-
-func (s source) Theme() (fs.FS, error) { return s.theme, nil }
-
 // buildErrors builds the site directory dir with the example theme into temporary directories and returns the lines of
 // its error, or none if the build succeeds. An error that is not the problems of the site fails the test.
 func buildErrors(t *testing.T, dir string) []string {
@@ -286,8 +287,11 @@ func buildErrors(t *testing.T, dir string) []string {
 		t.Fatal(err)
 	}
 	defer func() { _ = d.Close() }()
+	if err := d.UseTheme(themeDir); err != nil {
+		t.Fatal(err)
+	}
 	_, err = build.Build(t.Context(), build.Options{
-		Source:   source{Dir: d, theme: os.DirFS(themeDir)},
+		Source:   d,
 		Out:      t.TempDir(),
 		CacheDir: t.TempDir(),
 		Workers:  2,

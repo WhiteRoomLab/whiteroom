@@ -2,6 +2,7 @@ package logdb
 
 import (
 	"encoding/binary"
+	"fmt"
 )
 
 // The files of the engine start with these magics, followed by the format version.
@@ -23,13 +24,10 @@ const (
 // MaxKey is the largest key, in bytes.
 const MaxKey = 4096
 
-// maxBody bounds the body of a record. It is a var so that tests can lower it.
-var maxBody = 1 << 28
-
 // maxCommit returns the bound of the body of a commit record, and so of a transaction. A compaction writes each op
 // again in a base record, whose body also has the number of its part.
 func maxCommit() int {
-	return maxBody - binary.MaxVarintLen64
+	return maxBody() - binary.MaxVarintLen64
 }
 
 // minBody is the length of a body without payload: its type and sequence number.
@@ -93,28 +91,6 @@ func allZero(b []byte) bool {
 	return true
 }
 
-// formatOverride is 0, or the version that a test has made this program's own; forbidigo keeps it to tests.
-var formatOverride uint32
-
-// SetFormatVersion makes v the version of this program, which writes it and reads it and the one before, until restore
-// is called. It is for the tests of other packages, which forbidigo keeps it to: they must not run in parallel with a
-// test that opens a store, and must call restore after every store that they have opened is closed.
-//
-//nolint:forbidigo // the one place that writes formatOverride: tests call it
-func SetFormatVersion(v uint32) (restore func()) {
-	old := formatOverride
-	formatOverride = v
-	return func() { formatOverride = old }
-}
-
-// currentVersion is the version that this program writes, and reads with the one before it.
-func currentVersion() uint32 {
-	if v := formatOverride; v != 0 { //nolint:forbidigo // the one place that reads it: tests set it
-		return v
-	}
-	return formatVersion
-}
-
 // oldestVersion is the oldest version that this program reads.
 func oldestVersion() uint32 {
 	return max(1, currentVersion()-1)
@@ -153,6 +129,49 @@ type segHeader struct {
 // multiple of 8.
 func frameLen(n int) int {
 	return 8 + (n+7)&^7
+}
+
+// frameKind says why parseFrame does not accept the bytes at the start of a frame.
+type frameKind uint8
+
+const (
+	frameValid frameKind = iota
+	frameTruncated
+	frameBadLength
+	frameBadCRC
+	framePadding
+)
+
+// frameFault is the failure of parseFrame: its kind, and for frameBadLength the length field.
+type frameFault struct {
+	kind   frameKind
+	length uint32
+}
+
+func (f frameFault) reason() string {
+	switch f.kind {
+	case frameTruncated:
+		return "truncated record"
+	case frameBadLength:
+		return fmt.Sprintf("bad record length %d", f.length)
+	case frameBadCRC:
+		return "bad record CRC"
+	case framePadding:
+		return "nonzero padding"
+	case frameValid:
+	}
+	return ""
+}
+
+// mayBeTorn reports whether a crash while the frame was written can leave f. The others come after the CRC of the
+// frame has verified: the record was written completely, and cutting it could lose a commit.
+func (f frameFault) mayBeTorn() bool {
+	return f.kind == frameTruncated || f.kind == frameBadLength || f.kind == frameBadCRC
+}
+
+// crcVerified reports whether the CRC of the frame verified: the frame is valid, or only its padding is damaged.
+func (f frameFault) crcVerified() bool {
+	return f.kind == frameValid || f.kind == framePadding
 }
 
 // headSlot is a slot of the file head: the durable end of the log after the head update numbered counter, in the

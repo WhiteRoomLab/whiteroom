@@ -2,7 +2,10 @@ package content
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -123,5 +126,72 @@ func TestChecker(t *testing.T) {
 				t.Errorf("Error() = %q, want %q", err.Error(), tt.msg)
 			}
 		})
+	}
+}
+
+func TestErrorsOf(t *testing.T) {
+	e := &Error{Path: "/a", Msg: "bad"}
+	es := Errors{e, {Msg: "worse"}}
+	if got := ErrorsOf(nil); got != nil {
+		t.Errorf("ErrorsOf(nil) = %v, want nil", got)
+	}
+	if got := ErrorsOf(es); !reflect.DeepEqual(got, es) {
+		t.Errorf("ErrorsOf(Errors) = %v, want %v", got, es)
+	}
+	if got := ErrorsOf(fmt.Errorf("wrapped: %w", e)); len(got) != 1 || got[0] != e {
+		t.Errorf("ErrorsOf(wrapped *Error) = %v, want %v", got, Errors{e})
+	}
+	if got := ErrorsOf(errors.New("plain")); len(got) != 1 || *got[0] != (Error{Msg: "plain"}) {
+		t.Errorf("ErrorsOf(plain error) = %v, want one problem at the root", got)
+	}
+}
+
+func TestErrorsSorted(t *testing.T) {
+	in := Errors{
+		{File: "b.json", Line: 1, Msg: "m"},
+		{File: "a.json", Line: 2, Column: 1, Msg: "m"},
+		{File: "a.json", Line: 1, Column: 5, Msg: "m"},
+		{File: "a.json", Line: 1, Column: 5, Path: "/z", Msg: "m"},
+		{File: "a.json", Line: 1, Column: 5, Path: "/a", Msg: "n"},
+		{File: "a.json", Line: 1, Column: 5, Path: "/a", Msg: "m"},
+		{File: "a.json", Line: 1, Column: 5, Path: "/a", Msg: "m"},
+		{File: "a.json", Line: 1, Column: 2, Msg: "m"},
+	}
+	orig := slices.Clone(in)
+	var got []string
+	for _, e := range in.Sorted() {
+		got = append(got, e.Error())
+	}
+	want := []string{
+		"a.json:1:2: m",
+		"a.json:1:5: m",
+		"a.json:1:5: /a: m",
+		"a.json:1:5: /a: n",
+		"a.json:1:5: /z: m",
+		"a.json:2:1: m",
+		"b.json:1: m",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Sorted() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !slices.Equal(in, orig) {
+		t.Errorf("Sorted() changed its receiver: %v, want %v", in, orig)
+	}
+	if got := Errors(nil).Sorted(); got != nil {
+		t.Errorf("Errors(nil).Sorted() = %v, want nil", got)
+	}
+}
+
+func TestErrorsInDir(t *testing.T) {
+	in := Errors{{File: "templates/list.html", Line: 3, Msg: "m"}, {Msg: "root"}}
+	got := in.InDir("theme")
+	if len(got) != 2 || got[0].File != "theme/templates/list.html" || got[0].Line != 3 || got[1].File != "theme" {
+		t.Errorf("InDir() = %v, want the files in theme/, and theme for a problem without a file", got)
+	}
+	if in[0].File != "templates/list.html" || in[1].File != "" {
+		t.Errorf("InDir() changed its receiver: %v", in)
+	}
+	if got := (Errors{}).InDir("theme"); got == nil || len(got) != 0 {
+		t.Errorf("Errors{}.InDir() = %#v, want an empty slice that is not nil", got)
 	}
 }

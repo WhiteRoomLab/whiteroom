@@ -1,6 +1,6 @@
 with Core.Write_Model;
 
---  The write order of a checkpoint (checkpoint.go, writeCheckpointFile) as a step protocol, with a context of its own:
+--  The write order of a checkpoint (go_write.go, writeCheckpointFile) as a step protocol, with a context of its own:
 --  a checkpoint runs beside the commits, in the background, and the context of the writer (Core.Write_Order) is never
 --  shared with it. Go decides what is written, and keeps the names, the bytes and the length and the CRC of the body,
 --  which it streams in one instruction; the core orders the I/O of a checkpoint that Go has decided to write. Every

@@ -8,7 +8,7 @@ import "testing"
 // are not done, so the time is the core's, the cgo calls and the conversions of the binding.
 func benchCommit(b *testing.B, cin CommitIn, dirs []DirEntry) {
 	w, first := OpenWriter(wp, stdOpen)
-	for got := first; !terminal(got.Kind); {
+	for got := first; !got.Kind.Terminal(); {
 		got = w.Next(OutcomeOK)
 	}
 	b.ReportAllocs()
@@ -16,7 +16,7 @@ func benchCommit(b *testing.B, cin CommitIn, dirs []DirEntry) {
 	for b.Loop() {
 		got := w.BeginCommit(cin, dirs)
 		calls++
-		for !terminal(got.Kind) {
+		for !got.Kind.Terminal() {
 			got = w.Next(OutcomeOK)
 			calls++
 		}
@@ -40,9 +40,9 @@ func BenchmarkWriteCheckpoint(b *testing.B) {
 	b.ReportAllocs()
 	calls := 0
 	for b.Loop() {
-		w, got := BeginCkpt(false)
+		w, got := BeginCheckpointWriter(false)
 		calls++
-		for !terminal(got.Kind) {
+		for !got.Kind.Terminal() {
 			got = w.Next(OutcomeOK, false)
 			calls++
 		}

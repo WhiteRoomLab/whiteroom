@@ -4,35 +4,18 @@ package logdb
 
 import (
 	"bufio"
+	"encoding/binary"
 	"maps"
 	"slices"
 	"sync"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb/core"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // coreCodec reads and writes the shapes of the files with the core. What it returns, and the errors, are those of
 // goCodec, byte for byte.
 type coreCodec struct{}
-
-// paramsOf are the parameters that write the version v, or that of the program for 0 (versionOf).
-func paramsOf(v uint32) core.Params {
-	p := coreParams()
-	p.Current = versionOf(v)
-	return p
-}
-
-func segOfCore(h core.SegHeader) segHeader {
-	return segHeader{version: h.Version, gen: genNum(h.Gen), index: segNum(h.Index), firstSeq: seqNum(h.FirstSeq), salt: h.Salt}
-}
-
-func slotOfCore(s core.HeadSlot) headSlot {
-	return headSlot{
-		version: s.Version, counter: s.Counter, gen: genNum(s.Gen), seg: segNum(s.Seg), end: segOff(fromCore64(s.EndOff)),
-		seq: seqNum(s.Seq), crc: s.RecCRC,
-	}
-}
 
 func (coreCodec) parseSegHeader(p string, b []byte, gen genNum, index segNum) (segHeader, error) {
 	h, f := core.ParseSegHeader(coreParams(), b, uint64(gen), uint64(index))
@@ -47,17 +30,38 @@ func (coreCodec) appendSegHeader(dst []byte, h segHeader) []byte {
 		Index: uint64(h.index), FirstSeq: uint64(h.firstSeq), Salt: h.salt})...)
 }
 
-func (coreCodec) parseFrame(b []byte, salt uint64) ([]byte, int, string) {
-	bodyLen, n, _, f := core.ParseFrame(coreParams(), b, salt)
-	if f != nil {
-		return nil, n, coreWhy(f, b)
+func (coreCodec) parseFrame(b []byte, salt uint64) ([]byte, int, uint32, frameFault) {
+	bodyLen, n, crc, f := core.ParseFrame(coreParams(), b, salt)
+	if f == nil {
+		return b[8 : 8+bodyLen], n, crc, frameFault{}
 	}
-	return b[8 : 8+bodyLen], n, ""
+	if f.Kind != core.KindCorrupt {
+		driverBug("the core refuses a frame with a failure of the kind %d", f.Kind)
+	}
+	switch f.Code { //nolint:exhaustive // the four codes of a frame; the others panic below
+	case core.ReasonTruncatedRecord:
+		return nil, n, 0, frameFault{kind: frameTruncated}
+	case core.ReasonBadRecordLength:
+		l, ok := toUint32(f.Args[0])
+		if !ok {
+			driverBug("the core refuses a frame of the length %d", f.Args[0])
+		}
+		return nil, n, 0, frameFault{kind: frameBadLength, length: l}
+	case core.ReasonBadRecordCRC:
+		return nil, n, 0, frameFault{kind: frameBadCRC}
+	case core.ReasonNonzeroPadding:
+		// The core returns the CRC only for a valid frame.
+		return b[8 : 8+bodyLen], n, binary.LittleEndian.Uint32(b[4:]), frameFault{kind: framePadding}
+	}
+	driverBug("the core refuses a frame with the reason code %d", f.Code)
+	return nil, 0, 0, frameFault{}
 }
 
 func (coreCodec) appendFrame(dst []byte, salt uint64, body []byte) []byte {
 	return core.AppendFrame(coreParams(), dst, salt, body)
 }
+
+func (coreCodec) crcOfFrame(frame []byte) uint32 { return binary.LittleEndian.Uint32(frame[4:]) }
 
 // bodyScratch is what a decoding of a record body uses, kept between records by a pool or by a scan.
 type bodyScratch struct {
@@ -163,12 +167,12 @@ func (coreCodec) parseCheckpoint(p string, b []byte) (ckpHeader, []byte, error) 
 	return ckpOfCore(h), b[ckpHeaderSize:], nil
 }
 
-func (coreCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, string) {
+func (coreCodec) decodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy) {
 	return coreDecodeCheckpoint(h, body, own)
 }
 
 func (coreCodec) appendCkpHeader(dst []byte, h ckpHeader) []byte {
-	return append(dst, core.PutCkpHeader(paramsOf(h.version), *coreCkpHeader(h))...)
+	return append(dst, core.PutCkpHeader(paramsOf(h.version), coreCkpHeader(h))...)
 }
 
 // ckpChunk is how much of the body of a checkpoint coreCodec encodes before it takes its CRC and passes it on: enough

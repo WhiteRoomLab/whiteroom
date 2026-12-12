@@ -76,7 +76,7 @@ type menuRun struct {
 	site  *content.Site
 	menus []content.Menu
 	names map[string]string // the ID of an entry, a term and a medium -> what it is in WordPress, such as "entry 5"
-	lines []string          // the entries of the report about the menus
+	lines []string          // the notes of the report about the menus
 }
 
 func runMenus(t *testing.T, channel string, locations map[string][]string, items ...wxrEntry) *menuRun {
@@ -133,7 +133,7 @@ func runMenusAt(t *testing.T, home, channel string, locations map[string][]strin
 			t.Errorf("the reference of the menu %s is %+v, %v", m.ID, ref, ok)
 		}
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		isItem := e.Source.Record == recordItem && e.Source.Type == menuItemType
 		isMenu := e.Source.Record == recordTerm && e.Source.Type == menuTaxonomy
 		if !isItem && !isMenu {
@@ -152,7 +152,7 @@ func runMenusAt(t *testing.T, home, channel string, locations map[string][]strin
 			t.Errorf("the report has an email address: %s", line)
 		}
 		if e.Target.File != "" && !strings.HasPrefix(e.Target.File, "menus/mnu_") {
-			t.Errorf("the entry %q is about %s, want a menu", e.Message, e.Target.File)
+			t.Errorf("the note %q is about %s, want a menu", e.Message, e.Target.File)
 		}
 	}
 	return r
@@ -225,7 +225,7 @@ func TestMenusOrderAndNesting(t *testing.T) {
 		`"Parent in another menu" -> https://other.example/q/`,
 	})
 	sameStrings(t, "the items of footer", r.outline(footer.Items), []string{`"Footer link" -> https://other.example/f/`})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		"changed: 15 [_menu_item_menu_item_parent]: the parent item 999 is not in the menu; the item is at the top -> /items/2",
 		"changed: 16 [_menu_item_menu_item_parent]: the parent item 21 is not in the menu; the item is at the top -> /items/3",
 	})
@@ -249,7 +249,7 @@ func TestMenusCycles(t *testing.T) {
 		`"Itself" -> https://other.example/4/`,
 		`"Plain" -> https://other.example/5/`,
 	})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		"changed: 33: the parents make a cycle; the item is at the top -> /items/0",
 		"changed: 34: the parents make a cycle; the item is at the top -> /items/1",
 	})
@@ -277,7 +277,7 @@ func TestMenusItemsThatAreNotImported(t *testing.T) {
 		`"After" -> https://other.example/after/`,
 		`"Child of a draft item" -> https://other.example/dc/`,
 	})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		"skipped: 41 [_menu_item_object_id]: the menu item is not imported: it links to the item 8, which is not imported as an entry",
 		"skipped: 45: the menu item is not imported: its status is draft",
 		"skipped: 47: the menu item is not imported: it is in the trash",
@@ -320,7 +320,7 @@ func TestMenusTargets(t *testing.T) {
 		`"Works" -> /works/`,
 		`"All works" -> /works/`,
 	})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		"skipped: 104 [_menu_item_object_id]: the menu item is not imported: it links to the item 8, which is not imported as an entry",
 		"skipped: 106 [_menu_item_object_id]: the menu item is not imported: it links to the item 10, which is not imported as an entry",
 		"skipped: 107 [_menu_item_object_id]: the menu item is not imported: it links to the item 99, which the WXR does not have",
@@ -355,7 +355,7 @@ func TestMenusEntryDroppedByEntries(t *testing.T) {
 		`"Address of the undated page" -> /undated/`,
 		`"About" -> entry 5`,
 	})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		"skipped: 31 [_menu_item_object_id]: the menu item is not imported: it links to the item 30, which is not imported as an entry",
 	})
 }
@@ -395,7 +395,7 @@ func TestMenusCustomLinks(t *testing.T) {
 		`"A path of no page" -> /no-such/?a=1#b`,
 		`"Same scheme" -> https://evil.example/x`,
 	})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		`changed: 202 [_menu_item_url]: the anchor "team" of the address is not imported: menu items have no anchor -> /items/1`,
 		`changed: 209 [_menu_item_url]: the address "https://example.com/wp-content/uploads/2026/10/a.png" is that of a file that is imported as a medium, ` +
 			`which a menu item cannot link to; it stays an address of the old site -> /items/8`,
@@ -464,7 +464,7 @@ func TestMenusHeadings(t *testing.T) {
 		`  "Heading below" (heading)`,
 		`    "Leaf" -> https://other.example/4/`,
 	})
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		`changed: 305: the address "#top" is not imported: must be an absolute URL or a path starting with "/"; the item is a heading for the items below it -> /items/1`,
 		`skipped: 307: the address "#top" is not imported: must be an absolute URL or a path starting with "/", and the item has no items below it, so it is not imported`,
 		`skipped: 308: the address "about/" is not imported: must be an absolute URL or a path starting with "/", and the item has no items below it, so it is not imported`,
@@ -508,7 +508,7 @@ func TestMenusLabels(t *testing.T) {
 		"skipped: 409: the label is not imported: it is too long",
 	} {
 		if !slices.ContainsFunc(r.lines, func(l string) bool { return strings.HasPrefix(l, want) }) {
-			t.Errorf("no entry of the report starts with %q in\n%s", want, strings.Join(r.lines, "\n"))
+			t.Errorf("no note of the report starts with %q in\n%s", want, strings.Join(r.lines, "\n"))
 		}
 	}
 }
@@ -548,7 +548,7 @@ func TestMenusNewTabAndAttributes(t *testing.T) {
 	})
 	const prefix = "the attributes of the menu item are not imported: "
 	const suffix = "; whiteroom menu items have none"
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		`skipped: 506: ` + prefix + `CSS classes "menu-a menu-b", XFN "me"` + suffix + ` -> /items/4`,
 		`skipped: 508: ` + prefix + `CSS classes "plain"` + suffix + ` -> /items/6`,
 		`skipped: 509: ` + prefix + `a description, a title attribute` + suffix + ` -> /items/7`,
@@ -577,7 +577,7 @@ func TestMenusLimits(t *testing.T) {
 		if len(got) != 8 || !strings.HasPrefix(got[6], strings.Repeat("  ", 6)+`"Level 7"`) || got[7] != `"Top again" -> https://other.example/t/` {
 			t.Errorf("the items are\n%s", strings.Join(got, "\n"))
 		}
-		sameSet(t, "the entries of the report", r.lines, []string{
+		sameSet(t, "the notes of the report", r.lines, []string{
 			"skipped: 609: menu items are nested too deeply (max 8): the menu item is not imported, nor 1 item below it",
 			"skipped: 608: the menu item is not imported: the items below it are left out",
 		})
@@ -594,7 +594,7 @@ func TestMenusLimits(t *testing.T) {
 		if len(m.Items) != content.MaxMenuItems {
 			t.Errorf("%d items, want %d", len(m.Items), content.MaxMenuItems)
 		}
-		sameSet(t, "the entries of the report", r.lines, []string{
+		sameSet(t, "the notes of the report", r.lines, []string{
 			"skipped: 2001: a menu has too many items (max 1000): the menu item is not imported, nor 1 item below it",
 			"skipped: 2002: a menu has too many items (max 1000): the menu item is not imported",
 		})
@@ -633,7 +633,7 @@ func TestMenusLocations(t *testing.T) {
 	}
 	// What the items tell the report is said once, about the first copy.
 	if again := runMenus(t, "", map[string][]string{"main": {"header", "side"}}, link(701, 1, 0, "One", "#top")); len(again.lines) != 1 || !strings.Contains(again.lines[0], "no items below it") {
-		t.Errorf("the entries of the report are %q, want one", again.lines)
+		t.Errorf("the notes of the report are %q, want one", again.lines)
 	}
 	// The ID of the first copy does not depend on the locations.
 	other := runMenus(t, "", map[string][]string{"main": {"other"}}, link(701, 1, 0, "One", "https://other.example/1/"))
@@ -735,7 +735,7 @@ lines]]></wp:term_name></wp:term>
 	}
 	r.menu(t, "メニュー", "menu")
 	r.menu(t, "Two lines", "")
-	sameSet(t, "the entries of the report", r.lines, []string{
+	sameSet(t, "the notes of the report", r.lines, []string{
 		`changed: 14: the name is empty; it is the slug "メニュー" here -> /title`,
 		`changed: 15: line breaks and tabs in the name are spaces here -> /title`,
 	})
@@ -782,12 +782,12 @@ func TestProposeMenus(t *testing.T) {
 		t.Errorf("Menus = %#v, want %#v", s.Menus, want)
 	}
 	var lines []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "menu") && e.Source.Record == recordChannel {
 			lines = append(lines, fmt.Sprintf("%s: %s", e.Kind, e.Message))
 		}
 	}
-	sameStrings(t, "the entries about the menus", lines, []string{
+	sameStrings(t, "the notes about the menus", lines, []string{
 		`review: the WXR has 2 menus: "main" (3 items), "footer" (0 items); the theme of WordPress keeps the places where they are shown, ` +
 			`which the WXR does not have; menus gives each the names of the places of the theme of the site (locations), and a menu with none is shown nowhere`,
 	})
@@ -796,9 +796,9 @@ func TestProposeMenus(t *testing.T) {
 	if s.Menus == nil || len(s.Menus) != 0 {
 		t.Errorf("a WXR without menus has the menus %#v", s.Menus)
 	}
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "menus") {
-			t.Errorf("a WXR without menus has the entry %q", e.Message)
+			t.Errorf("a WXR without menus has the note %q", e.Message)
 		}
 	}
 }
@@ -809,16 +809,16 @@ func TestProposeMenusSlugWithAt(t *testing.T) {
 `
 	_, imp := proposeFrom(t, entriesWXR(menuChannel+extra), nil, nil)
 	found := false
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "@") {
-			t.Errorf("the entry %q has an @", e.Message)
+			t.Errorf("the note %q has an @", e.Message)
 		}
 		if strings.Contains(e.Message, "boss%40example.com") {
 			found = true
 		}
 	}
 	if !found {
-		t.Error("no entry names the menu boss%40example.com")
+		t.Error("no note names the menu boss%40example.com")
 	}
 }
 
@@ -940,7 +940,7 @@ func TestMenusLanguageSwitcher(t *testing.T) {
 			got = append(got, l)
 		}
 	}
-	sameStrings(t, "the entries about the switcher", got, []string{
+	sameStrings(t, "the notes about the switcher", got, []string{
 		"skipped: 12: the language switcher of Polylang, a link to #pll_switcher, is not imported (2 items of the menu): " +
 			"the theme switches the language with the translations of the page (5.4.4)",
 	})
@@ -987,7 +987,7 @@ func TestProposeMenusPolylang(t *testing.T) {
 		t.Errorf("Menus = %#v, want %#v", s.Menus, want)
 	}
 	var lines []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "the WXR has 6 menus") {
 			lines = append(lines, e.Message)
 		}
@@ -995,7 +995,7 @@ func TestProposeMenusPolylang(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], `the language of each menu, which Polylang keeps where the WXR does not have it, is guessed from the pages `+
 		`and the terms that its items link to (language gives the slug of the language of Polylang): "main" is "en", "fr" is "fr", "tie" is "fr", `+
 		`"none" is "en", "nolang" is "en", "deonly" is "de"`) {
-		t.Errorf("the entries about the menus: %q", lines)
+		t.Errorf("the notes about the menus: %q", lines)
 	}
 
 	// A site with no languages writes none.
@@ -1044,12 +1044,12 @@ func TestMenusPolylang(t *testing.T) {
 		}
 	}
 	var switcher []string
-	for _, e := range imp.Report.Entries() {
+	for _, e := range imp.Report.Notes() {
 		if strings.Contains(e.Message, "language switcher") {
 			switcher = append(switcher, e.Message)
 		}
 	}
-	sameStrings(t, "the entries about the switcher", switcher, []string{
+	sameStrings(t, "the notes about the switcher", switcher, []string{
 		"the language switcher of Polylang, a link to #pll_switcher, is not imported (1 item of the menu): " +
 			"the theme switches the language with the translations of the page (5.4.4)",
 	})
@@ -1076,7 +1076,7 @@ func TestMenusPolylangLanguageNotImported(t *testing.T) {
 		}
 	}
 	if got := plLines(imp, `its language "xx" of Polylang is not imported`); len(got) != 1 {
-		t.Errorf("the entries: %q", got)
+		t.Errorf("the notes: %q", got)
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/account"
@@ -163,7 +162,7 @@ func openAccounts(ctx context.Context, e env, db string) (*store.Store, *account
 // adviseOnLock tells on w, if err is that of a store that another process is connected to as its writer, to stop the server
 // that it is, and what the admin API does instead, unless api is "": a command that the admin API does not do.
 func adviseOnLock(w io.Writer, command string, err error, api string) {
-	if !strings.HasSuffix(err.Error(), ": another process is connected as the writer") {
+	if !errors.Is(err, store.ErrWriterBusy) {
 		return
 	}
 	if api == "" {
@@ -219,16 +218,13 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// unreadableRow matches the error of an operation on all the accounts that a row that cannot be read fails.
-var unreadableRow = regexp.MustCompile(`^accounts "([^"\\]+)": invalid value$`)
-
 // resetAccount does what whiteroom account reset does with the accounts m of the store: it finds the account
 // with the login name that t has, asks for a password for it, and resets it. It returns the account as it was found.
 // Every failure is an error that is printed, but errProblemsTold, which has been told.
 func resetAccount(ctx context.Context, e env, m *account.Manager, t accountTarget) (account.Account, error) {
 	if _, err := m.List(ctx); err != nil {
-		if match := unreadableRow.FindStringSubmatch(err.Error()); match != nil && content.CheckID(content.RefUser, match[1]) == nil {
-			err = errors.Join(err, fmt.Errorf("delete it with: whiteroom account delete -db %s %s", shellQuote(t.db), match[1]))
+		if u, ok := errors.AsType[*account.UnreadableRowError](err); ok && content.CheckID(content.RefUser, u.ID) == nil {
+			err = errors.Join(err, fmt.Errorf("delete it with: whiteroom account delete -db %s %s", shellQuote(t.db), u.ID))
 		}
 		return account.Account{}, err
 	}

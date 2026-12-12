@@ -75,7 +75,7 @@ func (s *Server) readingLogs(ctx context.Context, f func(ctx context.Context) er
 // heavy work, within the count of the account; the answer is sent after the place has been given back.
 func (s *Server) readLog(log audit.Log) routeFunc {
 	return func(w http.ResponseWriter, r *http.Request, p account.Principal) {
-		if !s.allow(w, r, p, account.ViewLogs, account.Target{}, audit.Target{}) || !noOperationID(w, r) {
+		if !s.allow(w, r, p, account.ViewLogs, account.Resource{}, audit.Target{}) || !noOperationID(w, r) {
 			return
 		}
 		q, ok := readQuery(w, r, logForms)

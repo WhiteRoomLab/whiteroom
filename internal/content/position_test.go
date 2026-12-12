@@ -648,3 +648,46 @@ func FuzzJSONPositions(f *testing.F) {
 		}
 	})
 }
+
+func TestDecodeDocument(t *testing.T) {
+	const name = "entries/" + testAboutPage + ".json"
+	called := false
+	decode := func([]byte) error {
+		called = true
+		return nil
+	}
+	big := bytes.Repeat([]byte(" "), MaxDocumentBytes+1)
+	err := DecodeDocument(SiteFile{Name: name, Data: big}, decode)
+	var es Errors
+	want := fmt.Sprintf("%s: too large: %d bytes (max %d)", name, MaxDocumentBytes+1, MaxDocumentBytes)
+	if !errors.As(err, &es) || len(es) != 1 || err.Error() != want {
+		t.Errorf("DecodeDocument(too large) = %q (%T), want %q", err, err, want)
+	}
+	if called {
+		t.Error("DecodeDocument(too large) called decode")
+	}
+
+	for _, in := range []string{"{\n  \"number\": 2,\n  \"number\": 3\n}\n", "{\n  \"number\": 2\n}\n"} {
+		f := SiteFile{Name: name, Data: []byte(in)}
+		if got, want := DecodeDocument(f, decode), DecodeFile(f, decode); !reflect.DeepEqual(got, want) {
+			t.Errorf("DecodeDocument(%q) = %v, want %v, as DecodeFile", in, got, want)
+		}
+	}
+}
+
+func TestCheckDocumentID(t *testing.T) {
+	const id = "ent_01JC0000000000000000000001"
+	for _, got := range []string{"", id} {
+		if err := CheckDocumentID(got, id); err != nil {
+			t.Errorf("CheckDocumentID(%q, %q) = %v, want nil", got, id, err)
+		}
+	}
+	err := CheckDocumentID("ent_other", id)
+	var e *Error
+	if !errors.As(err, &e) || e.Path != "/id" {
+		t.Fatalf("CheckDocumentID(other) = %#v, want an *Error at /id", err)
+	}
+	if want := `/id: id "ent_other" differs from the ID of the document, "` + id + `"`; err.Error() != want {
+		t.Errorf("CheckDocumentID(other) = %q, want %q", err, want)
+	}
+}

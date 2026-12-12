@@ -31,29 +31,32 @@ var (
 )
 
 // openSite opens the site directory dir, with the example theme, as the Source of an import; the test closes it.
-func openSite(t *testing.T, dir string) source {
+func openSite(t *testing.T, dir string) *sitedir.Dir {
 	t.Helper()
-	return openSiteWith(t, dir, os.DirFS(themeDir))
+	return openSiteWith(t, dir, themeDir)
 }
 
-func openSiteWith(t *testing.T, dir string, th fs.FS) source {
+func openSiteWith(t *testing.T, dir, theme string) *sitedir.Dir {
 	t.Helper()
 	d, err := sitedir.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return source{Dir: d, theme: th}
+	if err := d.UseTheme(theme); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
-func openSample(t *testing.T) source {
+func openSample(t *testing.T) *sitedir.Dir {
 	t.Helper()
 	return openSite(t, sampleDir)
 }
 
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +91,7 @@ type indexState struct {
 func readIndex(t *testing.T, tx *store.Tx) indexState {
 	t.Helper()
 	st := indexState{Summaries: make(map[content.RefKind][]store.Summary), Referrers: make(map[string][]store.Referrer)}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		sums, err := tx.Summaries(kind)
 		if err != nil {
 			t.Fatalf("Summaries(%q) = %v", kind, err)
@@ -128,7 +131,7 @@ func sameIndex(t *testing.T, what string, got, want indexState) {
 	if got.Last != want.Last {
 		t.Errorf("%s: LastNumber() = %d, want %d", what, got.Last, want.Last)
 	}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		if !reflect.DeepEqual(got.Summaries[kind], want.Summaries[kind]) {
 			t.Errorf("%s: the summaries of %s differ:\n%s\nwant\n%s", what, kind, describeSummaries(got.Summaries[kind]),
 				describeSummaries(want.Summaries[kind]))
@@ -197,7 +200,7 @@ func TestImportSampleSite(t *testing.T) {
 	published := make(map[string]string) // the entries by the revisions that they publish
 	largest := 0
 	var media []content.Media
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		files, err := src.Documents(kind)
 		if err != nil {
 			t.Fatal(err)
@@ -224,9 +227,9 @@ func TestImportSampleSite(t *testing.T) {
 			}
 		}
 	}
-	if len(published) == 0 || len(media) == 0 || len(counts) != len(importKinds) {
+	if len(published) == 0 || len(media) == 0 || len(counts) != len(content.DocumentKinds()) {
 		t.Fatalf("the sample site has %d published revisions, %d media and documents of %d kinds, want all of the %d kinds",
-			len(published), len(media), len(counts), len(importKinds))
+			len(published), len(media), len(counts), len(content.DocumentKinds()))
 	}
 	for id, entry := range published {
 		f, err := src.Revision(id)
@@ -292,8 +295,8 @@ func TestImportSampleSite(t *testing.T) {
 	// A second import is refused, and changes nothing.
 	before := snapshot(t, s)
 	again, err := Import(t.Context(), s, src, userID)
-	if err == nil || err.Error() != errNotEmpty.Error() || again != nil || snapshot(t, s) != before {
-		t.Errorf("the second Import() = %v, %v; want the error %q and no change", again, err, errNotEmpty)
+	if err == nil || err.Error() != ErrNotEmpty.Error() || again != nil || snapshot(t, s) != before {
+		t.Errorf("the second Import() = %v, %v; want the error %q and no change", again, err, ErrNotEmpty)
 	}
 	sameIndex(t, "after the second Import", indexOf(t, s), got)
 }
@@ -309,7 +312,7 @@ func storedFiles(t *testing.T, s *store.Store) map[string]string {
 			return err
 		}
 		files[settingsName] = string(settings.Data)
-		for _, kind := range importKinds {
+		for _, kind := range content.DocumentKinds() {
 			docs, err := tx.Documents(kind)
 			if err != nil {
 				return err
@@ -350,7 +353,7 @@ func siteFiles(t *testing.T, dir string) map[string]string {
 		t.Fatal(err)
 	}
 	files := map[string]string{settings.Name: string(settings.Data)}
-	for _, kind := range importKinds {
+	for _, kind := range content.DocumentKinds() {
 		docs, err := src.Documents(kind)
 		if err != nil {
 			t.Fatal(err)
@@ -480,6 +483,7 @@ func sampleOriginal(t *testing.T, id string) (name string, file []byte) {
 // published, and the other texts of the problems of images.
 func TestImportErrors(t *testing.T) {
 	t.Parallel()
+	const aut = "aut_01JBA4C7N9Q3T6W9Z3C6F9H2K5"
 	notPDF := []byte("this is not a PDF file")
 	pdfName, pdfFile := sampleOriginal(t, pdfMedium)
 	pngName, pngFile := sampleOriginal(t, pngMedium)
@@ -493,20 +497,20 @@ func TestImportErrors(t *testing.T) {
 	}
 
 	// brokenTheme is the example theme without the template of lists.
-	brokenTheme := func(t *testing.T) fs.FS {
+	brokenTheme := func(t *testing.T) string {
 		broken := filepath.Join(t.TempDir(), "theme")
 		if err := os.CopyFS(broken, os.DirFS(themeDir)); err != nil {
 			t.Fatal(err)
 		}
 		removeSite(t, broken, "templates/list.html")
-		return os.DirFS(broken)
+		return broken
 	}
 
 	// The problems that the build finds as well, by the same lines.
 	for _, tt := range []struct {
 		name   string
 		msg    string // in a line of the error
-		theme  func(t *testing.T) fs.FS
+		theme  func(t *testing.T) string
 		change func(t *testing.T, dir string)
 	}{
 		{name: "a site without settings", msg: "site/settings.json: missing file", change: func(t *testing.T, dir string) {
@@ -537,6 +541,21 @@ func TestImportErrors(t *testing.T) {
 		// The problems of the settings come before those of the theme, each in its own order.
 		{name: "settings and a theme that do not load", msg: "theme/templates/list.html: missing file", change: func(t *testing.T, dir string) {
 			changeSite(t, dir, settingsName, `"Asia/Tokyo"`, `"Asia/Nowhere"`)
+		}, theme: brokenTheme},
+		{name: "an entry and a term that do not decode", msg: "unexpected end of JSON input", change: func(t *testing.T, dir string) {
+			writeSite(t, dir, docName(content.RefEntry, draftEN), "{")
+			writeSite(t, dir, newsName, "{")
+		}},
+		{name: "a document that does not decode and a document with the ID of another", msg: "differs from the ID of the document", change: func(t *testing.T, dir string) {
+			writeSite(t, dir, docName(content.RefAuthor, aut), "{")
+			changeSite(t, dir, newsName, `"id": "`+newsID+`"`, `"id": "`+pressTerm+`"`)
+		}},
+		{name: "settings, a schema file and a theme that do not load", msg: "theme/templates/list.html: missing file", change: func(t *testing.T, dir string) {
+			changeSite(t, dir, settingsName, `"Asia/Tokyo"`, `"Asia/Nowhere"`)
+			changeSite(t, dir, "site/schema.yaml", "taxonomies: [works_category]", "taxonomies: [works_bogus]")
+		}, theme: brokenTheme},
+		{name: "settings that do not decode and a theme that does not load", msg: "theme/templates/list.html: missing file", change: func(t *testing.T, dir string) {
+			writeSite(t, dir, settingsName, "{")
 		}, theme: brokenTheme},
 		{name: "a published revision that does not validate", msg: "/slug: character ' ' is not allowed in slugs", change: func(t *testing.T, dir string) {
 			changeSite(t, dir, revisionName(servicesRev), `"slug": "services"`, `"slug": "a b"`)
@@ -586,7 +605,7 @@ func TestImportErrors(t *testing.T) {
 			if tt.change != nil {
 				tt.change(t, dir)
 			}
-			th := os.DirFS(themeDir)
+			th := themeDir
 			if tt.theme != nil {
 				th = tt.theme(t)
 			}
@@ -1089,7 +1108,7 @@ func TestImportNotEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, jpegFile := sampleMedium(t, jpegMedium)
-	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, importKinds) {
+	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, content.DocumentKinds()) {
 		t.Run(string(kind), func(t *testing.T) {
 			s := newStore(t)
 			if kind == store.SettingsKind {
@@ -1105,8 +1124,8 @@ func TestImportNotEmpty(t *testing.T) {
 			before := snapshot(t, s)
 			spy := &spySource{Source: src}
 			warnings, err := Import(t.Context(), s, spy, userID)
-			if err == nil || err.Error() != errNotEmpty.Error() || warnings != nil {
-				t.Errorf("Import() = %v, %v; want the error %q", warnings, err, errNotEmpty)
+			if err == nil || err.Error() != ErrNotEmpty.Error() || warnings != nil {
+				t.Errorf("Import() = %v, %v; want the error %q", warnings, err, ErrNotEmpty)
 			}
 			if len(spy.calls) != 0 || snapshot(t, s) != before || hasOriginal(t, s, fileHash(jpegFile)) {
 				t.Errorf("Import() has read the source %v, changed the store or saved an original", spy.calls)
@@ -1138,8 +1157,8 @@ func TestImportNotEmpty(t *testing.T) {
 			put(t, s, content.RefTerm, id, termJSON("tag", "ja", testID(content.RefTranslationGroup, 1), "お祭り", "festival"))
 		}}}
 		warnings, err := Import(t.Context(), s, spy, userID)
-		if err == nil || err.Error() != errNotEmpty.Error() || warnings != nil {
-			t.Errorf("Import() = %v, %v; want the error %q", warnings, err, errNotEmpty)
+		if err == nil || err.Error() != ErrNotEmpty.Error() || warnings != nil {
+			t.Errorf("Import() = %v, %v; want the error %q", warnings, err, ErrNotEmpty)
 		}
 		if got := snapshot(t, s); !strings.HasPrefix(got, "term "+id+" ") || strings.Contains(got, "\n") {
 			t.Errorf("the store has\n%s\nwant only the term that was saved", got)
@@ -1236,7 +1255,7 @@ func TestImportTrial(t *testing.T) {
 			t.Fatalf("the state of a new store:\n%s\nwant the record of its making and no import", before)
 		}
 		want := sampleRedirectWarnings(t)
-		warnings, err := ImportWith(t.Context(), s, openSample(t), userID, ImportOptions{Trial: true})
+		warnings, err := TryImport(t.Context(), s, openSample(t), ImportOptions{})
 		if err != nil || len(want) == 0 || !slices.Equal(lines(warnings), want) {
 			t.Fatalf("a trial import = %v, %v\nwant the warnings of the import:\n%s", lines(warnings), err, strings.Join(want, "\n"))
 		}
@@ -1244,14 +1263,14 @@ func TestImportTrial(t *testing.T) {
 			t.Errorf("a trial import has changed the store:\n%s\nwas:\n%s", after, before)
 		}
 		checkNoImport(t, s)
-		// The stage of the originals has put them, and they stay, as the doc comment of Trial says.
+		// The stage of the originals has put them, and they stay, as the doc comment of TryImport says.
 		_, jpegFile := sampleMedium(t, jpegMedium)
 		if !hasOriginal(t, s, fileHash(jpegFile)) {
 			t.Error("the originals that the stage of the originals has put are gone after the trial")
 		}
 
 		// Again: a trial can be repeated, and the import after it succeeds with the same warnings.
-		if _, err := ImportWith(t.Context(), s, openSample(t), userID, ImportOptions{Trial: true}); err != nil {
+		if _, err := TryImport(t.Context(), s, openSample(t), ImportOptions{}); err != nil {
 			t.Fatalf("a second trial import = %v", err)
 		}
 		warnings, err = Import(t.Context(), s, openSample(t), userID)
@@ -1271,7 +1290,7 @@ func TestImportTrial(t *testing.T) {
 		want := importMatchesBuild(t, dir, `/slug: slug "about" is also used by`)
 		s := newStore(t)
 		before := trialState(t, s)
-		warnings, err := ImportWith(t.Context(), s, openSite(t, dir), userID, ImportOptions{Trial: true})
+		warnings, err := TryImport(t.Context(), s, openSite(t, dir), ImportOptions{})
 		if got := problemLines(t, err); !slices.Equal(got, want) || warnings != nil {
 			t.Errorf("a trial import of the site with a duplicate slug = %v, with the problems:\n%s\nwant\n%s", warnings,
 				strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -1287,7 +1306,7 @@ func TestImportTrial(t *testing.T) {
 		changeSite(t, dir, revisionName(servicesRev), `"slug": "services"`, `"slug": "a b"`)
 		s := newStore(t)
 		before := trialState(t, s)
-		warnings, err := ImportWith(t.Context(), s, openSite(t, dir), userID, ImportOptions{Trial: true})
+		warnings, err := TryImport(t.Context(), s, openSite(t, dir), ImportOptions{})
 		if got := problemLines(t, err); len(got) == 0 || !strings.Contains(got[0], "/slug: character ' ' is not allowed in slugs") ||
 			warnings != nil {
 			t.Errorf("a trial import of the site with a bad slug = %v, %v", warnings, err)
@@ -1304,9 +1323,9 @@ func TestImportTrial(t *testing.T) {
 			termJSON("tag", "ja", testID(content.RefTranslationGroup, 1), "お祭り", "festival"))
 		before := trialState(t, s)
 		spy := &spySource{Source: openSample(t)}
-		warnings, err := ImportWith(t.Context(), s, spy, userID, ImportOptions{Trial: true})
-		if err == nil || err.Error() != errNotEmpty.Error() || warnings != nil || len(spy.calls) != 0 {
-			t.Errorf("a trial import = %v, %v after the calls %v; want the error %q and no read", warnings, err, spy.calls, errNotEmpty)
+		warnings, err := TryImport(t.Context(), s, spy, ImportOptions{})
+		if err == nil || err.Error() != ErrNotEmpty.Error() || warnings != nil || len(spy.calls) != 0 {
+			t.Errorf("a trial import = %v, %v after the calls %v; want the error %q and no read", warnings, err, spy.calls, ErrNotEmpty)
 		}
 		if after := trialState(t, s); after != before {
 			t.Errorf("the store has changed:\n%s\nwas:\n%s", after, before)

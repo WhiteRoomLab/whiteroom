@@ -1,6 +1,6 @@
 // Package dbwire is the protocol between the DB daemon (internal/dbserver, cmd/whiteroom-db) and its clients
-// (internal/dbclient, internal/store), concept section 3.6, with what both sides know of the tables and of the events
-// that the daemon adds.
+// (internal/dbclient, internal/store), concept section 3.6. The tables, the hash chains, the events of the daemon and the
+// shape of an audit record, which the daemon and the store share, are in internal/dbschema.
 //
 // A Hello comes first on a connection. The daemon answers the requests of a connection in their order, and a client
 // reads the reply to a request before it sends the next, except for a window of reads (WindowRequests). A message is

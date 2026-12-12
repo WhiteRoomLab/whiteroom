@@ -13,7 +13,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbclient"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // wantWriterBusy checks that the daemon has a writer, which is not the process of the test: a writer that connects is
@@ -154,7 +154,7 @@ func TestWriterConnectionKept(t *testing.T) {
 		if err == nil {
 			_ = second.Close()
 		}
-		if err == nil || !strings.HasSuffix(err.Error(), ": another process is connected as the writer") {
+		if err == nil || !strings.HasSuffix(err.Error(), ": another process is connected as the writer") || !errors.Is(err, dbclient.ErrWriterBusy) {
 			t.Errorf("a second writer: %v, want the refusal that says that another process is the writer", err)
 		}
 		if _, _, err := w.PutOriginal(bg, strings.NewReader("an original")); err != nil {

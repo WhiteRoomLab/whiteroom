@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 )
 
 // version and commit are set by the release build with -ldflags -X.
@@ -22,7 +22,7 @@ func versionLine() string {
 	if rev == "" {
 		rev = "unknown"
 	}
-	return fmt.Sprintf("whiteroom-db %s (commit %s; engine: %s)", version, rev, logdb.Engine())
+	return fmt.Sprintf("whiteroom-db %s (commit %s; engine: %s)", version, rev, dbserver.Engine())
 }
 
 // vcsRevision is the revision the go command stamped into the binary, with "-dirty" if the tree was modified.

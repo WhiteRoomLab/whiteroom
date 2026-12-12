@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
 )
 
 // osTree returns the files and directories under dir with their permissions.
@@ -905,8 +905,8 @@ func TestLockErrors(t *testing.T) {
 }
 
 func TestTooLarge(t *testing.T) {
-	defer func(n int) { maxBody = n }(maxBody)
-	maxBody = 200
+	defer func(n int) { testKnobs.maxBody = n }(testKnobs.maxBody)
+	testKnobs.maxBody = 200
 	fsys, db := newSim(t, Options{})
 	counted := fsys.Counted()
 	value := bytes.Repeat([]byte("v"), 300)
@@ -914,6 +914,10 @@ func TestTooLarge(t *testing.T) {
 	err := db.Update(context.Background(), func(tx *Tx) error { return tx.Put(1, []byte("k"), value) })
 	if want := fmt.Sprintf("the transaction is too large: %d bytes (max 190)", n); err == nil || err.Error() != want {
 		t.Errorf("Update: %v, want %s", err, want)
+	}
+	var tl *TooLargeError
+	if !errors.As(err, &tl) || tl.Size != n || tl.Max != 190 {
+		t.Errorf("Update: %#v, want a *TooLargeError of %d bytes (max 190)", err, n)
 	}
 	largest := strings.Repeat("v", 173) // a commit of 190 bytes
 	err = db.Update(context.Background(), putF(1, "k", largest+"v"))

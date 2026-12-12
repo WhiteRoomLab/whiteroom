@@ -95,8 +95,14 @@ type testIn struct {
 // testStore returns a new store in a temporary directory, and the data directory.
 func testStore(tb testing.TB) (*store.Store, string) {
 	tb.Helper()
+	return testStoreAt(tb, nil)
+}
+
+// testStoreAt is testStore for a store that reads the time from now (time.Now if now is nil).
+func testStoreAt(tb testing.TB, now func() time.Time) (*store.Store, string) {
+	tb.Helper()
 	dir := filepath.Join(tb.TempDir(), "data")
-	s, err := storetest.Create(dir)
+	s, err := storetest.CreateWith(dir, storetest.Options{Now: now})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -161,8 +167,8 @@ func newTestServer(t *testing.T, origin string, proxies ...string) *testServer {
 	for _, p := range proxies {
 		prefixes = append(prefixes, netip.MustParsePrefix(p))
 	}
-	db, dir := testStore(t)
 	ts := newTestBase()
+	db, dir := testStoreAt(t, ts.clock.now)
 	ts.serve(t, testConfig(t, testManager(t, db), origin, prefixes...), db, dir)
 	return ts
 }
@@ -599,9 +605,9 @@ func TestNewTrustedProxies(t *testing.T) {
 
 func TestNewPublisher(t *testing.T) {
 	base := newTestBase()
-	db, _ := testStore(t)
+	db, _ := testStoreAt(t, base.clock.now)
 	m := testManager(t, db)
-	other, _ := testStore(t)
+	other, _ := testStoreAt(t, base.clock.now)
 	foreign, _ := newTestPublisher(t, base, other)
 	_, err := New(Config{Origin: httpsOrigin, Accounts: m, Publisher: foreign})
 	if want := "admin: Config.Publisher must use the store of Config.Accounts"; err == nil || err.Error() != want {

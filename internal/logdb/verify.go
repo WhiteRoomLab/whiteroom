@@ -96,10 +96,9 @@ func (r *reader) verify(ctx context.Context, st *state, found func(Problem, erro
 			return nil
 		}
 	default:
-		const differs = "the state in memory differs from the log: "
 		if !diffStates(log, st, func(reason string) bool {
-			return found(Problem{Path: r.fsys.Name(), Offset: -1, Reason: differs + reason},
-				fmt.Errorf("%s: %s%s", r.fsys.Name(), differs, reason))
+			return found(Problem{Path: r.fsys.Name(), Offset: -1, Reason: stateDiffText + ": " + reason},
+				&StateDiffError{Name: r.fsys.Name(), Detail: reason})
 		}) {
 			return nil
 		}
@@ -112,7 +111,7 @@ func (r *reader) verify(ctx context.Context, st *state, found func(Problem, erro
 			}
 			return found(problemOf(f.err, f.path), f.err), nil
 		case faultHash:
-			return found(Problem{Path: f.path, Offset: f.off, Reason: f.reason}, errors.New(f.reason)), nil
+			return found(Problem{Path: f.path, Offset: f.off, Reason: f.reason}, f.err), nil
 		case faultOlder:
 		}
 		return found(Problem{Path: f.path, Offset: -1, Reason: f.reason},
@@ -127,7 +126,7 @@ type objectFault struct {
 	hash   [32]byte
 	path   string
 	off    int64
-	err    error  // of faultRead
+	err    error  // of faultRead and faultHash (a *HashError)
 	reason string // of faultHash and faultOlder
 }
 
@@ -169,7 +168,8 @@ func (r *reader) eachObjectFault(ctx context.Context, st *state, fault func(obje
 		case rerr != nil:
 			f.kind, f.err = faultRead, rerr
 		case got != hash:
-			f.kind, f.reason = faultHash, fmt.Sprintf("object %x: the data has the hash %x", hash[:], got[:])
+			herr := &HashError{Hash: hash, Got: got}
+			f.kind, f.err, f.reason = faultHash, herr, herr.Error()
 		case berr == nil && loc.placement != placeInline && version < base:
 			f.kind, f.reason = faultOlder, leftReason(version, base)
 		default:

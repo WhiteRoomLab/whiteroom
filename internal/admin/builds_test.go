@@ -45,7 +45,7 @@ func readReleases(t *testing.T, as asPerson) releasesAnswer {
 // hasRequest reports whether the build took the request of an operation that set the status of the entry.
 func hasRequest(b *buildAnswer, entry string, status content.Status) bool {
 	return slices.ContainsFunc(b.Requests, func(q buildRequestAnswer) bool {
-		return q.Reason == reasonOperation && q.Kind == content.RefEntry && q.ID == entry && q.Status == status
+		return q.Reason == "operation" && q.Kind == content.RefEntry && q.ID == entry && q.Status == status
 	})
 }
 

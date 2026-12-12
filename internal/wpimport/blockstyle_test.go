@@ -271,7 +271,7 @@ func TestProps(t *testing.T) {
 			if problem := styleProblem(got.style); problem != "" {
 				t.Errorf("the style is not valid: %s", problem)
 			}
-			c.flush(nil)
+			flushTo(t, imp, c, nil)
 			var lines []string
 			for _, n := range tt.notes {
 				lines = append(lines, bodyLine(n))
@@ -296,7 +296,7 @@ func TestPropsAnchorsAreUnique(t *testing.T) {
 	if got[0] != "intro" || got[1] != "" || got[2] != "" {
 		t.Errorf("the anchors are %q, want intro and then none", got)
 	}
-	c.flush(nil)
+	flushTo(t, imp, c, nil)
 	want := bodyLines(`skipped: the anchor "intro" is not imported: another block has it -> /body`)
 	wantLines(t, imp.Report, append(want, want[0]))
 }

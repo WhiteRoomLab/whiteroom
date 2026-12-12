@@ -73,7 +73,7 @@ func TestCreateDir(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "parent")
 	dir := filepath.Join(parent, "data")
 	o := testOptions()
-	if err := CreateDir(dir, o); err != nil {
+	if err := CreateDir(dir, o.Options); err != nil {
 		t.Fatalf("CreateDir() = %v", err)
 	}
 	if got, want := modeOf(t, parent), fs.ModeDir|0o700; got != want {
@@ -103,7 +103,7 @@ func TestCreateDir(t *testing.T) {
 	if err := os.Chmod(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := CreateDir(dir, o); err != nil {
+	if err := CreateDir(dir, o.Options); err != nil {
 		t.Fatalf("CreateDir() in an empty directory = %v", err)
 	}
 	if got := modeOf(t, dir); got != fs.ModeDir|0o750 {
@@ -127,7 +127,7 @@ func TestCreateDirMakesDirs(t *testing.T) {
 	}
 	t.Cleanup(func() { makeDirs = fspath.MakeDirs })
 	dir := filepath.Join(t.TempDir(), "a", "b", "data")
-	if err := CreateDir(dir, testOptions()); err != nil {
+	if err := CreateDir(dir, testOptions().Options); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(made, []string{dir}) {
@@ -147,12 +147,12 @@ func TestCreateDirErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := filepath.Join(t.TempDir(), "data")
-	if err := CreateDir(data, o); err != nil {
+	if err := CreateDir(data, o.Options); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{notEmpty, data} {
 		before := names(t, dir)
-		err := CreateDir(dir, o)
+		err := CreateDir(dir, o.Options)
 		if want := dir + ": not empty; a new data directory needs a missing or empty directory"; err == nil || err.Error() != want {
 			t.Errorf("CreateDir(%q) = %v, want %q", dir, err, want)
 		}
@@ -165,7 +165,7 @@ func TestCreateDirErrors(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err, want := CreateDir(file, o), "mkdir "+file+": not a directory"; err == nil || err.Error() != want {
+	if err, want := CreateDir(file, o.Options), "mkdir "+file+": not a directory"; err == nil || err.Error() != want {
 		t.Errorf("CreateDir() of a file = %v, want %q", err, want)
 	}
 }
@@ -193,7 +193,7 @@ func TestRelativeDataDir(t *testing.T) {
 
 	o := testOptions()
 	for _, dir := range []string{"data", "empty", filepath.Join("a", "b", "data")} {
-		if err := CreateDir(dir, o); err != nil {
+		if err := CreateDir(dir, o.Options); err != nil {
 			t.Fatalf("CreateDir(%q) = %v", dir, err)
 		}
 		srv, err := OpenDir(dir, o)
@@ -306,7 +306,7 @@ func TestOpenDirErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "data")
-			if err := CreateDir(dir, testOptions()); err != nil {
+			if err := CreateDir(dir, testOptions().Options); err != nil {
 				t.Fatal(err)
 			}
 			path := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
@@ -342,7 +342,7 @@ func TestOpenDirThroughLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := filepath.Join(base, "data")
-	if err := CreateDir(data, testOptions()); err != nil {
+	if err := CreateDir(data, testOptions().Options); err != nil {
 		t.Fatal(err)
 	}
 	mkdir(t, filepath.Join(base, "beside"))
@@ -430,7 +430,7 @@ func TestCloseReleasesFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
 	o := testOptions()
 	o.Log.WriterWait = 10 * time.Millisecond
-	if err := CreateDir(dir, o); err != nil {
+	if err := CreateDir(dir, o.Options); err != nil {
 		t.Fatal(err)
 	}
 	cycle := func() {
@@ -486,7 +486,7 @@ func TestCloseReleasesFiles(t *testing.T) {
 // options have a function for it, and that it checks nothing where the system does not tell it.
 func TestOpenDirFreeSpace(t *testing.T) {
 	t.Run("the free space of the file system", func(t *testing.T) {
-		f := newDirFixture(t, func(o *Options) { o.Limits.MinFree = 1 << 60 })
+		f := newDirFixture(t, func(o *ServerOptions) { o.Limits.MinFree = 1 << 60 })
 		w := f.connect(dbwire.RoleWriter)
 		w.mustSnapshot()
 		_, err := w.putObject("object")
@@ -502,7 +502,7 @@ func TestOpenDirFreeSpace(t *testing.T) {
 		}
 	})
 	t.Run("the free inodes of the file system", func(t *testing.T) {
-		f := newDirFixture(t, func(o *Options) { o.Limits.MinFreeInodes = 1 << 60 })
+		f := newDirFixture(t, func(o *ServerOptions) { o.Limits.MinFreeInodes = 1 << 60 })
 		w := f.connect(dbwire.RoleWriter)
 		w.mustSnapshot()
 		_, err := w.putObject("object")
@@ -518,7 +518,7 @@ func TestOpenDirFreeSpace(t *testing.T) {
 		}
 	})
 	t.Run("a function in the options", func(t *testing.T) {
-		f := newDirFixture(t, func(o *Options) {
+		f := newDirFixture(t, func(o *ServerOptions) {
 			o.Limits.MinFree, o.Limits.MinFreeInodes = 1<<60, 1<<60
 			o.FreeSpace = func() (Space, error) { return Space{Bytes: 1 << 62, Inodes: 1 << 62, HasInodes: true}, nil }
 		})
@@ -529,7 +529,7 @@ func TestOpenDirFreeSpace(t *testing.T) {
 		}
 	})
 	t.Run("a limit that is off", func(t *testing.T) {
-		f := newDirFixture(t, func(o *Options) { o.Limits.MinFree = -1 })
+		f := newDirFixture(t, func(o *ServerOptions) { o.Limits.MinFree = -1 })
 		w := f.connect(dbwire.RoleWriter)
 		w.mustSnapshot()
 		if _, err := w.putObject("object"); err != nil {

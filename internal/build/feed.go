@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
 	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
@@ -46,7 +47,7 @@ func (b *builder) writeFeeds(ctx context.Context, pub *os.Root) error {
 		if err != nil {
 			return err
 		}
-		if err := writeFile(pub, strings.TrimPrefix(b.feedPath(lang), "/")+"index.xml", data); err != nil {
+		if err := writeFile(pub, content.FeedFile(b.feedPath(lang)), data); err != nil {
 			return err
 		}
 	}
@@ -88,7 +89,7 @@ func (b *builder) feed(ctx context.Context, language string, es []*entryDoc) ([]
 		w.plain("title", rev.Title)
 		w.plain("link", b.absURL(b.entryPaths[d.E.ID]))
 		w.plain("guid", d.E.ID, "isPermaLink", "false")
-		w.plain("pubDate", siteplan.ListTime(&d.Entry).In(b.loc).Format(time.RFC1123Z))
+		w.plain("pubDate", siteplan.ListTime(d.Entry).In(b.loc).Format(time.RFC1123Z))
 		if rev.Author != "" {
 			w.plain("dc:creator", b.authors[rev.Author].V.Name)
 		}

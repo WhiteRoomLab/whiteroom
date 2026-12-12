@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/configfile"
-	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
+	"github.com/WhiteRoomLab/whiteroom/internal/dbserver"
 )
 
 // currentNames returns the name of the user and of the group of this process, or "" for one that the system does not
@@ -52,7 +52,7 @@ func TestResolve(t *testing.T) {
 	uid := uint32(os.Getuid())
 	userName, groupName := currentNames(t)
 	gid := os.Getgid()
-	defaults := dbwire.Limits{Readers: 64, Staged: 268435446, CommitsPerSecond: 50, MinFree: 1 << 30, MinFreeInodes: 65536,
+	defaults := dbserver.Limits{Readers: 64, Staged: 268435446, CommitsPerSecond: 50, MinFree: 1 << 30, MinFreeInodes: 65536,
 		SnapshotIdle: 5 * time.Minute, Stall: 30 * time.Second}
 	if got := defaults.WithDefaults(); got.Readers != 64 || got.Staged != 268435446 || got.CommitsPerSecond != 50 ||
 		got.MinFree != 1<<30 || got.MinFreeInodes != 65536 || got.SnapshotIdle != 5*time.Minute || got.Stall != 30*time.Second {
@@ -76,14 +76,14 @@ func TestResolve(t *testing.T) {
 			"-min-free", "7", "-min-free-inodes", "11", "-snapshot-idle", "8s", "-stall", "9m", "-max-staged", "10"},
 			with(func(s *serveSettings) {
 				s.writerUID, s.writerGID, s.readerGID = 7, 8, 9
-				s.limits = dbwire.Limits{Readers: 5, CommitsPerSecond: 6, MinFree: 7, MinFreeInodes: 11, SnapshotIdle: 8 * time.Second,
+				s.limits = dbserver.Limits{Readers: 5, CommitsPerSecond: 6, MinFree: 7, MinFreeInodes: 11, SnapshotIdle: 8 * time.Second,
 					Stall: 9 * time.Minute, Staged: 10}
 			})},
 		{"items", "writerUser: 7\nwriterGroup: 8\nreaderGroup: \"9\"\nmaxReaders: 5\ncommitRate: 6\nminFree: 7\nminFreeInodes: 11\n" +
 			"snapshotIdle: 8s\nstall: 9m\nmaxStaged: 10\n", nil,
 			with(func(s *serveSettings) {
 				s.writerUID, s.writerGID, s.readerGID = 7, 8, 9
-				s.limits = dbwire.Limits{Readers: 5, CommitsPerSecond: 6, MinFree: 7, MinFreeInodes: 11, SnapshotIdle: 8 * time.Second,
+				s.limits = dbserver.Limits{Readers: 5, CommitsPerSecond: 6, MinFree: 7, MinFreeInodes: 11, SnapshotIdle: 8 * time.Second,
 					Stall: 9 * time.Minute, Staged: 10}
 			})},
 		{"flags over items", "writerUser: 7\nwriterGroup: 8\nreaderGroup: 9\nmaxReaders: 5\ncommitRate: 6\nminFree: 7\nminFreeInodes: 11\n" +
@@ -92,7 +92,7 @@ func TestResolve(t *testing.T) {
 				"-min-free", "6", "-min-free-inodes", "10", "-snapshot-idle", "7s", "-stall", "8m", "-max-staged", "9"},
 			with(func(s *serveSettings) {
 				s.writerUID, s.writerGID, s.readerGID = 1, 2, 3
-				s.limits = dbwire.Limits{Readers: 4, CommitsPerSecond: 5, MinFree: 6, MinFreeInodes: 10, SnapshotIdle: 7 * time.Second,
+				s.limits = dbserver.Limits{Readers: 4, CommitsPerSecond: 5, MinFree: 6, MinFreeInodes: 10, SnapshotIdle: 7 * time.Second,
 					Stall: 8 * time.Minute, Staged: 9}
 			})},
 		// 0 turns a limit off, which the daemon says with a negative value, as its 0 is the default; a flag with the value

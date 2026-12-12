@@ -6,11 +6,11 @@ with Core.Records;
 with Core.Scans;
 with Core.Sequences;
 
---  The read decisions of recover.go (decide, recover, fromCheckpoint, pairs, scanner, scan.run and scan.segment,
---  use, and checkFirstSegment) as a step protocol. Go keeps the I/O, the listing of log/, the application of the
---  records and the state. The core asks for bytes (Ev_Read), and hands Go each record to apply (Ev_Record); it keeps
---  no pointer: Go passes the list of the segments and the checkpoint, and the bytes that the last Ev_Read
---  asked for, with every call, with the context that the core filled in.
+--  The read decisions of go_decide.go (decide, recover, fromCheckpoint, scan.run and scan.segment, use, and
+--  checkFirstSegment, with pairs of recover.go) as a step protocol. Go keeps the I/O, the listing of log/, the
+--  application of the records and the state. The core asks for bytes (Ev_Read), and hands Go each record to apply
+--  (Ev_Record); it keeps no pointer: Go passes the list of the segments and the checkpoint, and the bytes that the last
+--  Ev_Read asked for, with every call, with the context that the core filled in.
 --
 --  Proof 3: a cut is made only at a frame whose CRC is not good, and after which no valid record follows (Scan_Step).
 --  Proof 4: a cut or a removal is made only in the last segment of the generation (Scan_Step, Seg_Read_Step); the

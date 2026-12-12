@@ -12,6 +12,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 	"github.com/WhiteRoomLab/whiteroom/internal/imaging"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // afterStage, if not nil, is called with the name of each stage of a build when it has ended; for the memory tests.
@@ -126,20 +127,15 @@ func Build(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	b, err := load(opts.Source, opts.URL)
+	b, err := readSite(opts.Source, opts.URL)
 	if err != nil {
 		return nil, err
 	}
 	b.res = newResolver(b, images, min(workers, 4))
+	if err := b.runStages(b.res); err != nil {
+		return nil, err
+	}
 	p := problems{read: b.revisionData}
-	b.resolveRedirects(b.res.mediaPath, &p)
-	if err := b.res.failure(); err != nil {
-		return nil, fmt.Errorf("inspecting the originals of the redirects: %w", err)
-	}
-	b.checkPaths(&p)
-	if p.len() > 0 {
-		return nil, p.sorted()
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -181,7 +177,7 @@ func Build(ctx context.Context, opts Options) (*Result, error) {
 // it checks again with the files written, the files for the servers (writeServerFiles). The error is p.sorted() if p
 // has problems, ctx.Err() if ctx is done, or else that of a stage, after what failed.
 func (b *builder) writeRelease(ctx context.Context, rel *os.Root, workers int, p *problems) (string, int, error) {
-	pub, err := rel.OpenRoot(publicDir)
+	pub, err := rel.OpenRoot(outdir.PublicDir)
 	if err != nil {
 		return "", 0, outError(rel, err)
 	}

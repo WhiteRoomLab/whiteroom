@@ -136,7 +136,7 @@ type Failure struct {
 func (f *Failure) Version() uint32 { return uint32(f.Args[0]) }
 
 // Reason formats the reason of a corruption as format.go does. buf is the buffer that the decoder looked at, for the
-// reasons that name bytes of it.
+// reasons that name bytes of it. ReasonNotInLog names the segment by its numbers, where the engine names its file.
 func (f *Failure) Reason(buf []byte) string {
 	a := f.Args
 	switch f.Code {
@@ -207,11 +207,11 @@ func (f *Failure) Reason(buf []byte) string {
 	case ReasonTableNoKeys:
 		return fmt.Sprintf("table %d has no keys", a[0])
 	case ReasonKeysOutOfOrder:
-		return fmt.Sprintf("keys out of order: %q after %q", f.span(buf, 0), f.span(buf, 1))
+		return fmt.Sprintf("keys out of order: %q after %q", f.Span(buf, 0), f.Span(buf, 1))
 	case ReasonObjectOutOfOrder:
-		return fmt.Sprintf("object %x out of order", f.span(buf, 0))
+		return fmt.Sprintf("object %x out of order", f.Span(buf, 0))
 	case ReasonBadObjectLocation:
-		return fmt.Sprintf("bad location of object %x", f.span(buf, 0))
+		return fmt.Sprintf("bad location of object %x", f.Span(buf, 0))
 	case ReasonUnknownPlacement:
 		return fmt.Sprintf("unknown placement %d", a[0])
 	case ReasonBadEventCounts:
@@ -225,7 +225,7 @@ func (f *Failure) Reason(buf []byte) string {
 	case ReasonNoCompleteGeneration:
 		return "no complete generation"
 	case ReasonNotInLog:
-		return fmt.Sprintf("the log does not have sequence %d at %s offset %d", a[0], segPath(a[1], a[2]), a[3])
+		return fmt.Sprintf("the log does not have sequence %d at segment %d of generation %d offset %d", a[0], a[2], a[1], a[3])
 	case ReasonRecordFollows:
 		return fmt.Sprintf("a valid record follows at offset %d", a[0])
 	case ReasonNoRecords:
@@ -255,8 +255,8 @@ func (f *Failure) Reason(buf []byte) string {
 	panic(fmt.Sprintf("core: no text for the reason code %d", f.Code))
 }
 
-// span returns the stretch of buf that the failure names as its i-th.
-func (f *Failure) span(buf []byte, i int) string {
+// Span returns the stretch of buf that the failure names as its i-th.
+func (f *Failure) Span(buf []byte, i int) string {
 	off, n := f.Spans[i][0], f.Spans[i][1]
 	return string(buf[off : off+n])
 }
@@ -466,6 +466,13 @@ func cParams(p Params) C.wr_params {
 }
 
 func bytesPtr(b []byte) *C.uint8_t { return (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(b))) }
+
+func cFlag(b bool) C.uint32_t {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 func failureOf(kind int, f *C.wr_failure) *Failure {
 	if kind == int(C.WR_KIND_OK) {

@@ -95,7 +95,7 @@ func guessMediaKind(name string) string {
 // names one, then the attached file. If the attached file is one that WordPress saved when someone edited the image, the
 // original image is not one to try, and editedFrom is its name. There are no files if the attachment has no name for its
 // file. note is for the report, if the metadata cannot be read; the caller adds it.
-func (imp *Import) attachmentFiles(it *wxr.Item) (files []mediaFile, editedFrom string, note *Entry) {
+func (imp *Import) attachmentFiles(it *wxr.Item) (files []mediaFile, editedFrom string, note *Note) {
 	att := attachedMediaFile(it)
 	if att.name == "" {
 		return nil, "", nil
@@ -116,7 +116,7 @@ func (imp *Import) attachmentFiles(it *wxr.Item) (files []mediaFile, editedFrom 
 			if errors.As(err, &ce) {
 				msg = ce.Msg
 			}
-			note = &Entry{Kind: Review, Source: MetaSource(src, m), Message: msg + "; the attached file is imported as it is"}
+			note = &Note{Kind: Review, Source: MetaSource(src, m), Message: msg + "; the attached file is imported as it is"}
 		} else if o, ok := v.Lookup("original_image"); ok && o.Kind == phpserialize.String && usableOriginal(o.Str, att.name) {
 			original = o.Str
 		}
@@ -226,23 +226,4 @@ func cutFileName(s string) string {
 		return "file"
 	}
 	return out
-}
-
-// PlanMedia is the part of the plan (6.10.5) that is for the media: it gives the ID of a medium to each attachment that
-// is imported, and records it with the kind that the name of its file tells, as AddRef does. Call it before Site, which
-// finds the logo and the icon among the records. The kind is a guess: the conversion of the media corrects it from the
-// content of the file, and drops from the table what it cannot import.
-func (imp *Import) PlanMedia() error {
-	for i := range imp.WXR.Items {
-		it := &imp.WXR.Items[i]
-		if !importsAttachment(it) {
-			continue
-		}
-		id, err := imp.IDs.Assign(PostObject(it), content.RefMedia)
-		if err != nil {
-			return err
-		}
-		imp.AddRef(content.RefMedia, id, content.Ref{Type: guessMediaKind(attachedName(it))})
-	}
-	return nil
 }

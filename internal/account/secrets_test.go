@@ -23,11 +23,12 @@ type mgrSecret struct{ name, text string }
 // names the secret and never prints it.
 func TestSecretsNotStored(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
-	s, err := storetest.Create(dir)
+	clock := &mgrClock{t: mgrTime}
+	s, err := storetest.CreateWith(dir, storetest.Options{Now: clock.now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := newMgrOn(t, s, dir)
+	e := newMgrWith(t, s, dir, clock)
 	ctx := t.Context()
 
 	var secrets []mgrSecret // the passwords in every form that the test used, and the tokens

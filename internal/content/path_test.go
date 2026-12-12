@@ -839,3 +839,24 @@ func TestExamplePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestOutputPaths(t *testing.T) {
+	tests := []struct{ name, got, want string }{
+		{"sitemap", SitemapPath, "/sitemap.xml"},
+		{"site CSS", SiteCSSPath, "/css/site.css"},
+		{"htaccess", HtaccessPath, "/.htaccess"},
+		{"feed", FeedFile("/feed/"), "feed/index.xml"},
+		{"feed in en", FeedFile("/en/feed/"), "en/feed/index.xml"},
+		{"asset file", AssetFile("css/style.css"), "assets/css/style.css"},
+		{"asset path", AssetPath("css/style.css"), "/assets/css/style.css"},
+		{"form", FormPath("frm_01"), "/_forms/frm_01"},
+		{"media", MediaDir("med_01"), "/media/med_01/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("got %q, want %q", tt.got, tt.want)
+			}
+		})
+	}
+}

@@ -3,7 +3,6 @@ package logdb
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,10 +18,6 @@ type Rewrite struct {
 	// may ask it more than once for a hash, and it must answer the same.
 	Object func(hash [32]byte) (keep bool)
 }
-
-// baseBytes is about the size of the ops of a base record; an op that is larger goes alone. It is a var so that tests
-// can lower it.
-var baseBytes = 4 << 20
 
 // compact writes the state, as r changes it, as the base of a new generation, goes on in that generation, and removes
 // the old one. If the first segment of the old generation is not of this program's version, as it is not in the first
@@ -178,7 +173,7 @@ func (c *compaction) addObjects(ctx context.Context) error {
 				return false
 			}
 			if got := sha256.Sum256(data); got != hash {
-				err = fmt.Errorf("object %x: the data has the hash %x", hash[:], got[:])
+				err = &HashError{Hash: hash, Got: got}
 				return false
 			}
 			p = op{code: opInline, hash: hash, value: data}
@@ -252,7 +247,7 @@ func (c *compaction) addEvent(ctx context.Context, p *op) error {
 // add adds p to the next base record, which it writes first if p would take it past baseBytes.
 func (c *compaction) add(ctx context.Context, p op) error {
 	n := len(p.key) + len(p.value) + 64 // with the hash and the varints of an op
-	if len(c.ops) > 0 && c.size+n > baseBytes {
+	if len(c.ops) > 0 && c.size+n > baseBytes() {
 		if err := c.flush(ctx); err != nil {
 			return err
 		}
@@ -298,8 +293,8 @@ func (c *compaction) put(body []byte, rec *record, end bool) error {
 
 // checkBase returns an error if body is too large for the record of a base.
 func checkBase(body []byte) error {
-	if len(body) > maxBody {
-		return fmt.Errorf("a base record is too large: %d bytes (max %d)", len(body), maxBody)
+	if len(body) > maxBody() {
+		return fmt.Errorf("a base record is too large: %d bytes (max %d)", len(body), maxBody())
 	}
 	return nil
 }
@@ -316,7 +311,7 @@ func (c *compaction) frame(seg *segment, body []byte, rec *record, n int64) []by
 
 // appended is the bookkeeping once frame, n bytes long, is in seg.
 func (c *compaction) appended(seg *segment, frame []byte, n int64) {
-	c.st.seg, c.st.off, c.st.lastCRC = seg.index, seg.end, binary.LittleEndian.Uint32(frame[4:])
+	c.st.seg, c.st.off, c.st.lastCRC = seg.index, seg.end, c.db.codec.crcOfFrame(frame)
 	seg.end += segOff(n)
 	seg.records++
 	c.st.end = seg.end

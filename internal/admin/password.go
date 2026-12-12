@@ -116,7 +116,7 @@ type changePasswordRequest struct {
 // answered as a wrong one, and counts nothing.
 func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p account.Principal) {
 	self := audit.Target{Kind: string(content.RefUser), ID: p.Account.ID}
-	if !s.allow(w, r, p, account.EditSelf, account.Target{Account: p.Account.ID}, self) || !noOperationID(w, r) {
+	if !s.allow(w, r, p, account.EditSelf, account.Resource{Account: p.Account.ID}, self) || !noOperationID(w, r) {
 		return
 	}
 	if _, ok := readQuery(w, r, nil); !ok {
@@ -153,7 +153,7 @@ func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p acc
 	default:
 		s.passwords.aborted(key)
 	}
-	s.answerError(w, r, p, err, attempt{action: account.EditSelf, target: self})
+	s.answerError(w, r, p, err, attempt{permission: account.EditSelf, target: self})
 }
 
 // setPasswordRequest is the body of POST /api/password.

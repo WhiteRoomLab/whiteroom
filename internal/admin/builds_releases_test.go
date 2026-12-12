@@ -10,6 +10,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 )
 
 // TestReleases shows the list of the releases: those that the output directory holds, in the order of their names, and the one
@@ -18,7 +19,7 @@ func TestReleases(t *testing.T) {
 	a := newAPIServer(t)
 	a.waitBuilds(t)
 	start := readReleases(t, a.as("viewer"))
-	if len(start.Names) != 1 || start.Current != start.Names[0] || !isReleaseName(start.Current) {
+	if len(start.Names) != 1 || start.Current != start.Names[0] || !outdir.IsReleaseName(start.Current) {
 		t.Fatalf("the releases after the start are %+v, want the one that the build made, published", start)
 	}
 	for _, l := range apiLogins {

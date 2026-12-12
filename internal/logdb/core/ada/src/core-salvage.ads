@@ -6,7 +6,7 @@ with Core.Records;
 with Core.Salvage_Frames;
 with Core.Salvage_Seq;
 
---  The decisions of the salvage scan that need only bytes (salvage.go: checkpointFit, readSegment and decodeHeader,
+--  The decisions of the salvage scan that need only bytes (go_salvage.go: checkpointFit, readSegment and decodeHeader,
 --  scanBytes with findNext): for each segment of a generation whether the header is read, rescued or lost, and for
 --  each place in its buffer whether a record is there, how many bytes cannot be read, and whether the log ends in a
 --  torn tail. What the records mean for the state (the spans, the events, the truncation, the refusal) stays with the

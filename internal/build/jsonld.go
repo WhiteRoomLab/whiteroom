@@ -6,6 +6,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -71,17 +72,17 @@ type organization struct {
 // none) and whose image for Open Graph is image (nil if none): WebSite on the front pages; BlogPosting on the pages of
 // posts; WebPage on the pages of other entries; CollectionPage on the pages of the lists of the posts pages, the terms
 // and the types; ProfilePage on the author pages; nil on the 404 pages.
-func (b *builder) structuredData(p *page, url, description string, image *headImage) any {
-	lang := p.language
-	if p.front {
+func (b *builder) structuredData(p *siteplan.Page, url, description string, image *headImage) any {
+	lang := p.Language
+	if p.Front {
 		return &webSite{
 			Context: schemaOrg, Type: "WebSite", Name: b.site.Name[lang], URL: b.absURL(b.site.LanguagePath(lang)),
 			InLanguage: lang,
 		}
 	}
-	switch p.kind {
+	switch p.Kind {
 	case theme.KindEntry:
-		if p.entry.E.Type == content.TypePost {
+		if p.Entry.E.Type == content.TypePost {
 			return b.blogPosting(p, url, description, image)
 		}
 		return &webPage{
@@ -94,8 +95,8 @@ func (b *builder) structuredData(p *page, url, description string, image *headIm
 			InLanguage: lang,
 		}
 	case theme.KindAuthor:
-		x := b.person(p.author.V.ID, lang)
-		if id := p.author.V.Avatar; id != "" {
+		x := b.person(p.Author.V.ID, lang)
+		if id := p.Author.V.Avatar; id != "" {
 			if avatar := b.headImage(id, lang); avatar != nil {
 				x.Image = avatar.url
 			}
@@ -107,8 +108,8 @@ func (b *builder) structuredData(p *page, url, description string, image *headIm
 }
 
 // blogPosting returns the structured data of p, the page of a post, as structuredData does.
-func (b *builder) blogPosting(p *page, url, description string, image *headImage) *blogPosting {
-	rev, lang := p.entry.Rev, p.language
+func (b *builder) blogPosting(p *siteplan.Page, url, description string, image *headImage) *blogPosting {
+	rev, lang := p.Entry.Rev, p.Language
 	x := &blogPosting{
 		Context:     schemaOrg,
 		Type:        "BlogPosting",

@@ -1,6 +1,8 @@
 // Package siteplan finds the paths of the pages and the other outputs of a site (6.6.8) and checks what the documents
 // of a site must agree on: the checks across entities of 6.7 and the duplicates of output paths (4.1). The build and
-// the save operations run it on a Site that each fills.
+// the import of a site directory (edit.Import) read a site into a Site with it, in stages 2 to 4 of the build (4.3),
+// with the options of validating a published revision; the save operations fill a Site from the store. The build and
+// the save operations run stages 6 to 8 on their Site in order with it (RunStages).
 package siteplan
 
 import (
@@ -24,10 +26,11 @@ type Entry struct {
 	Rev     *content.Revision // nil unless E is published and its revision is valid
 }
 
-// Site is a model of a site, with its documents by ID, which the build fills from the files of a site and the save
-// operations from the summaries that the store keeps of its documents. The site settings, the theme and the documents
-// must be valid, and what they refer to must be in the maps, apart from the terms of published revisions and the
-// parents of terms, which the lists skip if they are missing: siteplan does not check them.
+// Site is a model of a site, with its documents by ID, which Decode makes from the files of a site, for the build and
+// the import of a site directory, and the save operations fill from the summaries that the store keeps of its
+// documents. The site settings, the theme and the documents must be valid, and what they refer to must be in the maps,
+// apart from the terms of published revisions and the parents of terms, which the lists skip if they are missing:
+// siteplan does not check them.
 //
 // A Site needs only the following fields of its documents, and the others may be zero. Of every file, it needs only
 // the Name, which the problems name; the Data may be nil.

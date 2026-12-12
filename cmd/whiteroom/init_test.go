@@ -616,7 +616,7 @@ func TestInitUsedStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(closeSite)
-	for _, kind := range newStoreKinds {
+	for _, kind := range slices.Concat([]content.RefKind{store.SettingsKind}, documentKinds) {
 		t.Run(string(kind), func(t *testing.T) {
 			id, data := sampleDocument(t, src, kind)
 			db := newDB(t)
@@ -852,7 +852,7 @@ func TestInitFailsAfterAdmin(t *testing.T) {
 // TestInitDefaultCommitRate runs whiteroom init of the sample site on a daemon with the default limit of commits per second,
 // which is whiteroom-db's, 50: its 3 commits are not slowed down. The free space is not checked, as in the other tests.
 func TestInitDefaultCommitRate(t *testing.T) {
-	db := newDBWith(t, dbwire.Limits{MinFree: -1, MinFreeInodes: -1})
+	db := newDBWith(t, dbtest.Limits{MinFree: -1, MinFreeInodes: -1})
 	start := time.Now()
 	code, _, stderr := initDB(t, db, initPassword+"\n", "-theme", exampleTheme, sampleSite)
 	if code != 0 {

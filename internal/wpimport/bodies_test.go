@@ -261,7 +261,7 @@ func convertBodiesWith(t *testing.T, imp *Import, settings *Settings, keep func(
 		}
 		revision := imp.IDs.NewID(content.RefRevision, PostObject(it).key())
 		target := Target{File: "revisions/" + revision + ".json", Pointer: "/body"}
-		res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: it, Target: target, Key: revision})
+		res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: it, Target: target, Key: revision})
 		if err != nil {
 			t.Fatalf("Body of the post %d = %v", it.ID, err)
 		}
@@ -306,24 +306,24 @@ func bodyDocument(t testing.TB, res *BodyResult) string {
 	return string(b) + "\n"
 }
 
-// checkTargets checks that every entry of the report points into the blocks of the result of its file.
+// checkTargets checks that every note of the report points into the blocks of the result of its file.
 func checkTargets(t testing.TB, rep *Report, results []bodiesResult) {
 	t.Helper()
 	byFile := make(map[string]bodiesResult)
 	for _, r := range results {
 		byFile[r.target.File] = r
 	}
-	for _, e := range rep.Entries() {
+	for _, e := range rep.Notes() {
 		r, ok := byFile[e.Target.File]
 		if !ok {
 			if e.Target.File != "" {
-				t.Errorf("the entry %q is about the file %s, which is none of the bodies", e.Message, e.Target.File)
+				t.Errorf("the note %q is about the file %s, which is none of the bodies", e.Message, e.Target.File)
 			}
 			continue
 		}
 		rest, ok := strings.CutPrefix(e.Target.Pointer, r.target.Pointer)
 		if !ok || !pointsIntoBlocks(r.res.Blocks, rest) {
-			t.Errorf("the entry %q is about %s#%s, which is not in the blocks of the body", e.Message, e.Target.File, e.Target.Pointer)
+			t.Errorf("the note %q is about %s#%s, which is not in the blocks of the body", e.Message, e.Target.File, e.Target.Pointer)
 		}
 	}
 }
@@ -530,7 +530,7 @@ func limitedItem(t *testing.T, imp *Import, item *wxr.Item) (*bodyConv, *BodyRes
 	site := bodySite(false)
 	c := newBodyConv(imp, BodyOptions{Site: site, Item: item, Target: bodyTarget, Key: bodyKey})
 	blocks, more := c.run()
-	c.flush(blocks)
+	flushTo(t, imp, c, blocks)
 	res := &BodyResult{Blocks: blocks, More: more}
 	checkBody(t, imp, site, res)
 	checkNoPieces(t, item.Content, imp, res)
@@ -565,12 +565,13 @@ func patternsExport(n int, text func(i int) string) *wxr.Export {
 func TestBodiesLimits(t *testing.T) {
 	t.Run("the conversion of a test is Body", func(t *testing.T) {
 		text := wpPara("a") + moreBlock + wpPara("b") + blockA
-		c, res := limitedBody(t, bodyImport(), text)
+		limited := bodyImport()
+		c, res := limitedBody(t, limited, text)
 		again, imp := convertBody(t, bodySite(false), text)
 		if bodyDocument(t, res) != bodyDocument(t, again) || c.blocks != 4 {
 			t.Errorf("limitedBody gave %s with %d blocks read, Body %s", bodyDocument(t, res), c.blocks, bodyDocument(t, again))
 		}
-		if a, b := reportText(t, c.imp.Report), reportText(t, imp.Report); a != b {
+		if a, b := reportText(t, limited.Report), reportText(t, imp.Report); a != b {
 			t.Errorf("limitedBody gave the report\n%s\nBody\n%s", a, b)
 		}
 	})
@@ -1016,7 +1017,7 @@ func convertText(t *testing.T, e *wxr.Export, text string, allowHTML, mapped boo
 	}
 	item := *e.Post(20)
 	item.Content = text
-	res, err := imp.Body(BodyOptions{Site: site, Settings: settings, Item: &item, Target: bodyTarget, Key: bodyKey})
+	res, err := bodyOf(t, imp, BodyOptions{Site: site, Settings: settings, Item: &item, Target: bodyTarget, Key: bodyKey})
 	if err != nil {
 		t.Fatalf("Body = %v", err)
 	}
@@ -1037,9 +1038,9 @@ func convertText(t *testing.T, e *wxr.Export, text string, allowHTML, mapped boo
 			stack = append(stack, list[i].Children)
 		}
 	}
-	for _, entry := range imp.Report.Entries() {
-		if strings.HasPrefix(entry.Message, "the content is not imported: it does not pass validation") {
-			t.Errorf("the safety net of the guard caught the blocks: %s", entry.Message)
+	for _, note := range imp.Report.Notes() {
+		if strings.HasPrefix(note.Message, "the content is not imported: it does not pass validation") {
+			t.Errorf("the safety net of the guard caught the blocks: %s", note.Message)
 		}
 	}
 	return res, imp

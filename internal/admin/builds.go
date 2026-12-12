@@ -9,6 +9,7 @@ import (
 	"github.com/WhiteRoomLab/whiteroom/internal/account"
 	"github.com/WhiteRoomLab/whiteroom/internal/audit"
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/outdir"
 	"github.com/WhiteRoomLab/whiteroom/internal/publish"
 	"github.com/WhiteRoomLab/whiteroom/internal/store"
 )
@@ -16,8 +17,6 @@ import (
 const (
 	// maxRequests is the most requests of a build that an answer lists; the others are counted.
 	maxRequests = 100
-	// reasonOperation is the reason of a request that an operation of the Editor made, whose result the request has.
-	reasonOperation = "operation"
 
 	// The sentences that an answer gives for a build or a scheduled publish that failed for a reason other than the
 	// problems of the site: the error itself may name paths of the server, and stays in the activity log (7.4).
@@ -113,8 +112,8 @@ func buildOf(b *publish.Build, ended bool) *buildAnswer {
 	n := min(len(b.Requests), maxRequests)
 	a := &buildAnswer{StartedAt: b.Started.UTC(), Requests: make([]buildRequestAnswer, 0, n), OmittedRequests: len(b.Requests) - n}
 	for _, q := range b.Requests[:n] {
-		item := buildRequestAnswer{At: q.At.UTC(), Reason: q.Reason}
-		if q.Reason == reasonOperation {
+		item := buildRequestAnswer{At: q.At.UTC(), Reason: string(q.Reason)}
+		if q.Reason == publish.ReasonOperation {
 			item.Kind, item.ID, item.Status = q.Result.Kind, q.Result.ID, q.Result.Status
 		}
 		a.Requests = append(a.Requests, item)
@@ -164,7 +163,7 @@ func (s *Server) writeBuilds(w http.ResponseWriter, status int) {
 
 // allowBuilds is allow for the routes that change the builds or the releases: named is what a refusal names.
 func (s *Server) allowBuilds(w http.ResponseWriter, r *http.Request, p account.Principal, named audit.Target) bool {
-	return s.allow(w, r, p, account.ManageBuilds, account.Target{}, named) && noOperationID(w, r)
+	return s.allow(w, r, p, account.ManageBuilds, account.Resource{}, named) && noOperationID(w, r)
 }
 
 // inUpdateBuilds is the check of the permission that the Publisher calls in the Update of its record of a request.
@@ -221,19 +220,6 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request, p account.
 	writeJSON(w, http.StatusOK, releasesAnswer{Current: releases.Current, Names: releases.Names})
 }
 
-// isReleaseName reports whether name has the form of the name of a release that a build makes: 16 lower case hexadecimal digits.
-func isReleaseName(name string) bool {
-	if len(name) != 16 {
-		return false
-	}
-	for i := range len(name) {
-		if c := name[i]; c < '0' || c > '9' && c < 'a' || c > 'f' {
-			return false
-		}
-	}
-	return true
-}
-
 // rollbackRelease is POST /api/releases/{name}/rollback: it publishes the release instead of the one that is published, and
 // pauses the builds until they are resumed, 200 with the state of the builds. It waits for the build that runs.
 func (s *Server) rollbackRelease(w http.ResponseWriter, r *http.Request, p account.Principal) {
@@ -245,7 +231,7 @@ func (s *Server) rollbackRelease(w http.ResponseWriter, r *http.Request, p accou
 	if _, ok := readQuery(w, r, nil); !ok {
 		return
 	}
-	if !isReleaseName(name) {
+	if !outdir.IsReleaseName(name) {
 		writeProblem(w, http.StatusNotFound, codeNotFound, detailNotFound)
 		return
 	}

@@ -102,7 +102,7 @@ func (e *Editor) Schedule(ctx context.Context, op Op, entry string, base int64, 
 				return Result{}, err
 			}
 			msg := fmt.Sprintf("%s is not after the time of the operation, %s; publish it instead", scheduledAt, text)
-			problems = sorted(slices.Concat(problems, problemAt(ef, "/scheduledAt", msg)))
+			problems = slices.Concat(problems, problemAt(ef, "/scheduledAt", msg)).Sorted()
 		}
 		if len(problems) > 0 {
 			return Result{}, problems

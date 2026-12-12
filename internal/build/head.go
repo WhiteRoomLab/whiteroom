@@ -10,6 +10,7 @@ import (
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
 	"github.com/WhiteRoomLab/whiteroom/internal/render"
+	"github.com/WhiteRoomLab/whiteroom/internal/siteplan"
 	"github.com/WhiteRoomLab/whiteroom/internal/theme"
 )
 
@@ -38,8 +39,8 @@ type headImage struct {
 //   - the RSS feed of its language;
 //   - the icons of the site (iconLinks);
 //   - Open Graph and the Twitter card, then the structured data (structuredData), but not on a 404 page.
-func (b *builder) head(p *page) template.HTML {
-	lang := p.language
+func (b *builder) head(p *siteplan.Page) template.HTML {
+	lang := p.Language
 	siteName := b.site.Name[lang]
 	description := b.description(p)
 	canonical := b.canonical(p)
@@ -60,16 +61,16 @@ func (b *builder) head(p *page) template.HTML {
 	lines = append(lines, tag("link", "rel", "alternate", "type", "application/rss+xml", "title", siteName,
 		"href", feed))
 	lines = append(lines, b.iconLinks()...)
-	if p.kind == theme.KindNotFound {
+	if p.Kind == theme.KindNotFound {
 		return template.HTML(strings.Join(lines, "\n"))
 	}
 
 	og := func(property, value string) string { return tag("meta", "property", property, "content", value) }
 	ogType, title := "website", b.titleValue(p)
-	if p.kind == theme.KindEntry && p.entry.E.Type == content.TypePost {
+	if p.Kind == theme.KindEntry && p.Entry.E.Type == content.TypePost {
 		ogType = "article"
 	}
-	if p.front {
+	if p.Front {
 		title = siteName
 	}
 	lines = append(lines, og("og:type", ogType), og("og:title", title))
@@ -117,32 +118,32 @@ func (b *builder) absURL(path string) string {
 // canonical returns the canonical URL of p, absolute and percent-encoded: on the page of an entry and on the first page
 // of a posts page, the seo.canonical of the entry, a path of which is from the site URL; otherwise the URL of p, also
 // on the other pages of a list. It returns "" for a 404 page, which has none.
-func (b *builder) canonical(p *page) string {
+func (b *builder) canonical(p *siteplan.Page) string {
 	switch {
-	case p.kind == theme.KindNotFound:
+	case p.Kind == theme.KindNotFound:
 		return ""
-	case p.entry != nil && p.number == 1 && p.entry.Rev.SEO.Canonical != "":
-		c := p.entry.Rev.SEO.Canonical
+	case p.Entry != nil && p.Number == 1 && p.Entry.Rev.SEO.Canonical != "":
+		c := p.Entry.Rev.SEO.Canonical
 		if strings.HasPrefix(c, "/") {
 			return b.absURL(c)
 		}
 		return render.EncodeURL(c)
 	}
-	return b.absURL(p.path)
+	return b.absURL(p.Path)
 }
 
 // noindex reports whether p asks search engines not to index it: every page of a site with seo.noindex, the pages of an
 // entry with seo.noindex (every page of a posts page), and the 404 pages.
-func (b *builder) noindex(p *page) bool {
-	return b.site.SEO.NoIndex || p.kind == theme.KindNotFound || p.entry != nil && p.entry.Rev.SEO.NoIndex
+func (b *builder) noindex(p *siteplan.Page) bool {
+	return b.site.SEO.NoIndex || p.Kind == theme.KindNotFound || p.Entry != nil && p.Entry.Rev.SEO.NoIndex
 }
 
 // alternates returns the alternates of p for hreflang: on the first page of a page that has a counterpart in another
 // language (counterparts), each of its counterparts that is not missing, p itself included, in the order of the
 // languages of the site, and then x-default for that in the default language if it is not missing. It returns nil for
 // other pages and for the 404 pages.
-func (b *builder) alternates(p *page) []alternate {
-	if p.number != 1 || p.kind == theme.KindNotFound {
+func (b *builder) alternates(p *siteplan.Page) []alternate {
+	if p.Number != 1 || p.Kind == theme.KindNotFound {
 		return nil
 	}
 	var as []alternate
@@ -154,7 +155,7 @@ func (b *builder) alternates(p *page) []alternate {
 		}
 		url := b.absURL(c.path)
 		as = append(as, alternate{hreflang: c.language, url: url})
-		others = others || c.language != p.language
+		others = others || c.language != p.Language
 		if c.language == b.site.DefaultLanguage {
 			xDefault = url
 		}
@@ -196,15 +197,15 @@ func (b *builder) iconLinks() []string {
 
 // ogImage returns the image for Open Graph of p: the seo.ogImage of its entry, else its featuredImage, else the
 // seo.ogImage of the site in the language of p; nil if there is none or its original cannot be inspected.
-func (b *builder) ogImage(p *page) *headImage {
+func (b *builder) ogImage(p *siteplan.Page) *headImage {
 	id := ""
-	if p.entry != nil {
-		id = cmp.Or(p.entry.Rev.SEO.OGImage, p.entry.Rev.FeaturedImage)
+	if p.Entry != nil {
+		id = cmp.Or(p.Entry.Rev.SEO.OGImage, p.Entry.Rev.FeaturedImage)
 	}
-	if id = cmp.Or(id, b.site.SEO.OGImage[p.language]); id == "" {
+	if id = cmp.Or(id, b.site.SEO.OGImage[p.Language]); id == "" {
 		return nil
 	}
-	return b.headImage(id, p.language)
+	return b.headImage(id, p.Language)
 }
 
 // headImage returns the image medium with the ID as a page in language shows it in its head: its published file, which

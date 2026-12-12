@@ -52,7 +52,7 @@ func TestAnswerError(t *testing.T) {
 	p := account.Principal{Account: ts.addAccount(t, "editor", account.RoleEditor)}
 	denied := fmt.Errorf("%s (editor): %w to edit terms", p.Account.ID, account.ErrForbidden)
 	invalid := content.Errors{{Path: "/title", Msg: "missing title"}}
-	tried := attempt{action: account.EditTerms, target: audit.Target{Kind: "term", ID: someTerm}}
+	tried := attempt{permission: account.EditTerms, target: audit.Target{Kind: "term", ID: someTerm}}
 
 	for _, tt := range []struct {
 		name string
@@ -127,7 +127,7 @@ func TestAnswerError(t *testing.T) {
 
 	// The error of a check in an Update names what it refused, and the record tells that, and not what the route tried.
 	named := audit.Target{Kind: "entry", ID: someEntry}
-	err := &deniedError{action: account.EditEntry, named: named, err: denied}
+	err := &deniedError{permission: account.EditEntry, named: named, err: denied}
 	rec := httptest.NewRecorder()
 	ts.answerError(rec, ts.request(http.MethodGet, "/api/test", ""), p, fmt.Errorf("saving: %w", err), tried)
 	checkProblem(t, "a refusal of a check", rec.Result(), "forbidden")

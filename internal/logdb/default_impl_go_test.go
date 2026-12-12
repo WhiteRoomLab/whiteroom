@@ -2,4 +2,8 @@
 
 package logdb
 
-const wantDefaultImpl = "go"
+const (
+	wantDefaultImpl   = "go"
+	wantDefaultDriver = "logdb.goDriver"
+	wantDefaultCodec  = "logdb.goCodec"
+)

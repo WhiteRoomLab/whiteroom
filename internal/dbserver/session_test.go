@@ -21,7 +21,7 @@ import (
 
 func TestHello(t *testing.T) {
 	t.Run("the reply", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Limits.Frame, o.Limits.Commit, o.Limits.Object, o.Limits.Staged = 512, 1000, 2000, 3000
 		})
 		w := f.connect(dbwire.RoleWriter)
@@ -132,7 +132,7 @@ func TestHello(t *testing.T) {
 	})
 
 	t.Run("silence", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.Stall = 50 * time.Millisecond })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall = 50 * time.Millisecond })
 		c := f.dial(dbwire.RoleReader)
 		c.wantClosed()
 	})
@@ -187,7 +187,7 @@ func TestRoles(t *testing.T) {
 
 // TestRoleDeniedLimit: the body of a request that is denied is read only up to the limit of its kind.
 func TestRoleDeniedLimit(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Commit, o.Limits.Object = 1000, 1000 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit, o.Limits.Object = 1000, 1000 })
 	for name, call := range map[string]func(c *client) error{
 		"Commit": func(c *client) error {
 			return c.do(dbwire.KindCommit, func(e *dbwire.Enc) {
@@ -212,7 +212,7 @@ func TestRoleDeniedLimit(t *testing.T) {
 // TestRoleDeniedNeverEnds: a reader that sends a request that does not end is answered after the bytes that a request of
 // its kind may have, and not when it stops.
 func TestRoleDeniedNeverEnds(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Commit, o.Limits.Stall = 1000, time.Second })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Commit, o.Limits.Stall = 1000, time.Second })
 	r := f.connect(dbwire.RoleReader)
 	r.mustSnapshot()
 	frame := rawFrame(byte(dbwire.KindCommit), 0, make([]byte, 1000)) // without the end flag
@@ -262,7 +262,7 @@ func TestSingleWriter(t *testing.T) {
 }
 
 func TestReadersLimit(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Readers = 2 })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers = 2 })
 	a := f.connect(dbwire.RoleReader)
 	f.connect(dbwire.RoleReader)
 	f.connect(dbwire.RoleWriter) // the writer is not counted
@@ -396,7 +396,7 @@ func TestShortBodies(t *testing.T) {
 
 func TestStall(t *testing.T) {
 	const stall = 150 * time.Millisecond
-	withStall := func(o *Options) { o.Limits.Stall = stall }
+	withStall := func(o *ServerOptions) { o.Limits.Stall = stall }
 
 	t.Run("a request that stops", func(t *testing.T) {
 		f := newFixture(t, withStall)
@@ -412,7 +412,7 @@ func TestStall(t *testing.T) {
 	})
 
 	t.Run("a reply that is not taken", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { withStall(o); o.Limits.Frame = 64 })
+		f := newFixture(t, func(o *ServerOptions) { withStall(o); o.Limits.Frame = 64 })
 		f.update(func(tx *logdb.Tx) {
 			for i := range 200 {
 				_ = tx.Put(2, []byte{byte(i)}, make([]byte, 100))
@@ -434,7 +434,7 @@ func TestStall(t *testing.T) {
 	})
 
 	t.Run("a peer that goes on is not cut", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.Stall = 400 * time.Millisecond })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall = 400 * time.Millisecond })
 		c := f.connect(dbwire.RoleReader)
 		c.mustSnapshot()
 		req := rawFrame(byte(dbwire.KindGet), 1, slices.Concat(binary.BigEndian.AppendUint32(nil, 2), binary.BigEndian.AppendUint32(nil, 1), []byte("k")))
@@ -466,7 +466,7 @@ func TestIdleNotForRequest(t *testing.T) {
 		stall time.Duration // the read deadline of a request that is being read is this far away; none if it is negative
 	}{{"no stall limit", -1}, {"a stall limit", time.Hour}} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t, func(o *Options) { o.Limits.Stall, o.Limits.SnapshotIdle = tc.stall, idle })
+			f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall, o.Limits.SnapshotIdle = tc.stall, idle })
 			seedWindow(f)
 			c, counted := f.connectCounted(dbwire.RoleReader)
 			c.mustSnapshot()
@@ -493,7 +493,7 @@ func TestIdleNotForRequest(t *testing.T) {
 }
 
 func TestSnapshotIdle(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = 40 * time.Millisecond })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = 40 * time.Millisecond })
 	idle := make(chan struct{}, 8)
 	f.srv.onIdle = func() { idle <- struct{}{} }
 	w := f.connect(dbwire.RoleWriter)
@@ -533,7 +533,7 @@ func TestSnapshotIdle(t *testing.T) {
 func TestReaderIdle(t *testing.T) {
 	t.Run("a writer is not ended", func(t *testing.T) {
 		const idle = 40 * time.Millisecond
-		f := newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = idle })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = idle })
 		released := make(chan struct{}, 8)
 		f.srv.onIdle = func() { released <- struct{}{} }
 		w := f.connect(dbwire.RoleWriter)
@@ -551,7 +551,7 @@ func TestReaderIdle(t *testing.T) {
 	})
 
 	t.Run("no limit", func(t *testing.T) {
-		f := newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = -1 })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = -1 })
 		c := f.connect(dbwire.RoleReader)
 		time.Sleep(200 * time.Millisecond)
 		if err := c.release(); err != nil {
@@ -561,7 +561,7 @@ func TestReaderIdle(t *testing.T) {
 
 	t.Run("a request that has begun", func(t *testing.T) {
 		const idle = 100 * time.Millisecond
-		f := newFixture(t, func(o *Options) { o.Limits.SnapshotIdle = idle })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.SnapshotIdle = idle })
 		c := f.connect(dbwire.RoleReader)
 		req := requestBytes(dbwire.KindGet, func(e *dbwire.Enc) { e.GetRequest(2, []byte("k001")) })
 		if _, err := c.conn.Write(req[:4]); err != nil {
@@ -578,7 +578,7 @@ func TestReaderIdle(t *testing.T) {
 
 	t.Run("the places of the readers", func(t *testing.T) {
 		const idle = 300 * time.Millisecond
-		f := newFixture(t, func(o *Options) { o.Limits.Readers, o.Limits.SnapshotIdle = 2, idle })
+		f := newFixture(t, func(o *ServerOptions) { o.Limits.Readers, o.Limits.SnapshotIdle = 2, idle })
 		a, b := f.connect(dbwire.RoleReader), f.connect(dbwire.RoleReader)
 		wantCode(t, f.dial(dbwire.RoleReader).sayHello(), dbwire.CodeBusy)
 		eventually(t, "the places of the readers to be free", func() bool {
@@ -630,7 +630,7 @@ func TestClose(t *testing.T) {
 		gate := make(chan struct{})
 		entered := make(chan struct{})
 		var once sync.Once
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Hook = func(point string) error {
 				if point == "commit:gate" {
 					once.Do(func() { close(entered) })
@@ -681,7 +681,7 @@ func TestClose(t *testing.T) {
 	t.Run("a Backup held at backup:sending", func(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		var once sync.Once
-		f := newFixture(t, func(o *Options) {
+		f := newFixture(t, func(o *ServerOptions) {
 			o.Hook = func(p string) error {
 				if p == "backup:sending" {
 					once.Do(func() { close(entered) })
@@ -745,7 +745,7 @@ func TestSessionEndsWithOpenReply(t *testing.T) {
 }
 
 func TestUnixSocket(t *testing.T) {
-	f := newFixture(t, func(o *Options) { o.Limits.Stall = 5 * time.Second })
+	f := newFixture(t, func(o *ServerOptions) { o.Limits.Stall = 5 * time.Second })
 	sock := filepath.Join(t.TempDir(), "w.sock")
 	l, err := net.Listen("unix", sock)
 	if err != nil {

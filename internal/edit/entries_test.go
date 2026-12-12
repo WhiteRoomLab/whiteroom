@@ -206,7 +206,7 @@ func TestCreateEntry(t *testing.T) {
 // TestCreateEntryTime checks the time: to the second, as it is in the time zone of the site, which is UTC here, and the
 // first number of a site.
 func TestCreateEntryTime(t *testing.T) {
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +226,9 @@ func TestCreateEntryTime(t *testing.T) {
 	e := decodeEntry(t, read(t, s, content.RefEntry, res.ID).Data)
 	if e.CreatedAt != "2026-11-07T10:00:00Z" || e.Number != 1 || res.Number != 1 {
 		t.Errorf("CreatedAt = %q, number %d; want 2026-11-07T10:00:00Z (to the second) and the number 1", e.CreatedAt, e.Number)
+	}
+	if !res.Version.SavedAt.Equal(testNow) {
+		t.Errorf("SavedAt = %v, want %v, the clock of the store", res.Version.SavedAt, testNow)
 	}
 }
 
@@ -273,7 +276,7 @@ func TestCreateEntryErrors(t *testing.T) {
 }
 
 func TestCreateEntryNoSettings(t *testing.T) {
-	s, err := storetest.Create(filepath.Join(t.TempDir(), "data"))
+	s, err := storetest.CreateWith(filepath.Join(t.TempDir(), "data"), storetest.Options{Now: testStoreNow})
 	if err != nil {
 		t.Fatal(err)
 	}

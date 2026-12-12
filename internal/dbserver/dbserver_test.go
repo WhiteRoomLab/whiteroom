@@ -12,10 +12,11 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbwire"
 	"github.com/WhiteRoomLab/whiteroom/internal/logdb"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/simfs"
-	"github.com/WhiteRoomLab/whiteroom/internal/logdb/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs"
+	"github.com/WhiteRoomLab/whiteroom/internal/vfs/simfs"
 )
 
 // tree returns the content of every file of fsys, by path, and the names of its directories with a slash.
@@ -57,7 +58,7 @@ func TestCreateOpen(t *testing.T) {
 	t.Run("layout", func(t *testing.T) {
 		noLeaks(t)
 		fsys := simfs.New("data")
-		if err := Create(fsys, "data", testOptions()); err != nil {
+		if err := Create(fsys, "data", testOptions().Options); err != nil {
 			t.Fatal(err)
 		}
 		for _, dir := range []string{"files", "logdb"} {
@@ -88,7 +89,7 @@ func TestCreateOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = root.Close() }()
-		if err := Create(root, "d", testOptions()); err != nil {
+		if err := Create(root, "d", testOptions().Options); err != nil {
 			t.Fatal(err)
 		}
 		for _, dir := range []string{"files", "logdb"} {
@@ -114,7 +115,7 @@ func TestCreateOpen(t *testing.T) {
 		}
 		_ = f.Close()
 		before, counted := tree(t, fsys, "."), fsys.Counted()
-		err = Create(fsys, "data", testOptions())
+		err = Create(fsys, "data", testOptions().Options)
 		want := "data: not empty; a new data directory needs a missing or empty directory"
 		if err == nil || err.Error() != want {
 			t.Fatalf("got %v, want %q", err, want)
@@ -181,7 +182,7 @@ func TestCreateOpen(t *testing.T) {
 		t.Run("symbolic link", func(t *testing.T) {
 			for _, name := range []string{"logdb", "files"} {
 				dir := t.TempDir()
-				if err := Create(mustRoot(t, dir), "d", testOptions()); err != nil {
+				if err := Create(mustRoot(t, dir), "d", testOptions().Options); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Rename(filepath.Join(dir, name), filepath.Join(dir, "moved")); err != nil {
@@ -207,7 +208,7 @@ func TestCreateOpen(t *testing.T) {
 		for name, root := range map[string]vfs.FS{"simfs": simfs.New("data"), "OS": mustRoot(t, t.TempDir())} {
 			t.Run(name, func(t *testing.T) {
 				o := testOptions()
-				if err := Create(root, "data", o); err != nil {
+				if err := Create(root, "data", o.Options); err != nil {
 					t.Fatal(err)
 				}
 				first, err := Open(root, "data", o)
@@ -231,13 +232,13 @@ func TestCreateOpen(t *testing.T) {
 	})
 
 	t.Run("negative limits", func(t *testing.T) {
-		for _, set := range []func(*dbwire.Limits){
-			func(l *dbwire.Limits) { l.Frame = -1 }, func(l *dbwire.Limits) { l.Commit = -1 },
-			func(l *dbwire.Limits) { l.Object = -1 }, func(l *dbwire.Limits) { l.Staged = -1 },
-			func(l *dbwire.Limits) { l.Readers = -1 }, func(l *dbwire.Limits) { l.Frame = dbwire.MaxFrame + 1 },
+		for _, set := range []func(*Limits){
+			func(l *Limits) { l.Frame = -1 }, func(l *Limits) { l.Commit = -1 },
+			func(l *Limits) { l.Object = -1 }, func(l *Limits) { l.Staged = -1 },
+			func(l *Limits) { l.Readers = -1 }, func(l *Limits) { l.Frame = dbwire.MaxFrame + 1 },
 		} {
 			fsys := simfs.New("data")
-			if err := Create(fsys, "data", testOptions()); err != nil {
+			if err := Create(fsys, "data", testOptions().Options); err != nil {
 				t.Fatal(err)
 			}
 			o := testOptions()
@@ -264,7 +265,7 @@ func TestAccept(t *testing.T) {
 	// seed makes a store whose meta table has row, if it is not nil, and whose engine has the commits that it needs.
 	seed := func(t *testing.T, row []byte, commit bool) *simfs.FS {
 		fsys := simfs.New("data")
-		if err := Create(fsys, "data", testOptions()); err != nil {
+		if err := Create(fsys, "data", testOptions().Options); err != nil {
 			t.Fatal(err)
 		}
 		sub, err := fsys.Sub("logdb")
@@ -277,7 +278,7 @@ func TestAccept(t *testing.T) {
 		}
 		if err := db.Update(context.Background(), func(tx *logdb.Tx) error {
 			if row != nil {
-				return tx.Put(dbwire.TableMeta, []byte(dbwire.MetaSchema), row)
+				return tx.Put(dbschema.TableMeta, []byte(dbschema.MetaSchema), row)
 			}
 			if commit {
 				return tx.Put(2, []byte("k"), []byte("v"))
