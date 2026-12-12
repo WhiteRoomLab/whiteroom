@@ -1,16 +1,11 @@
-with Core.C_API;
-with Core.C_Write;
 with Core.Failures;
 with Core.Write_Model;
 
-package body Core.C_Compact with SPARK_Mode => Off is
+package body Core.C_API.Compact with SPARK_Mode => Off is
    use Core.Compact_Order;
    use Core.Write_Model;
    use type System.Address;
    use type Failures.I64;
-
-   Status_OK       : constant C.int := C_API.Status_OK;
-   Status_Bad_Call : constant C.int := C_API.Status_Bad_Call;
 
    Check_Word : constant := Context_Words - 1;
 
@@ -39,23 +34,6 @@ package body Core.C_Compact with SPARK_Mode => Off is
    Max_Dir_Word : constant := 256;
 
    Seed : constant U64 := 16#6C62_272E_07BB_0142#;
-
-   function Mix (H : U64; V : U64) return U64
-   is ((H xor V) * 16#0000_0100_0000_01B3#);
-
-   function Flag (B : Boolean) return Unsigned_64
-   is (if B then 1 else 0);
-
-   --  Two's complement.
-   function Pack_Signed (V : I64) return Unsigned_64;
-
-   function Pack_Signed (V : I64) return Unsigned_64 is
-   begin
-      if V < 0 then
-         return Unsigned_64'Last - Unsigned_64 (-(V + 1));
-      end if;
-      return Unsigned_64 (V);
-   end Pack_Signed;
 
    function Unpack_Signed (V : Unsigned_64) return I64;
 
@@ -294,13 +272,13 @@ package body Core.C_Compact with SPARK_Mode => Off is
       if Ins = System.Null_Address then
          return Status_Bad_Call;
       end if;
-      C_Write.Clear_Instr (Ins);
+      Clear_Instr (Ins);
       if W = System.Null_Address or else not Read_In (X, Inp) then
          return Status_Bad_Call;
       end if;
       Begin_Compact (Ctx, Inp, Out_I);
       Store_Context (W, Ctx);
-      C_Write.Store_Instr (Ins, Out_I);
+      Store_Instr (Ins, Out_I);
       return Status_OK;
    end Compact_Begin;
 
@@ -311,7 +289,7 @@ package body Core.C_Compact with SPARK_Mode => Off is
       if Ins = System.Null_Address then
          return Status_Bad_Call;
       end if;
-      C_Write.Clear_Instr (Ins);
+      Clear_Instr (Ins);
       if Outcome > 2 or else not Read_Context (W, Ctx) or else Ctx.Phase = Ph_Idle then
          return Status_Bad_Call;
       end if;
@@ -320,7 +298,7 @@ package body Core.C_Compact with SPARK_Mode => Off is
       end if;
       Next (Ctx, Outcome_Kind'Val (Outcome), Out_I);
       Store_Context (W, Ctx);
-      C_Write.Store_Instr (Ins, Out_I);
+      Store_Instr (Ins, Out_I);
       return Status_OK;
    end Compact_Next;
 
@@ -332,7 +310,7 @@ package body Core.C_Compact with SPARK_Mode => Off is
       if Ins = System.Null_Address then
          return Status_Bad_Call;
       end if;
-      C_Write.Clear_Instr (Ins);
+      Clear_Instr (Ins);
       if not Read_Context (W, Ctx)
         or else not Is_Want (Ctx.Phase)
         or else not Read_Offer (X, Item)
@@ -342,7 +320,7 @@ package body Core.C_Compact with SPARK_Mode => Off is
       end if;
       Offer (Ctx, Item, Out_I);
       Store_Context (W, Ctx);
-      C_Write.Store_Instr (Ins, Out_I);
+      Store_Instr (Ins, Out_I);
       return Status_OK;
    end Compact_Offer;
 
@@ -362,4 +340,4 @@ package body Core.C_Compact with SPARK_Mode => Off is
             return 0;
       end case;
    end Abi_Size;
-end Core.C_Compact;
+end Core.C_API.Compact;

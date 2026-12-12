@@ -1,35 +1,17 @@
-with Core.C_API;
-with Core.C_Compact;
+with Core.C_API.Compact;
 with Core.Ckpt_Order;
 with Core.Compact_Order;
 with Core.Failures;
+with Core.Write_Model;
 with Core.Write_Order;
 
-package body Core.C_Write with SPARK_Mode => Off is
+package body Core.C_API.Write with SPARK_Mode => Off is
    use Core.Write_Model;
    use Core.Write_Order;
-   use type C.int;
    use type C.size_t;
    use type System.Address;
    use type Failures.I64;
    use type Ckpt_Order.Ckpt_Phase;
-
-   Status_OK       : constant C.int := C_API.Status_OK;
-   Status_Bad_Call : constant C.int := C_API.Status_Bad_Call;
-
-   Zero_Instr : constant C_Instr :=
-     (Kind   => 0,
-      Role   => 0,
-      What   => 0,
-      Point  => 0,
-      Ignore => 0,
-      Count  => 0,
-      Index  => 0,
-      Gen    => 0,
-      Seg    => 0,
-      First  => 0,
-      Off    => 0,
-      Size   => 0);
 
    Check_Word : constant := Context_Words - 1;
 
@@ -55,43 +37,8 @@ package body Core.C_Write with SPARK_Mode => Off is
 
    Seed : constant U64 := 16#CBF2_9CE4_8422_2325#;
 
-   function Mix (H : U64; V : U64) return U64
-   is ((H xor V) * 16#0000_0100_0000_01B3#);
-
-   function Flag (B : Boolean) return Unsigned_64
-   is (if B then 1 else 0);
-
-   function Flag32 (B : Boolean) return Unsigned_32
-   is (if B then 1 else 0);
-
-   function Pack_Signed (V : I64) return Unsigned_64;
-
-   function Pack_Signed (V : I64) return Unsigned_64 is
-   begin
-      if V < 0 then
-         return Unsigned_64'Last - Unsigned_64 (-(V + 1));
-      end if;
-      return Unsigned_64 (V);
-   end Pack_Signed;
-
    function Params_Print (P : Params) return U64
    is (Mix (Mix (Seed, U64 (P.Current)), U64 (P.Max_Body)));
-
-   function Read_Params (A : System.Address; P : out Params) return Boolean;
-
-   function Read_Params (A : System.Address; P : out Params) return Boolean is
-   begin
-      P := (Current => 1, Max_Body => 9);
-      if A = System.Null_Address then
-         return False;
-      end if;
-      declare
-         In_P : constant C_API.C_Params with Import, Address => A;
-      begin
-         P := (Current => U32 (In_P.Current), Max_Body => U32 (In_P.Max_Body));
-      end;
-      return Valid (P);
-   end Read_Params;
 
    --  The numbers of a commit, as Go passes them with every call of it. False if one is not valid.
    function Read_Commit (A : System.Address; X : out Commit_In) return Boolean;
@@ -310,30 +257,6 @@ package body Core.C_Write with SPARK_Mode => Off is
       return Ok;
    end Of_Words;
 
-   procedure Store_Instr (A : System.Address; X : Instr) is
-      Out_I : C_Instr with Import, Address => A;
-   begin
-      Out_I :=
-        (Kind   => Unsigned_32 (Instr_Kind'Pos (X.Kind)),
-         Role   => Unsigned_32 (Role_Kind'Pos (X.Role)),
-         What   => Unsigned_32 (What_Kind'Pos (X.What)),
-         Point  => Unsigned_32 (Point_Kind'Pos (X.Point)),
-         Ignore => Flag32 (X.Ignore),
-         Count  => Flag32 (X.Count),
-         Index  => Unsigned_64 (X.Index),
-         Gen    => Unsigned_64 (X.Gen),
-         Seg    => Unsigned_64 (X.Seg),
-         First  => Unsigned_64 (X.First),
-         Off    => Integer_64 (X.Off),
-         Size   => Integer_64 (X.Size));
-   end Store_Instr;
-
-   procedure Clear_Instr (A : System.Address) is
-      Out_I : C_Instr with Import, Address => A;
-   begin
-      Out_I := Zero_Instr;
-   end Clear_Instr;
-
    --  The context, sealed for the commit that it is in (Print) or for none (0), goes to Go.
    procedure Store_Context (A : System.Address; C : Context; Print : U64; P : Params);
 
@@ -520,7 +443,7 @@ package body Core.C_Write with SPARK_Mode => Off is
         or else A = System.Null_Address
         or else not Read_Params (P, Pr)
         or else not Idle_Context (W, Pr, Ctx)
-        or else not C_Compact.Read_Context (K, Kc)
+        or else not Compact.Read_Context (K, Kc)
         or else not Compact_Order.Adoptable (Kc)
         or else not Compact_Fits (Ctx, (P => Pr, Commit => Null_Commit), Kc)
       then
@@ -642,14 +565,14 @@ package body Core.C_Write with SPARK_Mode => Off is
    ----------------------------------------------------------------------------------------------------------------
    --  A checkpoint: its own context, of 8 words: the phase, the flags, zeros, and the check word.
 
-   Ckpt_Check : constant := Ckpt_Words - 1;
+   Ckpt_Check : constant := Checkpoint_Words - 1;
    Ckpt_Used  : constant := 2;
    Ckpt_Seed  : constant U64 := 16#9E37_79B9_7F4A_7C15#;
    Ckpt_Flags : constant := 512;
 
-   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Ckpt_Words);
+   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Checkpoint_Words);
 
-   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Ckpt_Words) is
+   procedure To_Ckpt_Words (C : Ckpt_Order.Ckpt_Context; W : out C_Checkpoint_Words) is
       H : U64 := Ckpt_Seed;
    begin
       W := [others => 0];
@@ -671,9 +594,9 @@ package body Core.C_Write with SPARK_Mode => Off is
    end To_Ckpt_Words;
 
    --  False if a word is out of its range, or the check does not match what was written.
-   function Of_Ckpt_Words (W : C_Ckpt_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean;
+   function Of_Ckpt_Words (W : C_Checkpoint_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean;
 
-   function Of_Ckpt_Words (W : C_Ckpt_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean is
+   function Of_Ckpt_Words (W : C_Checkpoint_Words; C : out Ckpt_Order.Ckpt_Context) return Boolean is
       H : U64 := Ckpt_Seed;
    begin
       C := Ckpt_Order.Null_Ckpt;
@@ -707,20 +630,20 @@ package body Core.C_Write with SPARK_Mode => Off is
    procedure Store_Ckpt (A : System.Address; C : Ckpt_Order.Ckpt_Context);
 
    procedure Store_Ckpt (A : System.Address; C : Ckpt_Order.Ckpt_Context) is
-      Out_W : C_Ckpt with Import, Address => A;
-      Nw    : C_Ckpt_Words;
+      Out_W : C_Checkpoint with Import, Address => A;
+      Nw    : C_Checkpoint_Words;
    begin
       To_Ckpt_Words (C, Nw);
       Out_W.W := Nw;
    end Store_Ckpt;
 
-   function Ckpt_Begin (W : System.Address; Stopped : C.int; Ins : System.Address) return C.int is
+   function Checkpoint_Begin (W : System.Address; Stopped : C.int; Ins : System.Address) return C.int is
       Ctx   : Ckpt_Order.Ckpt_Context;
       Out_I : Instr;
    begin
       if W /= System.Null_Address then
          declare
-            Out_W : C_Ckpt with Import, Address => W;
+            Out_W : C_Checkpoint with Import, Address => W;
          begin
             Out_W.W := [others => 0];
          end;
@@ -736,9 +659,10 @@ package body Core.C_Write with SPARK_Mode => Off is
       Store_Ckpt (W, Ctx);
       Store_Instr (Ins, Out_I);
       return Status_OK;
-   end Ckpt_Begin;
+   end Checkpoint_Begin;
 
-   function Ckpt_Next (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int is
+   function Checkpoint_Next
+     (W : System.Address; Outcome : Unsigned_32; Stopped : C.int; Ins : System.Address) return C.int is
       Ctx   : Ckpt_Order.Ckpt_Context;
       Out_I : Instr;
    begin
@@ -750,7 +674,7 @@ package body Core.C_Write with SPARK_Mode => Off is
          return Status_Bad_Call;
       end if;
       declare
-         In_W : constant C_Ckpt with Import, Address => W;
+         In_W : constant C_Checkpoint with Import, Address => W;
          O    : constant Outcome_Kind := Outcome_Kind'Val (Outcome);
       begin
          if not Of_Ckpt_Words (In_W.W, Ctx)
@@ -765,7 +689,7 @@ package body Core.C_Write with SPARK_Mode => Off is
       Store_Ckpt (W, Ctx);
       Store_Instr (Ins, Out_I);
       return Status_OK;
-   end Ckpt_Next;
+   end Checkpoint_Next;
 
    function Abi_Size (What : Unsigned_32) return Unsigned_64 is
    begin
@@ -789,7 +713,7 @@ package body Core.C_Write with SPARK_Mode => Off is
             return Unsigned_64 (C_Adopt_In'Size / System.Storage_Unit);
 
          when 30 =>
-            return Unsigned_64 (C_Ckpt'Size / System.Storage_Unit);
+            return Unsigned_64 (C_Checkpoint'Size / System.Storage_Unit);
 
          when 26 =>
             return Unsigned_64 (Instr_Kind'Pos (Instr_Kind'Last) + 1);
@@ -807,4 +731,4 @@ package body Core.C_Write with SPARK_Mode => Off is
             return 0;
       end case;
    end Abi_Size;
-end Core.C_Write;
+end Core.C_API.Write;

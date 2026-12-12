@@ -75,7 +75,7 @@ func (d *coreDriver) commit(tx *Tx) error {
 
 func (d *coreDriver) checkpoint(st *state) error {
 	x := &ckptRun{db: d.db, st: st, seen: d.seen}
-	w, ins := core.BeginCkpt(d.db.stopErr() != nil)
+	w, ins := core.BeginCheckpointWriter(d.db.stopErr() != nil)
 	x.w = w
 	return x.end(x.run(ins))
 }
@@ -559,7 +559,7 @@ type ckptRun struct {
 	db   *DB
 	st   *state
 	seen func(runMode, core.Instr, core.Outcome)
-	w    *core.CkptWriter
+	w    *core.CheckpointWriter
 
 	f   vfs.File
 	tmp string

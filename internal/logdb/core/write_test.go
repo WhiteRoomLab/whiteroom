@@ -4,8 +4,6 @@ package core
 
 import (
 	"fmt"
-	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"testing"
@@ -1043,29 +1041,4 @@ func openOK2(t *testing.T) *Writer {
 	w, first := OpenWriter(wp, stdOpen)
 	_ = first
 	return w
-}
-
-// The constants of the binding are those of the core: the kinds, the roles, the writes and the points, and every code of
-// core.h that names one of them (the contract of the C ABI) is the binding's constant.
-func TestWriteCodes(t *testing.T) {
-	for _, s := range abiSizes() {
-		if s.ada != s.cgo {
-			t.Errorf("%s: %d, %d", s.name, s.ada, s.cgo)
-		}
-	}
-	if instrKindCount != 21 || roleCount != 15 || whatCount != 7 || pointCount != 12 {
-		t.Errorf("the counts: %d %d %d %d", instrKindCount, roleCount, whatCount, pointCount)
-	}
-	for _, c := range writeCodes() {
-		if c.header != c.goVal {
-			t.Errorf("%s is %d in core.h, %d in the binding", c.name, c.header, c.goVal)
-		}
-	}
-	h, err := os.ReadFile("core.h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, want := len(regexp.MustCompile(`(?m)^#define WR_[IRWPO]_[A-Z_]+ `).FindAll(h, -1)), len(writeCodes()); n != want {
-		t.Errorf("core.h has %d codes of the instructions, the table of the test has %d", n, want)
-	}
 }

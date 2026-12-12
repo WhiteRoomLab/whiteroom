@@ -103,7 +103,7 @@ func coreRecordOps(body []byte, rec record, s *bodyScratch) (record, error) {
 // coreDecodeCheckpoint is decodeCheckpoint with the cursor of the core: the state of the body of a checkpoint whose
 // header is h, with nodes of own, or why not.
 func coreDecodeCheckpoint(h ckpHeader, body []byte, own *owner) (*state, ckpWhy) {
-	cur, head, f := core.BeginCheckpoint(body)
+	cur, head, f := core.BeginCkpBody(body)
 	if f != nil {
 		return nil, coreCkpWhy(f, body)
 	}

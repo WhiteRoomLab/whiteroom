@@ -27,18 +27,18 @@ func NewSalvage(gen uint64, useCk bool, ckSeq uint64) *Salvage {
 	return s
 }
 
-// Order is the order of the records that the scan follows (salvageSeq): the sequence number of the last record (S in
-// the base, 0 if S is not known yet), whether the scan is in the base of a generation after the first, and the part of
-// the next base record.
-type Order struct {
+// SalvageSeq is the order of the records that the scan follows (salvageSeq in the logdb tests): the sequence number of
+// the last record (S in the base, 0 if S is not known yet), whether the scan is in the base of a generation after the
+// first, and the part of the next base record.
+type SalvageSeq struct {
 	Seq  uint64
 	Base bool
 	Part uint64
 }
 
-// Order returns the order that the scan has now.
-func (s *Salvage) Order() Order {
-	return Order{Seq: uint64(s.c.seq), Base: s.c.base != 0, Part: uint64(s.c.part)}
+// SalvageSeq returns the order that the scan has now.
+func (s *Salvage) SalvageSeq() SalvageSeq {
+	return SalvageSeq{Seq: uint64(s.c.seq), Base: s.c.base != 0, Part: uint64(s.c.part)}
 }
 
 // LastEvent returns the highest event number of the records that the scan has read.
@@ -64,32 +64,32 @@ func CheckpointFit(p Params, present bool, seg []byte, ck CkpHeader) (use bool, 
 	return u != 0, int(fl), failureOf(st, &cf)
 }
 
-// Decision is what readSegment decides from the header of a segment.
-type Decision uint32
+// SalvageDecision is what readSegment decides from the header of a segment.
+type SalvageDecision uint32
 
 const (
 	// DecisionScan: the header is read, and the segment is scanned.
-	DecisionScan Decision = C.WR_SALVAGE_SCAN
+	DecisionScan SalvageDecision = C.WR_SALVAGE_SEG_SCAN
 	// DecisionRescued: the header was lost and its salt rescued, and the segment is scanned. The caller adds the span
 	// "bad header CRC" for its first 64 bytes.
-	DecisionRescued Decision = C.WR_SALVAGE_SCAN_RESCUED
+	DecisionRescued SalvageDecision = C.WR_SALVAGE_SEG_SCAN_RESCUED
 	// DecisionFirst: the segment is the first of a base, which gives the sequence number of the base.
-	DecisionFirst Decision = C.WR_SALVAGE_SCAN_FIRST
+	DecisionFirst SalvageDecision = C.WR_SALVAGE_SEG_SCAN_FIRST
 	// DecisionTornSegment: the segment was being begun when the writer crashed, and has no record.
-	DecisionTornSegment Decision = C.WR_SALVAGE_TORN_SEGMENT
+	DecisionTornSegment SalvageDecision = C.WR_SALVAGE_SEG_TORN_SEGMENT
 	// DecisionGapWhole: the whole file cannot be read, for the reason of its header.
-	DecisionGapWhole Decision = C.WR_SALVAGE_GAP_WHOLE
+	DecisionGapWhole SalvageDecision = C.WR_SALVAGE_SEG_GAP_WHOLE
 	// DecisionVersion: the header is of a version that the program does not read (SegmentInfo.IsVersion).
-	DecisionVersion Decision = C.WR_SALVAGE_VERSION
+	DecisionVersion SalvageDecision = C.WR_SALVAGE_SEG_VERSION
 )
 
 // Scans reports whether the segment is scanned.
-func (d Decision) Scans() bool { return d <= DecisionFirst }
+func (d SalvageDecision) Scans() bool { return d <= DecisionFirst }
 
 // SegmentInfo is the decision about a segment. Fail is nil unless the decision is DecisionGapWhole (the reason) or the
 // header is of a version that the program does not read (Version is its kind).
 type SegmentInfo struct {
-	Decision  Decision
+	Decision  SalvageDecision
 	Salt      uint64
 	FirstSeq  uint64
 	Seq       uint64 // of the scan after the decision
@@ -108,8 +108,8 @@ func (s *Salvage) Segment(p Params, b []byte, index uint64, last bool) SegmentIn
 		panic("core: wr_salvage_segment refused a valid call")
 	}
 	info := SegmentInfo{
-		Decision: Decision(seg.decision), Salt: uint64(seg.salt), FirstSeq: uint64(seg.first_seq), Seq: uint64(seg.q_seq),
-		IsVersion: st == int(C.WR_KIND_VERSION),
+		Decision: SalvageDecision(seg.decision), Salt: uint64(seg.salt), FirstSeq: uint64(seg.first_seq),
+		Seq: uint64(seg.q_seq), IsVersion: st == int(C.WR_KIND_VERSION),
 	}
 	if info.IsVersion || info.Decision == DecisionGapWhole {
 		info.Fail = failureOfKind(&seg.why)
@@ -117,20 +117,20 @@ func (s *Salvage) Segment(p Params, b []byte, index uint64, last bool) SegmentIn
 	return info
 }
 
-// ScanKind is the kind of an event of the scan.
-type ScanKind uint32
+// SalvageKind is the kind of an event of the scan.
+type SalvageKind uint32
 
 const (
-	ScanEnd      ScanKind = C.WR_SALVAGE_END
-	ScanRecord   ScanKind = C.WR_SALVAGE_RECORD
-	ScanGap      ScanKind = C.WR_SALVAGE_GAP
-	ScanTorn     ScanKind = C.WR_SALVAGE_TORN
-	ScanGapToEnd ScanKind = C.WR_SALVAGE_GAP_TO_END
+	ScanEnd      SalvageKind = C.WR_SALVAGE_EV_END
+	ScanRecord   SalvageKind = C.WR_SALVAGE_EV_RECORD
+	ScanGap      SalvageKind = C.WR_SALVAGE_EV_GAP
+	ScanTorn     SalvageKind = C.WR_SALVAGE_EV_TORN
+	ScanGapToEnd SalvageKind = C.WR_SALVAGE_EV_GAP_TO_END
 )
 
-// ScanEvent is what the scan found at its position: see core.h.
-type ScanEvent struct {
-	Kind                ScanKind
+// SalvageEvent is what the scan found at its position: see core.h.
+type SalvageEvent struct {
+	Kind                SalvageKind
 	Off, Len, Pad       uint64
 	Typ                 uint8
 	Seq, Part           uint64
@@ -140,25 +140,25 @@ type ScanEvent struct {
 	Lost, WasBase       bool
 	LostFirst, LostLast uint64
 	EvLo, EvHi          uint64
-	Order               Order
+	SalvageSeq          SalvageSeq
 	LastEvent           uint64
 	Why                 *Failure // of the bytes that cannot be read
 }
 
 // Next returns the next event of the scan of the segment b, which Segment made the context for.
-func (s *Salvage) Next(p Params, b []byte) ScanEvent {
+func (s *Salvage) Next(p Params, b []byte) SalvageEvent {
 	s.p = cParams(p)
 	ev := &s.ev
 	if C.wr_salvage_next(&s.c, bytesPtr(b), C.size_t(len(b)), &s.p, ev) != C.WR_OK {
 		panic("core: wr_salvage_next refused a valid call")
 	}
-	e := ScanEvent{
-		Kind: ScanKind(ev.kind), Off: uint64(ev.off), Len: uint64(ev.len), Pad: uint64(ev.pad), Typ: uint8(ev.typ),
+	e := SalvageEvent{
+		Kind: SalvageKind(ev.kind), Off: uint64(ev.off), Len: uint64(ev.len), Pad: uint64(ev.pad), Typ: uint8(ev.typ),
 		Seq: uint64(ev.seq), Part: uint64(ev.part), Counts: countsOf(&ev.counts), OpCount: uint64(ev.op_count),
 		BodyLen: uint32(ev.body_len), CRC: uint32(ev.crc), Lost: ev.lost != 0, WasBase: ev.was_base != 0,
 		LostFirst: uint64(ev.lost_first), LostLast: uint64(ev.lost_last), EvLo: uint64(ev.ev_lo), EvHi: uint64(ev.ev_hi),
-		Order:     Order{Seq: uint64(ev.q_seq), Base: ev.q_base != 0, Part: uint64(ev.q_part)},
-		LastEvent: uint64(ev.last_ev),
+		SalvageSeq: SalvageSeq{Seq: uint64(ev.q_seq), Base: ev.q_base != 0, Part: uint64(ev.q_part)},
+		LastEvent:  uint64(ev.last_ev),
 	}
 	if e.Kind == ScanGap || e.Kind == ScanTorn || e.Kind == ScanGapToEnd {
 		e.Why = failureOfKind(&ev.why)

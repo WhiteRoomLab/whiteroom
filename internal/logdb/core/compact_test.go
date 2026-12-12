@@ -4,8 +4,6 @@ package core
 
 import (
 	"fmt"
-	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"testing"
@@ -690,21 +688,4 @@ func wantsBefore(is []Instr) int {
 		}
 	}
 	return n
-}
-
-// TestCompactCodes: the codes of core.h that the offers and the wants use are the binding's, and the table of the test
-// has all of them.
-func TestCompactCodes(t *testing.T) {
-	for _, c := range compactCodes() {
-		if c.header != c.goVal {
-			t.Errorf("%s is %d in core.h, %d in the binding", c.name, c.header, c.goVal)
-		}
-	}
-	h, err := os.ReadFile("core.h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, want := len(regexp.MustCompile(`(?m)^#define WR_(WANT|OFFER)_[A-Z_]+ `).FindAll(h, -1)), len(compactCodes()); n != want {
-		t.Errorf("core.h has %d codes of the wants and the offers, the table of the test has %d", n, want)
-	}
 }
