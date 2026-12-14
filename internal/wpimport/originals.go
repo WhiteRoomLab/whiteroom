@@ -138,7 +138,7 @@ func (o *originals) createTemp() (*os.File, string, error) {
 	var err error
 	for range 10 {
 		var b [8]byte
-		_, _ = rand.Read(b[:])
+		_, _ = rand.Read(b[:]) //nolint:forbidigo // a temporary name, which the output does not have
 		path := fspath.Join(o.dir, tempPrefix+hex.EncodeToString(b[:]))
 		var f *os.File
 		if f, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644); !errors.Is(err, fs.ErrExist) {

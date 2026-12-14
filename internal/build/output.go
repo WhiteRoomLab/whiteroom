@@ -147,7 +147,7 @@ func unique(prefix string, create func(name string) error) (string, error) {
 	var err error
 	for range 10 {
 		var b [8]byte
-		_, _ = rand.Read(b[:])
+		_, _ = rand.Read(b[:]) //nolint:forbidigo // a temporary name, which the output does not have
 		name := prefix + hex.EncodeToString(b[:])
 		if err = create(name); !errors.Is(err, fs.ErrExist) {
 			return name, err
