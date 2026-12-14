@@ -743,6 +743,19 @@ linters:
         - pattern: ^filepath\.Abs$
           pkg: ^path/filepath$
           msg: fspath.Abs を使う（filepath.Abs は、シンボリックリンクの後ろの .. を、文字の上で消す）
+        # Build, render, theme and import: the output is a function of the input; the scope is in the exclusions.
+        - pattern: ^time\.(Now|Since|Until)$
+          pkg: ^time$
+          msg: 出力は入力だけで決まる：いまの時刻を使わない（4.3・5.4.5・6.10.5）
+        - pattern: ^rand\.
+          pkg: ^math/rand(/v2)?$
+          msg: 出力は入力だけで決まる：乱数を使わない（4.3・6.10.5）
+        - pattern: ^rand\.
+          pkg: ^crypto/rand$
+          msg: 出力は入力だけで決まる：乱数は、一時のファイルの名前だけに使う（4.3）
+        - pattern: .
+          pkg: ^(net|net/http|net/http/.*|net/rpc|net/rpc/.*|net/smtp|os/exec)$
+          msg: ビルドは外に問い合わせない：ネットワークも、ほかのプログラムも使わない（5.4.5・6.5.4）
     gomoddirectives:
       toolchain-forbidden: true
       tool-forbidden: true
@@ -803,6 +816,16 @@ linters:
         linters:
           - gosec
         text: G115
+      # The clock and randomness rules are for the packages whose output is a function of the input.
+      - path-except: ^internal/(build|siteplan|render|theme|imaging|sanitize|content|wpimport|wxr|wpblock|wpformat|wprest|phpserialize)/
+        linters:
+          - forbidigo
+        text: 出力は入力だけで決まる
+      # The network and process rule is for the build and the rendering; import fetches media and the REST API.
+      - path-except: ^internal/(build|siteplan|render|theme|imaging|sanitize|content)/
+        linters:
+          - forbidigo
+        text: ビルドは外に問い合わせない
 
 formatters:
   enable:
