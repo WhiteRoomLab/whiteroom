@@ -792,6 +792,12 @@ linters:
         - pattern: ^content\.Site\.MarshalSchema$
           pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/content$
           msg: スキーマファイルを書き出すのは、WordPress からのインポートだけ（6.6.8）
+        - pattern: ^wpimport\.Report\.Add$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/wpimport$
+          msg: メニュー・フォーム・リダイレクトの記録は、addNoAt で足す（@ を %40 に書き換える。6.10.5）
+        - pattern: ^wpimport\.Import\.(Run|PlanEntries|PlanMedia|Site|Terms|Authors|Forms|Media|Entries|TermCopies|Menus|Redirects)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/wpimport$
+          msg: インポートの段階は、WriteSite が、決まった順に1回ずつ呼ぶ（6.10.5）
         # Build, render, theme and import: the output is a function of the input; the scope is in the exclusions.
         - pattern: ^time\.(Now|Since|Until)$
           pkg: ^time$
@@ -919,6 +925,16 @@ linters:
         linters:
           - forbidigo
         text: スキーマファイルを書き出すのは
+      # Only the files of the menus, the forms and the redirects add their notes, through addNoAt.
+      - path-except: ^internal/wpimport/(menus|forms|redirects)\.go$
+        linters:
+          - forbidigo
+        text: メニュー・フォーム・リダイレクトの記録は
+      # The stages are called inside the package; WriteSite runs them in order.
+      - path: ^internal/wpimport/
+        linters:
+          - forbidigo
+        text: インポートの段階は
 
 formatters:
   enable:

@@ -376,6 +376,12 @@ func noAt(s string) string {
 	return strings.ReplaceAll(s, "@", "%40")
 }
 
+// addNoAt adds n with the @ of its message written as %40: the notes of menus, forms and redirects go through it.
+func (r *Report) addNoAt(n Note) {
+	n.Message = noAt(n.Message)
+	r.Add(n)
+}
+
 // plural writes n and the noun in the singular or the plural.
 func plural(n int, one, many string) string {
 	if n == 1 {

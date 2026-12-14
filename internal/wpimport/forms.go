@@ -57,7 +57,7 @@ func (imp *Import) Forms(site *content.Site, s *Settings) ([]content.Form, error
 	var items []*wxr.Item
 	for _, it := range imp.index().contactForms() {
 		if why := discardedStatus(it.Status); why != "" {
-			imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
+			imp.Report.addNoAt(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the form is not imported: " + why})
 			continue
 		}
 		c := &formConv{imp: imp, site: site, lang: site.DefaultLanguage, mailTags: mailTags, it: it, src: ItemSource(imp.File, it)}
@@ -90,7 +90,7 @@ func (imp *Import) leaveOutPolicies(id string) {
 				if len(f.Policy) == 0 {
 					f.Policy = nil
 				}
-				imp.Report.Add(Note{
+				imp.Report.addNoAt(Note{
 					Kind: Skipped, Source: ItemSource(imp.File, m.it),
 					Message: "the link to the privacy policy is not imported: the page is not imported",
 					Target:  documentTarget(content.RefForm, m.form.ID, "/fields/"+strconv.Itoa(i)+"/policy"),
@@ -199,10 +199,10 @@ func (c *formConv) convert() (content.Form, bool, error) {
 		for _, e := range c.notes {
 			if e.Source.Meta == "_form" {
 				e.Target = Target{}
-				imp.Report.Add(e)
+				imp.Report.addNoAt(e)
 			}
 		}
-		imp.Report.Add(Note{Kind: Skipped, Source: c.src, Message: "the form is not imported: it has no field that whiteroom can import"})
+		imp.Report.addNoAt(Note{Kind: Skipped, Source: c.src, Message: "the form is not imported: it has no field that whiteroom can import"})
 		return content.Form{}, false, nil
 	}
 	c.noteLost("_form", lost)
@@ -214,7 +214,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 	c.spread(&form)
 	form.Normalize()
 	if err := form.Validate(c.site, imp.Ref); err != nil {
-		imp.Report.Add(Note{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
+		imp.Report.addNoAt(Note{Kind: Skipped, Source: c.src, Message: noAt("the form is not imported: " + clip(errorText(err), maxFormErrorText))})
 		return content.Form{}, false, nil
 	}
 	if _, err := imp.IDs.Assign(PostObject(it), content.RefForm); err != nil {
@@ -222,7 +222,7 @@ func (c *formConv) convert() (content.Form, bool, error) {
 	}
 	imp.AddRef(content.RefForm, c.id, content.Ref{})
 	for _, e := range c.notes {
-		imp.Report.Add(e)
+		imp.Report.addNoAt(e)
 	}
 	return form, true, nil
 }
