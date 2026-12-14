@@ -760,6 +760,38 @@ linters:
         - pattern: ^filepath\.(Join|Clean|Dir)$
           pkg: ^path/filepath$
           msg: コマンドから受け取ったパスは、fspath で繋ぐ（filepath.Join・Clean・Dir は、シンボリックリンクの後ろの .. を、文字の上で消す）
+        # Functions and fields that only some files may use; the files are in the exclusions.
+        - pattern: ^store\.(Open|Create)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
+          msg: 書き手として繋ぐのは、管理サーバーと、書くコマンドだけ（3.4）
+        - pattern: ^edit\.New$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/edit$
+          msg: 保存の操作は、Publisher の Editor を使う（自分で作った Editor の保存は、ビルドを起こさない。4.4）
+        - pattern: ^edit\.Editor\.PublishScheduled$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/edit$
+          msg: 予約の公開は、公開の仕組みだけが呼ぶ（権限を確かめない。6.7）
+        - pattern: ^edit\.(Import|ImportWith)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/edit$
+          msg: サイトのインポートは、whiteroom init だけが呼ぶ（権限を確かめない。6.7）
+        - pattern: ^(account|audit)\.System$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/(account|audit)$
+          msg: 管理 API は、操作した人に system を渡さない（確かめたセッションのアカウントだけを渡す）
+        - pattern: ^audit\.StoreWrite$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/audit$
+          msg: store.write の記録は、テストと、わざと壊す道具だけが書く（本番の書き込みは、自分の操作の記録を足す。7.4）
+        - pattern: ^core\.crc32cHWWith$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb/core$
+          msg: テストだけが使う（CPU に無い機能の語で呼ぶと、無い命令を実行する）
+        # A key of a composite literal is matched without its type, and a promoted field with the outer type.
+        - pattern: ^(dbserver|logdb)\.(\w+\.)?Hook$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/(dbserver|logdb)$
+          msg: デーモンのコマンドは、テストのフックを設定しない
+        - pattern: ^os\.([A-NP-Z]\w*|O[^_]\w*)$
+          pkg: ^os$
+          msg: エンジンは、ファイルを vfs で触る（os からは、O_ の定数だけを使う。3.5）
+        - pattern: ^content\.Site\.MarshalSchema$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/content$
+          msg: スキーマファイルを書き出すのは、WordPress からのインポートだけ（6.6.8）
         # Build, render, theme and import: the output is a function of the input; the scope is in the exclusions.
         - pattern: ^time\.(Now|Since|Until)$
           pkg: ^time$
@@ -854,6 +886,39 @@ linters:
         linters:
           - forbidigo
         text: コマンドから受け取ったパスは、fspath で繋ぐ
+      # The commands that connect as the writer.
+      - path: ^cmd/whiteroom/(account|acceptloss|admin|init|recover)\.go$
+        linters:
+          - forbidigo
+        text: 書き手として繋ぐのは
+      # The edit and publish packages make and use the Editors.
+      - path: ^internal/(edit|publish)/
+        linters:
+          - forbidigo
+        text: (保存の操作は、Publisher の Editor を使う|予約の公開は)
+      # Only init imports a site.
+      - path: ^(internal/edit/|cmd/whiteroom/init\.go$)
+        linters:
+          - forbidigo
+        text: サイトのインポートは
+      - path-except: ^internal/admin/
+        linters:
+          - forbidigo
+        text: 管理 API は、操作した人に system を渡さない
+      - path-except: ^cmd/whiteroom-db/
+        linters:
+          - forbidigo
+        text: デーモンのコマンドは
+      # The engine files in internal/logdb itself; core/, dmlog/ and internal/vfs are outside.
+      - path-except: ^internal/logdb/[^/]+\.go$
+        linters:
+          - forbidigo
+        text: エンジンは、ファイルを vfs で触る
+      # WriteSite writes the schema file of a new site.
+      - path: ^internal/wpimport/write_site\.go$
+        linters:
+          - forbidigo
+        text: スキーマファイルを書き出すのは
 
 formatters:
   enable:

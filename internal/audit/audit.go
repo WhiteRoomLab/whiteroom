@@ -133,7 +133,7 @@ var logOf = map[Action]Log{
 	AccountReset: ActivityLog, AccountChangePassword: ActivityLog, AccountUpdate: ActivityLog,
 	AccountDisable: ActivityLog, AccountEnable: ActivityLog, AccountDelete: ActivityLog,
 	Build: ActivityLog, BuildRebuild: ActivityLog, BuildResume: ActivityLog, ReleaseRollback: ActivityLog,
-	StoreCreate: ActivityLog, StoreUpgrade: ActivityLog, StoreWrite: ActivityLog, Backup: ActivityLog,
+	StoreCreate: ActivityLog, StoreUpgrade: ActivityLog, StoreWrite: ActivityLog, Backup: ActivityLog, //nolint:forbidigo // every action has its log
 	StoreRecover: ActivityLog, StoreRevert: ActivityLog, StoreAcceptLoss: ActivityLog, AccessDenied: ActivityLog,
 	OperationsExpire: ActivityLog,
 }

@@ -25,6 +25,6 @@ func DropIndexRow(ctx context.Context, s *Store, kind content.RefKind, id string
 		if err := t.b.rowDelete(rowSummaries, key); err != nil {
 			return err
 		}
-		return t.Record(audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreWrite})
+		return t.Record(audit.Record{Log: audit.ActivityLog, Actor: audit.System, Action: audit.StoreWrite}) //nolint:forbidigo // damages the store for the tests, and records it
 	})
 }
