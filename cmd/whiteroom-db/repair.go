@@ -4,12 +4,12 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/dbmaint"
 	"github.com/WhiteRoomLab/whiteroom/internal/dbschema"
+	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 )
 
 const repairUsage = `Usage: whiteroom-db repair [flags]
@@ -170,7 +170,7 @@ func runRepair(ctx context.Context, args []string, e env) int {
 // printRepair prints the lines of the report rep of the repair of data on the standard output.
 func printRepair(e env, data string, rep dbmaint.RepairReport, truncate, dropUnreadable bool) {
 	if rep.Kept != "" {
-		printf(e.stdout, "kept the files of %s in %s\n", filepath.Join(data, "logdb"), rep.Kept)
+		printf(e.stdout, "kept the files of %s in %s\n", fspath.Join(data, "logdb"), rep.Kept)
 	}
 	plan := rep.Plan
 	for _, s := range plan.Spans {

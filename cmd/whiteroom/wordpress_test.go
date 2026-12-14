@@ -394,6 +394,50 @@ func TestWordPressDirectories(t *testing.T) {
 	}
 }
 
+// TestWordPressThroughLink runs propose and import with WORK and SITE as link/../name, where link is a symbolic link to
+// a directory: they use the directory that the kernel takes the path for, not the one that the cleaned path names.
+func TestWordPressThroughLink(t *testing.T) {
+	base := t.TempDir()
+	sep := string(filepath.Separator)
+	if err := os.MkdirAll(filepath.Join(base, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "a", "b"), filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	via := func(name string) string { return base + sep + "link" + sep + ".." + sep + name } // not filepath.Join, which cleans
+	work, site := via("work"), via("site")
+	realWork, realSite := filepath.Join(base, "a", "work"), filepath.Join(base, "a", "site")
+
+	wpProposeSample(t, work)
+	if got, want := wpNames(t, realWork), []string{"propose.json", "propose.txt", "rest.json", "schema.yaml", "settings.json"}; !slices.Equal(got, want) {
+		t.Fatalf("the directory of WORK has %v after propose, want %v", got, want)
+	}
+	wpEditSettings(t, realWork, func(settings map[string]any) { settings["site"].(map[string]any)["timeZone"] = "Asia/Tokyo" })
+
+	code, stdout, stderr := runCmd(t, wpImportArgs(t, wpSampleXML, work, site, "-theme", exampleTheme, "-uploads", wpUploads(t))...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("whiteroom wordpress import %s %s = %d, with stderr:\n%s", work, site, code, stderr)
+	}
+	if !strings.HasPrefix(stdout, "imported "+wpSampleXML+" into "+site+"\nreport: ") ||
+		!strings.HasSuffix(stdout, ", in "+work+sep+"import.txt\n") {
+		t.Errorf("import stdout = %q", stdout)
+	}
+	if !wpExists(t, filepath.Join(realWork, "import.txt")) {
+		t.Errorf("import wrote no import.txt in the directory of WORK")
+	}
+	for _, name := range []string{"site/settings.json", "files"} {
+		if !wpExists(t, filepath.Join(realSite, name)) {
+			t.Errorf("the directory of SITE has no %s", name)
+		}
+	}
+	for _, name := range []string{"work", "site"} {
+		if wpExists(t, filepath.Join(base, name)) {
+			t.Errorf("%s was made next to the link, not next to what it points to", name)
+		}
+	}
+}
+
 func equalTrees(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false

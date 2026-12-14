@@ -142,7 +142,7 @@ func checkOutDir(path string) (exists bool, err error) {
 	info, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		parent := filepath.Dir(filepath.Clean(path))
+		parent := fspath.Join(path, "..")
 		pi, err := os.Stat(parent)
 		if err != nil {
 			return false, err
@@ -188,7 +188,7 @@ type outFile struct {
 // created, also on an error.
 func writeFiles(dir string, files []outFile) (written []string, err error) {
 	for _, f := range files {
-		file, err := os.OpenFile(filepath.Join(dir, f.name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		file, err := os.OpenFile(fspath.Join(dir, f.name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			return written, err
 		}
@@ -207,7 +207,7 @@ func writeFiles(dir string, files []outFile) (written []string, err error) {
 // removeFiles removes the files called names from dir, and nothing else.
 func removeFiles(dir string, names []string) {
 	for _, name := range names {
-		_ = os.Remove(filepath.Join(dir, name))
+		_ = os.Remove(fspath.Join(dir, name))
 	}
 }
 
@@ -594,7 +594,7 @@ func wordpressImport(ctx context.Context, args []string, e env) int {
 	loc := workLocator{settings: content.SiteFile{Name: settingsFile, Data: data}, schemaFile: schemaFile, hasSchema: defs != nil,
 		schema: schemaData}
 	for _, name := range reportNames("import") {
-		if err := os.Remove(filepath.Join(work, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(fspath.Join(work, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fail(err)
 		}
 	}

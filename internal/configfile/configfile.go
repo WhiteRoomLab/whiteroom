@@ -261,7 +261,6 @@ func (r *reader) path(ptr string, raw json.RawMessage) string {
 
 // fromDir returns the path of s, a relative path, from the directory of the config file.
 func (r *reader) fromDir(s string) string {
-	// Not filepath.Dir: it cleans the path of the file, as filepath.Join does, and drops "link/..".
 	dir, _ := filepath.Split(r.name)
 	return fspath.Join(dir, s)
 }

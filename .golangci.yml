@@ -693,6 +693,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
         cmd/whiteroom-db-test:
           list-mode: strict
           files:
@@ -743,6 +744,22 @@ linters:
         - pattern: ^filepath\.Abs$
           pkg: ^path/filepath$
           msg: fspath.Abs を使う（filepath.Abs は、シンボリックリンクの後ろの .. を、文字の上で消す）
+        # Standard library functions that the module does not use; filepath.Join, Clean and Dir only where the exclusions say.
+        - pattern: ^os\.(Getenv|LookupEnv|Environ|ExpandEnv)$
+          pkg: ^os$
+          msg: 設定も秘密も、環境変数では受け取らない（フラグ・設定ファイル・標準入力で受け取る。9.4）
+        - pattern: ^mime\.(TypeByExtension|ExtensionsByType|AddExtensionType)$
+          pkg: ^mime$
+          msg: Content-Type は、serve の表から引く（システムの表は読まない。9.5）
+        - pattern: ^http\.(DetectContentType|ServeFile|ServeFileFS|FileServer|FileServerFS)$
+          pkg: ^net/http$
+          msg: Content-Type は、serve の表から引く（中身から推測しない。9.5）
+        - pattern: ^os\.DirFS$
+          pkg: ^os$
+          msg: os.OpenRoot(dir).FS() を使う（os.DirFS は、ディレクトリの外へ出るシンボリックリンクをたどる）
+        - pattern: ^filepath\.(Join|Clean|Dir)$
+          pkg: ^path/filepath$
+          msg: コマンドから受け取ったパスは、fspath で繋ぐ（filepath.Join・Clean・Dir は、シンボリックリンクの後ろの .. を、文字の上で消す）
         # Build, render, theme and import: the output is a function of the input; the scope is in the exclusions.
         - pattern: ^time\.(Now|Since|Until)$
           pkg: ^time$
@@ -826,6 +843,17 @@ linters:
         linters:
           - forbidigo
         text: ビルドは外に問い合わせない
+      # The text of an exclusion is the start of the msg of its rule: change them together.
+      # benchtest records the WHITEROOM_* variables of a benchmark run.
+      - path: ^internal/benchtest/
+        linters:
+          - forbidigo
+        text: 設定も秘密も、環境変数では受け取らない
+      # The commands, the config file, and the site directory that wpimport writes.
+      - path-except: ^(cmd|internal/configfile|internal/wpimport)/
+        linters:
+          - forbidigo
+        text: コマンドから受け取ったパスは、fspath で繋ぐ
 
 formatters:
   enable:
