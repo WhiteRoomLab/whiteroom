@@ -143,7 +143,6 @@ func checkBackupDest(dest string) (missing bool, err error) {
 // path dir for: logdb/ and files/, and dir itself if it was missing. Its parent is left: the command makes none.
 func cleanupNewDataDir(dir string, missing bool) error {
 	var errs []error
-	// Not filepath.Join(dir, ...): it drops a ".." after a symbolic link, and names another directory than the one that was made.
 	root, err := os.OpenRoot(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

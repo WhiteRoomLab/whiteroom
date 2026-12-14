@@ -693,6 +693,7 @@ linters:
             - github.com/WhiteRoomLab/whiteroom/internal/dbmaint$
             - github.com/WhiteRoomLab/whiteroom/internal/dbschema$
             - github.com/WhiteRoomLab/whiteroom/internal/dbserver$
+            - github.com/WhiteRoomLab/whiteroom/internal/fspath$
         cmd/whiteroom-db-test:
           list-mode: strict
           files:
@@ -743,6 +744,60 @@ linters:
         - pattern: ^filepath\.Abs$
           pkg: ^path/filepath$
           msg: fspath.Abs を使う（filepath.Abs は、シンボリックリンクの後ろの .. を、文字の上で消す）
+        # Standard library functions that the module does not use; filepath.Join, Clean and Dir only where the exclusions say.
+        - pattern: ^os\.(Getenv|LookupEnv|Environ|ExpandEnv)$
+          pkg: ^os$
+          msg: 設定も秘密も、環境変数では受け取らない（フラグ・設定ファイル・標準入力で受け取る。9.4）
+        - pattern: ^mime\.(TypeByExtension|ExtensionsByType|AddExtensionType)$
+          pkg: ^mime$
+          msg: Content-Type は、serve の表から引く（システムの表は読まない。9.5）
+        - pattern: ^http\.(DetectContentType|ServeFile|ServeFileFS|FileServer|FileServerFS)$
+          pkg: ^net/http$
+          msg: Content-Type は、serve の表から引く（中身から推測しない。9.5）
+        - pattern: ^os\.DirFS$
+          pkg: ^os$
+          msg: os.OpenRoot(dir).FS() を使う（os.DirFS は、ディレクトリの外へ出るシンボリックリンクをたどる）
+        - pattern: ^filepath\.(Join|Clean|Dir)$
+          pkg: ^path/filepath$
+          msg: コマンドから受け取ったパスは、fspath で繋ぐ（filepath.Join・Clean・Dir は、シンボリックリンクの後ろの .. を、文字の上で消す）
+        # Functions and fields that only some files may use; the files are in the exclusions.
+        - pattern: ^store\.(Open|Create)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/store$
+          msg: 書き手として繋ぐのは、管理サーバーと、書くコマンドだけ（3.4）
+        - pattern: ^edit\.New$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/edit$
+          msg: 保存の操作は、Publisher の Editor を使う（自分で作った Editor の保存は、ビルドを起こさない。4.4）
+        - pattern: ^edit\.Editor\.PublishScheduled$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/edit$
+          msg: 予約の公開は、公開の仕組みだけが呼ぶ（権限を確かめない。6.7）
+        - pattern: ^edit\.(Import|ImportWith)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/edit$
+          msg: サイトのインポートは、whiteroom init だけが呼ぶ（権限を確かめない。6.7）
+        - pattern: ^(account|audit)\.System$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/(account|audit)$
+          msg: 管理 API は、操作した人に system を渡さない（確かめたセッションのアカウントだけを渡す）
+        - pattern: ^audit\.StoreWrite$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/audit$
+          msg: store.write の記録は、テストと、わざと壊す道具だけが書く（本番の書き込みは、自分の操作の記録を足す。7.4）
+        - pattern: ^core\.crc32cHWWith$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/logdb/core$
+          msg: テストだけが使う（CPU に無い機能の語で呼ぶと、無い命令を実行する）
+        # A key of a composite literal is matched without its type, and a promoted field with the outer type.
+        - pattern: ^(dbserver|logdb)\.(\w+\.)?Hook$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/(dbserver|logdb)$
+          msg: デーモンのコマンドは、テストのフックを設定しない
+        - pattern: ^os\.([A-NP-Z]\w*|O[^_]\w*)$
+          pkg: ^os$
+          msg: エンジンは、ファイルを vfs で触る（os からは、O_ の定数だけを使う。3.5）
+        - pattern: ^content\.Site\.MarshalSchema$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/content$
+          msg: スキーマファイルを書き出すのは、WordPress からのインポートだけ（6.6.8）
+        - pattern: ^wpimport\.Report\.Add$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/wpimport$
+          msg: メニュー・フォーム・リダイレクトの記録は、addNoAt で足す（@ を %40 に書き換える。6.10.5）
+        - pattern: ^wpimport\.Import\.(Run|PlanEntries|PlanMedia|Site|Terms|Authors|Forms|Media|Entries|TermCopies|Menus|Redirects)$
+          pkg: ^github\.com/WhiteRoomLab/whiteroom/internal/wpimport$
+          msg: インポートの段階は、WriteSite が、決まった順に1回ずつ呼ぶ（6.10.5）
         # Build, render, theme and import: the output is a function of the input; the scope is in the exclusions.
         - pattern: ^time\.(Now|Since|Until)$
           pkg: ^time$
@@ -826,6 +881,60 @@ linters:
         linters:
           - forbidigo
         text: ビルドは外に問い合わせない
+      # The text of an exclusion is the start of the msg of its rule: change them together.
+      # benchtest records the WHITEROOM_* variables of a benchmark run.
+      - path: ^internal/benchtest/
+        linters:
+          - forbidigo
+        text: 設定も秘密も、環境変数では受け取らない
+      # The commands, the config file, and the site directory that wpimport writes.
+      - path-except: ^(cmd|internal/configfile|internal/wpimport)/
+        linters:
+          - forbidigo
+        text: コマンドから受け取ったパスは、fspath で繋ぐ
+      # The commands that connect as the writer.
+      - path: ^cmd/whiteroom/(account|acceptloss|admin|init|recover)\.go$
+        linters:
+          - forbidigo
+        text: 書き手として繋ぐのは
+      # The edit and publish packages make and use the Editors.
+      - path: ^internal/(edit|publish)/
+        linters:
+          - forbidigo
+        text: (保存の操作は、Publisher の Editor を使う|予約の公開は)
+      # Only init imports a site.
+      - path: ^(internal/edit/|cmd/whiteroom/init\.go$)
+        linters:
+          - forbidigo
+        text: サイトのインポートは
+      - path-except: ^internal/admin/
+        linters:
+          - forbidigo
+        text: 管理 API は、操作した人に system を渡さない
+      - path-except: ^cmd/whiteroom-db/
+        linters:
+          - forbidigo
+        text: デーモンのコマンドは
+      # The engine files in internal/logdb itself; core/, dmlog/ and internal/vfs are outside.
+      - path-except: ^internal/logdb/[^/]+\.go$
+        linters:
+          - forbidigo
+        text: エンジンは、ファイルを vfs で触る
+      # WriteSite writes the schema file of a new site.
+      - path: ^internal/wpimport/write_site\.go$
+        linters:
+          - forbidigo
+        text: スキーマファイルを書き出すのは
+      # Only the files of the menus, the forms and the redirects add their notes, through addNoAt.
+      - path-except: ^internal/wpimport/(menus|forms|redirects)\.go$
+        linters:
+          - forbidigo
+        text: メニュー・フォーム・リダイレクトの記録は
+      # The stages are called inside the package; WriteSite runs them in order.
+      - path: ^internal/wpimport/
+        linters:
+          - forbidigo
+        text: インポートの段階は
 
 formatters:
   enable:

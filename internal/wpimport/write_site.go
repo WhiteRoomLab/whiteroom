@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
+	"github.com/WhiteRoomLab/whiteroom/internal/fspath"
 )
 
 type jsonDoc interface{ MarshalJSON() ([]byte, error) }
@@ -40,7 +41,7 @@ func (imp *Import) WriteSite(ctx context.Context, dir string, opts RunOptions) e
 	if len(names) > 0 {
 		return fmt.Errorf("%s is not empty", dir)
 	}
-	opts.Media.Files = filepath.Join(dir, "files")
+	opts.Media.Files = fspath.Join(dir, "files")
 
 	w := &siteWriter{dir: dir}
 	switch err := os.Mkdir(opts.Media.Files, 0o755); {
@@ -164,14 +165,14 @@ func (w *siteWriter) writeDoc(name string, doc jsonDoc) error {
 
 func (w *siteWriter) writeNew(name string, data []byte) error {
 	if top, _, nested := strings.Cut(name, "/"); nested {
-		switch err := os.Mkdir(filepath.Join(w.dir, top), 0o755); {
+		switch err := os.Mkdir(fspath.Join(w.dir, top), 0o755); {
 		case err == nil:
 			w.created = append(w.created, top)
 		case !errors.Is(err, fs.ErrExist):
 			return err
 		}
 	}
-	path := filepath.Join(w.dir, filepath.FromSlash(name))
+	path := fspath.Join(w.dir, filepath.FromSlash(name))
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
@@ -187,15 +188,15 @@ func (w *siteWriter) writeNew(name string, data []byte) error {
 // remove removes what w created, and in files/, if w made it, the originals and the temporary files that Media writes.
 func (w *siteWriter) remove() {
 	if w.files {
-		files := filepath.Join(w.dir, "files")
+		files := fspath.Join(w.dir, "files")
 		names, _ := os.ReadDir(files)
 		for _, n := range names {
 			if isOriginalName(n.Name()) || strings.HasPrefix(n.Name(), tempPrefix) {
-				_ = os.Remove(filepath.Join(files, n.Name()))
+				_ = os.Remove(fspath.Join(files, n.Name()))
 			}
 		}
 	}
 	for _, name := range slices.Backward(w.created) {
-		_ = os.Remove(filepath.Join(w.dir, filepath.FromSlash(name)))
+		_ = os.Remove(fspath.Join(w.dir, filepath.FromSlash(name)))
 	}
 }

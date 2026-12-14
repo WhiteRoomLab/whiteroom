@@ -289,3 +289,33 @@ func TestAccountID(t *testing.T) {
 		t.Errorf("AccountID is %q for another seed too", b)
 	}
 }
+
+// TestWriteSiteLogoNotImported checks that WriteSite writes the settings after Media: a logo that Media could not import
+// is not in the settings file.
+func TestWriteSiteLogoNotImported(t *testing.T) {
+	logoOf := func(files map[string][]byte) (logo, icon bool) {
+		opts := sampleWriteOptions(t)
+		opts.Media.Uploads = uploads(files)
+		dir := t.TempDir()
+		if err := sampleImport(t, true).WriteSite(context.Background(), dir, opts); err != nil {
+			t.Fatalf("WriteSite = %v", err)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(content.SettingsName)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(string(b), `"logo"`), strings.Contains(string(b), `"icon"`)
+	}
+	all := make(map[string][]byte)
+	for name, img := range sampleImages {
+		all["2026/10/"+name] = img.data
+	}
+	if logo, icon := logoOf(all); !logo || !icon {
+		t.Errorf("with every upload, the settings have the logo %v and the icon %v, want both", logo, icon)
+	}
+	without := maps.Clone(all)
+	delete(without, "2026/10/logo.png")
+	if logo, icon := logoOf(without); logo || !icon {
+		t.Errorf("without the file of the logo, the settings have the logo %v and the icon %v, want the icon only", logo, icon)
+	}
+}

@@ -117,7 +117,7 @@ func (imp *Import) reportStrayMenuItems(terms []*wxr.Term, members map[string][]
 		if why == "" {
 			why = "it is in no menu of the WXR"
 		}
-		imp.Report.Add(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the menu item is not imported: " + why})
+		imp.Report.addNoAt(Note{Kind: Skipped, Source: ItemSource(imp.File, it), Message: "the menu item is not imported: " + why})
 	}
 }
 
@@ -130,12 +130,12 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 	}
 	src := TermSource(imp.File, t)
 	note := func(kind Kind, pointer, format string, args ...any) {
-		imp.Report.Add(Note{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...)), Target: documentTarget(content.RefMenu, first, pointer)})
+		imp.Report.addNoAt(Note{Kind: kind, Source: src, Message: noAt(fmt.Sprintf(format, args...)), Target: documentTarget(content.RefMenu, first, pointer)})
 	}
 	drop := func(reason string) {
 		imp.IDs.Drop(TermObject(t))
 		imp.DropRef(first)
-		imp.Report.Add(Note{Kind: Skipped, Source: src, Message: noAt("the menu is not imported: " + reason)})
+		imp.Report.addNoAt(Note{Kind: Skipped, Source: src, Message: noAt("the menu is not imported: " + reason)})
 	}
 
 	title, replaced := oneLine(decodeRefs(t.Name))
@@ -189,7 +189,7 @@ func (imp *Import) menu(site *content.Site, s *Settings, t *wxr.Term, members []
 				drop(errorText(err))
 			} else {
 				imp.DropRef(id)
-				imp.Report.Add(Note{Kind: Skipped, Source: src, Message: noAt("the menu of the location " + strconv.Quote(location) + " is not imported: " + errorText(err))})
+				imp.Report.addNoAt(Note{Kind: Skipped, Source: src, Message: noAt("the menu of the location " + strconv.Quote(location) + " is not imported: " + errorText(err))})
 			}
 			continue
 		}
@@ -511,7 +511,7 @@ func (c *menuConv) report(n *menuNode, below bool) {
 			}
 			e.Target = documentTarget(content.RefMenu, c.id, pointer)
 		}
-		c.imp.Report.Add(e)
+		c.imp.Report.addNoAt(e)
 	}
 }
 
