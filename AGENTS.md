@@ -37,6 +37,7 @@ CI は、ほかに、コアのジョブ（`core`・`core-tests`・`prove` と、
 - `WHITEROOM_LONG_TESTS=1`：`internal/logdb`・`internal/store`・`internal/dbclient` の、クラッシュ・強制終了・障害注入のテストマトリクスと、差分テスト（`TestDifferential`）を長くする。`internal/store` のテストは、プロセスの中のデーモンを通すので、遅い。開発のマシン（16の CPU）で、`-race` なしで、3つを一緒に動かして約8.2分かかる（2026-12-01）。`go test` の既定の上限（10分）に近いので、`-timeout 120m` を付けて動かす。
 - `WHITEROOM_STORE_BENCH`：ストレージ層のベンチマーク（開発のマシンで約2時間）。動かし方は、`WHITEROOM_STORE_BENCH=<結果のディレクトリ> WHITEROOM_STORE_BENCH_WORK=<作業のディレクトリ> go test -count=1 -run '^TestBenchmarks$' -timeout 0 ./internal/store`（`-race` は付けない。条件は `internal/store/bench_test.go`）。ストアは、テストのプロセスの中のデーモンに、`net.Pipe` で繋ぐ（ソケットファイルではない）。動いたエンジン（`logdb.Engine()`：`go` か `core`）は、`results.md` の初めに残る（ストレージ層のベンチマークの `env.json` にも。`WHITEROOM_EDIT_BENCH`・`WHITEROOM_DAEMON_BENCH` も `results.md` に）。
 - `WHITEROOM_STORE_BENCH_LAYERS=<名前,...>`：`WHITEROOM_STORE_BENCH` で測るストレージ層を、名前（`log-inline`・`log-files`・`log-hybrid`）で選ぶ（コンマで分ける。知らない名前は、テストが失敗する。選んだものは、`env.json` の `Vars` と `results.md` の初めに残る。無ければ、3つとも）。
+- `WHITEROOM_BENCH_TMPFS=1`：4つのベンチマーク（`WHITEROOM_STORE_BENCH`・`WHITEROOM_DAEMON_BENCH`・下の `WHITEROOM_BUILD_BENCH`・`WHITEROOM_EDIT_BENCH`）は、作業のディレクトリ（`TMPDIR`。ストレージ層のベンチマークは、`WHITEROOM_STORE_BENCH_WORK` があれば、それ）が、tmpfs か ramfs の上にあると、測る前に失敗する。わざとメモリの上で測るときに、これを付ける（`results.md` の作業のディレクトリの行に残り、ストレージ層のベンチマークは `env.json` の `Vars` にも残る）。
 - `WHITEROOM_DAEMON_BENCH=<結果のディレクトリ> go test -count=1 -v -run '^TestBenchmarks$' -timeout 0 ./internal/dbclient`：DB デーモン（テストのプロセスの中。ソケットファイルで繋ぐ）の速さのベンチマーク（`Get`・`Update`・`Scan`・オブジェクトと原本・`Backup`・`Verify`・デーモンを止めて始める時間）。開発のマシンで約23秒。`-race` は付けず（付けると、失敗する）、`TMPDIR` を実際のディスクの、短いパスに置く（ソケットのパスは107バイトまで）。結果のディレクトリに、`results.md`・`raw.jsonl` を書く。
 - `nix build -L .#release .#release-smoke`：リリースのビルド（静的な `whiteroom-db` と `whiteroom`、`LICENSE` と `THIRD_PARTY_NOTICES` を入れた `whiteroom-<VERSION>-linux-<amd64|arm64>.tar.gz`）と、その実行ファイルをスモークテスト（CI の `release` ジョブ。CI で約1分〔2026-12-06〕）。動かしているアーキテクチャー向けのみ作る（クロスビルドはしない）。同じマシンで同じバイトを作れるかは、`nix build .#whiteroom-db .#whiteroom .#release --rebuild` で確かめ、CI の `release` ジョブも確かめる（別のマシンで同じになるかは、確かめていない）。版は `release/VERSION` で、リリースは、`v<VERSION>` のタグで、`.github/workflows/release.yml` が動く（構想書の 9.4）。
 
@@ -52,7 +53,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5）も�
 
 - `WHITEROOM_BUILD_BENCH=<結果のディレクトリ> go test -count=1 -run '^TestBenchmarks$' -timeout 0 ./internal/build`：開発のマシンで約75秒（Linux だけ）。段階ごとのヒーププロファイルも書く。`GOGC`・`GOMEMLIMIT`・`GODEBUG` は、ビルドのプロセスに渡り、`results.md` に残る。
 - `WHITEROOM_EDIT_BENCH=<結果のディレクトリ> go test -count=1 -v -run '^TestBenchmarks$' -timeout 0 ./internal/edit`：開発のマシンで約216秒。`WHITEROOM_EDIT_BENCH_POSTS=0,1000` で、試す件数を決められる（約10秒）。ストアは、テストのプロセスの中のデーモンに、ソケットファイルで繋ぐので、`TMPDIR` は、短いパスにする（ソケットのパスは107バイトまで）。
-- どちらも、`-race` は付けず（付けると、失敗する）、`TMPDIR` を実際のディスクに置く。結果のディレクトリに、`results.md`・`raw.jsonl` を書く。
+- どちらも、`-race` は付けず（付けると、失敗する）、`TMPDIR` を実際のディスクに置く（tmpfs・ramfs の上では、測る前に失敗する。上の `WHITEROOM_BENCH_TMPFS`）。結果のディレクトリに、`results.md`・`raw.jsonl` を書く。
 
 サンプルサイト（`internal/build/testdata/site/`）をブラウザーで見るには、`go run ./cmd/whiteroom build -theme internal/theme/testdata/example -out <dir>/out -cache <dir>/cache internal/build/testdata/site` でビルドしてから、`go run ./cmd/whiteroom serve public <dir>/out` として、`http://127.0.0.1:8080/` を開く（Ctrl-C で止める）。`<dir>` はリポジトリの外にする（`-out`・`-cache` を省くと、サンプルサイトの中の `out/`・`cache/` に書く）。
 
