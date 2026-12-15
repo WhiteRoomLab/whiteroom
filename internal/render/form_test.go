@@ -1,9 +1,11 @@
 package render
 
 import (
+	"html"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/WhiteRoomLab/whiteroom/internal/content"
@@ -375,5 +377,47 @@ func TestFormData(t *testing.T) {
 	w = &walker{r: newRenderer(t, testTheme(t, nil), "ja", "", res)}
 	if got, ok := w.form(&b, "/0"); ok || !reflect.DeepEqual(got, Form{}) || len(w.warnings) != 1 {
 		t.Errorf("form() of a missing form = %+v, %v, warnings %q, want nothing and a warning", got, ok, w.warnings)
+	}
+}
+
+// TestFormFieldNames checks that the names that the core adds to a form in the default template start with "_", as no
+// name of a field of a form does.
+func TestFormFieldNames(t *testing.T) {
+	res := formResolver(t)
+	r := newRenderer(t, testTheme(t, map[string]string{"theme.yaml": formTheme}), "ja", "", res)
+	for _, id := range []string{contactForm, choicesForm, lengthsForm, consentsForm, typesForm, escapingForm, emptyForm} {
+		defined := make(map[string]bool)
+		for _, f := range res.forms[id].Fields {
+			defined[f.Name] = true
+		}
+		lists, _, _, err := r.Document(decodeBlocks(t, formJSON(id)))
+		if err != nil || len(lists) != 1 {
+			t.Fatalf("Document() of the form %s = %d lists, %v", id, len(lists), err)
+		}
+		tokens, err := htmlTokens(string(lists[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		added := 0
+		for _, tok := range tokens {
+			m := htmlStartTag.FindStringSubmatch(tok)
+			if m == nil {
+				continue
+			}
+			for _, a := range htmlAttr.FindAllStringSubmatch(m[2], -1) {
+				if a[1] != "name" {
+					continue
+				}
+				if name := html.UnescapeString(a[2]); !defined[name] {
+					added++
+					if !strings.HasPrefix(name, "_") {
+						t.Errorf("form %s: the name %q is not a field and does not start with _", id, name)
+					}
+				}
+			}
+		}
+		if added == 0 {
+			t.Errorf("form %s has no name that is not a field", id)
+		}
 	}
 }

@@ -11,6 +11,7 @@ linters:
     - depguard
     - errorlint
     - exhaustive
+    - exhaustruct_v5
     - forbidigo
     - gomoddirectives
     - gosec
@@ -19,6 +20,11 @@ linters:
     - unconvert
     - usestdlibvars
   settings:
+    exhaustruct_v5:
+      # Callers outside internal/edit give every edit.Op its Check of the permission.
+      explicit-mode: true
+      enforce-patterns:
+        - ^github\.com/WhiteRoomLab/whiteroom/internal/edit\.Op$
     depguard:
       # *.go stays in one directory; a module entry without $ is a prefix that also matches the packages below.
       rules:
@@ -273,6 +279,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
+            - github.com/WhiteRoomLab/whiteroom/internal/html$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
             - github.com/WhiteRoomLab/whiteroom/internal/outdir$
@@ -848,6 +855,10 @@ linters:
         - all
   exclusions:
     rules:
+      # The Editor itself runs the import and the scheduled publishing without a caller's check.
+      - path: ^internal/edit/|_test\.go$
+        linters:
+          - exhaustruct_v5
       # The forbidigo rules are for production code only.
       - path: _test\.go
         linters:

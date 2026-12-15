@@ -106,6 +106,7 @@ type Op struct {
 	// EditHTML says that By may add or change html blocks (html.edit, 7.3). If it is false, SaveRevision and
 	// CreateTranslation refuse a revision with an html block that the previous revision does not have, with its ID and
 	// html, when the site allows html blocks (allowHtml).
+	//exhaustruct:optional
 	EditHTML bool
 }
 

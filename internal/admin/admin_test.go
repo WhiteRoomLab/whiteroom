@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -155,6 +156,8 @@ type testServer struct {
 	seen    *secretWatch
 	reached atomic.Int32 // the requests that POST and DELETE /api/test have taken
 	left    atomic.Int64 // the time left of the context of GET /api/deadline, in nanoseconds
+	// newPatterns are the routes that New registered, without the test routes, which do not go through withSession.
+	newPatterns []string
 }
 
 // newTestServer returns the Server for origin, with the trusted proxies, which are prefixes, and these routes: GET,
@@ -194,6 +197,9 @@ func (ts *testServer) serve(t *testing.T, c Config, db *store.Store, dir string)
 		t.Fatal(err)
 	}
 	ts.Server = s
+	s.patternsMu.Lock()
+	ts.newPatterns = slices.Clone(s.patterns)
+	s.patternsMu.Unlock()
 	t.Cleanup(func() { ts.seen.check(t, ts.logs.String()) })
 	route := func(pattern string, f http.HandlerFunc) { s.handle(pattern, f) }
 	route("GET /api/test", func(w http.ResponseWriter, _ *http.Request) {
