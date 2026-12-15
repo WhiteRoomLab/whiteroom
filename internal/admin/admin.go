@@ -83,6 +83,9 @@ type Server struct {
 
 	deadlinesMu sync.RWMutex
 	deadlines   map[string]time.Duration // by pattern, for the routes that have a deadline of their own
+	// patterns are those of handle in order, for the test that every route refuses a request from another site.
+	patternsMu sync.Mutex
+	patterns   []string
 	// heavy is the place of heavy work: a request that works in it has it alone (heavyWork). placeWait is how long a
 	// request waits for it, and placeRun how long the work in it may take; the tests shorten them.
 	heavy     chan struct{}
@@ -219,12 +222,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // handle registers h for pattern, "METHOD /path" as ServeMux takes it, with wildcards. A request for the path with
-// another method gets 405, and Allow lists the methods of the patterns that match the path.
+// another method gets 405, and Allow lists the methods of the patterns that match the path. It keeps the pattern in
+// patterns.
 func (s *Server) handle(pattern string, h http.Handler) {
 	if method, path, ok := strings.Cut(pattern, " "); !ok || method == "" || !strings.HasPrefix(path, "/") {
 		panic(fmt.Sprintf("admin: the pattern %q is not METHOD /path", pattern))
 	}
 	s.mux.Handle(pattern, h)
+	s.patternsMu.Lock()
+	s.patterns = append(s.patterns, pattern)
+	s.patternsMu.Unlock()
 }
 
 func (s *Server) serveRoutes(w http.ResponseWriter, r *http.Request) {

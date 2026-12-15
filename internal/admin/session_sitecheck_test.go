@@ -3,6 +3,9 @@ package admin
 import (
 	"maps"
 	"net/http"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,5 +119,62 @@ func TestWithSessionFromAnotherSite(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Errorf("the handler was called %d times for requests from this origin, want 2", calls)
+	}
+}
+
+var routeWildcard = regexp.MustCompile(`\{[A-Za-z_][A-Za-z0-9_]*(\.\.\.)?\}`)
+
+// TestEveryRouteFromAnotherSite sends a request from another site, with the cookie of a session that is alive, to each
+// route that the Server registered, so that a route added without a test of its own is checked too.
+func TestEveryRouteFromAnotherSite(t *testing.T) {
+	a := newEmptySiteServer(t)
+	token := a.people["admin"].token
+	// Routes that may answer a request from another site: the pattern and the reason. None now.
+	exempt := map[string]string{}
+
+	for _, want := range []string{"GET /api/session", "GET /api/settings"} {
+		if !slices.Contains(a.newPatterns, want) {
+			t.Fatalf("the routes %q lack %s", a.newPatterns, want)
+		}
+	}
+	for pattern := range exempt {
+		if !slices.Contains(a.newPatterns, pattern) {
+			t.Errorf("the route %s of the exceptions is not registered", pattern)
+		}
+	}
+
+	// A request that reached Authenticate would write the row again, as the session has been idle for ten minutes.
+	a.clock.advance(10 * time.Minute)
+	rows := a.sessionData(t)
+	for _, pattern := range a.newPatterns {
+		if _, ok := exempt[pattern]; ok {
+			continue
+		}
+		method, path, _ := strings.Cut(pattern, " ")
+		path = routeWildcard.ReplaceAllString(path, "x")
+		if strings.ContainsAny(path, "{}") {
+			t.Fatalf("the pattern %s has a wildcard that the test does not fill", pattern)
+		}
+		methods := []string{method}
+		if method == http.MethodGet {
+			methods = append(methods, http.MethodHead)
+		}
+		for _, m := range methods {
+			for _, site := range []string{"cross-site", "same-site"} {
+				what := m + " " + path + " (" + pattern + ") with Sec-Fetch-Site: " + site
+				res := a.send(m, path, "", join([]string{"Sec-Fetch-Site", site}, a.cookie(token))...)
+				if m == http.MethodHead {
+					if res.StatusCode != http.StatusForbidden {
+						t.Errorf("%s has the status %d, want 403", what, res.StatusCode)
+					}
+				} else {
+					checkProblem(t, what, res, "cross-origin")
+				}
+				checkNoCookie(t, what, res)
+			}
+		}
+	}
+	if got := a.sessionData(t); !maps.Equal(got, rows) {
+		t.Errorf("the rows of the sessions changed:\n%v\nwant\n%v", got, rows)
 	}
 }
