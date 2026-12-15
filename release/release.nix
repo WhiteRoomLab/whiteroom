@@ -286,6 +286,10 @@ let
         cp serve.out $out/
       '';
 in
+# requiredNotices is not made from sections, so a section added to one only is caught here.
+assert lib.assertMsg (
+  lib.length sections == lib.length requiredNotices
+) "sections and requiredNotices of release/release.nix have not the same number of entries";
 {
   inherit
     whiteroom-db

@@ -3,6 +3,7 @@ package benchtest
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,6 +51,37 @@ func TestMountString(t *testing.T) {
 	}
 }
 
+func TestInMemory(t *testing.T) {
+	for typ, want := range map[string]bool{"tmpfs": true, "ramfs": true, "ext4": false, "xfs": false, "": false} {
+		if got := (Mount{Type: typ}).InMemory(); got != want {
+			t.Errorf("InMemory of %q = %v, want %v", typ, got, want)
+		}
+	}
+}
+
+func TestCheckWork(t *testing.T) {
+	tmpfs := Mount{Point: "/tmp", Device: "tmpfs", Type: "tmpfs"}
+	err := checkWork("/tmp/x", tmpfs, false)
+	if err == nil || !strings.Contains(err.Error(), "/tmp/x") || !strings.Contains(err.Error(), AllowMemoryEnv) {
+		t.Errorf("checkWork of tmpfs = %v", err)
+	}
+	for name, tc := range map[string]struct {
+		m       Mount
+		allowed bool
+	}{
+		"tmpfs allowed": {tmpfs, true},
+		"ext4":          {Mount{Type: "ext4", Device: "/dev/vda"}, false},
+		"no mount":      {Mount{}, false},
+	} {
+		if err := checkWork("/x", tc.m, tc.allowed); err != nil {
+			t.Errorf("%s: checkWork = %v", name, err)
+		}
+	}
+	if err := CheckWork(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("CheckWork of a missing directory = nil")
+	}
+}
+
 func TestFirst(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "info")
 	if err := os.WriteFile(name, []byte("  first line \nkey one : value 1 \nkey: value 2\nkey: later\n"), 0o644); err != nil {
@@ -80,5 +112,10 @@ func TestMachineMarkdown(t *testing.T) {
 	m.Engine = "go"
 	if got, want := m.Markdown(), want+"- Storage engine: go (logdb.Engine)\n"; got != want {
 		t.Errorf("Markdown with an engine = %q, want %q", got, want)
+	}
+	m.Engine = ""
+	m.Mount = Mount{Device: "tmpfs", Type: "tmpfs"}
+	if got := m.Markdown(); !strings.Contains(got, "(tmpfs on tmpfs; in memory, which WHITEROOM_BENCH_TMPFS=1 allowed)\n") {
+		t.Errorf("Markdown in memory = %q", got)
 	}
 }

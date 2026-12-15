@@ -617,6 +617,9 @@ func TestBenchmarks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := benchtest.CheckWork(base); err != nil {
+		t.Fatalf("%v (%s chooses the work directory of this benchmark)", err, envBenchWork)
+	}
 	work, err := os.MkdirTemp(base, "whiteroom-bench-")
 	if err != nil {
 		t.Fatal(err)
@@ -879,7 +882,7 @@ func benchEnvironment(t *testing.T, work string, runs int) *benchEnv {
 	}
 	env := &benchEnv{Args: os.Args, Machine: benchtest.ReadMachine(abs, logdb.Engine()), GOMAXPROCS: runtime.GOMAXPROCS(0),
 		Vars: map[string]string{}, Modules: map[string]string{}, Sets: map[string]benchFacts{}}
-	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOFLAGS", envBenchLayers} {
+	for _, name := range []string{"GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS", "GOFLAGS", envBenchLayers, benchtest.AllowMemoryEnv} {
 		env.Vars[name] = os.Getenv(name)
 	}
 	env.DiskModel = benchDiskModel(env.Mount.Device)

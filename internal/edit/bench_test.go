@@ -146,6 +146,9 @@ func TestBenchmarks(t *testing.T) {
 	if raceEnabled {
 		t.Fatal("the benchmarks need a test binary without -race")
 	}
+	if err := benchtest.CheckWork(os.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	counts := benchCounts(t)
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)

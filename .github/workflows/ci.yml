@@ -28,6 +28,10 @@ jobs:
       - name: tidy
         run: nix develop -c go mod tidy -diff
 
+      # go test -fuzz writes what it finds there; .gitignore has it, and this catches git add -f.
+      - name: no fuzz corpus
+        run: test -z "$(git ls-files '*testdata/fuzz/*')"
+
       # Not `gofmt -l`: it exits 0 even when files need formatting.
       - name: format
         run: nix develop -c golangci-lint fmt --diff
@@ -53,8 +57,9 @@ jobs:
       - name: build without cgo
         run: nix develop -c env CGO_ENABLED=0 go build ./...
 
+      # TestNginx and TestApache fail, not skip, without the servers of the dev shell.
       - name: test without cgo
-        run: nix develop -c env CGO_ENABLED=0 go test ./...
+        run: nix develop -c env CGO_ENABLED=0 WHITEROOM_REQUIRE_SERVERS=1 go test ./...
 
   race:
     runs-on: ubuntu-latest
@@ -64,7 +69,7 @@ jobs:
       - uses: cachix/install-nix-action@v31
 
       - name: test
-        run: nix develop -c go test -race -timeout 20m ./...
+        run: nix develop -c env WHITEROOM_REQUIRE_SERVERS=1 go test -race -timeout 20m ./...
 
   # A separate job, so that the GNAT tools (592 MiB to fetch) stay out of the main job; the proof runs in prove.yml.
   # It runs on aarch64 too, as core-arm64 (docs 9.4).
@@ -158,6 +163,10 @@ jobs:
 
       - name: build and smoke test
         run: nix build -L .#release .#release-smoke
+
+      # .#release alone would not build again the two executables that the store keeps.
+      - name: same bytes
+        run: nix build -L .#whiteroom-db .#whiteroom .#release --rebuild
 
       - name: collect
         run: |

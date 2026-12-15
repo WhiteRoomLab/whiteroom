@@ -394,6 +394,7 @@ func TestBenchmarks(t *testing.T) {
 	if raceEnabled {
 		t.Fatal("the benchmarks need a test binary without -race")
 	}
+	must(t, benchtest.CheckWork(os.TempDir()))
 	noLeaks(t)
 	must(t, os.MkdirAll(out, 0o755))
 	raw, err := os.Create(filepath.Join(out, "raw.jsonl"))

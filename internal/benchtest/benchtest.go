@@ -5,6 +5,7 @@ package benchtest
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -48,6 +49,30 @@ func MountOf(path string) Mount {
 		return Mount{}
 	}
 	return mountIn(string(data), path)
+}
+
+// AllowMemoryEnv is the environment variable that, set to 1, lets a benchmark measure in a work directory in memory.
+const AllowMemoryEnv = "WHITEROOM_BENCH_TMPFS"
+
+// InMemory reports whether m is a file system in memory (tmpfs or ramfs).
+func (m Mount) InMemory() bool { return m.Type == "tmpfs" || m.Type == "ramfs" }
+
+// CheckWork returns an error if dir is in memory (tmpfs or ramfs) and AllowMemoryEnv is not 1. It never fails where
+// /proc/mounts is missing.
+func CheckWork(dir string) error {
+	abs, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return fmt.Errorf("work directory: %w", err)
+	}
+	return checkWork(abs, MountOf(abs), os.Getenv(AllowMemoryEnv) == "1")
+}
+
+func checkWork(dir string, m Mount, allowed bool) error {
+	if m.InMemory() && !allowed {
+		return fmt.Errorf("the work directory %s is in memory (%s): "+
+			"put it on a real disk (TMPDIR), or set %s=1 to measure in memory", dir, m, AllowMemoryEnv)
+	}
+	return nil
 }
 
 // mountIn returns the longest mount point of mounts that is path, "/" or a parent of path; the later line of a tie.
@@ -115,8 +140,12 @@ func ReadMachine(work, engine string) Machine {
 
 // Markdown returns the lines of a results.md that tell the machine: three, and a fourth for the engine if m has one.
 func (m Machine) Markdown() string {
+	mount := m.Mount.String()
+	if m.Mount.InMemory() {
+		mount += "; in memory, which " + AllowMemoryEnv + "=1 allowed"
+	}
 	s := fmt.Sprintf("- %s %s/%s\n- %s, %d CPUs, %d MiB of memory, Linux %s\n- Work directory %s (%s)\n",
-		m.Go, m.OS, m.Arch, m.CPU, m.CPUs, m.MemoryBytes>>20, m.Kernel, m.WorkDir, m.Mount)
+		m.Go, m.OS, m.Arch, m.CPU, m.CPUs, m.MemoryBytes>>20, m.Kernel, m.WorkDir, mount)
 	if m.Engine != "" {
 		s += "- Storage engine: " + m.Engine + " (logdb.Engine)\n"
 	}

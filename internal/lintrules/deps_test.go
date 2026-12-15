@@ -2,6 +2,7 @@ package lintrules
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -12,17 +13,7 @@ func TestCommandDeps(t *testing.T) {
 	w := mustLoad(t)
 	deps := func(t *testing.T, pkg string, flags ...string) []string {
 		t.Helper()
-		args := append([]string{"list", "-deps"}, flags...)
-		args = append(args, "-f", "{{.ImportPath}}", pkg)
-		cmd := exec.CommandContext(t.Context(), "go", args...)
-		cmd.Dir = w.root
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, stderr.String())
-		}
-		return strings.Fields(string(out))
+		return goListDeps(t, w.root, nil, pkg, flags...)
 	}
 
 	// release/THIRD_PARTY_NOTICES.in says that only whiteroom has the time zone data.
@@ -43,4 +34,22 @@ func TestCommandDeps(t *testing.T) {
 			}
 		}
 	}
+}
+
+func goListDeps(t *testing.T, root string, env []string, pkg string, flags ...string) []string {
+	t.Helper()
+	args := append([]string{"list", "-deps"}, flags...)
+	args = append(args, "-f", "{{.ImportPath}}", pkg)
+	cmd := exec.CommandContext(t.Context(), "go", args...)
+	cmd.Dir = root
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, stderr.String())
+	}
+	return strings.Fields(string(out))
 }
