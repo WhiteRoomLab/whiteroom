@@ -273,6 +273,7 @@ linters:
             - $gostd
             - github.com/WhiteRoomLab/whiteroom/internal/benchtest$
             - github.com/WhiteRoomLab/whiteroom/internal/content$
+            - github.com/WhiteRoomLab/whiteroom/internal/html$
             - github.com/WhiteRoomLab/whiteroom/internal/imaging$
             - github.com/WhiteRoomLab/whiteroom/internal/mediafile$
             - github.com/WhiteRoomLab/whiteroom/internal/outdir$

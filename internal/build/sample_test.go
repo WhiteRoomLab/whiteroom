@@ -96,7 +96,9 @@ func manifest(t *testing.T, dir string) string {
 // TestSampleSite builds the sample site, which collects the examples of 6.11 of the concept, with the example theme,
 // and compares its release with the golden files in testdata/out, which go test -update rewrites: manifest.txt, a line
 // for each file of the release (manifest); warnings.txt, the warnings of the build, one on each line; and copies of the
-// files of sampleFiles and of the CSS files of the site and of the pages, at their paths in the release.
+// files of sampleFiles and of the CSS files of the site and of the pages, at their paths in the release. It also checks
+// that every page fits the CSP (checkCSP), that no file has an address that a form notifies (checkNotify) and that the
+// built-in server serves every file in public/ (checkServed).
 func TestSampleSite(t *testing.T) {
 	out := t.TempDir()
 	res := mustBuild(t, openSample(t), out, t.TempDir(), 4)
@@ -136,6 +138,11 @@ func TestSampleSite(t *testing.T) {
 	if res.Pages != pages || res.Files != files {
 		t.Errorf("Build() = %+v, want %d pages and %d files", res, pages, files)
 	}
+
+	public := filepath.Join(release, outdir.PublicDir)
+	checkCSP(t, public, mustLoad(t, openSample(t)).site.URL)
+	checkNotify(t, public)
+	checkServed(t, out, public)
 
 	if *update {
 		if err := os.RemoveAll(sampleOut); err != nil {
