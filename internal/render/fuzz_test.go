@@ -127,7 +127,8 @@ func htmlTokens(s string) ([]string, error) {
 
 // checkHTML returns an error if s, the HTML of blocks, is not well formed: every element that is not void is closed,
 // in order; the text and the attribute values are escaped as the renderer and html/template escape them; URLs are
-// encoded as encodeURL encodes them; and srcset and sizes are as checkSrcset expects.
+// encoded as encodeURL encodes them; srcset and sizes are as checkSrcset expects; and there is no style or script
+// element, style or on... attribute, or javascript: URL, which the CSP (style-src, script-src) refuses.
 func checkHTML(s string) error {
 	tokens, err := htmlTokens(s)
 	if err != nil {
@@ -150,12 +151,21 @@ func checkHTML(s string) error {
 			if m == nil {
 				return fmt.Errorf("%s is not a start tag", tok)
 			}
+			if m[1] == "style" || m[1] == "script" {
+				return fmt.Errorf("%s is a %s element, which the CSP refuses", tok, m[1])
+			}
 			attrs := make(map[string]string)
 			for _, a := range htmlAttr.FindAllStringSubmatch(m[2], -1) {
+				if a[1] == "style" || strings.HasPrefix(a[1], "on") {
+					return fmt.Errorf("%s has the attribute %s, which the CSP refuses", tok, a[1])
+				}
 				if !escaped(a[2], templateEscapes) {
 					return fmt.Errorf("%s has the attribute %s, which is not escaped", tok, a[1])
 				}
 				attrs[a[1]] = html.UnescapeString(a[2])
+				if slices.Contains(urlAttrs, a[1]) && strings.HasPrefix(strings.ToLower(attrs[a[1]]), "javascript:") {
+					return fmt.Errorf("%s has the attribute %s, a javascript: URL, which the CSP refuses", tok, a[1])
+				}
 				if slices.Contains(urlAttrs, a[1]) && !encoded(attrs[a[1]]) {
 					return fmt.Errorf("%s has the attribute %s, which is not encoded", tok, a[1])
 				}
@@ -1900,7 +1910,8 @@ func TestCheckCSS(t *testing.T) {
 }
 
 // TestCheckSrcset checks that checkHTML accepts the HTML of the golden files and the img of an image as the renderer
-// writes it, and rejects an img that differs from that by a replacement in its srcset, sizes, width or height.
+// writes it, and rejects an img that differs from that by a replacement in its srcset, sizes, width or height. It also
+// rejects the HTML that the CSP refuses, and accepts the same HTML without that part.
 func TestCheckSrcset(t *testing.T) {
 	for _, gt := range goldenThemes(t) {
 		for _, site := range goldenSites {
@@ -1955,6 +1966,23 @@ func TestCheckSrcset(t *testing.T) {
 		s := strings.Replace(valid, tt.old, tt.new, 1)
 		if err := checkHTML(s); err == nil {
 			t.Errorf("%s: checkHTML() accepts %s", tt.name, s)
+		}
+	}
+	csp := []struct{ name, bad, good string }{
+		{"a style element", `<style></style>`, ""},
+		{"a script element", `<script></script>`, ""},
+		{"a style attribute", `<p style="color: red">a</p>`, `<p>a</p>`},
+		{"an event handler", `<img src="/x.png" onerror="x">`, `<img src="/x.png">`},
+		{"a javascript: URL", `<a href="javascript:history.back">a</a>`, `<a href="/x">a</a>`},
+		{"a javascript: URL in upper case", `<a href="JavaScript:history.back">a</a>`, `<a href="/x">a</a>`},
+		{"a javascript: src", `<iframe src="javascript:history.back"></iframe>`, `<iframe src="/x"></iframe>`},
+	}
+	for _, tt := range csp {
+		if err := checkHTML(tt.good); err != nil {
+			t.Errorf("%s: checkHTML(%q) error: %v", tt.name, tt.good, err)
+		}
+		if err := checkHTML(tt.bad); err == nil {
+			t.Errorf("%s: checkHTML() accepts %s", tt.name, tt.bad)
 		}
 	}
 }
