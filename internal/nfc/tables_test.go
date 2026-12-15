@@ -52,9 +52,15 @@ func TestTables(t *testing.T) {
 			t.Errorf("U+%04X: decomp = %+q, want %+q", c.composite, got, want)
 		}
 	}
+	const maxDecomp = 4
 	for _, p := range props {
 		if p.qc == qcNo && p.decomp == "" {
 			t.Errorf("U+%04X: NFC_QC=N without a decomposition", p.r)
+		}
+		// Hangul syllables are not in props: lookup computes them, into at most three code points.
+		if n := utf8.RuneCountInString(p.decomp); n > maxDecomp {
+			t.Errorf("U+%04X: decomp has %d code points, more than %d; "+
+				"review maxTypedPasswordBytes of internal/account, whose bound assumes it", p.r, n, maxDecomp)
 		}
 	}
 	tests := []struct {
