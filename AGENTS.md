@@ -20,7 +20,7 @@ WordPress の代替となる CMS を Go で作る。設計は `docs/` の構想�
 
 開発シェルの中で、リポジトリの直下で実行する。CI（`.github/workflows/ci.yml`）も同じ確認をする。
 
-- `go build ./...`・`go vet ./...`・`go test -race -timeout 20m ./...`：`go test` は、1つのパッケージを、既定で10分で打ち切る。デーモンを通すテストのパッケージが、CI では、その大半を使うので、`-timeout 20m` を付ける。
+- `go build ./...`・`go vet ./...`・`go test -race -timeout 20m ./...`：`go test` は、1つのパッケージを、既定で10分で打ち切る。デーモンを通すテストのパッケージが、CI では、その大半を使うので、`-timeout 20m` を付ける。CI の `go test`（`check` の `test without cgo` と、`race`）には、`WHITEROOM_REQUIRE_SERVERS=1` を渡す。この変数があると、`internal/build` の `TestNginx`・`TestApache` は、nginx・httpd（開発シェルにある）が無いか、使えないとき（root で動くときも）、スキップでなく、失敗する。
 - `golangci-lint run`：リンター。設定は `.golangci.yml`（規則のことは「規約」）
 - `golangci-lint config verify`：`.golangci.yml` を変えたとき（`run` は未知の項目を黙って無視する）
 - `golangci-lint fmt`：整形（gofmt・goimports）
@@ -38,7 +38,7 @@ CI は、ほかに、コアのジョブ（`core`・`core-tests`・`prove` と、
 - `WHITEROOM_STORE_BENCH`：ストレージ層のベンチマーク（開発のマシンで約2時間）。動かし方は、`WHITEROOM_STORE_BENCH=<結果のディレクトリ> WHITEROOM_STORE_BENCH_WORK=<作業のディレクトリ> go test -count=1 -run '^TestBenchmarks$' -timeout 0 ./internal/store`（`-race` は付けない。条件は `internal/store/bench_test.go`）。ストアは、テストのプロセスの中のデーモンに、`net.Pipe` で繋ぐ（ソケットファイルではない）。動いたエンジン（`logdb.Engine()`：`go` か `core`）は、`results.md` の初めに残る（ストレージ層のベンチマークの `env.json` にも。`WHITEROOM_EDIT_BENCH`・`WHITEROOM_DAEMON_BENCH` も `results.md` に）。
 - `WHITEROOM_STORE_BENCH_LAYERS=<名前,...>`：`WHITEROOM_STORE_BENCH` で測るストレージ層を、名前（`log-inline`・`log-files`・`log-hybrid`）で選ぶ（コンマで分ける。知らない名前は、テストが失敗する。選んだものは、`env.json` の `Vars` と `results.md` の初めに残る。無ければ、3つとも）。
 - `WHITEROOM_DAEMON_BENCH=<結果のディレクトリ> go test -count=1 -v -run '^TestBenchmarks$' -timeout 0 ./internal/dbclient`：DB デーモン（テストのプロセスの中。ソケットファイルで繋ぐ）の速さのベンチマーク（`Get`・`Update`・`Scan`・オブジェクトと原本・`Backup`・`Verify`・デーモンを止めて始める時間）。開発のマシンで約23秒。`-race` は付けず（付けると、失敗する）、`TMPDIR` を実際のディスクの、短いパスに置く（ソケットのパスは107バイトまで）。結果のディレクトリに、`results.md`・`raw.jsonl` を書く。
-- `nix build -L .#release .#release-smoke`：リリースのビルド（静的な `whiteroom-db` と `whiteroom`、`LICENSE` と `THIRD_PARTY_NOTICES` を入れた `whiteroom-<VERSION>-linux-<amd64|arm64>.tar.gz`）と、その実行ファイルをスモークテスト（CI の `release` ジョブ。CI で約1分〔2026-12-06〕）。動かしているアーキテクチャー向けのみ作る（クロスビルドはしない）。同じマシンで同じバイトを作れるかは、`nix build .#whiteroom-db .#whiteroom .#release --rebuild`（別のマシンで同じになるかは、確かめていない）。版は `release/VERSION` で、リリースは、`v<VERSION>` のタグで、`.github/workflows/release.yml` が動く（構想書の 9.4）。
+- `nix build -L .#release .#release-smoke`：リリースのビルド（静的な `whiteroom-db` と `whiteroom`、`LICENSE` と `THIRD_PARTY_NOTICES` を入れた `whiteroom-<VERSION>-linux-<amd64|arm64>.tar.gz`）と、その実行ファイルをスモークテスト（CI の `release` ジョブ。CI で約1分〔2026-12-06〕）。動かしているアーキテクチャー向けのみ作る（クロスビルドはしない）。同じマシンで同じバイトを作れるかは、`nix build .#whiteroom-db .#whiteroom .#release --rebuild` で確かめ、CI の `release` ジョブも確かめる（別のマシンで同じになるかは、確かめていない）。版は `release/VERSION` で、リリースは、`v<VERSION>` のタグで、`.github/workflows/release.yml` が動く（構想書の 9.4）。
 
 WordPress の PHP との突き合わせのテスト（構想書の 6.10.5）も、CI では動かさない。WordPress 7.1.4 のファイルを、リポジトリの外のディレクトリ（`<dir>`）に置いて環境変数で渡し、開発シェルの PHP で動かす。WordPress のファイル（GPL）とその出力は、リポジトリに入れない。
 
@@ -46,7 +46,7 @@ WordPress の PHP との突き合わせのテスト（構想書の 6.10.5）も�
 - `WHITEROOM_WP_FORMATTING`：`formatting.php`・`shortcodes.php`・`class-wp-embed.php` を置き、`WHITEROOM_WP_FORMATTING=<dir> go test -count=1 -v -run '^TestWordPress' ./internal/wpformat` で動かす。
 - ファイルは、`gh api -H 'Accept: application/vnd.github.raw' 'repos/WordPress/wordpress-develop/contents/src/wp-includes/<ファイル名>?ref=7.1.4' > <dir>/<ファイル名>` か、`curl -fsSL -o <dir>/<ファイル名> https://raw.githubusercontent.com/WordPress/wordpress-develop/7.1.4/src/wp-includes/<ファイル名>` で取る。
 
-ファズテストの探索（`-fuzz`）も、CI では動かさない。手で動かし（例：`go test ./internal/wpimport -run '^$' -fuzz '^FuzzBody$' -fuzztime 60s`）、見つかった入力のコーパス（`testdata/fuzz`）は、リポジトリに入れない。
+ファズテストの探索（`-fuzz`）も、CI では動かさない。手で動かし（例：`go test ./internal/wpimport -run '^$' -fuzz '^FuzzBody$' -fuzztime 60s`）、見つかった入力のコーパス（`testdata/fuzz`）は、リポジトリに入れない（`.gitignore` にあり、`git add -f` で入れても、CI の `check` が落ちる）。
 
 ビルド（構想書の 4.3）と保存の操作（構想書の 6.12 の 150）のベンチマークも、CI では動かさない。
 
@@ -87,7 +87,7 @@ WordPress のサンプル（`internal/wpimport/testdata/entries.xml`。スキー
 - デーモンの保守（`whiteroom-db compact`・`whiteroom-db accept-break`・`whiteroom-db repair`。`internal/dbmaint`）は、記録を、`audit.Decode` が読むのと同じ形で読み（`dbschema.ParseRecordID`。形は `dbschema` に写してあり、`internal/store` のテストが `audit.Record` との一致を確かめる。`dbschema.RecordShape` は、そのテストだけが使う）、使うのは `log`・`n`・`prev` と、バイト列のハッシュだけで、`internal/audit` は import しない（3.6）。`audit.Record` に、メンバーを足すときは、`dbschema` の型も足す。ハッシュチェーンの開始点と、承認済みの断絶と、穴と、承認済みの連番欠落の表 `chains` は、保守（`compact`・`accept-break`・`repair`）だけが書く。保存先に書く本番のコードは、書き込みごとに記録を足す（足さない書き込みは、保存先が断る。7.4）。
 - パスワードとトークンの平文は、保存先にも、エラーメッセージにも、応答と記録にも出さず、URL のパスとクエリにも入れない。例外は、セッションのトークンを渡す `Set-Cookie`（ログインと本人のパスワードの変更の200）と、招待（201）と再設定（200）のレスポンスボディの `token` だけ（7.3・9.6・9.7）。`cmd/whiteroom` のコマンドも、パスワードは標準入力だけから受け取り（端末では、エコーなしで読む）、引数・フラグ・環境変数・設定ファイルでは受け取らず、再設定のトークンを出力しない（9.4）。
 - `internal/wpimport` のメディアの変換（`Media`）は、原本を、サイトのディレクトリの `files/` に書く（ほかの変換は、Go の値を返すだけ。6.10.5）。段階を順に呼ぶ `Run`（6.10.5）も、`Media` を呼ぶので、原本を `files/` に書く。`WriteSite`（`write_site.go`）は、`Run` を1回呼び、変換した文書を、サイトのディレクトリの全体（下書きのリビジョンと、その要確認の記録を含む）として書く。`whiteroom wordpress`（`cmd/whiteroom`）が、`wpimport` を使う唯一のパッケージで、段階を別に呼ばず、`WriteSite` を通して `Run` だけを呼ぶ（`wpimport` を使えるパッケージは depguard の規則 `to-wpimport` が、`internal/wpimport` の外から `Run` と段階のメソッドを呼ばないことは forbidigo の規則が確かめる）。`Run` が順に呼ぶ段階と、推測（`ProposeSettings`）の入り口は、公開するメソッドの名前のファイルに置く（`Terms` は `terms.go`、`TermCopies` は `term_copies.go`、`Site` は `site.go`、`ProposeSettings` は `propose.go`、`PlanEntries` と `PlanMedia` は `plan.go`。1つのエントリーの部分は `entry_*.go`）。`settings.go` は、設定の型とその読み書きだけを持ち、段階をまたいで使う補助は、役割ごとに `meta.go`・`pointer.go`・`report.go`・`text.go` に置く。メニュー・フォーム・リダイレクトの記録は、`report.go` の `addNoAt` で足す（`@` を `%40` に書き換える。この3つのファイルの `Report.Add` は、forbidigo の規則が断る）。
-- 実行ファイルに入る第三者の作品（データも）を足したら、`release/release.nix` の `sections` と `requiredNotices` に、その節を足す。
+- 実行ファイルに入る第三者の作品（データも）を足したら、`release/release.nix` の `sections` と `requiredNotices` に、その節を足す（2つの数が違うと、`release.nix` の `assert` が落ちる）。
 - パッケージ間の依存方向（どのパッケージを import してよいか）は、`.golangci.yml` の depguard の規則が正で、`golangci-lint run` と、`internal/lintrules` のテスト（「規約」）が確かめる。向きは規則を直して変え、理由は、規則の `desc` に書く（違反の報告に出る）。
 - 作るファイルか、原本を調べた結果が変わる変更をしたら、`internal/imaging/imaging.go` の `processingVersion` を上げる（キャッシュのキーとページの `?v=` に入るので、上げないと、キャッシュの古いファイルが使われる）。
 - エンジンのファイル形式を変えるときは、`internal/logdb/format.go` の `formatVersion` を上げる。プログラムは、`formatVersion` の1つ前の版も読む（バージョンはヘッダーのみに記録し、形を変えたファイルのデコードは、ヘッダーのバージョンで分ける）。テストは、`setFormatVersion`・`withFormatVersion`（`internal/logdb` のテスト）と `logdb.SetFormatVersion`（ほかのパッケージのテスト）で版を上げ（版は、テストだけが変える値の変数 `testKnobs`〔`internal/logdb/knobs.go`〕の欄 `format` に入る）、forbidigo の規則が、テストのほかの使用を断る（構想書の 3.5）。

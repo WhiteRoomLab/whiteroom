@@ -44,11 +44,22 @@ var serverSites = []struct {
 	{"path for neither", oneLanguageSite("/a$b"), indexCases},
 }
 
+const envRequireServers = "WHITEROOM_REQUIRE_SERVERS"
+
+// skipServer skips the test, or fails it if envRequireServers is 1, as CI sets it.
+func skipServer(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv(envRequireServers) == "1" {
+		t.Fatalf(format+" (%s=1)", append(args, envRequireServers)...)
+	}
+	t.Skipf(format, args...)
+}
+
 // TestNginx serves releases of serverSites with nginx, which includes their nginx.conf, and checks the responses.
 func TestNginx(t *testing.T) {
 	bin, err := exec.LookPath("nginx")
 	if err != nil {
-		t.Skip("nginx is not installed")
+		skipServer(t, "nginx is not installed")
 	}
 	for _, s := range serverSites {
 		t.Run(s.name, func(t *testing.T) {
@@ -63,10 +74,10 @@ func TestNginx(t *testing.T) {
 func TestApache(t *testing.T) {
 	bin, err := exec.LookPath("httpd")
 	if err != nil {
-		t.Skip("httpd is not installed")
+		skipServer(t, "httpd is not installed")
 	}
 	if os.Geteuid() == 0 {
-		t.Skip("httpd would serve the files of the tests as another user")
+		skipServer(t, "httpd would serve the files of the tests as another user")
 	}
 	serverRoot := httpdRoot(t, bin)
 	for _, s := range serverSites {
@@ -203,7 +214,7 @@ func startNginx(t *testing.T, bin, dir, root string) string {
 // httpdModules are the modules that Apache needs for the tests, which nixpkgs builds as shared modules.
 var httpdModules = []string{"mpm_event", "unixd", "authz_core", "dir", "mime", "rewrite"}
 
-// httpdRoot returns the root of httpd that "httpd -V" reports, whose modules/ has httpdModules; the test is skipped if
+// httpdRoot returns the root of httpd that "httpd -V" reports, whose modules/ has httpdModules, or calls skipServer if
 // it does not.
 func httpdRoot(t *testing.T, bin string) string {
 	t.Helper()
@@ -218,7 +229,7 @@ func httpdRoot(t *testing.T, bin string) string {
 	root := string(m[1])
 	for _, name := range httpdModules {
 		if _, err := os.Stat(filepath.Join(root, "modules", "mod_"+name+".so")); err != nil {
-			t.Skipf("httpd has no shared module %s: %v", name, err)
+			skipServer(t, "httpd has no shared module %s: %v", name, err)
 		}
 	}
 	return root
