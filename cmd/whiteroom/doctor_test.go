@@ -1245,6 +1245,78 @@ func TestDoctorNotes(t *testing.T) {
 	})
 }
 
+// TestDoctorAcceptedBreak checks that whiteroom doctor reads the row and the event that whiteroom-db accept-break writes
+// (the other tests of the notes put them with injectChains): a record that does not follow the one before it is a
+// problem, and after the break is accepted, with the daemon stopped as the command needs, there is no problem and a note
+// tells it.
+func TestDoctorAcceptedBreak(t *testing.T) {
+	acceptedAt := time.Now().UTC().Truncate(time.Second)
+	s := initSample(t)
+	w, err := storetest.Open(s.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = w.Update(t.Context(), func(tx *store.Tx) error {
+		return tx.Record(audit.Record{Log: audit.LoginLog, Action: audit.Login, Login: "a", Client: audit.Client{Addr: "192.0.2.1", UserAgent: "test"}})
+	})
+	if err := errors.Join(err, w.Close()); err != nil {
+		t.Fatal(err)
+	}
+	r, err := storetest.OpenReader(s.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, err := r.AuditHeads(t.Context())
+	if err := errors.Join(err, r.Close()); err != nil {
+		t.Fatal(err)
+	}
+	var last audit.Head
+	for _, h := range heads {
+		if h.Log == audit.LoginLog {
+			last = h
+		}
+	}
+	if last.N != 1 {
+		t.Fatalf("the login history has the head %+v, want record 1", last)
+	}
+
+	// Record 2 whose prev is not the hash of record 1.
+	other := sha256.Sum256([]byte("not the record before"))
+	n := last.N + 1
+	data, err := audit.Encode(audit.Record{Log: audit.LoginLog, N: n, Prev: "sha256:" + hex.EncodeToString(other[:]), At: injectedTime,
+		Action: audit.Login, Login: "b", Client: audit.Client{Addr: "192.0.2.1", UserAgent: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	head := audit.Head{Log: audit.LoginLog, N: n, Hash: sum}
+	injectChains(t, s.data, []dbtest.Row{
+		{Table: dbschema.TableMeta, Key: []byte("loginLog"), Value: append(binary.AppendUvarint(nil, n), sum[:]...)},
+		{Table: dbschema.TableHeads, Key: []byte(audit.LoginLog), Value: []byte(head.String())},
+	}, data, dbschema.AppendCommitMark(nil, injectedTime))
+
+	code, stdout, stderr := doctorOn(t, s.database(), "", s.site)
+	problems := checkProblems(t, "a record that does not follow the one before it", s.db, code, stdout, stderr, false, "audit")
+	if want := fmt.Sprintf("record %d", n); len(problems) == 1 && !strings.Contains(problems[0], want) {
+		t.Errorf("the problem %q does not name %s", problems[0], want)
+	}
+
+	stopDB(t, s.database())
+	if err := dbtest.AcceptBreak(t.Context(), s.data, string(audit.LoginLog), n, dbtest.Options{Limits: &dbLimits,
+		Now: func() time.Time { return acceptedAt }}); err != nil {
+		t.Fatal(err)
+	}
+	startDB(t, s.database())
+
+	code, stdout, stderr = doctorOn(t, s.database(), "", s.site)
+	checkClean(t, "after the break was accepted", s.db, code, stdout, "", false)
+	want := []string{fmt.Sprintf(`audit log "login": the break at record %d was accepted at %s; the log is checked again from that record`,
+		n, acceptedAt.Format(time.RFC3339))}
+	if got := notesOf(t, stderr); !slices.Equal(got, want) {
+		t.Errorf("the notes are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // TestDoctorAcceptedLoss checks the loss that whiteroom accept-loss has accepted: before it, an object and an original that
 // are lost are problems, and there is no note of it; after it, they are no problem, they are not counted for the limit, and a
 // note on stderr counts them, after the notes of the audit logs, whether or not there is a problem that is none.

@@ -83,6 +83,13 @@ func Repair(ctx context.Context, dir, keep string, o Options) (things int, err e
 	return rep.Things(), err
 }
 
+// AcceptBreak accepts the break of the record n of the audit log log in the data directory dir, as
+// whiteroom-db accept-break -log log -record n does. No daemon may have dir open.
+func AcceptBreak(ctx context.Context, dir, log string, n uint64, o Options) error {
+	_, err := dbmaint.AcceptBreakDir(ctx, dir, o.server().Options, log, n)
+	return err
+}
+
 // daemon is the server of a data directory, which the handles of Acquire share.
 type daemon struct {
 	key  any
